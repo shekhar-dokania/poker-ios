@@ -392,6 +392,8 @@ struct NotificationsSheetView: View {
     private func iconName(for kind: String) -> String {
         switch kind {
         case "CLUB_TABLE_STARTED": return "suit.spade.fill"
+        case "TABLE_RESUMED": return "play.circle.fill"
+        case "TABLE_BUYIN_REQUEST", "TABLE_BUYIN_DECISION": return "dollarsign.circle.fill"
         case "CLUB_JOIN_REQUEST", "CLUB_JOIN_DECISION": return "person.badge.plus"
         case "CLUB_ROLE_CHANGED": return "person.crop.circle.badge.checkmark"
         case "CLUB_LEDGER_CLOSED": return "list.bullet.rectangle"

@@ -528,7 +528,7 @@ struct ClubLedgerScreen: View {
         if let name = memberNames[userId], !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return name
         }
-        return "Member #\(userId)"
+        return "Club Member"
     }
 
     private func loadLedgerAsync(targetMode: LedgerViewMode, targetPeriodId: Int64?) async {
@@ -549,7 +549,7 @@ struct ClubLedgerScreen: View {
             var map: [Int64: String] = [:]
             for m in resp.members + resp.pendingRequests {
                 let clean = m.nickname.trimmingCharacters(in: .whitespacesAndNewlines)
-                map[m.userId] = clean.isEmpty ? "Member #\(m.userId)" : m.nickname
+                map[m.userId] = clean.isEmpty ? "Club Member" : m.nickname
             }
             memberNames = map
         }
@@ -615,7 +615,7 @@ struct ClubLedgerScreen: View {
             switch res {
             case let .success(resp):
                 selectedPeriodId = nil
-                statusNotice = "Cycle #\(resp.archivedPeriodId) archived. Fresh Cycle #\(resp.newPeriodId) started!"
+                statusNotice = "Previous cycle archived. Fresh cycle started!"
                 await loadLedgerAsync(targetMode: mode, targetPeriodId: nil)
             case let .failure(err):
                 errorMessage = err.localizedDescription.isEmpty ? "Failed to close settlement cycle" : err.localizedDescription
@@ -655,9 +655,9 @@ struct ClubLedgerScreen: View {
         } else {
             let closed = cycle.closedAtMs.map { fmt.string(from: Date(timeIntervalSince1970: Double($0) / 1000.0)) } ?? ""
             if !opened.isEmpty && !closed.isEmpty {
-                return "Cycle #\(cycle.periodId) (\(opened) – \(closed))"
+                return "\(opened) – \(closed)"
             }
-            return "Cycle #\(cycle.periodId) (Archived)"
+            return "Archived Cycle"
         }
     }
 

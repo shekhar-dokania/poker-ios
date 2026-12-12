@@ -622,6 +622,18 @@ public final class PokerWebSocketClient: ObservableObject {
         return sendBinary(frame, on: task)
     }
 
+    @discardableResult
+    public func sendSetPreAction(handId: UInt64, kind: PreActionKind, expectedBet: Int64 = 0) -> Bool {
+        guard let task = activeTask, isSocketOpen else { return false }
+        let frame = ProtoCodec.encodeSetPreAction(
+            clientMsgId: nextMsgId(),
+            handId: handId,
+            kind: kind,
+            expectedBet: expectedBet
+        )
+        return sendBinary(frame, on: task)
+    }
+
     public nonisolated static func toWebSocketUrl(baseUrl: String, tableIdOrCode: String) -> String {
         var trimmed = baseUrl.trimmingCharacters(in: .whitespacesAndNewlines)
         while trimmed.hasSuffix("/") { trimmed.removeLast() }

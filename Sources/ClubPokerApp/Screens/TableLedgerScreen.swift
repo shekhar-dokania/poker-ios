@@ -174,8 +174,9 @@ struct TableLedgerScreen: View {
 
                 Spacer()
 
-                if let clubId = data.clubId {
-                    Text("Club #\(clubId)")
+                if data.clubId != nil {
+                    let cleanClub = data.clubName?.trimmingCharacters(in: .whitespacesAndNewlines)
+                    Text((cleanClub?.isEmpty == false) ? cleanClub! : "Club")
                         .font(PokerTypography.labelMedium)
                         .foregroundStyle(PokerColors.gold)
                 }

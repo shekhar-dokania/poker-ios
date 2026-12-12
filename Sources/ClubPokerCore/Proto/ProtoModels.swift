@@ -117,6 +117,19 @@ public enum ActionRejectReason: UInt32, Sendable, Equatable, Hashable, CaseItera
     }
 }
 
+public enum PreActionKind: UInt32, Sendable, Equatable, Hashable, CaseIterable {
+    case none = 0
+    case checkOrFold = 1
+    case check = 2
+    case call = 3
+    case callAny = 4
+    case fold = 5
+
+    public static func fromWire(_ raw: UInt32) -> PreActionKind {
+        PreActionKind(rawValue: raw) ?? .none
+    }
+}
+
 // MARK: - PokerCard
 
 /// Compact 1-byte card (`0...51`) matching `crates/poker-eval/src/card.rs`:
@@ -200,6 +213,19 @@ public enum ClientPayload: Sendable, Equatable {
     case floorCmd(FloorCommand)
     case chat(ChatCommand)
     case activateTimebank(ActivateTimebankCmd)
+    case setPreAction(SetPreActionCmd)
+}
+
+public struct SetPreActionCmd: Sendable, Equatable {
+    public var handId: UInt64
+    public var kind: PreActionKind
+    public var expectedBet: Int64
+
+    public init(handId: UInt64 = 0, kind: PreActionKind = .none, expectedBet: Int64 = 0) {
+        self.handId = handId
+        self.kind = kind
+        self.expectedBet = expectedBet
+    }
 }
 
 public struct ActivateTimebankCmd: Sendable, Equatable {
@@ -444,6 +470,12 @@ public struct TableSnapshot: Sendable, Equatable {
     public var isAllInRunout: Bool
     public var postHandRemainingMs: Int
     public var isTimebankActive: Bool
+    public var isRoe: Bool
+    public var requireBuyinApproval: Bool
+    public var pendingBuyinRequestCount: Int
+    public var timebankChipMs: Int
+    public var viewerPreAction: PreActionKind
+    public var viewerPreActionAmount: Int64
 
     public init(
         tableId: String = "",
@@ -477,7 +509,13 @@ public struct TableSnapshot: Sendable, Equatable {
         viewerStraddleOptIn: Bool = false,
         isAllInRunout: Bool = false,
         postHandRemainingMs: Int = 0,
-        isTimebankActive: Bool = false
+        isTimebankActive: Bool = false,
+        isRoe: Bool = false,
+        requireBuyinApproval: Bool = false,
+        pendingBuyinRequestCount: Int = 0,
+        timebankChipMs: Int = 0,
+        viewerPreAction: PreActionKind = .none,
+        viewerPreActionAmount: Int64 = 0
     ) {
         self.tableId = tableId
         self.tableName = tableName
@@ -511,6 +549,12 @@ public struct TableSnapshot: Sendable, Equatable {
         self.isAllInRunout = isAllInRunout
         self.postHandRemainingMs = postHandRemainingMs
         self.isTimebankActive = isTimebankActive
+        self.isRoe = isRoe
+        self.requireBuyinApproval = requireBuyinApproval
+        self.pendingBuyinRequestCount = pendingBuyinRequestCount
+        self.timebankChipMs = timebankChipMs
+        self.viewerPreAction = viewerPreAction
+        self.viewerPreActionAmount = viewerPreActionAmount
     }
 }
 
@@ -538,6 +582,7 @@ public struct SeatView: Sendable, Equatable {
     public var isStraddling: Bool
     public var avatarId: String
     public var equityBps: Int?
+    public var timebankChips: Int
 
     public init(
         seat: Int = 0,
@@ -552,7 +597,8 @@ public struct SeatView: Sendable, Equatable {
         timebankRemainingMs: Int = 0,
         isStraddling: Bool = false,
         avatarId: String = "",
-        equityBps: Int? = nil
+        equityBps: Int? = nil,
+        timebankChips: Int = 0
     ) {
         self.seat = seat
         self.userId = userId
@@ -567,6 +613,7 @@ public struct SeatView: Sendable, Equatable {
         self.isStraddling = isStraddling
         self.avatarId = avatarId
         self.equityBps = equityBps
+        self.timebankChips = timebankChips
     }
 }
 

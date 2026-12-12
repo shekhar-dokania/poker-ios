@@ -870,6 +870,205 @@ final class ApiAndWsContractTests: XCTestCase {
         )
     }
 
+    // MARK: - 11. ROE, Timebank Max Chips & Buy-in/Reload Approval Contracts
+
+    func testRoeTimebankChipsAndBuyinApprovalContracts() async throws {
+        let recorded = LockedBox<[RecordedMockRequest]>([])
+
+        let api = makeMockApiClient { req in
+            recorded.withLock { $0.append(req) }
+
+            switch (req.method, req.path) {
+            case ("POST", "/v1/tables/standalone"):
+                return MockHttpResponse(
+                    status: 200,
+                    contentType: "application/json",
+                    body: Data(#"{"table_id":701,"room_code":"ROE701"}"#.utf8)
+                )
+            case ("POST", "/v1/tables/club"):
+                return MockHttpResponse(
+                    status: 200,
+                    contentType: "application/json",
+                    body: Data(#"{"table_id":702,"club_id":99}"#.utf8)
+                )
+            case ("POST", "/v1/tables/ROE701/seat"):
+                return MockHttpResponse(
+                    status: 200,
+                    contentType: "application/json",
+                    body: Data(#"{"table_id":701,"seat":2,"stack":0,"pending_approval":true,"request_id":9001}"#.utf8)
+                )
+            case ("POST", "/v1/tables/ROE701/topup"):
+                return MockHttpResponse(
+                    status: 200,
+                    contentType: "application/json",
+                    body: Data(#"{"table_id":701,"amount":500,"pending":false,"stack":1000,"pending_topup":0,"pending_approval":true,"request_id":9002}"#.utf8)
+                )
+            case ("GET", "/v1/tables/ROE701/buyin-requests"):
+                return MockHttpResponse(
+                    status: 200,
+                    contentType: "application/json",
+                    body: Data(#"{"requests":[{"request_id":9001,"kind":"buy_in","user_id":11,"display_name":"Bob","seat":2,"amount":1000,"created_at_ms":1700000000000},{"request_id":9002,"kind":"reload","user_id":12,"display_name":"Carol","seat":4,"amount":500,"created_at_ms":1700000001000}]}"#.utf8)
+                )
+            case ("POST", "/v1/tables/ROE701/buyin-requests/9001/decision"):
+                return MockHttpResponse(
+                    status: 200,
+                    contentType: "application/json",
+                    body: Data(#"{"request_id":9001,"approved":true,"kind":"buy_in","user_id":11,"amount":1000}"#.utf8)
+                )
+            case ("GET", "/v1/hands/shared/abc123/replay"):
+                return MockHttpResponse(
+                    status: 200,
+                    contentType: "application/json",
+                    body: Data(#"{"hand_id":88,"table_id":501,"variant":"Nlh","small_blind":10,"big_blind":20,"dealer_seat":0,"total_pot":300,"board_a":[0,1,2,3,4],"board_b":null,"rabbit_hunt_cards":[],"participants":[],"timeline":[],"anonymized":true,"text_summary":"Shared replay"}"#.utf8)
+                )
+            default:
+                return MockHttpResponse(status: 404, contentType: "application/json", body: Data(#"{"error":"not_found"}"#.utf8))
+            }
+        }
+        defer { MockURLProtocol.clearHandler() }
+
+        let base = "http://127.0.0.1:8443"
+        let tok = "jwt-roe"
+
+        let created = try await api.createStandaloneTable(
+            baseUrl: base,
+            authJwt: tok,
+            params: CreateTableParams(
+                tableName: "ROE 10/20 • 8:00 PM",
+                variant: .roe,
+                timebankInitialMs: 30_000,
+                timebankMaxChips: 5,
+                requireBuyinApproval: true
+            )
+        ).get()
+        XCTAssertEqual("ROE701", created.roomCode)
+        let standaloneJson = try MiniJson.parseObject(recorded.value.last { $0.path == "/v1/tables/standalone" }!.body)
+        XCTAssertEqual("ROE", standaloneJson.optString("variant"))
+        XCTAssertEqual(true, standaloneJson.optBool("require_buyin_approval"))
+        XCTAssertEqual(30_000, standaloneJson.optInt64("timebank_initial_ms"))
+        XCTAssertEqual(5, standaloneJson.optInt64("timebank_max_chips"))
+
+        _ = try await api.createClubTable(
+            serverUrl: base,
+            token: tok,
+            clubId: 99,
+            tableName: "ROE Club",
+            variant: TableLaunchVariant.roe.rawValue,
+            timebankInitialMs: 0,
+            timebankMaxChips: 5,
+            requireBuyinApproval: true
+        ).get()
+        let clubJson = try MiniJson.parseObject(recorded.value.last { $0.path == "/v1/tables/club" }!.body)
+        XCTAssertEqual("ROE", clubJson.optString("variant"))
+        XCTAssertEqual(true, clubJson.optBool("require_buyin_approval"))
+        XCTAssertEqual(0, clubJson.optInt64("timebank_initial_ms"))
+        XCTAssertEqual(0, clubJson.optInt64("timebank_max_chips"))
+
+        let seatRes = try await api.seatPlayer(
+            baseUrl: base,
+            authJwt: tok,
+            tableIdOrCode: "ROE701",
+            seat: 2,
+            buyin: 1000,
+            displayName: "Bob"
+        ).get()
+        XCTAssertTrue(seatRes.pendingApproval)
+        XCTAssertEqual(9001, seatRes.requestId)
+
+        let topUpRes = try await api.topUpAtTable(
+            baseUrl: base,
+            authJwt: tok,
+            tableIdOrCode: "ROE701",
+            amount: 500
+        ).get()
+        XCTAssertTrue(topUpRes.pendingApproval)
+        XCTAssertEqual(9002, topUpRes.requestId)
+
+        let reqs = try await api.listBuyinRequests(
+            baseUrl: base,
+            authJwt: tok,
+            tableIdOrCode: "ROE701"
+        ).get()
+        XCTAssertEqual(2, reqs.count)
+        XCTAssertEqual("buy_in", reqs[0].kind)
+        XCTAssertEqual("Bob", reqs[0].displayName)
+        XCTAssertEqual("reload", reqs[1].kind)
+
+        let decision = try await api.decideBuyinRequest(
+            baseUrl: base,
+            authJwt: tok,
+            tableIdOrCode: "ROE701",
+            requestId: 9001,
+            approve: true
+        ).get()
+        XCTAssertTrue(decision.approved)
+        XCTAssertEqual(9001, decision.requestId)
+        let decBody = try MiniJson.parseObject(recorded.value.last { $0.path == "/v1/tables/ROE701/buyin-requests/9001/decision" }!.body)
+        XCTAssertEqual(true, decBody.optBool("approve"))
+
+        let sharedReplay = try await api.getSharedHandReplay(serverUrl: base, slug: "abc123").get()
+        XCTAssertEqual(88, sharedReplay.handId)
+        XCTAssertEqual(501, sharedReplay.tableId)
+        XCTAssertTrue(sharedReplay.anonymized)
+        XCTAssertEqual("Shared replay", sharedReplay.textSummary)
+    }
+
+    func testParsesClubAndTableNamesForHumanReadableDisplay() async throws {
+        let api = makeMockApiClient { req in
+            switch (req.method, req.path) {
+            case ("GET", "/v1/tables/active"):
+                return MockHttpResponse(
+                    status: 200,
+                    contentType: "application/json",
+                    body: Data(#"{"tables":[{"table_id":701,"room_code":"ACT701","club_id":99,"club_name":"Sunday Sharks","table_name":"NLH 10/20 • 9:00 PM","variant":"Nlh","small_blind":10,"big_blind":20,"min_buyin":400,"max_buyin":2000,"max_seats":6,"seated_players":2,"can_terminate":true,"terminating":false}]}"#.utf8)
+                )
+            case ("GET", "/v1/tables/terminated"):
+                return MockHttpResponse(
+                    status: 200,
+                    contentType: "application/json",
+                    body: Data(#"{"tables":[{"table_id":702,"table_name":"PLO4 20/40 • 8:00 PM","club_id":99,"club_name":"Sunday Sharks","room_code":"TRM702","variant":"Plo4","small_blind":20,"big_blind":40,"max_seats":6,"created_at_ms":1700000000000,"terminated_at_ms":1700003600000}]}"#.utf8)
+                )
+            case ("GET", "/v1/tables/701/ledger"):
+                return MockHttpResponse(
+                    status: 200,
+                    contentType: "application/json",
+                    body: Data(#"{"table_id":701,"table_name":"NLH 10/20 • 9:00 PM","club_id":99,"club_name":"Sunday Sharks","room_code":"ACT701","status":"Running","variant":"Nlh","small_blind":10,"big_blind":20,"created_at_ms":1700000000000,"terminated_at_ms":null,"total_buy_in":1000,"total_chips_out":1000,"net_check":0,"rows":[]}"#.utf8)
+                )
+            case ("GET", "/v1/billing/history"):
+                return MockHttpResponse(
+                    status: 200,
+                    contentType: "application/json",
+                    body: Data(#"{"owner_id":1,"balance_centi_credits":500,"entries":[{"entry_id":9,"delta_centi_credits":-20,"balance_after_centi_credits":500,"kind":"table_tick","reason":"Table hosting charge","table_id":"701","table_name":"NLH 10/20 • 9:00 PM","created_at_secs":1700000100}],"next_cursor":null,"has_more":false}"#.utf8)
+                )
+            default:
+                return MockHttpResponse(status: 404, contentType: "application/json", body: Data(#"{"error":"not_found"}"#.utf8))
+            }
+        }
+        defer { MockURLProtocol.clearHandler() }
+
+        let base = "http://127.0.0.1:8443"
+        let tok = "jwt-names"
+
+        let active = try await api.listActiveTables(baseUrl: base, authJwt: tok).get()
+        XCTAssertEqual(1, active.count)
+        XCTAssertEqual("Sunday Sharks", active[0].clubName)
+
+        let terminated = try await api.listTerminatedTables(baseUrl: base, authJwt: tok).get()
+        XCTAssertEqual(1, terminated.count)
+        XCTAssertEqual("Sunday Sharks", terminated[0].clubName)
+
+        let ledger = try await api.getTableLedger(serverUrl: base, token: tok, tableIdOrCode: "701").get()
+        XCTAssertEqual("Sunday Sharks", ledger.clubName)
+
+        let history = try await api.getBillingHistory(serverUrl: base, token: tok).get()
+        XCTAssertEqual(1, history.entries.count)
+        XCTAssertEqual("NLH 10/20 • 9:00 PM", history.entries[0].tableName)
+
+        XCTAssertEqual("Poker Table", sanitizeDisplayTableName("Table #701"))
+        XCTAssertEqual("Poker Table", sanitizeDisplayTableName("1797075569"))
+        XCTAssertEqual("Sunday Game", sanitizeDisplayTableName(" Sunday Game "))
+    }
+
     // MARK: - Helpers
 
     private func makeMockApiClient(handler: @escaping @Sendable (RecordedMockRequest) -> MockHttpResponse) -> PokerApiClient {

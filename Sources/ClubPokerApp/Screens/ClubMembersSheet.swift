@@ -139,7 +139,7 @@ struct ClubMembersSheet: View {
                 Text(req.nickname)
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundColor(PokerColors.textPrimary)
-                Text("User #\(req.userId) • Pending approval")
+                Text("Pending approval")
                     .font(.system(size: 11))
                     .foregroundColor(PokerColors.textMuted)
             }
@@ -221,9 +221,6 @@ struct ClubMembersSheet: View {
                         )
                         .clipShape(RoundedRectangle(cornerRadius: 6))
                 }
-                Text("User #\(member.userId)")
-                    .font(.system(size: 11))
-                    .foregroundColor(PokerColors.textMuted)
             }
             Spacer()
             if canChangeRole {

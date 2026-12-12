@@ -9,7 +9,7 @@ enum AppRoute: Hashable, Sendable {
     case table(tableIdOrCode: String, roomCode: String?, tableName: String?, numericTableId: Int64?, instanceId: String)
     case tableHands(tableIdOrCode: String, tableName: String)
     case tableLedger(tableIdOrCode: String, tableName: String)
-    case handReplay(handId: Int64)
+    case handReplay(handId: Int64?, shareSlug: String?)
     case billingRunway
     case grievance(initialCategory: String)
 }
@@ -27,6 +27,8 @@ final class AppCoordinator: ObservableObject {
     @Published var recentTables: [RecentTableEntry]
     @Published var path: [AppRoute] = []
     @Published var pendingInviteCode: String?
+    @Published var pendingTableCode: String?
+    @Published var pendingHandShareSlug: String?
     @Published var unreadNotificationsCount: Int = 0
     @Published var showNotificationsSheet: Bool = false
     @Published var notifClubs: [ClubSummary] = []
@@ -110,6 +112,33 @@ final class AppCoordinator: ObservableObject {
         if url.scheme?.lowercased() == "clubpoker", url.host?.lowercased() == "auth" {
             return
         }
+        if let slug = extractSharedHandSlug(url.absoluteString), !slug.isEmpty {
+            if isAuthenticated {
+                pendingHandShareSlug = nil
+                push(.handReplay(handId: nil, shareSlug: slug))
+            } else {
+                pendingHandShareSlug = slug
+            }
+            return
+        }
+        if let tableCode = extractTableRoomCode(url.absoluteString), !tableCode.isEmpty {
+            if isAuthenticated {
+                pendingTableCode = nil
+                if case let .table(existingCode, _, _, _, _) = path.last,
+                   existingCode.caseInsensitiveCompare(tableCode) == .orderedSame {
+                    return
+                }
+                openTable(
+                    idOrCode: tableCode,
+                    roomCode: tableCode,
+                    tableName: nil,
+                    numericTableId: Int64(tableCode)
+                )
+            } else {
+                pendingTableCode = tableCode
+            }
+            return
+        }
         guard let code = extractClubInviteCode(url.absoluteString), !code.isEmpty else { return }
         pendingInviteCode = code
         if isAuthenticated && path.last != .clubs {
@@ -134,7 +163,18 @@ final class AppCoordinator: ObservableObject {
         recentCodes = sessionStore.recentRoomCodes(serverUrl: authed.serverUrl)
         recentTables = sessionStore.recentTableIds(serverUrl: authed.serverUrl)
         path.removeAll()
-        if let pending = pendingInviteCode, !pending.isEmpty {
+        if let pendingSlug = pendingHandShareSlug, !pendingSlug.isEmpty {
+            pendingHandShareSlug = nil
+            push(.handReplay(handId: nil, shareSlug: pendingSlug))
+        } else if let pendingTable = pendingTableCode, !pendingTable.isEmpty {
+            pendingTableCode = nil
+            openTable(
+                idOrCode: pendingTable,
+                roomCode: pendingTable,
+                tableName: nil,
+                numericTableId: Int64(pendingTable)
+            )
+        } else if let pending = pendingInviteCode, !pending.isEmpty {
             path.append(.clubs)
         }
         startBillingRecoveryIfAuthenticated()
@@ -368,7 +408,7 @@ final class AppCoordinator: ObservableObject {
             openTable(
                 idOrCode: "\(tableId)",
                 roomCode: nil,
-                tableName: "Table \(tableId)",
+                tableName: "Poker Table",
                 numericTableId: tableId
             )
         case let .openClubMembers(clubId):
@@ -647,7 +687,7 @@ struct MainNavigationView: View {
                 tableIdOrCode: tableIdOrCode,
                 tableName: tableName,
                 onOpenReplay: { handId in
-                    coordinator.push(.handReplay(handId: handId))
+                    coordinator.push(.handReplay(handId: handId, shareSlug: nil))
                 },
                 onBack: { coordinator.pop() }
             )
@@ -664,11 +704,12 @@ struct MainNavigationView: View {
                 onBack: { coordinator.pop() }
             )
 
-        case let .handReplay(handId):
+        case let .handReplay(handId, shareSlug):
             HandReplayScreen(
                 api: coordinator.api,
                 session: coordinator.session,
                 handId: handId,
+                shareSlug: shareSlug,
                 onBack: { coordinator.pop() }
             )
 

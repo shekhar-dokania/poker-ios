@@ -740,6 +740,7 @@ public final class PokerApiClient: @unchecked Sendable {
                     kind: e.optString("kind") ?? "other",
                     reason: e.optString("reason") ?? "",
                     tableId: e.optString("table_id"),
+                    tableName: e.optString("table_name"),
                     createdAtSecs: e.optInt64("created_at_secs") ?? 0
                 )
             }
@@ -1271,7 +1272,7 @@ public final class PokerApiClient: @unchecked Sendable {
                 let tableId = try t.reqInt64("table_id")
                 return ClubCycleTableItem(
                     tableId: tableId,
-                    tableName: t.optString("table_name") ?? "Table #\(tableId)",
+                    tableName: t.optString("table_name") ?? "Poker Table",
                     status: t.optString("status") ?? "Terminated",
                     playerCount: t.optInt("player_count") ?? 0,
                     sessionCount: t.optInt("session_count") ?? 0,
@@ -1293,21 +1294,25 @@ public final class PokerApiClient: @unchecked Sendable {
         await catchResult {
             let root = try resolveBaseUrl(baseUrl)
             let trimmedName = params.tableName.trimmingCharacters(in: .whitespacesAndNewlines)
+            let effectiveTimebankMs = params.actionClockMs == nil ? 0 : min(120_000, max(0, params.timebankInitialMs))
+            let effectiveMaxChips = effectiveTimebankMs > 0 ? min(10, max(0, params.timebankMaxChips)) : 0
             var pairs: [(String, MiniJsonValue)] = [
                 ("table_name", .string(trimmedName.isEmpty ? "Private Table" : trimmedName)),
-                ("variant", .string(params.variant == .plo4 ? "plo4" : "nlh")),
+                ("variant", .string(params.variant.rawValue)),
                 ("max_seats", .int(Int64(params.maxSeats))),
                 ("small_blind", .int(params.smallBlind)),
                 ("big_blind", .int(params.bigBlind)),
                 ("min_buyin", .int(params.minBuyin)),
                 ("max_buyin", .int(params.maxBuyin)),
-                ("timebank_initial_ms", .int(params.actionClockMs == nil ? 0 : min(120_000, max(0, params.timebankInitialMs)))),
+                ("timebank_initial_ms", .int(effectiveTimebankMs)),
+                ("timebank_max_chips", .int(Int64(effectiveMaxChips))),
                 ("timebank_replenish_hands", .int(Int64(max(1, params.timebankReplenishHands)))),
                 ("disconnect_grace_ms", .int(params.disconnectGraceMs)),
                 ("allow_run_it_twice", .bool(params.allowRunItTwice)),
                 ("allow_rabbit_hunt", .bool(params.allowRabbitHunt)),
                 ("allow_utg_straddle", .bool(params.allowUtgStraddle)),
                 ("allow_mississippi_straddle", .bool(params.allowMississippiStraddle)),
+                ("require_buyin_approval", .bool(params.requireBuyinApproval)),
             ]
             if let actionClockMs = params.actionClockMs {
                 pairs.append(("action_clock_ms", .int(actionClockMs)))
@@ -1339,12 +1344,14 @@ public final class PokerApiClient: @unchecked Sendable {
         maxBuyin: Int64 = 2000,
         actionClockMs: Int64? = 20_000,
         timebankInitialMs: Int64 = 30_000,
+        timebankMaxChips: Int = 3,
         timebankReplenishHands: Int = 10,
         disconnectGraceMs: Int64 = 60_000,
         allowRunItTwice: Bool = true,
         allowRabbitHunt: Bool = true,
         allowUtgStraddle: Bool = false,
         allowMississippiStraddle: Bool = false,
+        requireBuyinApproval: Bool = false,
         proTier: Bool = false
     ) async -> Result<CreatedClubTable, Error> {
         await createClubTable(
@@ -1352,7 +1359,7 @@ public final class PokerApiClient: @unchecked Sendable {
             token: token,
             clubId: clubId,
             tableName: tableName,
-            variant: variant == .plo4 ? "plo4" : "nlh",
+            variant: variant.label,
             maxSeats: maxSeats,
             smallBlind: smallBlind,
             bigBlind: bigBlind,
@@ -1360,12 +1367,14 @@ public final class PokerApiClient: @unchecked Sendable {
             maxBuyin: maxBuyin,
             actionClockMs: actionClockMs,
             timebankInitialMs: timebankInitialMs,
+            timebankMaxChips: timebankMaxChips,
             timebankReplenishHands: timebankReplenishHands,
             disconnectGraceMs: disconnectGraceMs,
             allowRunItTwice: allowRunItTwice,
             allowRabbitHunt: allowRabbitHunt,
             allowUtgStraddle: allowUtgStraddle,
             allowMississippiStraddle: allowMississippiStraddle,
+            requireBuyinApproval: requireBuyinApproval,
             proTier: proTier
         )
     }
@@ -1383,18 +1392,22 @@ public final class PokerApiClient: @unchecked Sendable {
         maxBuyin: Int64 = 2000,
         actionClockMs: Int64? = 20_000,
         timebankInitialMs: Int64 = 30_000,
+        timebankMaxChips: Int = 3,
         timebankReplenishHands: Int = 10,
         disconnectGraceMs: Int64 = 60_000,
         allowRunItTwice: Bool = true,
         allowRabbitHunt: Bool = true,
         allowUtgStraddle: Bool = false,
         allowMississippiStraddle: Bool = false,
+        requireBuyinApproval: Bool = false,
         proTier: Bool = false
     ) async -> Result<CreatedClubTable, Error> {
         await catchResult {
             let root = try resolveBaseUrl(serverUrl)
             let trimmedName = tableName.trimmingCharacters(in: .whitespacesAndNewlines)
-            let normalizedVariant = variant.caseInsensitiveCompare("plo4") == .orderedSame ? "plo4" : "nlh"
+            let normalizedVariant = TableLaunchVariant.fromWire(variant).rawValue
+            let effectiveTimebankMs = actionClockMs == nil ? 0 : min(120_000, max(0, timebankInitialMs))
+            let effectiveMaxChips = effectiveTimebankMs > 0 ? min(10, max(0, timebankMaxChips)) : 0
             var pairs: [(String, MiniJsonValue)] = [
                 ("club_id", .int(clubId)),
                 ("table_name", .string(trimmedName.isEmpty ? "Club Table" : trimmedName)),
@@ -1404,13 +1417,15 @@ public final class PokerApiClient: @unchecked Sendable {
                 ("big_blind", .int(bigBlind)),
                 ("min_buyin", .int(minBuyin)),
                 ("max_buyin", .int(maxBuyin)),
-                ("timebank_initial_ms", .int(actionClockMs == nil ? 0 : min(120_000, max(0, timebankInitialMs)))),
+                ("timebank_initial_ms", .int(effectiveTimebankMs)),
+                ("timebank_max_chips", .int(Int64(effectiveMaxChips))),
                 ("timebank_replenish_hands", .int(Int64(max(1, timebankReplenishHands)))),
                 ("disconnect_grace_ms", .int(disconnectGraceMs)),
                 ("allow_run_it_twice", .bool(allowRunItTwice)),
                 ("allow_rabbit_hunt", .bool(allowRabbitHunt)),
                 ("allow_utg_straddle", .bool(allowUtgStraddle)),
                 ("allow_mississippi_straddle", .bool(allowMississippiStraddle)),
+                ("require_buyin_approval", .bool(requireBuyinApproval)),
                 ("pro_tier", .bool(proTier)),
             ]
             if let actionClockMs {
@@ -1448,6 +1463,7 @@ public final class PokerApiClient: @unchecked Sendable {
                     maxSeats: t.optInt("max_seats") ?? 6,
                     seatedPlayers: t.optInt("seated_players") ?? 0,
                     clubId: t.optInt64("club_id"),
+                    clubName: t.optString("club_name"),
                     canTerminate: t.optBool("can_terminate", default: false),
                     terminating: t.optBool("terminating", default: false)
                 )
@@ -1463,8 +1479,9 @@ public final class PokerApiClient: @unchecked Sendable {
             return try obj.optObjList("tables").map { t in
                 TerminatedTableView(
                     tableId: try t.reqInt64("table_id"),
-                    tableName: t.optString("table_name") ?? "Table",
+                    tableName: t.optString("table_name") ?? "Poker Table",
                     clubId: t.optInt64("club_id"),
+                    clubName: t.optString("club_name"),
                     roomCode: t.optString("room_code"),
                     variant: t.optString("variant") ?? "Nlh",
                     smallBlind: t.optInt64("small_blind") ?? 10,
@@ -1550,7 +1567,7 @@ public final class PokerApiClient: @unchecked Sendable {
                 let uid = try r.reqInt64("user_id")
                 return TableLedgerPlayerRow(
                     userId: uid,
-                    displayName: r.optString("display_name") ?? "Player #\(uid)",
+                    displayName: r.optString("display_name") ?? "Player",
                     chipsIn: r.optInt64("chips_in") ?? 0,
                     chipsOut: r.optInt64("chips_out") ?? 0,
                     netDelta: r.optInt64("net_delta") ?? 0,
@@ -1561,8 +1578,9 @@ public final class PokerApiClient: @unchecked Sendable {
             }
             return TableLedgerResponse(
                 tableId: try obj.reqInt64("table_id"),
-                tableName: obj.optString("table_name") ?? "Table",
+                tableName: obj.optString("table_name") ?? "Poker Table",
                 clubId: obj.optInt64("club_id"),
+                clubName: obj.optString("club_name"),
                 roomCode: obj.optString("room_code"),
                 status: obj.optString("status") ?? "Running",
                 variant: obj.optString("variant") ?? "Nlh",
@@ -1585,7 +1603,7 @@ public final class PokerApiClient: @unchecked Sendable {
         seat: Int,
         buyin: Int64,
         displayName: String
-    ) async -> Result<Void, Error> {
+    ) async -> Result<SeatResult, Error> {
         await catchResult {
             let root = try resolveBaseUrl(baseUrl)
             let payload = MiniJson.stringifyObject([
@@ -1593,11 +1611,19 @@ public final class PokerApiClient: @unchecked Sendable {
                 ("buyin", .int(buyin)),
                 ("display_name", .string(displayName)),
             ])
-            _ = try await performRequest(
+            let data = try await performRequest(
                 urlString: "\(root)/v1/tables/\(encodeSegment(tableIdOrCode))/seat",
                 method: "POST",
                 token: authJwt,
                 jsonBody: payload
+            )
+            let obj = try parseObjectResponse(data)
+            return SeatResult(
+                tableId: obj.optInt64("table_id") ?? 0,
+                seat: obj.optInt("seat") ?? seat,
+                stack: obj.optInt64("stack") ?? 0,
+                pendingApproval: obj.optBool("pending_approval", default: false),
+                requestId: obj.optInt64("request_id")
             )
         }
     }
@@ -1643,7 +1669,63 @@ public final class PokerApiClient: @unchecked Sendable {
                 amount: obj.optInt64("amount") ?? amount,
                 pending: obj.optBool("pending", default: false),
                 stack: obj.optInt64("stack") ?? 0,
-                pendingTopup: obj.optInt64("pending_topup") ?? 0
+                pendingTopup: obj.optInt64("pending_topup") ?? 0,
+                pendingApproval: obj.optBool("pending_approval", default: false),
+                requestId: obj.optInt64("request_id")
+            )
+        }
+    }
+
+    public func listBuyinRequests(
+        baseUrl: String,
+        authJwt: String,
+        tableIdOrCode: String
+    ) async -> Result<[BuyinRequestItem], Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(baseUrl)
+            let data = try await performRequest(
+                urlString: "\(root)/v1/tables/\(encodeSegment(tableIdOrCode))/buyin-requests",
+                method: "GET",
+                token: authJwt
+            )
+            let obj = try parseObjectResponse(data)
+            return try obj.optObjList("requests").map { r in
+                BuyinRequestItem(
+                    requestId: try r.reqInt64("request_id"),
+                    kind: r.optString("kind") ?? "buy_in",
+                    userId: r.optInt64("user_id") ?? 0,
+                    displayName: r.optString("display_name") ?? "Player",
+                    seat: r.optInt("seat") ?? 0,
+                    amount: r.optInt64("amount") ?? 0,
+                    createdAtMs: r.optInt64("created_at_ms") ?? 0
+                )
+            }
+        }
+    }
+
+    public func decideBuyinRequest(
+        baseUrl: String,
+        authJwt: String,
+        tableIdOrCode: String,
+        requestId: Int64,
+        approve: Bool
+    ) async -> Result<BuyinDecisionResult, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(baseUrl)
+            let payload = MiniJson.stringifyObject([("approve", .bool(approve))])
+            let data = try await performRequest(
+                urlString: "\(root)/v1/tables/\(encodeSegment(tableIdOrCode))/buyin-requests/\(requestId)/decision",
+                method: "POST",
+                token: authJwt,
+                jsonBody: payload
+            )
+            let obj = try parseObjectResponse(data)
+            return BuyinDecisionResult(
+                requestId: obj.optInt64("request_id") ?? requestId,
+                approved: obj.optBool("approved", default: approve),
+                kind: obj.optString("kind") ?? "buy_in",
+                userId: obj.optInt64("user_id") ?? 0,
+                amount: obj.optInt64("amount") ?? 0
             )
         }
     }
@@ -1725,56 +1807,74 @@ public final class PokerApiClient: @unchecked Sendable {
                 method: "GET",
                 token: token
             )
-            let obj = try parseObjectResponse(data)
-            let participants = obj.optObjList("participants").map { p in
-                ReplayParticipant(
-                    seat: p.optInt("seat") ?? 0,
-                    userId: p.optInt64("user_id"),
-                    displayName: p.optString("display_name") ?? "Player",
-                    avatarId: p.optString("avatar_id"),
-                    startingStack: p.optInt64("starting_stack") ?? 0,
-                    endingStack: p.optInt64("ending_stack") ?? 0,
-                    netDelta: p.optInt64("net_delta") ?? 0,
-                    holeCards: p.optNullableIntList("hole_cards"),
-                    revealedMask: p.optInt("revealed_mask") ?? 0
-                )
-            }
-            let timeline = obj.optObjList("timeline").map { ev in
-                ReplayTimelineEvent(
-                    street: ev.optString("street") ?? "Preflop",
-                    kind: ev.optString("kind") ?? "",
-                    seat: ev.optInt("seat"),
-                    amount: ev.optInt64("amount") ?? 0,
-                    boardIndex: ev.optInt("board_index") ?? 0,
-                    cards: ev.optIntList("cards"),
-                    category: ev.optString("category"),
-                    label: ev.optString("label") ?? ""
-                )
-            }
-            return HandReplayView(
-                handId: try obj.reqInt64("hand_id"),
-                tableId: obj.optInt64("table_id") ?? 0,
-                variant: obj.optString("variant") ?? "Nlh",
-                smallBlind: obj.optInt64("small_blind") ?? 0,
-                bigBlind: obj.optInt64("big_blind") ?? 0,
-                dealerSeat: obj.optInt("dealer_seat") ?? 0,
-                totalPot: obj.optInt64("total_pot") ?? 0,
-                winnerNames: obj.optStringList("winner_names"),
-                boardAWinnerNames: obj.optStringList("board_a_winner_names"),
-                boardBWinnerNames: obj.optStringList("board_b_winner_names"),
-                winningHand: obj.optString("winning_hand") ?? "",
-                winningCards: obj.optIntList("winning_cards"),
-                winningHandB: obj.optString("winning_hand_b"),
-                winningCardsB: obj.optIntList("winning_cards_b"),
-                boardA: obj.optIntList("board_a"),
-                boardB: obj.optNullableIntListOrNull("board_b"),
-                rabbitHuntCards: obj.optIntList("rabbit_hunt_cards"),
-                participants: participants,
-                timeline: timeline,
-                anonymized: obj.optBool("anonymized", default: false),
-                textSummary: obj.optString("text_summary") ?? ""
+            return try Self.parseHandReplayView(try parseObjectResponse(data))
+        }
+    }
+
+    public func getSharedHandReplay(
+        serverUrl: String,
+        slug: String
+    ) async -> Result<HandReplayView, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let data = try await performRequest(
+                urlString: "\(root)/v1/hands/shared/\(encodeSegment(slug))/replay",
+                method: "GET",
+                token: nil
+            )
+            return try Self.parseHandReplayView(try parseObjectResponse(data))
+        }
+    }
+
+    private static func parseHandReplayView(_ obj: [String: MiniJsonValue]) throws -> HandReplayView {
+        let participants = obj.optObjList("participants").map { p in
+            ReplayParticipant(
+                seat: p.optInt("seat") ?? 0,
+                userId: p.optInt64("user_id"),
+                displayName: p.optString("display_name") ?? "Player",
+                avatarId: p.optString("avatar_id"),
+                startingStack: p.optInt64("starting_stack") ?? 0,
+                endingStack: p.optInt64("ending_stack") ?? 0,
+                netDelta: p.optInt64("net_delta") ?? 0,
+                holeCards: p.optNullableIntList("hole_cards"),
+                revealedMask: p.optInt("revealed_mask") ?? 0
             )
         }
+        let timeline = obj.optObjList("timeline").map { ev in
+            ReplayTimelineEvent(
+                street: ev.optString("street") ?? "Preflop",
+                kind: ev.optString("kind") ?? "",
+                seat: ev.optInt("seat"),
+                amount: ev.optInt64("amount") ?? 0,
+                boardIndex: ev.optInt("board_index") ?? 0,
+                cards: ev.optIntList("cards"),
+                category: ev.optString("category"),
+                label: ev.optString("label") ?? ""
+            )
+        }
+        return HandReplayView(
+            handId: try obj.reqInt64("hand_id"),
+            tableId: obj.optInt64("table_id") ?? 0,
+            variant: obj.optString("variant") ?? "Nlh",
+            smallBlind: obj.optInt64("small_blind") ?? 0,
+            bigBlind: obj.optInt64("big_blind") ?? 0,
+            dealerSeat: obj.optInt("dealer_seat") ?? 0,
+            totalPot: obj.optInt64("total_pot") ?? 0,
+            winnerNames: obj.optStringList("winner_names"),
+            boardAWinnerNames: obj.optStringList("board_a_winner_names"),
+            boardBWinnerNames: obj.optStringList("board_b_winner_names"),
+            winningHand: obj.optString("winning_hand") ?? "",
+            winningCards: obj.optIntList("winning_cards"),
+            winningHandB: obj.optString("winning_hand_b"),
+            winningCardsB: obj.optIntList("winning_cards_b"),
+            boardA: obj.optIntList("board_a"),
+            boardB: obj.optNullableIntListOrNull("board_b"),
+            rabbitHuntCards: obj.optIntList("rabbit_hunt_cards"),
+            participants: participants,
+            timeline: timeline,
+            anonymized: obj.optBool("anonymized", default: false),
+            textSummary: obj.optString("text_summary") ?? ""
+        )
     }
 
     public func shareHand(

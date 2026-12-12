@@ -187,8 +187,9 @@ struct BillingRunwayScreen: View {
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundColor(PokerColors.textPrimary)
 
-            Text("\(balanceCenti) CentiCredits • Owner #\(ownerId)")
-                .font(.system(size: 12, design: .monospaced))
+            let accountName = session.displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+            Text("\(balanceCenti) CentiCredits • \(accountName.isEmpty ? "Account" : accountName)")
+                .font(.system(size: 12))
                 .foregroundColor(PokerColors.textMuted)
         }
         .padding(18)
@@ -715,9 +716,12 @@ struct BillingRunwayScreen: View {
                     Text(formatBillingTimestamp(entry.createdAtSecs))
                         .font(.system(size: 11))
                         .foregroundColor(PokerColors.textMuted)
-                    if let tableId = entry.tableId, !tableId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        Text("Table #\(tableId)")
-                            .font(.system(size: 10, design: .monospaced))
+                    let cleanTableName = entry.tableName?.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let hasTable = !(entry.tableId?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+                        || !(cleanTableName?.isEmpty ?? true)
+                    if hasTable {
+                        Text((cleanTableName?.isEmpty == false) ? cleanTableName! : "Poker Table")
+                            .font(.system(size: 10))
                             .foregroundColor(PokerColors.textMuted)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)

@@ -108,5 +108,41 @@ final class ClubGovernanceTests: XCTestCase {
             resolveNotificationDeepLink(kind: "CLUB_MEMBER_REMOVED", clubId: 5, tableId: nil),
             .openClubs
         )
+        XCTAssertEqual(
+            resolveNotificationDeepLink(kind: "TABLE_RESUMED", clubId: nil, tableId: 88),
+            .openTable(tableId: 88)
+        )
+        XCTAssertEqual(
+            resolveNotificationDeepLink(kind: "TABLE_BUYIN_REQUEST", clubId: 5, tableId: 91),
+            .openTable(tableId: 91)
+        )
+        XCTAssertEqual(
+            resolveNotificationDeepLink(kind: "TABLE_BUYIN_DECISION", clubId: 5, tableId: 92),
+            .openTable(tableId: 92)
+        )
+    }
+
+    func testExtractTableRoomCode() {
+        XCTAssertEqual("ABC123", extractTableRoomCode("clubpoker://t/abc123"))
+        XCTAssertEqual("XYZ789", extractTableRoomCode("clubpoker://table/xyz789?src=sms"))
+        XCTAssertEqual("ROOM42", extractTableRoomCode("https://club-poker-backend.fly.dev/t/room42"))
+        XCTAssertEqual("98765", extractTableRoomCode("http://127.0.0.1:8443/t/98765/"))
+        XCTAssertNil(extractTableRoomCode("https://club-poker-backend.fly.dev/join/ABCD1234"))
+        XCTAssertNil(extractTableRoomCode("clubpoker://join/ABCD1234"))
+        XCTAssertNil(extractTableRoomCode("https://club-poker-backend.fly.dev/t/abc/extra"))
+        XCTAssertNil(extractTableRoomCode("https://club-poker-backend.fly.dev/t/"))
+        XCTAssertNil(extractTableRoomCode(""))
+    }
+
+    func testExtractSharedHandSlug() {
+        XCTAssertEqual("abc", extractSharedHandSlug("clubpoker://h/abc"))
+        XCTAssertEqual("AbC_123-xyz", extractSharedHandSlug("https://club-poker-backend.fly.dev/h/AbC_123-xyz"))
+        XCTAssertEqual("abc", extractSharedHandSlug("http://127.0.0.1:8443/h/abc?src=share#top"))
+        XCTAssertEqual("slug99", extractSharedHandSlug("https://example.com/h/slug99/"))
+        XCTAssertNil(extractSharedHandSlug("https://club-poker-backend.fly.dev/t/ROOM42"))
+        XCTAssertNil(extractSharedHandSlug("https://club-poker-backend.fly.dev/join/ABCD1234"))
+        XCTAssertNil(extractSharedHandSlug("https://club-poker-backend.fly.dev/h/abc/extra"))
+        XCTAssertNil(extractSharedHandSlug("https://club-poker-backend.fly.dev/h/"))
+        XCTAssertNil(extractSharedHandSlug(""))
     }
 }

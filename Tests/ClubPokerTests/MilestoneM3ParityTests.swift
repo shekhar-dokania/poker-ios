@@ -316,11 +316,21 @@ final class MilestoneM3ParityTests: XCTestCase {
 
         let initialTableDefaults = store.loadTableCreationDefaults()
         XCTAssertEqual(30_000, initialTableDefaults.timebankInitialMs)
+        XCTAssertEqual(3, initialTableDefaults.timebankMaxChips)
+        XCTAssertFalse(initialTableDefaults.requireBuyinApproval)
+        XCTAssertEqual(.nlh, initialTableDefaults.variant)
 
         var updated = initialTableDefaults
         updated.timebankInitialMs = 60_000
+        updated.timebankMaxChips = 5
+        updated.requireBuyinApproval = true
+        updated.variant = .roe
         store.saveTableCreationDefaults(updated)
-        XCTAssertEqual(60_000, store.loadTableCreationDefaults().timebankInitialMs)
+        let reloadedDefaults = store.loadTableCreationDefaults()
+        XCTAssertEqual(60_000, reloadedDefaults.timebankInitialMs)
+        XCTAssertEqual(5, reloadedDefaults.timebankMaxChips)
+        XCTAssertTrue(reloadedDefaults.requireBuyinApproval)
+        XCTAssertEqual(.roe, reloadedDefaults.variant)
 
         updated.timebankInitialMs = 0
         store.saveTableCreationDefaults(updated)

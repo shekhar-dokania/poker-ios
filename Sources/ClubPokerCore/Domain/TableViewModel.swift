@@ -361,7 +361,12 @@ public final class TableViewModel: ObservableObject {
                 buyin: buyin,
                 displayName: self.session.displayName
             )
-            if case let .failure(err) = res {
+            switch res {
+            case let .success(seatRes):
+                if seatRes.pendingApproval {
+                    self.showTransientNotice("Buy-in request sent to host for approval")
+                }
+            case let .failure(err):
                 self.showTransientNotice(err.localizedDescription)
             }
         }
@@ -394,10 +399,14 @@ public final class TableViewModel: ObservableObject {
             )
             switch res {
             case let .success(topUpRes):
-                let msg = topUpRes.pending
-                    ? "Queued +\(topUpRes.amount) chips (added after this hand)"
-                    : "Added +\(topUpRes.amount) chips to your stack"
-                self.showTransientNotice(msg)
+                if topUpRes.pendingApproval {
+                    self.showTransientNotice("Reload request sent to host for approval")
+                } else {
+                    let msg = topUpRes.pending
+                        ? "Queued +\(topUpRes.amount) chips (added after this hand)"
+                        : "Added +\(topUpRes.amount) chips to your stack"
+                    self.showTransientNotice(msg)
+                }
             case let .failure(err):
                 self.showTransientNotice(err.localizedDescription)
             }
@@ -462,14 +471,100 @@ public final class TableViewModel: ObservableObject {
     }
 
     public func activateTimebank() {
+        let chips = uiState.heroSeat?.timebankChips ?? 0
         guard uiState.isHeroTurn,
-              !uiState.isTimebankActive,
               !uiState.isDisconnectGrace,
-              (uiState.heroSeat?.timebankRemainingMs ?? 0) > 0,
+              chips > 0,
               uiState.handId != 0
         else { return }
         if !ws.sendActivateTimebank(handId: uiState.handId, turnToken: uiState.turnToken) {
             showTransientNotice("Not connected — timebank not activated")
+        }
+    }
+
+    internal static func resolvePreActionToggleTarget(
+        requestedKind: PreActionKind,
+        requestedBet: Int64,
+        state: TableUiState
+    ) -> (kind: PreActionKind, expectedBet: Int64)? {
+        let isSameNonStaleKind = requestedKind == state.viewerPreAction &&
+            (requestedKind != .call || state.viewerPreActionAmount >= state.currentBet)
+        let isToggleOff = requestedKind == .none ||
+            isSameNonStaleKind ||
+            (requestedKind == .fold && state.viewerPreAction == .checkOrFold) ||
+            (requestedKind == .checkOrFold && state.viewerPreAction == .fold)
+        if isToggleOff {
+            return (.none, 0)
+        }
+        guard state.canShowPreActions else { return nil }
+        return (requestedKind, requestedKind == .call ? requestedBet : 0)
+    }
+
+    public func setPreAction(_ kind: PreActionKind, expectedBet: Int64 = 0) {
+        let st = uiState
+        guard let target = Self.resolvePreActionToggleTarget(
+            requestedKind: kind,
+            requestedBet: expectedBet,
+            state: st
+        ) else {
+            return
+        }
+
+        uiState.viewerPreAction = target.kind
+        uiState.viewerPreActionAmount = target.expectedBet
+
+        if !ws.sendSetPreAction(handId: st.handId, kind: target.kind, expectedBet: target.expectedBet) {
+            uiState.viewerPreAction = st.viewerPreAction
+            uiState.viewerPreActionAmount = st.viewerPreActionAmount
+            showTransientNotice("Not connected — pre-action not sent")
+        }
+    }
+
+    public func listBuyinRequests() {
+        let idOrCode = uiState.tableIdOrCode
+        Task { [weak self] in
+            guard let self else { return }
+            self.uiState.buyinRequestsLoading = true
+            self.uiState.buyinRequestsError = nil
+            let res = await self.api.listBuyinRequests(
+                baseUrl: self.session.serverUrl,
+                authJwt: self.session.accessToken,
+                tableIdOrCode: idOrCode
+            )
+            self.uiState.buyinRequestsLoading = false
+            switch res {
+            case let .success(items):
+                self.uiState.pendingBuyinRequests = items
+                self.uiState.pendingBuyinRequestCount = items.count
+            case let .failure(err):
+                self.uiState.buyinRequestsError = err.localizedDescription
+            }
+        }
+    }
+
+    public func decideBuyinRequest(requestId: Int64, approve: Bool) {
+        let idOrCode = uiState.tableIdOrCode
+        Task { [weak self] in
+            guard let self else { return }
+            self.uiState.buyinRequestDecidingIds.insert(requestId)
+            let res = await self.api.decideBuyinRequest(
+                baseUrl: self.session.serverUrl,
+                authJwt: self.session.accessToken,
+                tableIdOrCode: idOrCode,
+                requestId: requestId,
+                approve: approve
+            )
+            self.uiState.buyinRequestDecidingIds.remove(requestId)
+            switch res {
+            case let .success(decision):
+                self.uiState.pendingBuyinRequests.removeAll { $0.requestId == requestId }
+                self.uiState.pendingBuyinRequestCount = max(0, self.uiState.pendingBuyinRequests.count)
+                let kindLabel = decision.kind == "reload" ? "reload" : "buy-in"
+                self.showTransientNotice(decision.approved ? "Approved \(kindLabel) request" : "Declined \(kindLabel) request")
+            case let .failure(err):
+                self.showTransientNotice(err.localizedDescription)
+                self.listBuyinRequests()
+            }
         }
     }
 

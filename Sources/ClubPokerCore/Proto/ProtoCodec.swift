@@ -125,6 +125,13 @@ public enum ProtoCodec {
             return encodeChatCommand(clientMsgId: env.clientMsgId, command: chat)
         case let .activateTimebank(tb):
             return encodeActivateTimebank(clientMsgId: env.clientMsgId, handId: tb.handId, turnToken: tb.turnToken)
+        case let .setPreAction(cmd):
+            return encodeSetPreAction(
+                clientMsgId: env.clientMsgId,
+                handId: cmd.handId,
+                kind: cmd.kind,
+                expectedBet: cmd.expectedBet
+            )
         }
     }
 
@@ -322,6 +329,19 @@ public enum ProtoCodec {
         writeUInt64(&body, field: 1, value: handId)
         writeUInt64(&body, field: 2, value: turnToken)
         return wrapClientEnvelope(clientMsgId: clientMsgId, payloadField: 11, payloadBytes: body)
+    }
+
+    public static func encodeSetPreAction(
+        clientMsgId: UInt64,
+        handId: UInt64,
+        kind: PreActionKind,
+        expectedBet: Int64 = 0
+    ) -> Data {
+        var body = Data()
+        writeUInt64(&body, field: 1, value: handId)
+        writeUInt32(&body, field: 2, value: kind.rawValue)
+        writeInt64AsUInt64(&body, field: 3, value: expectedBet)
+        return wrapClientEnvelope(clientMsgId: clientMsgId, payloadField: 12, payloadBytes: body)
     }
 
     // MARK: - Low-level Reader
@@ -652,6 +672,10 @@ public enum ProtoCodec {
                 guard wire == wireLen else { throw ProtoError.invalidWireType(wire) }
                 payload = .activateTimebank(try decodeActivateTimebankCmd(r.readSubReader()))
                 return true
+            case 12:
+                guard wire == wireLen else { throw ProtoError.invalidWireType(wire) }
+                payload = .setPreAction(try decodeSetPreActionCmd(r.readSubReader()))
+                return true
             default:
                 return false
             }
@@ -853,6 +877,19 @@ public enum ProtoCodec {
         return out
     }
 
+    private static func decodeSetPreActionCmd(_ r: Reader) throws -> SetPreActionCmd {
+        var out = SetPreActionCmd()
+        try r.forEachField { field, wire in
+            switch field {
+            case 1: out.handId = try r.readVarintField(wire: wire); return true
+            case 2: out.kind = PreActionKind.fromWire(try r.readU32Field(wire: wire)); return true
+            case 3: out.expectedBet = try r.readInt64Field(wire: wire); return true
+            default: return false
+            }
+        }
+        return out
+    }
+
     // MARK: - Server Submessage Decoders
 
     private static func decodeTableSnapshot(_ r: Reader) throws -> TableSnapshot {
@@ -891,6 +928,12 @@ public enum ProtoCodec {
             case 30: snap.isAllInRunout = try r.readBoolField(wire: wire); return true
             case 31: snap.postHandRemainingMs = try r.readIntField(wire: wire); return true
             case 32: snap.isTimebankActive = try r.readBoolField(wire: wire); return true
+            case 33: snap.isRoe = try r.readBoolField(wire: wire); return true
+            case 34: snap.requireBuyinApproval = try r.readBoolField(wire: wire); return true
+            case 35: snap.pendingBuyinRequestCount = try r.readIntField(wire: wire); return true
+            case 36: snap.timebankChipMs = try r.readIntField(wire: wire); return true
+            case 37: snap.viewerPreAction = PreActionKind.fromWire(try r.readU32Field(wire: wire)); return true
+            case 38: snap.viewerPreActionAmount = try r.readInt64Field(wire: wire); return true
             default: return false
             }
         }
@@ -926,6 +969,7 @@ public enum ProtoCodec {
             case 11: seat.isStraddling = try r.readBoolField(wire: wire); return true
             case 12: seat.avatarId = try r.readStringField(wire: wire); return true
             case 13: seat.equityBps = try r.readIntField(wire: wire); return true
+            case 14: seat.timebankChips = try r.readIntField(wire: wire); return true
             default: return false
             }
         }

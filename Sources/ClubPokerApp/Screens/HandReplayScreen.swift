@@ -5,8 +5,23 @@ import UIKit
 struct HandReplayScreen: View {
     let api: PokerApiClient
     let session: UserSession
-    let handId: Int64
+    let handId: Int64?
+    let shareSlug: String?
     let onBack: () -> Void
+
+    init(
+        api: PokerApiClient,
+        session: UserSession,
+        handId: Int64? = nil,
+        shareSlug: String? = nil,
+        onBack: @escaping () -> Void
+    ) {
+        self.api = api
+        self.session = session
+        self.handId = handId
+        self.shareSlug = shareSlug
+        self.onBack = onBack
+    }
 
     @State private var replay: HandReplayView?
     @State private var loading: Bool = false
@@ -18,6 +33,10 @@ struct HandReplayScreen: View {
     @State private var isPlaying: Bool = false
     @State private var fastSpeed: Bool = false
     @State private var fourColorDeck: Bool = UserPreferencesStore().loadDisplayPrefs().fourColorDeck
+
+    private var effectiveHandId: Int64? {
+        replay?.handId ?? handId
+    }
 
     private var totalSteps: Int {
         replay?.timeline.count ?? 0
@@ -95,7 +114,7 @@ struct HandReplayScreen: View {
             }
         }
         .background(PokerColors.deepBg.ignoresSafeArea())
-        .task(id: "\(handId)|\(session.accessToken)|\(session.serverUrl)") {
+        .task(id: "\(handId ?? 0)|\(shareSlug ?? "")|\(session.accessToken)|\(session.serverUrl)") {
             fourColorDeck = UserPreferencesStore().loadDisplayPrefs().fourColorDeck
             stepIndex = 0
             isPlaying = false
@@ -117,12 +136,14 @@ struct HandReplayScreen: View {
             }
         }
         .sheet(isPresented: $showShareSheet) {
-            ShareHandSheet(
-                api: api,
-                session: session,
-                handId: handId,
-                onDismiss: { showShareSheet = false }
-            )
+            if let shareHandId = effectiveHandId {
+                ShareHandSheet(
+                    api: api,
+                    session: session,
+                    handId: shareHandId,
+                    onDismiss: { showShareSheet = false }
+                )
+            }
         }
     }
 
@@ -135,7 +156,7 @@ struct HandReplayScreen: View {
                     .frame(width: 34, height: 34)
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text("Hand #\(handId) Replay")
+                Text(!((shareSlug ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) ? "Shared Hand Replay" : "Hand Replay")
                     .font(.system(size: 17, weight: .bold))
                     .foregroundColor(PokerColors.textPrimary)
                 if let r = replay {
@@ -149,7 +170,7 @@ struct HandReplayScreen: View {
                 }
             }
             Spacer()
-            if replay != nil {
+            if replay != nil, effectiveHandId != nil {
                 Button {
                     showShareSheet = true
                 } label: {
@@ -494,7 +515,14 @@ struct HandReplayScreen: View {
     private func loadReplayAsync() async {
         loading = true
         errorMessage = nil
-        let res = await api.getHandReplay(serverUrl: session.serverUrl, token: session.accessToken, handId: handId)
+        let res: Result<HandReplayView, Error>
+        if let slug = shareSlug?.trimmingCharacters(in: .whitespacesAndNewlines), !slug.isEmpty {
+            res = await api.getSharedHandReplay(serverUrl: session.serverUrl, slug: slug)
+        } else if let handId {
+            res = await api.getHandReplay(serverUrl: session.serverUrl, token: session.accessToken, handId: handId)
+        } else {
+            res = .failure(NSError(domain: "HandReplay", code: 0, userInfo: [NSLocalizedDescriptionKey: "Missing hand ID or share slug"]))
+        }
         switch res {
         case let .success(loaded):
             replay = loaded
@@ -706,7 +734,7 @@ private struct ShareHandSheet: View {
                         }
 
                         if let urlObj = URL(string: shareUrl) {
-                            ShareLink(item: urlObj, subject: Text("Club Poker Hand #\(handId)")) {
+                            ShareLink(item: urlObj, subject: Text("Club Poker Hand Replay")) {
                                 HStack(spacing: 6) {
                                     Image(systemName: "square.and.arrow.up")
                                     Text("Share")
@@ -727,7 +755,7 @@ private struct ShareHandSheet: View {
             }
             .padding(20)
             .background(PokerColors.surfaceDark.ignoresSafeArea())
-            .navigationTitle("Share Hand #\(handId)")
+            .navigationTitle("Share Hand")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

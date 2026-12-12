@@ -1,4 +1,5 @@
 import XCTest
+@testable import ClubPoker
 @testable import ClubPokerCore
 
 final class RealWorldActionTrayTests: XCTestCase {
@@ -358,5 +359,157 @@ final class RealWorldActionTrayTests: XCTestCase {
         paused.street = .showdown
         let cleaned = TableStateReducer.clearFinishedHandIfPausedOrTerminated(paused)
         XCTAssertFalse(cleaned.seats[2].isStraddling)
+    }
+
+    func testComputeContinuousArcDragFraction() {
+        XCTAssertEqual(0.0, computeContinuousArcDragFraction(205), accuracy: 0.001)
+        XCTAssertEqual(0.5, computeContinuousArcDragFraction(270), accuracy: 0.001)
+        XCTAssertEqual(1.0, computeContinuousArcDragFraction(335), accuracy: 0.001)
+
+        // Left overflow (90...205) clamps to 0.0
+        XCTAssertEqual(0.0, computeContinuousArcDragFraction(90), accuracy: 0.001)
+        XCTAssertEqual(0.0, computeContinuousArcDragFraction(150), accuracy: 0.001)
+        XCTAssertEqual(0.0, computeContinuousArcDragFraction(200), accuracy: 0.001)
+
+        // Right overflow (335...360 and 0...90) clamps to 1.0
+        XCTAssertEqual(1.0, computeContinuousArcDragFraction(340), accuracy: 0.001)
+        XCTAssertEqual(1.0, computeContinuousArcDragFraction(0), accuracy: 0.001)
+        XCTAssertEqual(1.0, computeContinuousArcDragFraction(45), accuracy: 0.001)
+        XCTAssertEqual(1.0, computeContinuousArcDragFraction(89), accuracy: 0.001)
+
+        // Negative / wrapped angles normalize properly
+        XCTAssertEqual(0.5, computeContinuousArcDragFraction(-90), accuracy: 0.001)
+        XCTAssertEqual(1.0, computeContinuousArcDragFraction(-25), accuracy: 0.001)
+    }
+
+    func testCanShowPreActionsAndComputeOptionsForChipsAndBigBlinds() {
+        let baseSeats = [
+            SeatView(seat: 0, userId: 10, displayName: "Hero", stack: 1000, streetBet: 20, status: .active),
+            SeatView(seat: 1, userId: 20, displayName: "Villain", stack: 940, streetBet: 60, status: .active),
+        ]
+        var state = TableUiState(
+            bigBlind: 20,
+            handId: 12,
+            street: .preflop,
+            actingSeat: 1,
+            seats: baseSeats,
+            currentBet: 60,
+            heroUserId: 10
+        )
+        XCTAssertTrue(state.canShowPreActions)
+
+        // Facing a bet (toCall = 40, currentBet = 60): chips & BB formatting, expectedBet = currentBet (60)
+        let facingChips = computePreActionOptions(state: state, displayInBigBlinds: false)
+        XCTAssertEqual([.fold, .call, .callAny], facingChips.map(\.kind))
+        XCTAssertEqual(["Fold", "Call 40", "Call Any"], facingChips.map(\.label))
+        XCTAssertEqual([0, 60, 0], facingChips.map(\.expectedBet))
+
+        let facingBb = computePreActionOptions(state: state, displayInBigBlinds: true)
+        XCTAssertEqual(["Fold", "Call 2 BB", "Call Any"], facingBb.map(\.label))
+        XCTAssertEqual(60, facingBb[1].expectedBet)
+
+        // Short-stack hero facing raise: label caps at hero stack while expectedBet stays currentBet
+        state.seats[0].stack = 25
+        let shortStack = computePreActionOptions(state: state, displayInBigBlinds: false)
+        XCTAssertEqual("Call 25", shortStack[1].label)
+        XCTAssertEqual(60, shortStack[1].expectedBet)
+        state.seats[0].stack = 1000
+
+        // toCall == 0 (BB with streetBet == currentBet == 20)
+        state.currentBet = 20
+        let freeOpts = computePreActionOptions(state: state, displayInBigBlinds: false)
+        XCTAssertEqual([.checkOrFold, .check, .callAny], freeOpts.map(\.kind))
+        XCTAssertEqual(["Check / Fold", "Check", "Call Any"], freeOpts.map(\.label))
+        XCTAssertEqual([0, 0, 0], freeOpts.map(\.expectedBet))
+
+        // Eligibility exclusions
+        var heroTurn = state; heroTurn.actingSeat = 0
+        XCTAssertFalse(heroTurn.canShowPreActions)
+        XCTAssertTrue(computePreActionOptions(state: heroTurn, displayInBigBlinds: false).isEmpty)
+
+        var paused = state; paused.isPaused = true
+        XCTAssertFalse(paused.canShowPreActions)
+
+        var runout = state; runout.isAllInRunout = true
+        XCTAssertFalse(runout.canShowPreActions)
+
+        var folded = state; folded.seats[0].status = .folded
+        XCTAssertFalse(folded.canShowPreActions)
+
+        var allIn = state; allIn.seats[0].status = .allIn
+        XCTAssertFalse(allIn.canShowPreActions)
+
+        var showdown = state; showdown.street = .showdown
+        XCTAssertFalse(showdown.canShowPreActions)
+    }
+
+    @MainActor
+    func testPreActionSelectionHighlightToggleRulesAndDisconnectedRevert() {
+        let foldOpt = PreActionOption(kind: .fold, label: "Fold", expectedBet: 0)
+        let checkOrFoldOpt = PreActionOption(kind: .checkOrFold, label: "Check / Fold", expectedBet: 0)
+        let checkOpt = PreActionOption(kind: .check, label: "Check", expectedBet: 0)
+        let callOpt = PreActionOption(kind: .call, label: "Call 40", expectedBet: 60)
+        let callAnyOpt = PreActionOption(kind: .callAny, label: "Call Any", expectedBet: 0)
+
+        // Selection rules
+        XCTAssertTrue(isPreActionOptionSelected(option: foldOpt, viewerPreAction: .fold, viewerPreActionAmount: 0, currentBet: 60))
+        XCTAssertTrue(isPreActionOptionSelected(option: foldOpt, viewerPreAction: .checkOrFold, viewerPreActionAmount: 0, currentBet: 60))
+        XCTAssertFalse(isPreActionOptionSelected(option: checkOpt, viewerPreAction: .checkOrFold, viewerPreActionAmount: 0, currentBet: 0))
+        XCTAssertTrue(isPreActionOptionSelected(option: checkOrFoldOpt, viewerPreAction: .checkOrFold, viewerPreActionAmount: 0, currentBet: 0))
+        XCTAssertTrue(isPreActionOptionSelected(option: callOpt, viewerPreAction: .call, viewerPreActionAmount: 60, currentBet: 60))
+        XCTAssertFalse(isPreActionOptionSelected(option: callOpt, viewerPreAction: .call, viewerPreActionAmount: 40, currentBet: 60))
+        XCTAssertTrue(isPreActionOptionSelected(option: callAnyOpt, viewerPreAction: .callAny, viewerPreActionAmount: 0, currentBet: 120))
+
+        // Toggle-off & cross-toggle rules (including fold <-> checkOrFold)
+        let stateBase = TableUiState(
+            bigBlind: 20,
+            handId: 12,
+            street: .preflop,
+            actingSeat: 1,
+            seats: [
+                SeatView(seat: 0, userId: 10, displayName: "Hero", stack: 1000, streetBet: 20, status: .active),
+                SeatView(seat: 1, userId: 20, displayName: "Villain", stack: 940, streetBet: 60, status: .active),
+            ],
+            currentBet: 60,
+            heroUserId: 10
+        )
+
+        let selectCall = TableViewModel.resolvePreActionToggleTarget(requestedKind: .call, requestedBet: 60, state: stateBase)
+        XCTAssertEqual(.call, selectCall?.kind)
+        XCTAssertEqual(60, selectCall?.expectedBet)
+
+        var activeCall = stateBase; activeCall.viewerPreAction = .call; activeCall.viewerPreActionAmount = 60
+        let toggleOffCall = TableViewModel.resolvePreActionToggleTarget(requestedKind: .call, requestedBet: 60, state: activeCall)
+        XCTAssertEqual(PreActionKind.none, toggleOffCall?.kind)
+        XCTAssertEqual(0, toggleOffCall?.expectedBet)
+
+        // Regression: stale .call (viewerPreActionAmount < currentBet) must re-select .call at new currentBet, not toggle off
+        var staleCall = stateBase; staleCall.viewerPreAction = .call; staleCall.viewerPreActionAmount = 40
+        let reselectCall = TableViewModel.resolvePreActionToggleTarget(requestedKind: .call, requestedBet: 60, state: staleCall)
+        XCTAssertEqual(PreActionKind.call, reselectCall?.kind)
+        XCTAssertEqual(60, reselectCall?.expectedBet)
+
+        var activeCheckOrFold = stateBase; activeCheckOrFold.viewerPreAction = .checkOrFold
+        let foldTogglesOffCheckOrFold = TableViewModel.resolvePreActionToggleTarget(requestedKind: .fold, requestedBet: 0, state: activeCheckOrFold)
+        XCTAssertEqual(PreActionKind.none, foldTogglesOffCheckOrFold?.kind)
+
+        var activeFold = stateBase; activeFold.viewerPreAction = .fold
+        let checkOrFoldTogglesOffFold = TableViewModel.resolvePreActionToggleTarget(requestedKind: .checkOrFold, requestedBet: 0, state: activeFold)
+        XCTAssertEqual(PreActionKind.none, checkOrFoldTogglesOffFold?.kind)
+
+        // Disconnected TableViewModel.setPreAction reverts optimistic update & displays transient notice
+        let vm = TableViewModel(
+            api: PokerApiClient(),
+            session: UserSession(serverUrl: "http://127.0.0.1:8443", accessToken: "t", userId: 10, displayName: "Hero", ageVerified: true),
+            tableIdOrCode: "1",
+            roomCode: nil,
+            autoConnect: false
+        )
+        defer { vm.cleanup() }
+        vm.setUiStateForTesting(stateBase)
+        vm.setPreAction(.call, expectedBet: 60)
+        XCTAssertEqual(.none, vm.uiState.viewerPreAction)
+        XCTAssertEqual(0, vm.uiState.viewerPreActionAmount)
+        XCTAssertEqual("Not connected — pre-action not sent", vm.uiState.noticeBanner)
     }
 }

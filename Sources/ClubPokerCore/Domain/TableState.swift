@@ -130,6 +130,14 @@ public struct TableUiState: Sendable, Equatable {
     public var turnTotalMs: Int
     public var isDisconnectGrace: Bool
     public var isTimebankActive: Bool
+    public var isRoe: Bool
+    public var requireBuyinApproval: Bool
+    public var pendingBuyinRequestCount: Int
+    public var timebankChipMs: Int
+    public var pendingBuyinRequests: [BuyinRequestItem]
+    public var buyinRequestsLoading: Bool
+    public var buyinRequestDecidingIds: Set<Int64>
+    public var buyinRequestsError: String?
     public var postHandRemainingMs: Int
     public var postHandTotalMs: Int
     public var isPaused: Bool
@@ -184,6 +192,8 @@ public struct TableUiState: Sendable, Equatable {
     public var latestChatPreview: ChatMessageUi?
     public var seatReactions: [Int: SeatReactionUi]
     public var seatActionBadges: [Int: SeatActionBadge]
+    public var viewerPreAction: PreActionKind
+    public var viewerPreActionAmount: Int64
 
     public init(
         serverUrl: String = "",
@@ -212,6 +222,14 @@ public struct TableUiState: Sendable, Equatable {
         turnTotalMs: Int = 20_000,
         isDisconnectGrace: Bool = false,
         isTimebankActive: Bool = false,
+        isRoe: Bool = false,
+        requireBuyinApproval: Bool = false,
+        pendingBuyinRequestCount: Int = 0,
+        timebankChipMs: Int = 0,
+        pendingBuyinRequests: [BuyinRequestItem] = [],
+        buyinRequestsLoading: Bool = false,
+        buyinRequestDecidingIds: Set<Int64> = [],
+        buyinRequestsError: String? = nil,
         postHandRemainingMs: Int = 0,
         postHandTotalMs: Int = 0,
         isPaused: Bool = false,
@@ -265,7 +283,9 @@ public struct TableUiState: Sendable, Equatable {
         unreadChatCount: Int = 0,
         latestChatPreview: ChatMessageUi? = nil,
         seatReactions: [Int: SeatReactionUi] = [:],
-        seatActionBadges: [Int: SeatActionBadge] = [:]
+        seatActionBadges: [Int: SeatActionBadge] = [:],
+        viewerPreAction: PreActionKind = .none,
+        viewerPreActionAmount: Int64 = 0
     ) {
         self.serverUrl = serverUrl
         self.tableIdOrCode = tableIdOrCode
@@ -293,6 +313,14 @@ public struct TableUiState: Sendable, Equatable {
         self.turnTotalMs = turnTotalMs
         self.isDisconnectGrace = isDisconnectGrace
         self.isTimebankActive = isTimebankActive
+        self.isRoe = isRoe
+        self.requireBuyinApproval = requireBuyinApproval
+        self.pendingBuyinRequestCount = pendingBuyinRequestCount
+        self.timebankChipMs = timebankChipMs
+        self.pendingBuyinRequests = pendingBuyinRequests
+        self.buyinRequestsLoading = buyinRequestsLoading
+        self.buyinRequestDecidingIds = buyinRequestDecidingIds
+        self.buyinRequestsError = buyinRequestsError
         self.postHandRemainingMs = postHandRemainingMs
         self.postHandTotalMs = postHandTotalMs
         self.isPaused = isPaused
@@ -347,6 +375,8 @@ public struct TableUiState: Sendable, Equatable {
         self.latestChatPreview = latestChatPreview
         self.seatReactions = seatReactions
         self.seatActionBadges = seatActionBadges
+        self.viewerPreAction = viewerPreAction
+        self.viewerPreActionAmount = viewerPreActionAmount
     }
 
     public var statusBanner: String? { noticeBanner }
@@ -362,6 +392,15 @@ public struct TableUiState: Sendable, Equatable {
 
     public var isHeroTurn: Bool {
         heroSeat != nil && actingSeat == heroSeat?.seat && !isPaused
+    }
+
+    public var canShowPreActions: Bool {
+        guard let hero = heroSeat else { return false }
+        guard !isPaused, !tableTerminated, handId != 0, !isAllInRunout else { return false }
+        guard street == .preflop || street == .flop || street == .turn || street == .river else { return false }
+        guard hero.status == .active else { return false }
+        guard let actingSeat, actingSeat != hero.seat else { return false }
+        return true
     }
 
     public var seatedCount: Int {
@@ -387,6 +426,10 @@ public struct TableUiState: Sendable, Equatable {
 
     public var isFundingOwner: Bool {
         ownerId != nil && ownerId == heroUserId
+    }
+
+    public var canManageTable: Bool {
+        canTerminate || (ownerId != nil && ownerId == heroUserId)
     }
 
     public var showLowCreditsAlertPill: Bool {
@@ -441,6 +484,41 @@ public struct TableUiState: Sendable, Equatable {
         if rttMs >= 120 { return .fair }
         return .good
     }
+}
+
+public struct PreActionOption: Sendable, Equatable {
+    public let kind: PreActionKind
+    public let label: String
+    public let expectedBet: Int64
+
+    public init(kind: PreActionKind, label: String, expectedBet: Int64 = 0) {
+        self.kind = kind
+        self.label = label
+        self.expectedBet = expectedBet
+    }
+}
+
+public func computePreActionOptions(state: TableUiState, displayInBigBlinds: Bool) -> [PreActionOption] {
+    guard state.canShowPreActions, let hero = state.heroSeat else { return [] }
+    let toCall = max(0, state.currentBet - hero.streetBet)
+    if toCall == 0 {
+        return [
+            PreActionOption(kind: .checkOrFold, label: "Check / Fold", expectedBet: 0),
+            PreActionOption(kind: .check, label: "Check", expectedBet: 0),
+            PreActionOption(kind: .callAny, label: "Call Any", expectedBet: 0),
+        ]
+    }
+    let callDisplay = min(toCall, hero.stack)
+    let amtText = formatChipAmount(
+        chips: callDisplay,
+        bigBlind: max(1, state.bigBlind),
+        displayInBigBlinds: displayInBigBlinds
+    )
+    return [
+        PreActionOption(kind: .fold, label: "Fold", expectedBet: 0),
+        PreActionOption(kind: .call, label: "Call \(amtText)", expectedBet: state.currentBet),
+        PreActionOption(kind: .callAny, label: "Call Any", expectedBet: 0),
+    ]
 }
 
 public func formatCountdownSeconds(_ ms: Int) -> Int {
@@ -506,7 +584,12 @@ public enum TableStateReducer {
             let fullSeats: [SeatView] = (0..<seatCount).map { idx in
                 s.seats.first { $0.seat == idx } ?? SeatView(seat: idx, status: .empty)
             }
-            let clearStaleShowdown = s.handId != state.handId || (s.street != .waiting && s.street != .showdown)
+            let isCleanIdleSnapshot = s.handId == 0 || (
+                s.boardA.isEmpty &&
+                s.actingSeat == nil &&
+                s.seats.allSatisfy { $0.holeCards.isEmpty && $0.holeCardCount == 0 }
+            )
+            let clearStaleShowdown = isCleanIdleSnapshot || s.handId != state.handId || (s.street != .waiting && s.street != .showdown)
             let turnChanged = s.actingSeat != state.actingSeat ||
                 s.turnToken != state.turnToken ||
                 s.isDisconnectGrace != state.isDisconnectGrace
@@ -539,6 +622,10 @@ public enum TableStateReducer {
             next.turnTotalMs = nextTurnTotal
             next.isDisconnectGrace = s.isDisconnectGrace
             next.isTimebankActive = s.isTimebankActive
+            next.isRoe = s.isRoe
+            next.requireBuyinApproval = s.requireBuyinApproval
+            next.pendingBuyinRequestCount = s.pendingBuyinRequestCount
+            next.timebankChipMs = s.timebankChipMs
             next.postHandRemainingMs = s.postHandRemainingMs
             if s.postHandRemainingMs <= 0 {
                 next.postHandTotalMs = 0
@@ -569,12 +656,28 @@ public enum TableStateReducer {
             next.allowMississippiStraddle = s.allowMississippiStraddle
             next.heroStraddleOptIn = s.viewerStraddleOptIn
             next.isAllInRunout = s.isAllInRunout
+            let heroSeatIdx = fullSeats.first { $0.userId == state.heroUserId && $0.status != .empty }?.seat
+            let clearPreAction = s.handId == 0 ||
+                s.street == .waiting ||
+                s.street == .showdown ||
+                isCleanIdleSnapshot ||
+                (heroSeatIdx != nil && s.actingSeat == heroSeatIdx)
+            next.viewerPreAction = clearPreAction ? .none : s.viewerPreAction
+            next.viewerPreActionAmount = clearPreAction ? 0 : s.viewerPreActionAmount
             if clearStaleShowdown {
                 next.lastAwards = []
+                next.showdownRevealedSeats = []
                 next.revealedHandsBySeat = [:]
+                next.showMuckChoice = nil
+                next.showMuckCustomMask = 0
+                next.showMuckDecidedHandId = nil
                 next.rabbitHuntCards = []
                 next.rabbitHuntNotDealt = false
                 next.rabbitHuntRequestedBySeat = nil
+            }
+            if isCleanIdleSnapshot {
+                next.lastActionBanner = nil
+                next.seatActionBadges = [:]
             }
             next.pendingActionMsgId = nil
             next.lastServerSeq = env.serverSeq
@@ -721,6 +824,8 @@ public enum TableStateReducer {
         next.lastActionBanner = nil
         next.seatActionBadges = [:]
         next.seatReactions = [:]
+        next.viewerPreAction = .none
+        next.viewerPreActionAmount = 0
         return next
     }
 
@@ -800,6 +905,11 @@ public enum TableStateReducer {
             next.ritEligibleSeats = []
             next.ritResolvedAccepted = nil
             next.lastActionBanner = d.isBombPot ? "Bomb Pot!" : "\(d.street.label) dealt"
+            let heroSeatIdx = updatedSeats.first { $0.userId == state.heroUserId && $0.status != .empty }?.seat
+            if isNewHand || d.street != state.street || (heroSeatIdx != nil && d.nextActorSeat == heroSeatIdx) {
+                next.viewerPreAction = .none
+                next.viewerPreActionAmount = 0
+            }
             return next
 
         case let .action(a):
@@ -886,6 +996,14 @@ public enum TableStateReducer {
             next.pendingActionMsgId = nil
             next.lastActionBanner = "\(actorName) \(verb)"
             next.seatActionBadges[a.seat] = badge
+            let heroSeatIdx = state.heroSeat?.seat
+            let isHeroTurnOrActed = heroSeatIdx != nil && (a.seat == heroSeatIdx || a.nextActorSeat == heroSeatIdx)
+            let invalidatedByRaise = (state.viewerPreAction == .check && newCurrentBet > state.currentBet) ||
+                (state.viewerPreAction == .call && newCurrentBet > state.viewerPreActionAmount)
+            if isHeroTurnOrActed || invalidatedByRaise {
+                next.viewerPreAction = .none
+                next.viewerPreActionAmount = 0
+            }
             return next
 
         case let .ritOffer(r):
@@ -943,6 +1061,8 @@ public enum TableStateReducer {
             next.revealedHandsBySeat = revealedMap
             next.showdownRevealedSeats.formUnion(ev.revealedHands.map(\.seat))
             next.lastActionBanner = winnerText ?? "Hand complete"
+            next.viewerPreAction = .none
+            next.viewerPreActionAmount = 0
             return next
 
         case let .rabbitHunt(rh):

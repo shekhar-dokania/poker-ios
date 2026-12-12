@@ -93,13 +93,13 @@ struct GrievanceScreen: View {
                     Text("Grievance Submitted")
                         .font(.system(size: 20, weight: .bold))
                         .foregroundColor(PokerColors.signalGood)
-                    Text("Ticket #\(ticketId)")
-                        .font(.system(size: 16, weight: .bold, design: .monospaced))
+                    Text("Report Submitted")
+                        .font(.system(size: 16, weight: .bold))
                         .foregroundColor(PokerColors.gold)
                 }
             }
 
-            Text("Your report has been logged for review under category \"\(selectedCategory)\". Keep Ticket #\(ticketId) for reference.")
+            Text("Your report has been logged for review under category \"\(selectedCategory)\".")
                 .font(.system(size: 14))
                 .foregroundColor(PokerColors.textPrimary)
 

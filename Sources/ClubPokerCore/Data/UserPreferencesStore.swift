@@ -14,7 +14,7 @@ public enum BuyInPreference: String, CaseIterable, Sendable, Equatable {
 }
 
 public struct TableCreationDefaults: Sendable, Equatable {
-    public var variant: GameVariant
+    public var variant: TableLaunchVariant
     public var maxSeats: Int
     public var smallBlind: Int64
     public var bigBlind: Int64
@@ -22,14 +22,16 @@ public struct TableCreationDefaults: Sendable, Equatable {
     public var maxBuyin: Int64
     public var actionClockMs: Int64?
     public var timebankInitialMs: Int64
+    public var timebankMaxChips: Int
     public var disconnectGraceMs: Int64
     public var allowRunItTwice: Bool
     public var allowRabbitHunt: Bool
     public var allowUtgStraddle: Bool
     public var allowMississippiStraddle: Bool
+    public var requireBuyinApproval: Bool
 
     public init(
-        variant: GameVariant = .nlh,
+        variant: TableLaunchVariant = .nlh,
         maxSeats: Int = 6,
         smallBlind: Int64 = 10,
         bigBlind: Int64 = 20,
@@ -37,11 +39,13 @@ public struct TableCreationDefaults: Sendable, Equatable {
         maxBuyin: Int64 = 2000,
         actionClockMs: Int64? = 20_000,
         timebankInitialMs: Int64 = 30_000,
+        timebankMaxChips: Int = 3,
         disconnectGraceMs: Int64 = 60_000,
         allowRunItTwice: Bool = true,
         allowRabbitHunt: Bool = true,
         allowUtgStraddle: Bool = false,
-        allowMississippiStraddle: Bool = false
+        allowMississippiStraddle: Bool = false,
+        requireBuyinApproval: Bool = false
     ) {
         self.variant = variant
         self.maxSeats = maxSeats
@@ -51,11 +55,13 @@ public struct TableCreationDefaults: Sendable, Equatable {
         self.maxBuyin = maxBuyin
         self.actionClockMs = actionClockMs
         self.timebankInitialMs = timebankInitialMs
+        self.timebankMaxChips = timebankMaxChips
         self.disconnectGraceMs = disconnectGraceMs
         self.allowRunItTwice = allowRunItTwice
         self.allowRabbitHunt = allowRabbitHunt
         self.allowUtgStraddle = allowUtgStraddle
         self.allowMississippiStraddle = allowMississippiStraddle
+        self.requireBuyinApproval = requireBuyinApproval
     }
 }
 
@@ -134,11 +140,13 @@ public final class UserPreferencesStore {
         static let tblMaxBuyin = "club_poker.prefs.tbl_max_buyin"
         static let tblActionClockMs = "club_poker.prefs.tbl_action_clock_ms"
         static let tblTimebankMs = "club_poker.prefs.tbl_timebank_ms"
+        static let tblTimebankMaxChips = "club_poker.prefs.tbl_timebank_max_chips"
         static let tblGraceMs = "club_poker.prefs.tbl_grace_ms"
         static let tblRit = "club_poker.prefs.tbl_rit"
         static let tblRabbit = "club_poker.prefs.tbl_rabbit"
         static let tblUtgStraddle = "club_poker.prefs.tbl_utg_straddle"
         static let tblMissStraddle = "club_poker.prefs.tbl_miss_straddle"
+        static let tblRequireBuyinApproval = "club_poker.prefs.tbl_require_buyin_approval"
     }
 
     private let defaults: UserDefaults
@@ -250,11 +258,12 @@ public final class UserPreferencesStore {
     }
 
     public func loadTableCreationDefaults() -> TableCreationDefaults {
-        let variantStr = defaults.string(forKey: Keys.tblVariant)
-        let variant: GameVariant = (variantStr == "PLO4" || variantStr == "plo4") ? .plo4 : .nlh
+        let variant = TableLaunchVariant.fromWire(defaults.string(forKey: Keys.tblVariant))
         let clockRaw = int64OrDefault(Keys.tblActionClockMs, defaultValue: 20_000)
         let actionClockMs: Int64? = clockRaw <= 0 ? nil : clockRaw
         let timebankMs = min(120_000, max(0, int64OrDefault(Keys.tblTimebankMs, defaultValue: 30_000)))
+        let maxChipsRaw = defaults.object(forKey: Keys.tblTimebankMaxChips) != nil ? defaults.integer(forKey: Keys.tblTimebankMaxChips) : 3
+        let timebankMaxChips = min(10, max(1, maxChipsRaw))
         let maxSeatsRaw = defaults.object(forKey: Keys.tblMaxSeats) != nil ? defaults.integer(forKey: Keys.tblMaxSeats) : 6
 
         return TableCreationDefaults(
@@ -266,16 +275,18 @@ public final class UserPreferencesStore {
             maxBuyin: max(40, int64OrDefault(Keys.tblMaxBuyin, defaultValue: 2000)),
             actionClockMs: actionClockMs,
             timebankInitialMs: timebankMs,
+            timebankMaxChips: timebankMaxChips,
             disconnectGraceMs: min(180_000, max(15_000, int64OrDefault(Keys.tblGraceMs, defaultValue: 60_000))),
             allowRunItTwice: boolOrDefault(Keys.tblRit, defaultValue: true),
             allowRabbitHunt: boolOrDefault(Keys.tblRabbit, defaultValue: true),
             allowUtgStraddle: boolOrDefault(Keys.tblUtgStraddle, defaultValue: false),
-            allowMississippiStraddle: boolOrDefault(Keys.tblMissStraddle, defaultValue: false)
+            allowMississippiStraddle: boolOrDefault(Keys.tblMissStraddle, defaultValue: false),
+            requireBuyinApproval: boolOrDefault(Keys.tblRequireBuyinApproval, defaultValue: false)
         )
     }
 
     public func saveTableCreationDefaults(_ tblDefaults: TableCreationDefaults) {
-        defaults.set(tblDefaults.variant == .plo4 ? "PLO4" : "NLH", forKey: Keys.tblVariant)
+        defaults.set(tblDefaults.variant.rawValue, forKey: Keys.tblVariant)
         defaults.set(tblDefaults.maxSeats, forKey: Keys.tblMaxSeats)
         defaults.set(tblDefaults.smallBlind, forKey: Keys.tblSb)
         defaults.set(tblDefaults.bigBlind, forKey: Keys.tblBb)
@@ -283,10 +294,12 @@ public final class UserPreferencesStore {
         defaults.set(tblDefaults.maxBuyin, forKey: Keys.tblMaxBuyin)
         defaults.set(tblDefaults.actionClockMs ?? 0, forKey: Keys.tblActionClockMs)
         defaults.set(min(120_000, max(0, tblDefaults.timebankInitialMs)), forKey: Keys.tblTimebankMs)
+        defaults.set(min(10, max(0, tblDefaults.timebankMaxChips)), forKey: Keys.tblTimebankMaxChips)
         defaults.set(tblDefaults.disconnectGraceMs, forKey: Keys.tblGraceMs)
         defaults.set(tblDefaults.allowRunItTwice, forKey: Keys.tblRit)
         defaults.set(tblDefaults.allowRabbitHunt, forKey: Keys.tblRabbit)
         defaults.set(tblDefaults.allowUtgStraddle, forKey: Keys.tblUtgStraddle)
         defaults.set(tblDefaults.allowMississippiStraddle, forKey: Keys.tblMissStraddle)
+        defaults.set(tblDefaults.requireBuyinApproval, forKey: Keys.tblRequireBuyinApproval)
     }
 }

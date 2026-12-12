@@ -261,6 +261,17 @@ public func computeArcFractionFromAngle(_ angleDeg: Float) -> Float? {
     return min(1, max(0, (clamped - RADIAL_ARC_START_DEG) / RADIAL_ARC_SWEEP_DEG))
 }
 
+public func computeContinuousArcDragFraction(_ angleDeg: Float) -> Float {
+    let norm = ((angleDeg.truncatingRemainder(dividingBy: 360)) + 360).truncatingRemainder(dividingBy: 360)
+    if norm >= 90 && norm <= RADIAL_ARC_START_DEG {
+        return 0.0
+    }
+    if norm > RADIAL_ARC_START_DEG && norm < RADIAL_ARC_START_DEG + RADIAL_ARC_SWEEP_DEG {
+        return min(1, max(0, (norm - RADIAL_ARC_START_DEG) / RADIAL_ARC_SWEEP_DEG))
+    }
+    return 1.0
+}
+
 public func computeRadialWedgeIndex(_ angleDeg: Float, wedgeCount: Int) -> Int {
     guard wedgeCount > 0 else { return -1 }
     let norm = ((angleDeg.truncatingRemainder(dividingBy: 360)) + 360).truncatingRemainder(dividingBy: 360)

@@ -146,7 +146,7 @@ struct ClubsScreen: View {
                             Text("No Clubs Yet")
                                 .font(.system(size: 17, weight: .bold))
                                 .foregroundColor(PokerColors.textPrimary)
-                            Text("Create your own private poker club or join an existing club using its invite code or numeric Club ID.")
+                            Text("Create your own private poker club or join an existing club using an invite link or code.")
                                 .font(.system(size: 13))
                                 .foregroundColor(PokerColors.textMuted)
                         }
@@ -375,10 +375,6 @@ private struct ClubSummaryCard: View {
                         }
 
                         HStack(spacing: 8) {
-                            Text("#\(club.clubId)")
-                                .font(.system(size: 12, weight: .semibold, design: .monospaced))
-                                .foregroundColor(PokerColors.gold)
-
                             if club.isActive {
                                 Text(liveTableCount == 1 ? "1 Live Table" : "\(liveTableCount) Live Tables")
                                     .font(.system(size: 11, weight: .semibold))
@@ -569,11 +565,6 @@ private struct CreateClubSheet: View {
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 14) {
-                fieldBlock(label: "Club ID (positive number)", text: $clubIdInput, keyboard: .numberPad) { newVal in
-                    let digits = String(newVal.filter(\.isNumber).prefix(18))
-                    if digits != newVal { clubIdInput = digits }
-                }
-
                 fieldBlock(label: "Club Name (1–64 chars)", text: $clubName, keyboard: .default) { newVal in
                     if newVal.count > 64 { clubName = String(newVal.prefix(64)) }
                 }
@@ -652,14 +643,12 @@ private struct CreateClubSheet: View {
     }
 
     private func submitCreate() {
-        let parsedId = Int64(clubIdInput.trimmingCharacters(in: .whitespacesAndNewlines))
+        let generatedId = Int64.random(in: 100_000...999_999)
+        let parsedId = Int64(clubIdInput.trimmingCharacters(in: .whitespacesAndNewlines)) ?? generatedId
+        let effectiveId = parsedId > 0 ? parsedId : generatedId
         let cleanName = clubName.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanNick = ownerNickname.trimmingCharacters(in: .whitespacesAndNewlines)
 
-        guard let parsedId, parsedId > 0 else {
-            errorMessage = "Club ID must be a positive number."
-            return
-        }
         guard !cleanName.isEmpty else {
             errorMessage = "Club Name cannot be empty."
             return
@@ -675,7 +664,7 @@ private struct CreateClubSheet: View {
             let res = await api.createClub(
                 serverUrl: session.serverUrl,
                 token: session.accessToken,
-                clubId: parsedId,
+                clubId: effectiveId,
                 name: cleanName,
                 ownerNickname: cleanNick
             )
@@ -730,12 +719,12 @@ private struct JoinClubSheet: View {
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 14) {
-                Text("Paste a club invite link, 8-character invite code, or Club ID. An admin or manager will review your request.")
+                Text("Paste a club invite link or 8-character invite code. An admin or manager will review your request.")
                     .font(.system(size: 13))
                     .foregroundColor(PokerColors.textMuted)
 
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Invite Code, Link, or Club ID")
+                    Text("Invite Link or Code")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundColor(PokerColors.textMuted)
                     TextField("e.g. ABCD2345 or invite link", text: $codeOrIdInput)
@@ -822,7 +811,7 @@ private struct JoinClubSheet: View {
         let numericId = Int64(trimmed).flatMap { $0 > 0 ? $0 : nil }
 
         guard inviteCode != nil || numericId != nil else {
-            errorMessage = "Enter a valid 8-char invite code, invite link, or numeric Club ID."
+            errorMessage = "Enter a valid club invite link or 8-character invite code."
             return
         }
 
@@ -867,8 +856,7 @@ struct LaunchClubTableSheet: View {
     let onDismiss: () -> Void
     let onCreated: (_ tableId: Int64, _ tableName: String) -> Void
 
-    @State private var tableName: String
-    @State private var variant: GameVariant
+    @State private var variant: TableLaunchVariant
     @State private var maxSeats: Int
     @State private var smallBlind: Int64
     @State private var bigBlind: Int64
@@ -876,11 +864,13 @@ struct LaunchClubTableSheet: View {
     @State private var maxBuyinInput: String
     @State private var actionClockMs: Int64?
     @State private var timebankInitialMs: Int64
+    @State private var timebankMaxChips: Int
     @State private var disconnectGraceMs: Int64
     @State private var allowRit: Bool
     @State private var allowRabbit: Bool
     @State private var allowUtgStraddle: Bool
     @State private var allowMissStraddle: Bool
+    @State private var requireBuyinApproval: Bool
     @State private var proTier: Bool = false
     @State private var launching: Bool = false
     @State private var errorMessage: String?
@@ -901,7 +891,6 @@ struct LaunchClubTableSheet: View {
         self.onCreated = onCreated
 
         let saved = userPrefs.loadTableCreationDefaults()
-        _tableName = State(initialValue: "\(club.name) Table")
         _variant = State(initialValue: saved.variant)
         _maxSeats = State(initialValue: saved.maxSeats)
         _smallBlind = State(initialValue: saved.smallBlind)
@@ -910,42 +899,25 @@ struct LaunchClubTableSheet: View {
         _maxBuyinInput = State(initialValue: String(saved.maxBuyin))
         _actionClockMs = State(initialValue: saved.actionClockMs)
         _timebankInitialMs = State(initialValue: saved.timebankInitialMs)
+        _timebankMaxChips = State(initialValue: saved.timebankMaxChips)
         _disconnectGraceMs = State(initialValue: saved.disconnectGraceMs)
         _allowRit = State(initialValue: saved.allowRunItTwice)
         _allowRabbit = State(initialValue: saved.allowRabbitHunt)
         _allowUtgStraddle = State(initialValue: saved.allowUtgStraddle)
         _allowMissStraddle = State(initialValue: saved.allowMississippiStraddle)
+        _requireBuyinApproval = State(initialValue: saved.requireBuyinApproval)
     }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("\(club.name) (#\(club.clubId)) • Role: \(club.role)")
+                    Text("\(club.name) • \(club.role)")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundColor(PokerColors.gold)
 
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Table Name")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundColor(PokerColors.textMuted)
-                        TextField("Table Name", text: $tableName)
-                            .font(.system(size: 14))
-                            .foregroundColor(PokerColors.textPrimary)
-                            .padding(11)
-                            .background(PokerColors.deepBg)
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 10)
-                                    .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
-                            )
-                            .onChange(of: tableName) { _, newValue in
-                                if newValue.count > 64 { tableName = String(newValue.prefix(64)) }
-                            }
-                    }
-
                     HStack(spacing: 8) {
-                        ForEach(GameVariant.allCases, id: \.self) { v in
+                        ForEach(TableLaunchVariant.allCases, id: \.self) { v in
                             chipButton(title: v.label, selected: variant == v) {
                                 variant = v
                             }
@@ -1018,6 +990,20 @@ struct LaunchClubTableSheet: View {
                                     }
                                 }
                             }
+                            if timebankInitialMs > 0 {
+                                ScrollView(.horizontal, showsIndicators: false) {
+                                    HStack(spacing: 8) {
+                                        Text("TB Chips:")
+                                            .font(.system(size: 13, weight: .semibold))
+                                            .foregroundColor(PokerColors.textMuted)
+                                        ForEach([1, 2, 3, 5], id: \.self) { count in
+                                            chipButton(title: "\(count)x", selected: timebankMaxChips == count) {
+                                                timebankMaxChips = count
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             Text("Replenishes every 10 hands")
                                 .font(.system(size: 11))
                                 .foregroundColor(PokerColors.textMuted)
@@ -1042,6 +1028,7 @@ struct LaunchClubTableSheet: View {
                         Toggle("Allow Rabbit Hunt", isOn: $allowRabbit)
                         Toggle("UTG Straddle (2×BB)", isOn: $allowUtgStraddle)
                         Toggle("Button Straddle (2×BB)", isOn: $allowMissStraddle)
+                        Toggle("Buy-in & Reload Approval", isOn: $requireBuyinApproval)
                         Toggle("Pro Tier Table", isOn: $proTier)
                     }
                     .tint(PokerColors.gold)
@@ -1130,8 +1117,7 @@ struct LaunchClubTableSheet: View {
     }
 
     private func launchClubTable() {
-        let trimmed = tableName.trimmingCharacters(in: .whitespacesAndNewlines)
-        let cleanName = trimmed.isEmpty ? "\(club.name) Table" : trimmed
+        let autoName = formatAutoTableName(variant: variant.rawValue, smallBlind: smallBlind, bigBlind: bigBlind)
         guard let minBuyin = Int64(minBuyinInput), let maxBuyin = Int64(maxBuyinInput) else {
             errorMessage = "Enter valid numeric min and max buy-in chip amounts."
             return
@@ -1152,25 +1138,28 @@ struct LaunchClubTableSheet: View {
         Task {
             launching = true
             errorMessage = nil
+            let effectiveTbMs = actionClockMs == nil ? 0 : timebankInitialMs
             let res = await api.createClubTable(
                 serverUrl: session.serverUrl,
                 token: session.accessToken,
                 clubId: club.clubId,
-                tableName: cleanName,
-                variant: variant,
+                tableName: autoName,
+                variant: variant.rawValue,
                 maxSeats: maxSeats,
                 smallBlind: smallBlind,
                 bigBlind: bigBlind,
                 minBuyin: minBuyin,
                 maxBuyin: maxBuyin,
                 actionClockMs: actionClockMs,
-                timebankInitialMs: actionClockMs == nil ? 0 : timebankInitialMs,
+                timebankInitialMs: effectiveTbMs,
+                timebankMaxChips: effectiveTbMs > 0 ? timebankMaxChips : 0,
                 timebankReplenishHands: 10,
                 disconnectGraceMs: disconnectGraceMs,
                 allowRunItTwice: allowRit,
                 allowRabbitHunt: allowRabbit,
                 allowUtgStraddle: allowUtgStraddle,
                 allowMississippiStraddle: allowMissStraddle,
+                requireBuyinApproval: requireBuyinApproval,
                 proTier: proTier
             )
             launching = false
@@ -1186,14 +1175,16 @@ struct LaunchClubTableSheet: View {
                         maxBuyin: maxBuyin,
                         actionClockMs: actionClockMs,
                         timebankInitialMs: timebankInitialMs,
+                        timebankMaxChips: timebankMaxChips,
                         disconnectGraceMs: disconnectGraceMs,
                         allowRunItTwice: allowRit,
                         allowRabbitHunt: allowRabbit,
                         allowUtgStraddle: allowUtgStraddle,
-                        allowMississippiStraddle: allowMissStraddle
+                        allowMississippiStraddle: allowMissStraddle,
+                        requireBuyinApproval: requireBuyinApproval
                     )
                 )
-                onCreated(created.tableId, cleanName)
+                onCreated(created.tableId, autoName)
             case let .failure(err):
                 errorMessage = err.localizedDescription.isEmpty ? "Unable to launch club table" : err.localizedDescription
             }

@@ -97,7 +97,7 @@ struct HandHistoryScreen: View {
                 Text("Hand History")
                     .font(.system(size: 20, weight: .bold))
                     .foregroundColor(PokerColors.textPrimary)
-                Text("\(tableName) • Table \(tableIdOrCode) • \(ServerEnvironment.shortLabel(session.serverUrl))")
+                Text(tableName)
                     .font(.system(size: 11))
                     .foregroundColor(PokerColors.textMuted)
                     .lineLimit(1)
@@ -124,13 +124,20 @@ struct HandHistoryScreen: View {
     @ViewBuilder
     private var realTablePreviewSection: some View {
         let activeId = selectedHandId ?? hands.first?.handId
+        let activeItem = hands.first { $0.handId == activeId } ?? hands.first
         let activeReplay = activeId.flatMap { replayCache[$0] }
+        let previewTitle: String = {
+            if let ts = activeItem?.timestampMs, ts > 0 {
+                return formatHandTimestamp(ts)
+            }
+            return "Hand Preview"
+        }()
 
         VStack(spacing: 6) {
             if let activeId {
                 HStack(spacing: 8) {
-                    Text("Hand #\(activeId)")
-                        .font(.system(size: 13, weight: .heavy, design: .monospaced))
+                    Text(previewTitle)
+                        .font(.system(size: 13, weight: .bold))
                         .foregroundColor(PokerColors.gold)
 
                     if let r = activeReplay {
@@ -437,13 +444,15 @@ private struct HandSummaryCardView: View {
             return delta > 0 ? PokerColors.signalGood : PokerColors.signalPoor
         }()
 
+        let handTitle = item.timestampMs > 0 ? formatHandTimestamp(item.timestampMs) : "Hand"
+
         HStack(spacing: 10) {
             Button(action: onSelect) {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
                         HStack(spacing: 6) {
-                            Text("Hand #\(item.handId)")
-                                .font(.system(size: 15, weight: .bold, design: .monospaced))
+                            Text(handTitle)
+                                .font(.system(size: 15, weight: .bold))
                                 .foregroundColor(isSelected ? PokerColors.gold : PokerColors.textPrimary)
                             if item.bookmarked {
                                 Image(systemName: "bookmark.fill")
@@ -462,11 +471,6 @@ private struct HandSummaryCardView: View {
                             .font(.system(size: 12, weight: .medium))
                             .foregroundColor(PokerColors.gold)
                         Spacer()
-                        if item.timestampMs > 0 {
-                            Text(formatTimestamp(item.timestampMs))
-                                .font(.system(size: 11))
-                                .foregroundColor(PokerColors.textMuted)
-                        }
                     }
 
                     if item.wentToShowdown || item.hasRabbitHunt || item.bookmarked {
@@ -525,8 +529,12 @@ private struct HandSummaryCardView: View {
     }
 
     private func formatTimestamp(_ ms: Int64) -> String {
-        let fmt = DateFormatter()
-        fmt.dateFormat = "MMM d, HH:mm"
-        return fmt.string(from: Date(timeIntervalSince1970: Double(ms) / 1000.0))
+        formatHandTimestamp(ms)
     }
+}
+
+private func formatHandTimestamp(_ ms: Int64) -> String {
+    let fmt = DateFormatter()
+    fmt.dateFormat = "MMM d, HH:mm"
+    return fmt.string(from: Date(timeIntervalSince1970: Double(ms) / 1000.0))
 }

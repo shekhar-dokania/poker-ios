@@ -21,6 +21,7 @@ public struct TableScreen: View {
     @State private var topUpOpen = false
     @State private var chatOpen = false
     @State private var floorControlsOpen = false
+    @State private var buyinRequestsOpen = false
     @State private var showTerminateAlert = false
     @State private var shareRoomSheetOpen = false
     @State private var showRealFeltGuide = false
@@ -58,6 +59,14 @@ public struct TableScreen: View {
 
     private var state: TableUiState {
         viewModel.uiState
+    }
+
+    private var tableShareText: String {
+        var base = state.serverUrl.trimmingCharacters(in: .whitespacesAndNewlines)
+        while base.hasSuffix("/") { base.removeLast() }
+        let resolvedBase = base.isEmpty ? ServerEnvironment.flyUrl : base
+        let code = state.roomCode ?? state.tableIdOrCode
+        return "Join my Club Poker table: \(resolvedBase)/t/\(code)"
     }
 
     public var body: some View {
@@ -160,6 +169,9 @@ public struct TableScreen: View {
                 displayPrefs.radialWheelPosX = nx
                 displayPrefs.radialWheelPosY = ny
             },
+            onSetPreAction: { kind, expectedBet in
+                viewModel.setPreAction(kind, expectedBet: expectedBet)
+            },
             tableContent: {
                 tableArenaView
             }
@@ -201,8 +213,28 @@ public struct TableScreen: View {
                     )
                     .transition(.opacity)
                 } else {
-                    IdleActionDockFooterView(state: state)
-                        .transition(.opacity)
+                    let preActionOptions = computePreActionOptions(
+                        state: state,
+                        displayInBigBlinds: displayPrefs.displayInBigBlinds
+                    )
+                    VStack(spacing: 4) {
+                        if !preActionOptions.isEmpty {
+                            PreActionToggleBarView(
+                                options: preActionOptions,
+                                viewerPreAction: state.viewerPreAction,
+                                viewerPreActionAmount: state.viewerPreActionAmount,
+                                currentBet: state.currentBet,
+                                hapticsEnabled: displayPrefs.hapticsEnabled,
+                                feedback: feedback,
+                                onSelect: { option in
+                                    viewModel.setPreAction(option.kind, expectedBet: option.expectedBet)
+                                }
+                            )
+                            .padding(.horizontal, 12)
+                        }
+                        IdleActionDockFooterView(state: state)
+                    }
+                    .transition(.opacity)
                 }
             }
             .frame(maxWidth: .infinity)
@@ -353,6 +385,7 @@ public struct TableScreen: View {
                     bigBlind: max(1, state.bigBlind),
                     initialBuyIn: prefsStore.computeDefaultBuyIn(minBuyin: safeMin, maxBuyin: safeMax),
                     initialPref: prefsStore.loadBuyInPreference(),
+                    requireApproval: state.requireBuyinApproval && !state.canManageTable,
                     onConfirm: { amount, chosenPref in
                         if let chosenPref {
                             prefsStore.saveBuyInPreference(chosenPref)
@@ -375,6 +408,7 @@ public struct TableScreen: View {
                     maxBuyin: safeMax,
                     bigBlind: max(1, state.bigBlind),
                     isMidHand: isMidHand,
+                    requireApproval: state.requireBuyinApproval && !state.canManageTable,
                     onConfirm: { addAmt in
                         topUpOpen = false
                         viewModel.topUp(amount: addAmt)
@@ -406,13 +440,13 @@ public struct TableScreen: View {
             .presentationBackgroundInteraction(.enabled(upThrough: .fraction(0.48)))
         }
         .sheet(isPresented: $settingsOpen) {
-            let canManage = state.canTerminate || (state.ownerId != nil && state.ownerId == state.heroUserId)
+            let canManage = state.canManageTable
             let displayCode = formatCompactTableCode(roomCode: state.roomCode, tableIdOrCode: state.tableIdOrCode)
             TableSettingsSheet(
                 displayPrefs: displayPrefs,
                 currentAvatarId: currentAvatarId,
                 heroDisplayName: resolvedHeroDisplayName,
-                roomCode: state.roomCode ?? state.tableIdOrCode,
+                shareText: tableShareText,
                 compactCode: displayCode,
                 straddleEnabled: state.straddleEnabled && state.heroSeat != nil,
                 straddleSubtitle: straddleSubtitleText,
@@ -509,9 +543,11 @@ public struct TableScreen: View {
                     viewModel.sendFloorCommand(.adjustStack(AdjustStackCmd(seat: seat, delta: delta, reason: reason)))
                     viewModel.showNotice("Adjusted seat \(seat + 1) stack by \(delta >= 0 ? "+\(delta)" : "\(delta)")")
                 },
-                onApproveBuyIn: { reqId, userId, amount, approved in
-                    viewModel.sendFloorCommand(.approveBuyIn(ApproveBuyIn(requestId: reqId, userId: userId, amount: amount, approved: approved)))
-                    viewModel.showNotice(approved ? "Approved buy-in" : "Rejected buy-in")
+                onRefreshBuyinRequests: {
+                    viewModel.listBuyinRequests()
+                },
+                onDecideBuyinRequest: { reqId, approve in
+                    viewModel.decideBuyinRequest(requestId: reqId, approve: approve)
                 },
                 onRequestTerminate: {
                     floorControlsOpen = false
@@ -520,6 +556,24 @@ public struct TableScreen: View {
                 onDismiss: { floorControlsOpen = false }
             )
             .presentationDetents([.large])
+            .onAppear {
+                viewModel.listBuyinRequests()
+            }
+        }
+        .sheet(isPresented: $buyinRequestsOpen) {
+            BuyinRequestsSheet(
+                requests: state.pendingBuyinRequests,
+                loading: state.buyinRequestsLoading,
+                errorMessage: state.buyinRequestsError,
+                decidingIds: state.buyinRequestDecidingIds,
+                onRefresh: { viewModel.listBuyinRequests() },
+                onDecide: { reqId, approve in viewModel.decideBuyinRequest(requestId: reqId, approve: approve) },
+                onDismiss: { buyinRequestsOpen = false }
+            )
+            .presentationDetents([.medium, .large])
+            .onAppear {
+                viewModel.listBuyinRequests()
+            }
         }
         .sheet(isPresented: Binding(
             get: { state.refillSheetOpen && state.isFundingOwner },
@@ -639,9 +693,9 @@ public struct TableScreen: View {
     // MARK: - Top Bar
 
     private var tableTopBar: some View {
-        let canManage = state.canTerminate || (state.ownerId != nil && state.ownerId == state.heroUserId)
+        let canManage = state.canManageTable
         let displayCode = formatCompactTableCode(roomCode: state.roomCode, tableIdOrCode: state.tableIdOrCode)
-        let shareCode = state.roomCode ?? state.tableIdOrCode
+        let variantLabel = state.isRoe ? "ROE • \(state.variant.label)" : state.variant.label
 
         return HStack(spacing: 4) {
             Button(action: onLeaveTable) {
@@ -682,7 +736,7 @@ public struct TableScreen: View {
                         }
                     }()
 
-                    Text("\(state.variant.label) • \(state.smallBlind)/\(state.bigBlind)\(connSuffix)")
+                    Text("\(variantLabel) • \(state.smallBlind)/\(state.bigBlind)\(connSuffix)")
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(PokerColors.textMuted)
                         .lineLimit(1)
@@ -690,6 +744,23 @@ public struct TableScreen: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+
+            if canManage && state.pendingBuyinRequestCount > 0 {
+                Button {
+                    viewModel.listBuyinRequests()
+                    buyinRequestsOpen = true
+                } label: {
+                    Text("Requests (\(state.pendingBuyinRequestCount))")
+                        .font(.system(size: 10.5, weight: .heavy))
+                        .foregroundStyle(PokerColors.onGold)
+                        .lineLimit(1)
+                        .fixedSize()
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(PokerColors.gold, in: Capsule())
+                }
+                .padding(.trailing, 2)
+            }
 
             if state.straddleEnabled && state.heroSeat != nil {
                 let active = state.heroStraddleOptIn
@@ -734,8 +805,8 @@ public struct TableScreen: View {
             .accessibilityLabel("Table Settings")
 
             Menu {
-                ShareLink(item: "Join my Club Poker table! Room code: \(shareCode)") {
-                    Label("Share Room Code (\(displayCode))", systemImage: "square.and.arrow.up")
+                ShareLink(item: tableShareText) {
+                    Label("Share Table Link (\(displayCode))", systemImage: "square.and.arrow.up")
                 }
                 Button {
                     settingsOpen = true
@@ -1692,8 +1763,8 @@ private struct SeatNodeView: View {
                                 .font(.system(size: 9, weight: .heavy))
                                 .foregroundStyle(PokerColors.gold)
                         }
-                        if !isActing && isHero && showTimebankReserve && seat.timebankRemainingMs > 0 {
-                            Text("TB \(formatCountdownSeconds(seat.timebankRemainingMs))s")
+                        if !isActing && isHero && showTimebankReserve && seat.timebankChips > 0 {
+                            Text("TB ×\(seat.timebankChips)")
                                 .font(.system(size: 8.5, weight: .bold, design: .monospaced))
                                 .foregroundStyle(Color(hex: 0xFBBF24))
                         }
@@ -2161,6 +2232,7 @@ private struct BuyInSheet: View {
     let bigBlind: Int64
     let initialBuyIn: Int64
     let initialPref: BuyInPreference
+    let requireApproval: Bool
     let onConfirm: (Int64, BuyInPreference?) -> Void
     let onDismiss: () -> Void
 
@@ -2174,6 +2246,7 @@ private struct BuyInSheet: View {
         bigBlind: Int64,
         initialBuyIn: Int64,
         initialPref: BuyInPreference,
+        requireApproval: Bool = false,
         onConfirm: @escaping (Int64, BuyInPreference?) -> Void,
         onDismiss: @escaping () -> Void
     ) {
@@ -2183,6 +2256,7 @@ private struct BuyInSheet: View {
         self.bigBlind = bigBlind
         self.initialBuyIn = initialBuyIn
         self.initialPref = initialPref
+        self.requireApproval = requireApproval
         self.onConfirm = onConfirm
         self.onDismiss = onDismiss
         let clamped = min(maxBuyin, max(minBuyin, initialBuyIn))
@@ -2239,7 +2313,7 @@ private struct BuyInSheet: View {
                 Button {
                     onConfirm(amount, selectedPref)
                 } label: {
-                    Text("Sit Down & Buy In")
+                    Text(requireApproval ? "Request Buy-in" : "Sit Down & Buy In")
                         .font(.system(size: 16, weight: .bold))
                         .foregroundStyle(PokerColors.onGold)
                         .frame(maxWidth: .infinity)
@@ -2288,6 +2362,7 @@ private struct TopUpSheet: View {
     let maxBuyin: Int64
     let bigBlind: Int64
     let isMidHand: Bool
+    var requireApproval: Bool = false
     let onConfirm: (Int64) -> Void
     let onDismiss: () -> Void
 
@@ -2355,7 +2430,7 @@ private struct TopUpSheet: View {
                     Button {
                         onConfirm(amount)
                     } label: {
-                        Text(isMidHand ? "Queue +\(amount) Chips" : "Add +\(amount) Chips")
+                        Text(requireApproval ? "Request Reload" : (isMidHand ? "Queue +\(amount) Chips" : "Add +\(amount) Chips"))
                             .font(.system(size: 16, weight: .bold))
                             .foregroundStyle(PokerColors.onGold)
                             .frame(maxWidth: .infinity)
@@ -2421,7 +2496,7 @@ private struct TableSettingsSheet: View {
     let displayPrefs: GameplayDisplayPrefs
     let currentAvatarId: String?
     let heroDisplayName: String
-    let roomCode: String
+    let shareText: String
     let compactCode: String
     let straddleEnabled: Bool
     let straddleSubtitle: String
@@ -2566,9 +2641,9 @@ private struct TableSettingsSheet: View {
                         actionLinkRow(title: "Real Felt Gesture Guide", icon: "questionmark.circle", tint: PokerColors.gold, action: onOpenRealFeltGuide)
                         actionLinkRow(title: "Table Ledger", icon: "list.bullet.rectangle", tint: PokerColors.textPrimary, action: onOpenTableLedger)
                         actionLinkRow(title: "Hand History", icon: "clock.arrow.circlepath", tint: PokerColors.textPrimary, action: onOpenHandHistory)
-                        ShareLink(item: "Join my Club Poker table! Room code: \(roomCode)") {
+                        ShareLink(item: shareText) {
                             HStack {
-                                Label("Share Room Code (\(compactCode))", systemImage: "square.and.arrow.up")
+                                Label("Share Table Link (\(compactCode))", systemImage: "square.and.arrow.up")
                                     .font(.system(size: 14, weight: .medium))
                                     .foregroundStyle(PokerColors.gold)
                                 Spacer()
@@ -2684,7 +2759,8 @@ private struct FloorControlsSheet: View {
     let onKickPlayer: (_ userId: Int64, _ seat: Int, _ ban: Bool, _ reason: String) -> Void
     let onForceSitOut: (_ userId: Int64, _ seat: Int) -> Void
     let onAdjustStack: (_ seat: Int, _ delta: Int64, _ reason: String) -> Void
-    let onApproveBuyIn: (_ reqId: String, _ userId: Int64, _ amount: Int64, _ approved: Bool) -> Void
+    let onRefreshBuyinRequests: () -> Void
+    let onDecideBuyinRequest: (_ reqId: Int64, _ approve: Bool) -> Void
     let onRequestTerminate: () -> Void
     let onDismiss: () -> Void
 
@@ -2693,9 +2769,6 @@ private struct FloorControlsSheet: View {
     @State private var stackDeltaText = ""
     @State private var stackReason = "Floor adjustment"
     @State private var selectedSeatForAdjust: Int? = nil
-    @State private var buyInReqId = ""
-    @State private var buyInUserId = ""
-    @State private var buyInAmount = ""
     @State private var kickConfirmSeat: SeatView? = nil
 
     var body: some View {
@@ -2866,61 +2939,24 @@ private struct FloorControlsSheet: View {
 
                     Divider().overlay(PokerColors.surfaceElevated)
 
-                    // 4. Approve Buy-In Request
-                    Text("BUY-IN APPROVAL")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(PokerColors.gold)
-
-                    VStack(spacing: 8) {
-                        HStack(spacing: 8) {
-                            TextField("Request ID", text: $buyInReqId)
-                                .padding(8)
-                                .background(PokerColors.surfaceElevated, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                                .foregroundStyle(PokerColors.textPrimary)
-                            TextField("User ID", text: $buyInUserId)
-                                .keyboardType(.numberPad)
-                                .padding(8)
-                                .background(PokerColors.surfaceElevated, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                                .foregroundStyle(PokerColors.textPrimary)
-                            TextField("Amount", text: $buyInAmount)
-                                .keyboardType(.numberPad)
-                                .padding(8)
-                                .background(PokerColors.surfaceElevated, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                                .foregroundStyle(PokerColors.textPrimary)
-                        }
-
-                        HStack(spacing: 8) {
-                            Button {
-                                guard let uid = Int64(buyInUserId), let amt = Int64(buyInAmount), !buyInReqId.isEmpty else { return }
-                                onApproveBuyIn(buyInReqId, uid, amt, true)
-                                buyInReqId = ""
-                                buyInUserId = ""
-                                buyInAmount = ""
-                            } label: {
-                                Text("Approve")
-                                    .font(.system(size: 12, weight: .bold))
-                                    .foregroundStyle(Color.white)
-                                    .frame(maxWidth: .infinity)
-                                    .frame(height: 36)
-                                    .background(PokerColors.emeraldAction, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                            }
-
-                            Button {
-                                guard let uid = Int64(buyInUserId), let amt = Int64(buyInAmount), !buyInReqId.isEmpty else { return }
-                                onApproveBuyIn(buyInReqId, uid, amt, false)
-                                buyInReqId = ""
-                                buyInUserId = ""
-                                buyInAmount = ""
-                            } label: {
-                                Text("Reject")
-                                    .font(.system(size: 12, weight: .bold))
-                                    .foregroundStyle(Color.white)
-                                    .frame(maxWidth: .infinity)
-                                    .frame(height: 36)
-                                    .background(PokerColors.crimsonFold, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                            }
-                        }
+                    // 4. Buy-In & Reload Approval Requests
+                    HStack {
+                        Text("BUY-IN & RELOAD REQUESTS")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(PokerColors.gold)
+                        Spacer()
+                        Button("Refresh", action: onRefreshBuyinRequests)
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(PokerColors.gold)
                     }
+
+                    BuyinRequestsListSection(
+                        requests: state.pendingBuyinRequests,
+                        loading: state.buyinRequestsLoading,
+                        errorMessage: state.buyinRequestsError,
+                        decidingIds: state.buyinRequestDecidingIds,
+                        onDecide: onDecideBuyinRequest
+                    )
                 }
                 .padding(20)
             }
@@ -2950,6 +2986,128 @@ private struct FloorControlsSheet: View {
                 }
             } message: { target in
                 Text("This removes \(target.displayName) from Seat \(target.seat + 1) and returns their remaining chips. They are NOT banned and may rejoin an open seat anytime.")
+            }
+        }
+    }
+}
+
+// MARK: - Buy-in & Reload Requests Sheet & List
+
+private struct BuyinRequestsSheet: View {
+    let requests: [BuyinRequestItem]
+    let loading: Bool
+    let errorMessage: String?
+    let decidingIds: Set<Int64>
+    let onRefresh: () -> Void
+    let onDecide: (_ requestId: Int64, _ approve: Bool) -> Void
+    let onDismiss: () -> Void
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    BuyinRequestsListSection(
+                        requests: requests,
+                        loading: loading,
+                        errorMessage: errorMessage,
+                        decidingIds: decidingIds,
+                        onDecide: onDecide
+                    )
+                }
+                .padding(20)
+            }
+            .background(PokerColors.surfaceDark)
+            .navigationTitle("Buy-in & Reload Requests")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close", action: onDismiss)
+                        .foregroundStyle(PokerColors.gold)
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    Button(action: onRefresh) {
+                        Image(systemName: "arrow.clockwise")
+                            .foregroundStyle(PokerColors.gold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct BuyinRequestsListSection: View {
+    let requests: [BuyinRequestItem]
+    let loading: Bool
+    let errorMessage: String?
+    let decidingIds: Set<Int64>
+    let onDecide: (_ requestId: Int64, _ approve: Bool) -> Void
+
+    var body: some View {
+        if loading && requests.isEmpty {
+            HStack(spacing: 8) {
+                ProgressView().tint(PokerColors.gold)
+                Text("Loading requests...")
+                    .font(.system(size: 13))
+                    .foregroundStyle(PokerColors.textMuted)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 8)
+        } else if let errorMessage, requests.isEmpty {
+            Text(errorMessage)
+                .font(.system(size: 12.5))
+                .foregroundStyle(PokerColors.errorTint)
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(PokerColors.crimsonFold.opacity(0.18), in: RoundedRectangle(cornerRadius: 10))
+        } else if requests.isEmpty {
+            Text("No pending buy-in or reload requests.")
+                .font(.system(size: 13))
+                .foregroundStyle(PokerColors.textMuted)
+        } else {
+            ForEach(requests) { req in
+                let busy = decidingIds.contains(req.requestId)
+                let kindLabel = req.kind == "reload" ? "Reload" : "Buy-in"
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("\(req.displayName) • Seat \(req.seat + 1)")
+                                .font(.system(size: 13.5, weight: .semibold))
+                                .foregroundStyle(PokerColors.textPrimary)
+                            Text("\(kindLabel) • \(req.amount) chips")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundStyle(PokerColors.gold)
+                        }
+                        Spacer()
+                    }
+
+                    HStack(spacing: 8) {
+                        Button {
+                            onDecide(req.requestId, true)
+                        } label: {
+                            Text("Approve")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundStyle(Color.white)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 34)
+                                .background(PokerColors.emeraldAction, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        }
+                        .disabled(busy)
+
+                        Button {
+                            onDecide(req.requestId, false)
+                        } label: {
+                            Text("Decline")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundStyle(Color.white)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 34)
+                                .background(PokerColors.crimsonFold, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        }
+                        .disabled(busy)
+                    }
+                }
+                .padding(12)
+                .background(Color(hex: 0x0E1B16), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
         }
     }

@@ -500,3 +500,19 @@ public func formatCompactTableCode(roomCode: String?, tableIdOrCode: String) -> 
     }
     return raw
 }
+
+public func formatAutoTableName(
+    variant: String,
+    smallBlind: Int64,
+    bigBlind: Int64,
+    date: Date = Date()
+) -> String {
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: "en_US_POSIX")
+    formatter.timeZone = .current
+    formatter.dateFormat = "h:mm a"
+    let time = formatter.string(from: date)
+    let cleanVariant = variant.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+    let resolvedVariant = cleanVariant.isEmpty ? "NLH" : cleanVariant
+    return "\(resolvedVariant) \(smallBlind)/\(bigBlind) • \(time)"
+}

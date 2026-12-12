@@ -193,7 +193,7 @@ struct ClubDetailScreen: View {
                     .font(.system(size: 17, weight: .bold))
                     .foregroundColor(PokerColors.textPrimary)
                     .lineLimit(1)
-                Text("Club #\(club.clubId) • \(club.role.isEmpty ? "Member" : club.role)")
+                Text(club.role.isEmpty ? "Member" : club.role)
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundColor(PokerColors.gold)
             }

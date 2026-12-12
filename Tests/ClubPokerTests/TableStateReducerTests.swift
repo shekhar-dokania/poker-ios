@@ -685,4 +685,176 @@ final class TableStateReducerTests: XCTestCase {
         XCTAssertEqual(0, whileMuted.unreadChatCount)
         XCTAssertNil(whileMuted.latestChatPreview)
     }
+
+    func testCleanIdleSnapshotClearsStaleWinnerBannerRevealedHandsShowPromptAndHoleCards() {
+        let stale = TableUiState(
+            tableIdOrCode: "ROOM1",
+            ownerId: 10,
+            handId: 42,
+            street: .showdown,
+            actingSeat: nil,
+            boardA: [PokerCard(0), PokerCard(1), PokerCard(2), PokerCard(3), PokerCard(4)],
+            seats: [
+                SeatView(seat: 0, userId: 10, displayName: "Hero", stack: 1500, status: .active, holeCards: [PokerCard(50), PokerCard(51)], holeCardCount: 2, timebankChips: 3),
+                SeatView(seat: 1, userId: 20, displayName: "Villain", stack: 500, status: .active, holeCards: [PokerCard(12), PokerCard(25)], holeCardCount: 2),
+            ],
+            lastAwards: [BoardPotAward(boardIndex: 0, potIndex: 0, winnerSeats: [0], amountEach: 500)],
+            showdownRevealedSeats: [0, 1],
+            revealedHandsBySeat: [1: [PokerCard(12), PokerCard(25)]],
+            showMuckChoice: .both,
+            showMuckCustomMask: 3,
+            showMuckDecidedHandId: 42,
+            lastActionBanner: "Hero won 500",
+            heroUserId: 10,
+            seatActionBadges: [0: SeatActionBadge(label: "CALL 20", kind: .call, seq: 1)]
+        )
+        XCTAssertTrue(stale.canManageTable)
+
+        // Case 1: handId == 0 clean idle snapshot
+        let idleZeroSnap = TableSnapshot(
+            tableId: "1",
+            handId: 0,
+            street: .waiting,
+            actingSeat: nil,
+            boardA: [],
+            seats: [
+                SeatView(seat: 0, userId: 10, displayName: "Hero", stack: 1500, status: .active, holeCards: [], holeCardCount: 0, timebankChips: 3),
+                SeatView(seat: 1, userId: 20, displayName: "Villain", stack: 500, status: .active, holeCards: [], holeCardCount: 0),
+            ]
+        )
+        let afterZero = TableStateReducer.reduce(stale, ServerEnvelope(serverSeq: 2, payload: .snapshot(idleZeroSnap)))
+        XCTAssertNil(afterZero.lastActionBanner)
+        XCTAssertTrue(afterZero.lastAwards.isEmpty)
+        XCTAssertTrue(afterZero.revealedHandsBySeat.isEmpty)
+        XCTAssertTrue(afterZero.showdownRevealedSeats.isEmpty)
+        XCTAssertNil(afterZero.showMuckChoice)
+        XCTAssertEqual(0, afterZero.showMuckCustomMask)
+        XCTAssertNil(afterZero.showMuckDecidedHandId)
+        XCTAssertTrue(afterZero.seatActionBadges.isEmpty)
+        XCTAssertTrue(afterZero.heroSeat?.holeCards.isEmpty ?? false)
+
+        // Case 2: same handId != 0, but boardA empty, actingSeat nil, all seats have empty holeCards & holeCardCount == 0
+        let idleEmptySeatsSnap = TableSnapshot(
+            tableId: "1",
+            handId: 42,
+            street: .waiting,
+            actingSeat: nil,
+            boardA: [],
+            seats: [
+                SeatView(seat: 0, userId: 10, displayName: "Hero", stack: 1500, status: .active, holeCards: [], holeCardCount: 0),
+                SeatView(seat: 1, userId: 20, displayName: "Villain", stack: 500, status: .active, holeCards: [], holeCardCount: 0),
+            ]
+        )
+        let afterEmptySeats = TableStateReducer.reduce(stale, ServerEnvelope(serverSeq: 3, payload: .snapshot(idleEmptySeatsSnap)))
+        XCTAssertNil(afterEmptySeats.lastActionBanner)
+        XCTAssertTrue(afterEmptySeats.lastAwards.isEmpty)
+        XCTAssertTrue(afterEmptySeats.revealedHandsBySeat.isEmpty)
+        XCTAssertTrue(afterEmptySeats.showdownRevealedSeats.isEmpty)
+        XCTAssertNil(afterEmptySeats.showMuckChoice)
+        XCTAssertTrue(afterEmptySeats.heroSeat?.holeCards.isEmpty ?? false)
+    }
+
+    func testPreActionSnapshotAndDeltaTransitionsClearAppropriately() {
+        let seats = [
+            SeatView(seat: 0, userId: 10, displayName: "Hero", stack: 980, streetBet: 20, status: .active, holeCards: [PokerCard(50), PokerCard(51)], holeCardCount: 2),
+            SeatView(seat: 1, userId: 20, displayName: "Villain", stack: 940, streetBet: 60, status: .active, holeCardCount: 2),
+            SeatView(seat: 2, userId: 30, displayName: "Third", stack: 1000, streetBet: 0, status: .active, holeCardCount: 2),
+        ]
+
+        // 1. Snapshot while waiting for another seat hydrates viewerPreAction
+        let snapWaiting = TableSnapshot(
+            tableId: "1",
+            handId: 50,
+            street: .preflop,
+            actingSeat: 2,
+            boardA: [],
+            seats: seats,
+            currentBet: 60,
+            minRaiseTo: 100,
+            viewerPreAction: .call,
+            viewerPreActionAmount: 60
+        )
+        let hydrated = TableStateReducer.reduce(
+            TableUiState(heroUserId: 10),
+            ServerEnvelope(serverSeq: 1, payload: .snapshot(snapWaiting))
+        )
+        XCTAssertEqual(.call, hydrated.viewerPreAction)
+        XCTAssertEqual(60, hydrated.viewerPreActionAmount)
+
+        // 2. Snapshot on hero's own turn clears viewerPreAction
+        var snapHeroTurn = snapWaiting
+        snapHeroTurn.actingSeat = 0
+        let onHeroTurn = TableStateReducer.reduce(
+            hydrated,
+            ServerEnvelope(serverSeq: 2, payload: .snapshot(snapHeroTurn))
+        )
+        XCTAssertEqual(.none, onHeroTurn.viewerPreAction)
+        XCTAssertEqual(0, onHeroTurn.viewerPreActionAmount)
+
+        // 3. ActionApplied: flat call <= viewerPreActionAmount preserves .call; raise > viewerPreActionAmount clears .call and .check, preserves .callAny
+        let flatCall = ActionApplied(seat: 2, actionKind: .call, amount: 60, newStack: 940, potTotal: 140, nextActorSeat: 1)
+        let afterFlatCall = TableStateReducer.reduce(
+            hydrated,
+            ServerEnvelope(serverSeq: 2, payload: .delta(TableDelta(handId: 50, kind: .action(flatCall))))
+        )
+        XCTAssertEqual(.call, afterFlatCall.viewerPreAction)
+        XCTAssertEqual(60, afterFlatCall.viewerPreActionAmount)
+
+        let raiseEscalation = ActionApplied(seat: 2, actionKind: .raiseTo, amount: 120, newStack: 880, potTotal: 200, nextActorSeat: 1)
+        let afterRaiseClearsCall = TableStateReducer.reduce(
+            afterFlatCall,
+            ServerEnvelope(serverSeq: 3, payload: .delta(TableDelta(handId: 50, kind: .action(raiseEscalation))))
+        )
+        XCTAssertEqual(.none, afterRaiseClearsCall.viewerPreAction)
+        XCTAssertEqual(0, afterRaiseClearsCall.viewerPreActionAmount)
+
+        var checkState = hydrated
+        checkState.viewerPreAction = .check
+        checkState.viewerPreActionAmount = 0
+        let afterRaiseClearsCheck = TableStateReducer.reduce(
+            checkState,
+            ServerEnvelope(serverSeq: 4, payload: .delta(TableDelta(handId: 50, kind: .action(raiseEscalation))))
+        )
+        XCTAssertEqual(.none, afterRaiseClearsCheck.viewerPreAction)
+
+        var callAnyState = hydrated
+        callAnyState.viewerPreAction = .callAny
+        callAnyState.viewerPreActionAmount = 0
+        let afterRaiseKeepsCallAny = TableStateReducer.reduce(
+            callAnyState,
+            ServerEnvelope(serverSeq: 5, payload: .delta(TableDelta(handId: 50, kind: .action(raiseEscalation))))
+        )
+        XCTAssertEqual(.callAny, afterRaiseKeepsCallAny.viewerPreAction)
+
+        // 4. ActionApplied passing turn to Hero clears .callAny
+        let passToHero = ActionApplied(seat: 1, actionKind: .call, amount: 60, newStack: 880, potTotal: 260, nextActorSeat: 0)
+        let afterPassToHero = TableStateReducer.reduce(
+            afterRaiseKeepsCallAny,
+            ServerEnvelope(serverSeq: 6, payload: .delta(TableDelta(handId: 50, kind: .action(passToHero))))
+        )
+        XCTAssertEqual(.none, afterPassToHero.viewerPreAction)
+        XCTAssertEqual(0, afterPassToHero.viewerPreActionAmount)
+
+        // 5. DealEvent street transition clears pre-action
+        let afterStreetDeal = TableStateReducer.reduce(
+            callAnyState,
+            ServerEnvelope(serverSeq: 7, payload: .delta(TableDelta(handId: 50, kind: .deal(DealEvent(street: .flop, nextActorSeat: 1)))))
+        )
+        XCTAssertEqual(.none, afterStreetDeal.viewerPreAction)
+
+        // 6. Award clears pre-action
+        let afterAward = TableStateReducer.reduce(
+            callAnyState,
+            ServerEnvelope(serverSeq: 8, payload: .delta(TableDelta(handId: 50, kind: .award(DoubleBoardAwardEvent(awards: [BoardPotAward(winnerSeats: [0], amountEach: 200)])))))
+        )
+        XCTAssertEqual(.none, afterAward.viewerPreAction)
+
+        // 7. clearFinishedHandIfPausedOrTerminated clears pre-action
+        var pausedShowdown = callAnyState
+        pausedShowdown.isPaused = true
+        pausedShowdown.street = .showdown
+        let cleaned = TableStateReducer.clearFinishedHandIfPausedOrTerminated(pausedShowdown)
+        XCTAssertEqual(.none, cleaned.viewerPreAction)
+        XCTAssertEqual(0, cleaned.viewerPreActionAmount)
+    }
 }

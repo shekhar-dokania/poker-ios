@@ -532,7 +532,7 @@ public final class SessionStore: @unchecked Sendable {
                 guard let obj = item.objectValue, let clubId = obj.optInt64("club_id") else { return nil }
                 return ClubSummary(
                     clubId: clubId,
-                    name: obj.optString("name") ?? "Club #\(clubId)",
+                    name: obj.optString("name") ?? "Club",
                     ownerId: obj.optInt64("owner_id") ?? 0,
                     role: obj.optString("role") ?? "Member",
                     nickname: obj.optString("nickname") ?? "",

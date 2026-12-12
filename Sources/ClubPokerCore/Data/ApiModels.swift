@@ -366,7 +366,7 @@ public func resolveNotificationDeepLink(
     tableId: Int64?
 ) -> NotificationDeepLinkTarget {
     switch kind {
-    case "CLUB_TABLE_STARTED":
+    case "CLUB_TABLE_STARTED", "TABLE_RESUMED", "TABLE_BUYIN_REQUEST", "TABLE_BUYIN_DECISION":
         if let tableId, tableId > 0 {
             return .openTable(tableId: tableId)
         }
@@ -420,9 +420,33 @@ public struct CreatedClubTable: Sendable, Equatable {
     }
 }
 
+public enum TableLaunchVariant: String, CaseIterable, Sendable, Equatable, Hashable {
+    case nlh = "NLH"
+    case plo4 = "PLO4"
+    case roe = "ROE"
+
+    public var label: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .nlh: return "Texas Hold'em (NLH)"
+        case .plo4: return "Omaha (PLO4)"
+        case .roe: return "Round of Each (ROE)"
+        }
+    }
+
+    public static func fromWire(_ raw: String?) -> TableLaunchVariant {
+        guard let raw else { return .nlh }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.caseInsensitiveCompare("PLO4") == .orderedSame { return .plo4 }
+        if trimmed.caseInsensitiveCompare("ROE") == .orderedSame { return .roe }
+        return .nlh
+    }
+}
+
 public struct CreateTableParams: Sendable, Equatable {
     public var tableName: String
-    public var variant: GameVariant
+    public var variant: TableLaunchVariant
     public var maxSeats: Int
     public var smallBlind: Int64
     public var bigBlind: Int64
@@ -430,16 +454,18 @@ public struct CreateTableParams: Sendable, Equatable {
     public var maxBuyin: Int64
     public var actionClockMs: Int64?
     public var timebankInitialMs: Int64
+    public var timebankMaxChips: Int
     public var timebankReplenishHands: Int
     public var disconnectGraceMs: Int64
     public var allowRunItTwice: Bool
     public var allowRabbitHunt: Bool
     public var allowUtgStraddle: Bool
     public var allowMississippiStraddle: Bool
+    public var requireBuyinApproval: Bool
 
     public init(
         tableName: String,
-        variant: GameVariant = .nlh,
+        variant: TableLaunchVariant = .nlh,
         maxSeats: Int = 6,
         smallBlind: Int64 = 10,
         bigBlind: Int64 = 20,
@@ -447,12 +473,14 @@ public struct CreateTableParams: Sendable, Equatable {
         maxBuyin: Int64 = 2000,
         actionClockMs: Int64? = 20_000,
         timebankInitialMs: Int64 = 30_000,
+        timebankMaxChips: Int = 3,
         timebankReplenishHands: Int = 10,
         disconnectGraceMs: Int64 = 60_000,
         allowRunItTwice: Bool = true,
         allowRabbitHunt: Bool = true,
         allowUtgStraddle: Bool = false,
-        allowMississippiStraddle: Bool = false
+        allowMississippiStraddle: Bool = false,
+        requireBuyinApproval: Bool = false
     ) {
         self.tableName = tableName
         self.variant = variant
@@ -463,12 +491,14 @@ public struct CreateTableParams: Sendable, Equatable {
         self.maxBuyin = maxBuyin
         self.actionClockMs = actionClockMs
         self.timebankInitialMs = timebankInitialMs
+        self.timebankMaxChips = timebankMaxChips
         self.timebankReplenishHands = timebankReplenishHands
         self.disconnectGraceMs = disconnectGraceMs
         self.allowRunItTwice = allowRunItTwice
         self.allowRabbitHunt = allowRabbitHunt
         self.allowUtgStraddle = allowUtgStraddle
         self.allowMississippiStraddle = allowMississippiStraddle
+        self.requireBuyinApproval = requireBuyinApproval
     }
 }
 
@@ -484,6 +514,7 @@ public struct ActiveTableView: Sendable, Equatable {
     public var maxSeats: Int
     public var seatedPlayers: Int
     public var clubId: Int64?
+    public var clubName: String?
     public var canTerminate: Bool
     public var terminating: Bool
 
@@ -499,6 +530,7 @@ public struct ActiveTableView: Sendable, Equatable {
         maxSeats: Int,
         seatedPlayers: Int,
         clubId: Int64? = nil,
+        clubName: String? = nil,
         canTerminate: Bool = false,
         terminating: Bool = false
     ) {
@@ -513,6 +545,7 @@ public struct ActiveTableView: Sendable, Equatable {
         self.maxSeats = maxSeats
         self.seatedPlayers = seatedPlayers
         self.clubId = clubId
+        self.clubName = clubName
         self.canTerminate = canTerminate
         self.terminating = terminating
     }
@@ -524,6 +557,7 @@ public struct TerminatedTableView: Sendable, Equatable {
     public var tableId: Int64
     public var tableName: String
     public var clubId: Int64?
+    public var clubName: String?
     public var roomCode: String?
     public var variant: String
     public var smallBlind: Int64
@@ -536,6 +570,7 @@ public struct TerminatedTableView: Sendable, Equatable {
         tableId: Int64,
         tableName: String,
         clubId: Int64? = nil,
+        clubName: String? = nil,
         roomCode: String? = nil,
         variant: String,
         smallBlind: Int64,
@@ -547,6 +582,7 @@ public struct TerminatedTableView: Sendable, Equatable {
         self.tableId = tableId
         self.tableName = tableName
         self.clubId = clubId
+        self.clubName = clubName
         self.roomCode = roomCode
         self.variant = variant
         self.smallBlind = smallBlind
@@ -629,19 +665,105 @@ public struct TerminateTableResponse: Sendable, Equatable {
     }
 }
 
+public struct SeatResult: Sendable, Equatable {
+    public var tableId: Int64
+    public var seat: Int
+    public var stack: Int64
+    public var pendingApproval: Bool
+    public var requestId: Int64?
+
+    public init(
+        tableId: Int64 = 0,
+        seat: Int = 0,
+        stack: Int64 = 0,
+        pendingApproval: Bool = false,
+        requestId: Int64? = nil
+    ) {
+        self.tableId = tableId
+        self.seat = seat
+        self.stack = stack
+        self.pendingApproval = pendingApproval
+        self.requestId = requestId
+    }
+}
+
 public struct TopUpResult: Sendable, Equatable {
     public var tableId: Int64
     public var amount: Int64
     public var pending: Bool
     public var stack: Int64
     public var pendingTopup: Int64
+    public var pendingApproval: Bool
+    public var requestId: Int64?
 
-    public init(tableId: Int64, amount: Int64, pending: Bool, stack: Int64, pendingTopup: Int64) {
+    public init(
+        tableId: Int64,
+        amount: Int64,
+        pending: Bool,
+        stack: Int64,
+        pendingTopup: Int64,
+        pendingApproval: Bool = false,
+        requestId: Int64? = nil
+    ) {
         self.tableId = tableId
         self.amount = amount
         self.pending = pending
         self.stack = stack
         self.pendingTopup = pendingTopup
+        self.pendingApproval = pendingApproval
+        self.requestId = requestId
+    }
+}
+
+public struct BuyinRequestItem: Sendable, Equatable, Identifiable {
+    public var requestId: Int64
+    public var kind: String
+    public var userId: Int64
+    public var displayName: String
+    public var seat: Int
+    public var amount: Int64
+    public var createdAtMs: Int64
+
+    public var id: Int64 { requestId }
+
+    public init(
+        requestId: Int64,
+        kind: String,
+        userId: Int64,
+        displayName: String,
+        seat: Int,
+        amount: Int64,
+        createdAtMs: Int64
+    ) {
+        self.requestId = requestId
+        self.kind = kind
+        self.userId = userId
+        self.displayName = displayName
+        self.seat = seat
+        self.amount = amount
+        self.createdAtMs = createdAtMs
+    }
+}
+
+public struct BuyinDecisionResult: Sendable, Equatable {
+    public var requestId: Int64
+    public var approved: Bool
+    public var kind: String
+    public var userId: Int64
+    public var amount: Int64
+
+    public init(
+        requestId: Int64,
+        approved: Bool,
+        kind: String,
+        userId: Int64,
+        amount: Int64
+    ) {
+        self.requestId = requestId
+        self.approved = approved
+        self.kind = kind
+        self.userId = userId
+        self.amount = amount
     }
 }
 
@@ -680,6 +802,7 @@ public struct TableLedgerResponse: Sendable, Equatable {
     public var tableId: Int64
     public var tableName: String
     public var clubId: Int64?
+    public var clubName: String?
     public var roomCode: String?
     public var status: String
     public var variant: String
@@ -696,6 +819,7 @@ public struct TableLedgerResponse: Sendable, Equatable {
         tableId: Int64,
         tableName: String,
         clubId: Int64?,
+        clubName: String? = nil,
         roomCode: String?,
         status: String,
         variant: String,
@@ -711,6 +835,7 @@ public struct TableLedgerResponse: Sendable, Equatable {
         self.tableId = tableId
         self.tableName = tableName
         self.clubId = clubId
+        self.clubName = clubName
         self.roomCode = roomCode
         self.status = status
         self.variant = variant
@@ -1054,6 +1179,7 @@ public struct CreditLedgerEntryItem: Sendable, Equatable {
     public var kind: String
     public var reason: String
     public var tableId: String?
+    public var tableName: String?
     public var createdAtSecs: Int64
 
     public init(
@@ -1063,6 +1189,7 @@ public struct CreditLedgerEntryItem: Sendable, Equatable {
         kind: String,
         reason: String,
         tableId: String? = nil,
+        tableName: String? = nil,
         createdAtSecs: Int64
     ) {
         self.entryId = entryId
@@ -1071,6 +1198,7 @@ public struct CreditLedgerEntryItem: Sendable, Equatable {
         self.kind = kind
         self.reason = reason
         self.tableId = tableId
+        self.tableName = tableName
         self.createdAtSecs = createdAtSecs
     }
 }

@@ -36,6 +36,7 @@ struct LobbyScreen: View {
     @State private var refreshing: Bool = false
     @State private var terminateTarget: ActiveTableView?
     @State private var terminating: Bool = false
+    @State private var clubNameById: [Int64: String] = [:]
 
     var body: some View {
         VStack(spacing: 0) {
@@ -298,21 +299,50 @@ struct LobbyScreen: View {
                     .foregroundColor(PokerColors.textPrimary)
 
                 ForEach(Array(visibleRecent.prefix(5)), id: \.tableIdOrCode) { entry in
-                    let live = isTableLive(entry)
+                    let liveTable = activeTables.first { table in
+                        (entry.tableId != nil && table.tableId == entry.tableId) ||
+                            (table.roomCode?.caseInsensitiveCompare(entry.tableIdOrCode) == .orderedSame) ||
+                            String(table.tableId) == entry.tableIdOrCode
+                    }
+                    let termTable = liveTable == nil ? terminatedTables.first { table in
+                        (entry.tableId != nil && table.tableId == entry.tableId) ||
+                            (table.roomCode?.caseInsensitiveCompare(entry.tableIdOrCode) == .orderedSame) ||
+                            String(table.tableId) == entry.tableIdOrCode
+                    } : nil
+                    let live = liveTable != nil
+                    let displayName = liveTable?.tableName ?? termTable?.tableName ?? sanitizeDisplayTableName(entry.label)
+                    let clubName: String? = {
+                        if let name = liveTable?.clubName?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
+                            return name
+                        }
+                        if let name = termTable?.clubName?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
+                            return name
+                        }
+                        if let cid = liveTable?.clubId ?? termTable?.clubId {
+                            return clubNameById[cid]
+                        }
+                        return nil
+                    }()
+                    let subtitleText: String = {
+                        if live {
+                            return clubName.map { "Live • \($0)" } ?? "Live"
+                        }
+                        return clubName.map { "Ended • \($0)" } ?? "Ended • History only"
+                    }()
                     HStack(spacing: 10) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(entry.label)
+                            Text(displayName)
                                 .font(.system(size: 14, weight: .semibold))
                                 .foregroundColor(PokerColors.textPrimary)
                                 .lineLimit(1)
-                            Text(live ? "Live • \(entry.tableIdOrCode)" : "Ended • History only")
-                                .font(.system(size: 11, design: .monospaced))
+                            Text(subtitleText)
+                                .font(.system(size: 11))
                                 .foregroundColor(live ? PokerColors.signalGood : PokerColors.textMuted)
                         }
                         Spacer()
                         Button {
                             let target = entry.tableId.map(String.init) ?? entry.tableIdOrCode
-                            onOpenHandHistory(target, entry.label)
+                            onOpenHandHistory(target, displayName)
                         } label: {
                             HStack(spacing: 4) {
                                 Image(systemName: "clock.arrow.circlepath")
@@ -331,7 +361,7 @@ struct LobbyScreen: View {
                                 onOpenTable(
                                     entry.tableIdOrCode,
                                     isRoomCode ? entry.tableIdOrCode : nil,
-                                    entry.label,
+                                    displayName,
                                     entry.tableId
                                 )
                             } label: {
@@ -441,7 +471,9 @@ struct LobbyScreen: View {
                                 .foregroundColor(PokerColors.textPrimary)
                                 .lineLimit(1)
                             if let clubId = table.clubId {
-                                Text("Club #\(clubId)")
+                                let cleanClub = table.clubName?.trimmingCharacters(in: .whitespacesAndNewlines)
+                                let clubLabel = (cleanClub?.isEmpty == false) ? cleanClub! : (clubNameById[clubId] ?? "Club")
+                                Text(clubLabel)
                                     .font(.system(size: 10, weight: .bold))
                                     .foregroundColor(PokerColors.gold)
                                     .padding(.horizontal, 6)
@@ -468,11 +500,6 @@ struct LobbyScreen: View {
                     Spacer(minLength: 4)
 
                     VStack(alignment: .trailing, spacing: 4) {
-                        if let rc = table.roomCode, !rc.isEmpty {
-                            Text(rc)
-                                .font(.system(size: 13, weight: .bold, design: .monospaced))
-                                .foregroundColor(PokerColors.gold)
-                        }
                         HStack(spacing: 4) {
                             Image(systemName: "person.2.fill")
                                 .font(.system(size: 11))
@@ -529,7 +556,9 @@ struct LobbyScreen: View {
                             .foregroundColor(PokerColors.textPrimary)
                             .lineLimit(1)
                         if let clubId = table.clubId {
-                            Text("Club #\(clubId)")
+                            let cleanClub = table.clubName?.trimmingCharacters(in: .whitespacesAndNewlines)
+                            let clubLabel = (cleanClub?.isEmpty == false) ? cleanClub! : (clubNameById[clubId] ?? "Club")
+                            Text(clubLabel)
                                 .font(.system(size: 10, weight: .bold))
                                 .foregroundColor(PokerColors.gold)
                                 .padding(.horizontal, 6)
@@ -592,7 +621,7 @@ struct LobbyScreen: View {
         }
         return NavigationStack {
             VStack(alignment: .leading, spacing: 14) {
-                TextField("6-char code or table ID", text: $joinCode)
+                TextField("Paste table link or code", text: $joinCode)
                     .textInputAutocapitalization(.characters)
                     .autocorrectionDisabled()
                     .font(.system(size: 16, design: .monospaced))
@@ -669,7 +698,7 @@ struct LobbyScreen: View {
             }
             .padding(20)
             .background(PokerColors.surfaceDark.ignoresSafeArea())
-            .navigationTitle("Join by Room Code")
+            .navigationTitle("Join Table")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -723,6 +752,8 @@ struct LobbyScreen: View {
         if case let .success(termList) = termRes {
             terminatedTables = termList
         }
+        let savedClubs = SessionStore().savedClubs(serverUrl: session.serverUrl)
+        clubNameById = Dictionary(savedClubs.map { ($0.clubId, $0.name) }, uniquingKeysWith: { first, _ in first })
         refreshing = false
     }
 
@@ -791,8 +822,7 @@ private struct CreateStandaloneTableSheet: View {
     let onDismiss: () -> Void
     let onCreated: (CreatedTable, String) -> Void
 
-    @State private var tableName: String
-    @State private var variant: GameVariant
+    @State private var variant: TableLaunchVariant
     @State private var maxSeats: Int
     @State private var smallBlind: Int64
     @State private var bigBlind: Int64
@@ -800,11 +830,13 @@ private struct CreateStandaloneTableSheet: View {
     @State private var maxBuyinText: String
     @State private var actionClockMs: Int64?
     @State private var timebankInitialMs: Int64
+    @State private var timebankMaxChips: Int
     @State private var disconnectGraceMs: Int64
     @State private var allowRit: Bool
     @State private var allowRabbit: Bool
     @State private var allowUtgStraddle: Bool
     @State private var allowMissStraddle: Bool
+    @State private var requireBuyinApproval: Bool
     @State private var creating: Bool = false
     @State private var errorMessage: String?
 
@@ -821,7 +853,6 @@ private struct CreateStandaloneTableSheet: View {
         self.onDismiss = onDismiss
         self.onCreated = onCreated
         let saved = userPrefs.loadTableCreationDefaults()
-        _tableName = State(initialValue: "\(session.displayName)'s Table")
         _variant = State(initialValue: saved.variant)
         _maxSeats = State(initialValue: saved.maxSeats)
         _smallBlind = State(initialValue: saved.smallBlind)
@@ -830,44 +861,26 @@ private struct CreateStandaloneTableSheet: View {
         _maxBuyinText = State(initialValue: String(saved.maxBuyin))
         _actionClockMs = State(initialValue: saved.actionClockMs)
         _timebankInitialMs = State(initialValue: saved.timebankInitialMs)
+        _timebankMaxChips = State(initialValue: saved.timebankMaxChips)
         _disconnectGraceMs = State(initialValue: saved.disconnectGraceMs)
         _allowRit = State(initialValue: saved.allowRunItTwice)
         _allowRabbit = State(initialValue: saved.allowRabbitHunt)
         _allowUtgStraddle = State(initialValue: saved.allowUtgStraddle)
         _allowMissStraddle = State(initialValue: saved.allowMississippiStraddle)
+        _requireBuyinApproval = State(initialValue: saved.requireBuyinApproval)
     }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Table Name")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundColor(PokerColors.textMuted)
-                        TextField("Table Name", text: $tableName)
-                            .font(.system(size: 15))
-                            .foregroundColor(PokerColors.textPrimary)
-                            .padding(12)
-                            .background(PokerColors.deepBg)
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 10)
-                                    .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
-                            )
-                            .onChange(of: tableName) { _, newValue in
-                                if newValue.count > 64 { tableName = String(newValue.prefix(64)) }
-                                errorMessage = nil
-                            }
-                    }
-
                     // Variant selector
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
-                            ForEach(GameVariant.allCases, id: \.self) { v in
+                            ForEach(TableLaunchVariant.allCases, id: \.self) { v in
                                 let selected = variant == v
                                 chipButton(
-                                    title: v == .nlh ? "Texas Hold'em (NLH)" : "Omaha (PLO4)",
+                                    title: v.displayName,
                                     selected: selected
                                 ) {
                                     variant = v
@@ -954,6 +967,20 @@ private struct CreateStandaloneTableSheet: View {
                                     }
                                 }
                             }
+                            if timebankInitialMs > 0 {
+                                ScrollView(.horizontal, showsIndicators: false) {
+                                    HStack(spacing: 8) {
+                                        Text("TB Chips:")
+                                            .font(.system(size: 13, weight: .semibold))
+                                            .foregroundColor(PokerColors.textMuted)
+                                        ForEach([1, 2, 3, 5], id: \.self) { count in
+                                            chipButton(title: "\(count)x", selected: timebankMaxChips == count) {
+                                                timebankMaxChips = count
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             Text("Replenishes every 10 hands")
                                 .font(.system(size: 11))
                                 .foregroundColor(PokerColors.textMuted)
@@ -979,6 +1006,7 @@ private struct CreateStandaloneTableSheet: View {
                         Toggle("Allow Rabbit Hunt", isOn: $allowRabbit)
                         Toggle("UTG Straddle (2×BB)", isOn: $allowUtgStraddle)
                         Toggle("Button Straddle (2×BB)", isOn: $allowMissStraddle)
+                        Toggle("Buy-in & Reload Approval", isOn: $requireBuyinApproval)
                     }
                     .tint(PokerColors.gold)
                     .font(.system(size: 14))
@@ -1066,14 +1094,10 @@ private struct CreateStandaloneTableSheet: View {
     }
 
     private func launchTable() {
-        let trimmedName = tableName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let autoName = formatAutoTableName(variant: variant.rawValue, smallBlind: smallBlind, bigBlind: bigBlind)
         let minBuyin = Int64(minBuyinText)
         let maxBuyin = Int64(maxBuyinText)
 
-        if trimmedName.isEmpty {
-            errorMessage = "Table name cannot be empty"
-            return
-        }
         if smallBlind <= 0 || smallBlind >= bigBlind {
             errorMessage = "Small blind must be positive and less than big blind"
             return
@@ -1094,8 +1118,9 @@ private struct CreateStandaloneTableSheet: View {
         Task {
             creating = true
             errorMessage = nil
+            let effectiveTbMs = actionClockMs == nil ? 0 : timebankInitialMs
             let params = CreateTableParams(
-                tableName: trimmedName,
+                tableName: autoName,
                 variant: variant,
                 maxSeats: maxSeats,
                 smallBlind: smallBlind,
@@ -1103,13 +1128,15 @@ private struct CreateStandaloneTableSheet: View {
                 minBuyin: minBuyin,
                 maxBuyin: maxBuyin,
                 actionClockMs: actionClockMs,
-                timebankInitialMs: actionClockMs == nil ? 0 : timebankInitialMs,
+                timebankInitialMs: effectiveTbMs,
+                timebankMaxChips: effectiveTbMs > 0 ? timebankMaxChips : 0,
                 timebankReplenishHands: 10,
                 disconnectGraceMs: disconnectGraceMs,
                 allowRunItTwice: allowRit,
                 allowRabbitHunt: allowRabbit,
                 allowUtgStraddle: allowUtgStraddle,
-                allowMississippiStraddle: allowMissStraddle
+                allowMississippiStraddle: allowMissStraddle,
+                requireBuyinApproval: requireBuyinApproval
             )
             let res = await api.createStandaloneTable(baseUrl: session.serverUrl, authJwt: session.accessToken, params: params)
             creating = false
@@ -1125,14 +1152,16 @@ private struct CreateStandaloneTableSheet: View {
                         maxBuyin: maxBuyin,
                         actionClockMs: actionClockMs,
                         timebankInitialMs: timebankInitialMs,
+                        timebankMaxChips: timebankMaxChips,
                         disconnectGraceMs: disconnectGraceMs,
                         allowRunItTwice: allowRit,
                         allowRabbitHunt: allowRabbit,
                         allowUtgStraddle: allowUtgStraddle,
-                        allowMississippiStraddle: allowMissStraddle
+                        allowMississippiStraddle: allowMissStraddle,
+                        requireBuyinApproval: requireBuyinApproval
                     )
                 )
-                onCreated(created, trimmedName)
+                onCreated(created, autoName)
             case let .failure(err):
                 errorMessage = err.localizedDescription
             }

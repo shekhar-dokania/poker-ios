@@ -315,4 +315,173 @@ final class ProtoCodecTests: XCTestCase {
         )
         XCTAssertFalse(afterAward.isAllInRunout)
     }
+
+    func testDecodeRoeBuyinApprovalAndTimebankChipSnapshotFields() throws {
+        func appendVarint(_ value: UInt64, to data: inout Data) {
+            var v = value
+            while true {
+                if (v & ~0x7F) == 0 {
+                    data.append(UInt8(v))
+                    return
+                }
+                data.append(UInt8((v & 0x7F) | 0x80))
+                v >>= 7
+            }
+        }
+
+        // SeatView: seat=0, user_id=7, timebank_chips=3 (field 14)
+        var seatData = Data()
+        appendVarint(1 << 3, to: &seatData); appendVarint(0, to: &seatData)
+        appendVarint(2 << 3, to: &seatData); appendVarint(7, to: &seatData)
+        appendVarint(6 << 3, to: &seatData); appendVarint(UInt64(SeatStatus.active.rawValue), to: &seatData)
+        appendVarint(10 << 3, to: &seatData); appendVarint(90_000, to: &seatData)
+        appendVarint(14 << 3, to: &seatData); appendVarint(3, to: &seatData)
+
+        // TableSnapshot:
+        // variant=1 (PLO4, field 3)
+        // is_roe=true (field 33)
+        // require_buyin_approval=true (field 34)
+        // pending_buyin_request_count=2 (field 35)
+        // timebank_chip_ms=30000 (field 36)
+        var snapData = Data()
+        appendVarint(3 << 3, to: &snapData); appendVarint(UInt64(GameVariant.plo4.rawValue), to: &snapData)
+        appendVarint(8 << 3, to: &snapData); appendVarint(55, to: &snapData)
+        appendVarint((20 << 3) | 2, to: &snapData)
+        appendVarint(UInt64(seatData.count), to: &snapData)
+        snapData.append(seatData)
+        appendVarint(33 << 3, to: &snapData); appendVarint(1, to: &snapData)
+        appendVarint(34 << 3, to: &snapData); appendVarint(1, to: &snapData)
+        appendVarint(35 << 3, to: &snapData); appendVarint(2, to: &snapData)
+        appendVarint(36 << 3, to: &snapData); appendVarint(30_000, to: &snapData)
+
+        var envData = Data()
+        appendVarint(1 << 3, to: &envData); appendVarint(12, to: &envData)
+        appendVarint((3 << 3) | 2, to: &envData)
+        appendVarint(UInt64(snapData.count), to: &envData)
+        envData.append(snapData)
+
+        let decoded = try ProtoCodec.decodeServerEnvelope(envData)
+        guard case let .snapshot(snap) = decoded.payload else {
+            return XCTFail("Expected Snapshot")
+        }
+        XCTAssertEqual(.plo4, snap.variant)
+        XCTAssertTrue(snap.isRoe)
+        XCTAssertTrue(snap.requireBuyinApproval)
+        XCTAssertEqual(2, snap.pendingBuyinRequestCount)
+        XCTAssertEqual(30_000, snap.timebankChipMs)
+        XCTAssertEqual(1, snap.seats.count)
+        XCTAssertEqual(3, snap.seats[0].timebankChips)
+
+        let reduced = TableStateReducer.reduce(TableUiState(heroUserId: 7), decoded)
+        XCTAssertTrue(reduced.isRoe)
+        XCTAssertEqual(.plo4, reduced.variant)
+        XCTAssertTrue(reduced.requireBuyinApproval)
+        XCTAssertEqual(2, reduced.pendingBuyinRequestCount)
+        XCTAssertEqual(30_000, reduced.timebankChipMs)
+        XCTAssertEqual(3, reduced.heroSeat?.timebankChips)
+    }
+
+    func testPreActionKindWireMappingAndClientEnvelopeRoundTrip() throws {
+        let expectedWires: [(PreActionKind, UInt32)] = [
+            (.none, 0),
+            (.checkOrFold, 1),
+            (.check, 2),
+            (.call, 3),
+            (.callAny, 4),
+            (.fold, 5),
+        ]
+        XCTAssertEqual(expectedWires.count, PreActionKind.allCases.count)
+        for (kind, wire) in expectedWires {
+            XCTAssertEqual(wire, kind.rawValue)
+            XCTAssertEqual(kind, PreActionKind.fromWire(wire))
+        }
+        XCTAssertEqual(.none, PreActionKind.fromWire(99))
+
+        // Zero-value submessage still emits ClientEnvelope field 12 (0x62 0x00)
+        let noneBytes = ProtoCodec.encodeSetPreAction(clientMsgId: 1, handId: 0, kind: .none, expectedBet: 0)
+        XCTAssertEqual(Data([0x08, 0x01, 0x62, 0x00]), noneBytes)
+        let decodedNone = try ProtoCodec.decodeClientEnvelope(noneBytes)
+        XCTAssertEqual(1, decodedNone.clientMsgId)
+        XCTAssertEqual(.setPreAction(SetPreActionCmd(handId: 0, kind: .none, expectedBet: 0)), decodedNone.payload)
+
+        // PRE_ACTION_CALL preserves expectedBet == currentBet
+        for (idx, (kind, _)) in expectedWires.enumerated() {
+            let expectedBet: Int64 = (kind == .call) ? 60 : 0
+            let cmd = SetPreActionCmd(handId: 4242, kind: kind, expectedBet: expectedBet)
+            let directBytes = ProtoCodec.encodeSetPreAction(
+                clientMsgId: UInt64(100 + idx),
+                handId: cmd.handId,
+                kind: cmd.kind,
+                expectedBet: cmd.expectedBet
+            )
+            let envBytes = ProtoCodec.encodeClientEnvelope(
+                ClientEnvelope(clientMsgId: UInt64(100 + idx), payload: .setPreAction(cmd))
+            )
+            XCTAssertEqual(directBytes, envBytes)
+
+            let decoded = try ProtoCodec.decodeClientEnvelope(directBytes)
+            XCTAssertEqual(UInt64(100 + idx), decoded.clientMsgId)
+            XCTAssertEqual(.setPreAction(cmd), decoded.payload)
+        }
+
+        // Wire type mismatch on ClientEnvelope field 12 throws ProtoError
+        let badWire = Data([0x60, 0x01]) // field 12 with wire type 0 instead of 2
+        XCTAssertThrowsError(try ProtoCodec.decodeClientEnvelope(badWire)) { error in
+            XCTAssertEqual(error as? ProtoError, .invalidWireType(0))
+        }
+    }
+
+    func testDecodeTableSnapshotViewerPreActionFields37And38() throws {
+        func appendVarint(_ value: UInt64, to data: inout Data) {
+            var v = value
+            while true {
+                if (v & ~0x7F) == 0 {
+                    data.append(UInt8(v))
+                    return
+                }
+                data.append(UInt8((v & 0x7F) | 0x80))
+                v >>= 7
+            }
+        }
+
+        var snapData = Data()
+        appendVarint(8 << 3, to: &snapData); appendVarint(77, to: &snapData) // hand_id = 77
+        appendVarint(9 << 3, to: &snapData); appendVarint(UInt64(Street.flop.rawValue), to: &snapData)
+        appendVarint(37 << 3, to: &snapData); appendVarint(UInt64(PreActionKind.call.rawValue), to: &snapData)
+        appendVarint(38 << 3, to: &snapData); appendVarint(60, to: &snapData)
+
+        var envData = Data()
+        appendVarint(1 << 3, to: &envData); appendVarint(15, to: &envData)
+        appendVarint((3 << 3) | 2, to: &envData)
+        appendVarint(UInt64(snapData.count), to: &envData)
+        envData.append(snapData)
+
+        let decoded = try ProtoCodec.decodeServerEnvelope(envData)
+        guard case let .snapshot(snap) = decoded.payload else {
+            return XCTFail("Expected Snapshot")
+        }
+        XCTAssertEqual(.call, snap.viewerPreAction)
+        XCTAssertEqual(60, snap.viewerPreActionAmount)
+
+        // Missing fields 37/38 default to .none / 0 (field 8 = hand_id = 5)
+        let emptySnapEnv = try ProtoCodec.decodeServerEnvelope(Data([0x08, 0x01, 0x1A, 0x02, 0x40, 0x05]))
+        guard case let .snapshot(emptySnap) = emptySnapEnv.payload else {
+            return XCTFail("Expected Snapshot")
+        }
+        XCTAssertEqual(.none, emptySnap.viewerPreAction)
+        XCTAssertEqual(0, emptySnap.viewerPreActionAmount)
+
+        // Wrong wire type on field 37 throws invalidWireType
+        var badSnap = Data()
+        appendVarint((37 << 3) | 2, to: &badSnap)
+        appendVarint(1, to: &badSnap)
+        badSnap.append(0x03)
+        var badEnv = Data()
+        appendVarint((3 << 3) | 2, to: &badEnv)
+        appendVarint(UInt64(badSnap.count), to: &badEnv)
+        badEnv.append(badSnap)
+        XCTAssertThrowsError(try ProtoCodec.decodeServerEnvelope(badEnv)) { error in
+            XCTAssertEqual(error as? ProtoError, .invalidWireType(2))
+        }
+    }
 }

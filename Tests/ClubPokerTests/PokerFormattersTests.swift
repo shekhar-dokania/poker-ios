@@ -87,4 +87,24 @@ final class PokerFormattersTests: XCTestCase {
         XCTAssertEqual(["1/3", "1/2", "3/4", "Pot"], ploPre.map(\.label))
         XCTAssertEqual([40, 45, 57, 70], ploPre.map(\.amount))
     }
+
+    func testFormatAutoTableName() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = .current
+        let morningDate = cal.date(from: DateComponents(year: 2026, month: 12, day: 12, hour: 0, minute: 43))!
+        let eveningDate = cal.date(from: DateComponents(year: 2026, month: 12, day: 12, hour: 20, minute: 15))!
+
+        XCTAssertEqual(
+            "NLH 10/20 • 12:43 AM",
+            formatAutoTableName(variant: "NLH", smallBlind: 10, bigBlind: 20, date: morningDate)
+        )
+        XCTAssertEqual(
+            "PLO4 25/50 • 8:15 PM",
+            formatAutoTableName(variant: "plo4", smallBlind: 25, bigBlind: 50, date: eveningDate)
+        )
+        XCTAssertEqual(
+            "ROE 10/20 • 12:43 AM",
+            formatAutoTableName(variant: "ROE", smallBlind: 10, bigBlind: 20, date: morningDate)
+        )
+    }
 }

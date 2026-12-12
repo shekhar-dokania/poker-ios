@@ -31,6 +31,7 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
     let onRabbitHunt: () -> Void
     let onOpenTopUp: () -> Void
     let onSaveWheelPosition: (Float, Float) -> Void
+    var onSetPreAction: (PreActionKind, Int64) -> Void = { _, _ in }
     @ViewBuilder let tableContent: () -> TableContent
 
     @State private var raiseMode: Bool = false
@@ -115,7 +116,9 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
         let hasPrompt = (state.ritOffered && isRitEligible) || state.rabbitHuntAvailable || showMuckPending
         let showSittingOutCta = hero?.status == .sittingOut && !state.isHeroTurn
         let showTimerBar = state.isHeroTurn && state.turnRemainingMs > 0
-        let hasTier1 = showTimerBar || showSittingOutCta || hasPrompt
+        let preActionOptions = computePreActionOptions(state: state, displayInBigBlinds: displayPrefs.displayInBigBlinds)
+        let showPreActionBar = !preActionOptions.isEmpty
+        let hasTier1 = showTimerBar || showSittingOutCta || showPreActionBar || hasPrompt
 
         GeometryReader { proxy in
             let totalWidth = proxy.size.width
@@ -134,7 +137,7 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                 matWidthDp: Float(totalWidth),
                 matHeightDp: Float(rawTier2Height),
                 cardCount: cardCount,
-                hasContextualPrompt: hasPrompt
+                hasContextualPrompt: hasPrompt || showPreActionBar
             )
             let wheelActive = chipSpec != nil
             let tier2Geo = computeRealWorldTier2Geometry(
@@ -279,6 +282,20 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                                                 onShowCards: onShowCards
                                             )
                                         }
+
+                                        if showPreActionBar {
+                                            PreActionToggleBarView(
+                                                options: preActionOptions,
+                                                viewerPreAction: state.viewerPreAction,
+                                                viewerPreActionAmount: state.viewerPreActionAmount,
+                                                currentBet: state.currentBet,
+                                                hapticsEnabled: displayPrefs.hapticsEnabled,
+                                                feedback: feedback,
+                                                onSelect: { option in
+                                                    onSetPreAction(option.kind, option.expectedBet)
+                                                }
+                                            )
+                                        }
                                     }
                                     .frame(maxWidth: .infinity)
                                     .padding(.top, 8)
@@ -341,7 +358,7 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                                                 showFoldCue: true
                                             )
                                             .position(x: tier2Geo.cardsCenterX, y: playH / 2)
-                                            .animation(.easeInOut(duration: 0.18), value: hasPrompt)
+                                            .animation(.easeInOut(duration: 0.18), value: hasPrompt || showPreActionBar)
                                         } else if showRebuyCta {
                                             Button(action: onOpenTopUp) {
                                                 Text("Rebuy Chips")
@@ -631,9 +648,13 @@ struct HeroTurnTimerBarView: View {
 
     var body: some View {
         let secs = formatCountdownSeconds(state.turnRemainingMs)
-        let tbMs = hero?.timebankRemainingMs ?? 0
-        let tbSecs = formatCountdownSeconds(tbMs)
-        let showPlusTb = !state.isTimebankActive && !state.isDisconnectGrace && tbMs > 0
+        let chips = hero?.timebankChips ?? 0
+        let perChipMs = state.timebankChipMs > 0
+            ? state.timebankChipMs
+            : ((hero?.timebankRemainingMs ?? 0) > 0 ? (hero?.timebankRemainingMs ?? 0) / max(1, chips) : 0)
+        let tbSecs = formatCountdownSeconds(perChipMs)
+        let showPlusTb = !state.isDisconnectGrace && chips > 0
+        let plusTbLabel = tbSecs > 0 ? "+TB \(tbSecs)s ×\(chips)" : "+TB ×\(chips)"
 
         let pillLabel: String = {
             if state.isDisconnectGrace { return "RECONNECT • \(secs)s" }
@@ -667,7 +688,7 @@ struct HeroTurnTimerBarView: View {
 
             if showPlusTb {
                 Button(action: onActivateTimebank) {
-                    Text("+TB \(tbSecs)s")
+                    Text(plusTbLabel)
                         .font(.system(size: 11, weight: .heavy, design: .monospaced))
                         .foregroundStyle(PokerColors.gold)
                         .padding(.horizontal, 10)
@@ -834,6 +855,7 @@ struct RadialBettingWheelView: View {
     @State private var lastHapticBucket: Int = -1
     @State private var arcStartPos: CGPoint = .zero
     @State private var lastRimPos: CGPoint = .zero
+    @State private var activeDragFraction: Float? = nil
 
     private let quickTapSlop: CGFloat = 14
 
@@ -937,13 +959,16 @@ struct RadialBettingWheelView: View {
                     style: StrokeStyle(lineWidth: 8.5, lineCap: .round)
                 )
 
-                if canRaise && sliderFraction > 0.01 {
+                let displayFraction = activeDragFraction ?? sliderFraction
+                let isSliding = activeDragFraction != nil
+
+                if canRaise && displayFraction > 0.01 {
                     var fillPath = Path()
                     fillPath.addArc(
                         center: center,
                         radius: trackR,
                         startAngle: .degrees(Double(RADIAL_ARC_START_DEG)),
-                        endAngle: .degrees(Double(RADIAL_ARC_START_DEG + RADIAL_ARC_SWEEP_DEG * sliderFraction)),
+                        endAngle: .degrees(Double(RADIAL_ARC_START_DEG + RADIAL_ARC_SWEEP_DEG * displayFraction)),
                         clockwise: false
                     )
                     context.stroke(
@@ -954,12 +979,21 @@ struct RadialBettingWheelView: View {
                 }
 
                 if canRaise {
-                    let knobDeg = Double(RADIAL_ARC_START_DEG + RADIAL_ARC_SWEEP_DEG * sliderFraction)
+                    let knobDeg = Double(RADIAL_ARC_START_DEG + RADIAL_ARC_SWEEP_DEG * displayFraction)
                     let knobRad = knobDeg * .pi / 180.0
                     let kx = cx + CGFloat(cos(knobRad)) * trackR
                     let ky = cy + CGFloat(sin(knobRad)) * trackR
+                    let knobScale: CGFloat = isSliding ? 1.18 : 1.0
 
-                    let shadowR: CGFloat = 10.5
+                    if isSliding {
+                        let haloR: CGFloat = 16.5
+                        context.fill(
+                            Path(ellipseIn: CGRect(x: kx - haloR, y: ky - haloR, width: haloR * 2, height: haloR * 2)),
+                            with: .color(PokerColors.gold.opacity(0.28))
+                        )
+                    }
+
+                    let shadowR: CGFloat = 10.5 * knobScale
                     context.fill(
                         Path(ellipseIn: CGRect(
                             x: kx - shadowR,
@@ -970,7 +1004,7 @@ struct RadialBettingWheelView: View {
                         with: .color(Color.black.opacity(0.53))
                     )
 
-                    let knobR: CGFloat = 9.5
+                    let knobR: CGFloat = 9.5 * knobScale
                     let knobRect = CGRect(x: kx - knobR, y: ky - knobR, width: knobR * 2, height: knobR * 2)
                     context.fill(
                         Path(ellipseIn: knobRect),
@@ -978,7 +1012,7 @@ struct RadialBettingWheelView: View {
                             Gradient(colors: [Color(hex: 0xFFF4CC), PokerColors.gold, Color(hex: 0x9C7224)]),
                             center: CGPoint(x: kx - 2, y: ky - 2),
                             startRadius: 0,
-                            endRadius: 11
+                            endRadius: 11 * knobScale
                         )
                     )
                     context.stroke(Path(ellipseIn: knobRect), with: .color(Color(hex: 0x0A1A13)), lineWidth: 1.2)
@@ -1119,14 +1153,29 @@ struct RadialBettingWheelView: View {
     private func handleRingChanged(_ value: DragGesture.Value) {
         let cx = wheelSize / 2
         let cy = wheelSize / 2
+        let outerR = wheelSize / 2
+        let trackR = outerR * 0.74
         let pos = value.location
         let dx = pos.x - cx
         let dy = pos.y - cy
         let angleDeg = Float(((atan2(Double(dy), Double(dx)) * 180.0 / .pi) + 360.0).truncatingRemainder(dividingBy: 360.0))
 
         if activeZone == .none {
-            if canRaise, let initFrac = computeArcFractionFromAngle(angleDeg) {
+            let currentKnobDeg = Double(RADIAL_ARC_START_DEG + RADIAL_ARC_SWEEP_DEG * sliderFraction)
+            let currentKnobRad = currentKnobDeg * .pi / 180.0
+            let kx = cx + CGFloat(cos(currentKnobRad)) * trackR
+            let ky = cy + CGFloat(sin(currentKnobRad)) * trackR
+            let hitsKnob = canRaise && hypot(pos.x - kx, pos.y - ky) <= 28
+
+            if hitsKnob {
                 activeZone = .arcSlider
+                let frac = computeContinuousArcDragFraction(angleDeg)
+                activeDragFraction = frac
+                onSliderFractionChange(frac)
+                lastHapticBucket = Int((frac * 12).rounded())
+            } else if canRaise, let initFrac = computeArcFractionFromAngle(angleDeg) {
+                activeZone = .arcSlider
+                activeDragFraction = initFrac
                 onSliderFractionChange(initFrac)
                 lastHapticBucket = Int((initFrac * 12).rounded())
             } else {
@@ -1134,13 +1183,13 @@ struct RadialBettingWheelView: View {
                 lastRimPos = pos
             }
         } else if activeZone == .arcSlider {
-            if let frac = computeArcFractionFromAngle(angleDeg) {
-                onSliderFractionChange(frac)
-                let bucket = Int((frac * 12).rounded())
-                if bucket != lastHapticBucket {
-                    lastHapticBucket = bucket
-                    feedback.playDetent(playHaptic: hapticsEnabled)
-                }
+            let frac = computeContinuousArcDragFraction(angleDeg)
+            activeDragFraction = frac
+            onSliderFractionChange(frac)
+            let bucket = Int((frac * 12).rounded())
+            if bucket != lastHapticBucket {
+                lastHapticBucket = bucket
+                feedback.playDetent(playHaptic: hapticsEnabled)
             }
         } else if activeZone == .rimButton {
             lastRimPos = pos
@@ -1148,7 +1197,10 @@ struct RadialBettingWheelView: View {
     }
 
     private func handleRingEnded(_ value: DragGesture.Value) {
-        defer { activeZone = .none }
+        defer {
+            activeZone = .none
+            activeDragFraction = nil
+        }
         guard activeZone == .rimButton else { return }
         let cx = wheelSize / 2
         let cy = wheelSize / 2
@@ -1357,6 +1409,83 @@ struct HeroZoneView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 4)
         }
+    }
+}
+
+func isPreActionOptionSelected(
+    option: PreActionOption,
+    viewerPreAction: PreActionKind,
+    viewerPreActionAmount: Int64,
+    currentBet: Int64
+) -> Bool {
+    switch option.kind {
+    case .call:
+        return viewerPreAction == .call && viewerPreActionAmount >= currentBet
+    case .fold:
+        return viewerPreAction == .fold || viewerPreAction == .checkOrFold
+    default:
+        return viewerPreAction == option.kind
+    }
+}
+
+struct PreActionToggleBarView: View {
+    let options: [PreActionOption]
+    let viewerPreAction: PreActionKind
+    let viewerPreActionAmount: Int64
+    let currentBet: Int64
+    let hapticsEnabled: Bool
+    var feedback: PokerFeedbackEngine = .shared
+    let onSelect: (PreActionOption) -> Void
+
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach(Array(options.enumerated()), id: \.offset) { _, option in
+                let isSelected = isPreActionOptionSelected(
+                    option: option,
+                    viewerPreAction: viewerPreAction,
+                    viewerPreActionAmount: viewerPreActionAmount,
+                    currentBet: currentBet
+                )
+                let isFoldAccent = option.kind == .fold
+                let fillColor: Color = {
+                    if !isSelected { return Color(hex: 0x0D231B).opacity(0.80) }
+                    return isFoldAccent ? Color(hex: 0x3A1216) : Color(hex: 0x143D2C)
+                }()
+                let borderColor: Color = {
+                    if !isSelected { return Color.white.opacity(0.22) }
+                    return isFoldAccent ? PokerColors.crimsonFold : PokerColors.gold
+                }()
+                let textColor: Color = {
+                    if !isSelected { return PokerColors.textPrimary }
+                    return isFoldAccent ? Color(hex: 0xFFD6D9) : PokerColors.gold
+                }()
+
+                Button {
+                    feedback.playDetent(playHaptic: hapticsEnabled)
+                    onSelect(option)
+                } label: {
+                    Text(isSelected ? "✓ \(option.label)" : option.label)
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(textColor)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 38)
+                        .background(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(fillColor)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .strokeBorder(borderColor, lineWidth: isSelected ? 1.5 : 1)
+                        )
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(option.label)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+            }
+        }
+        .frame(maxWidth: .infinity)
     }
 }
 
