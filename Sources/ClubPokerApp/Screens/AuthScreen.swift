@@ -26,11 +26,24 @@ struct AuthScreen: View {
         onAuthenticated: @escaping (UserSession) -> Void
     ) {
         self.api = api
-        self.initialServerUrl = initialServerUrl
+        #if DEBUG
+        let resolvedInitialUrl = initialServerUrl
+        #else
+        let resolvedInitialUrl = ServerEnvironment.flyUrl
+        #endif
+        self.initialServerUrl = resolvedInitialUrl
         self.onServerUrlChanged = onServerUrlChanged
         self.onAuthenticated = onAuthenticated
-        _serverUrl = State(initialValue: initialServerUrl)
+        _serverUrl = State(initialValue: resolvedInitialUrl)
         _socialService = State(initialValue: SocialAuthService(api: api))
+    }
+
+    private var isDebugBuild: Bool {
+        #if DEBUG
+        return true
+        #else
+        return false
+        #endif
     }
 
     private var activePreset: ServerPreset {
@@ -78,7 +91,8 @@ struct AuthScreen: View {
                             .multilineTextAlignment(.center)
                     }
 
-                    // Server Environment card (Local, LAN, Custom ONLY)
+                    #if DEBUG
+                    // Server Environment card (Debug-only; TestFlight/Release always uses Fly.io)
                     VStack(alignment: .leading, spacing: 12) {
                         HStack {
                             HStack(spacing: 6) {
@@ -196,6 +210,7 @@ struct AuthScreen: View {
                         RoundedRectangle(cornerRadius: 16)
                             .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
                     )
+                    #endif
 
                     if let errMsg = gateState.errorMessage {
                         Text(errMsg)
@@ -207,17 +222,20 @@ struct AuthScreen: View {
                             .clipShape(RoundedRectangle(cornerRadius: 12))
                     }
 
-                    // Social Sign-In Card (when server advertises any social provider)
-                    if providers.apple.enabled || providers.google.enabled || providers.facebook.enabled {
+                    // Social Sign-In Card (when server advertises any allowed social provider)
+                    let showFacebook = isDebugBuild && providers.facebook.enabled
+                    if providers.apple.enabled || providers.google.enabled || showFacebook {
                         VStack(alignment: .leading, spacing: 12) {
                             HStack {
                                 Text("Sign In")
                                     .font(.system(size: 15, weight: .bold))
                                     .foregroundColor(PokerColors.gold)
                                 Spacer()
+                                #if DEBUG
                                 Text(activeLabel)
                                     .font(.system(size: 11, design: .monospaced))
                                     .foregroundColor(PokerColors.textMuted)
+                                #endif
                             }
 
                             if providers.apple.enabled {
@@ -270,7 +288,7 @@ struct AuthScreen: View {
                                 .disabled(gateState.loading)
                             }
 
-                            if providers.facebook.enabled {
+                            if showFacebook {
                                 Button {
                                     submitSocialSignIn { normalizedUrl in
                                         try await socialService.signInWithFacebook(baseUrl: normalizedUrl, config: providers.facebook)
@@ -302,8 +320,8 @@ struct AuthScreen: View {
                         )
                     }
 
-                    // Dev Sign-In Card
-                    if !providersLoaded || providers.devLoginEnabled {
+                    // Dev Sign-In Card (Debug-only; hidden in TestFlight/Release)
+                    if isDebugBuild && (!providersLoaded || providers.devLoginEnabled) {
                     VStack(alignment: .leading, spacing: 12) {
                         HStack {
                             Text("Dev Sign-In")
@@ -379,7 +397,19 @@ struct AuthScreen: View {
                         RoundedRectangle(cornerRadius: 16)
                             .strokeBorder(PokerColors.goldSoft, lineWidth: 1)
                     )
-                    } else if !providers.apple.enabled && !providers.google.enabled && !providers.facebook.enabled {
+                    } else if !providersLoaded {
+                        HStack(spacing: 10) {
+                            ProgressView()
+                                .tint(PokerColors.gold)
+                            Text("Loading sign-in options…")
+                                .font(.system(size: 13))
+                                .foregroundColor(PokerColors.textMuted)
+                        }
+                        .padding(14)
+                        .frame(maxWidth: .infinity)
+                        .background(PokerColors.surfaceDark)
+                        .clipShape(RoundedRectangle(cornerRadius: 14))
+                    } else if !providers.apple.enabled && !providers.google.enabled && !showFacebook {
                         Text("No sign-in methods are enabled on this server.")
                             .font(.system(size: 13))
                             .foregroundColor(PokerColors.textMuted)
@@ -400,6 +430,7 @@ struct AuthScreen: View {
         .onDisappear {
             providerFetchTask?.cancel()
         }
+        #if DEBUG
         .sheet(isPresented: $showServerPicker) {
             ServerEnvironmentPickerView(
                 title: "Select Server",
@@ -413,6 +444,7 @@ struct AuthScreen: View {
                 onDismiss: { showServerPicker = false }
             )
         }
+        #endif
         .sheet(
             isPresented: Binding(
                 get: { gateState.pendingAgeSession != nil },

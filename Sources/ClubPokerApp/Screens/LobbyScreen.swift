@@ -99,6 +99,7 @@ struct LobbyScreen: View {
         .sheet(isPresented: $showJoinSheet) {
             joinByCodeSheet
         }
+        #if DEBUG
         .sheet(isPresented: $showSwitchServerSheet) {
             ServerEnvironmentPickerView(
                 title: "Switch Server",
@@ -112,6 +113,7 @@ struct LobbyScreen: View {
                 onDismiss: { showSwitchServerSheet = false }
             )
         }
+        #endif
         .alert(
             "Terminate Table?",
             isPresented: Binding(
@@ -183,9 +185,11 @@ struct LobbyScreen: View {
 
             Spacer(minLength: 6)
 
+            #if DEBUG
             ActiveServerPill(serverUrl: session.serverUrl) {
                 showSwitchServerSheet = true
             }
+            #endif
 
             Button(action: onSignOut) {
                 Image(systemName: "rectangle.portrait.and.arrow.right")
