@@ -3,6 +3,8 @@ import SwiftUI
 
 private func presetDotColor(for preset: ServerPreset) -> Color {
     switch preset {
+    case .fly:
+        return Color(hex: 0xA78BFA)
     case .local:
         return PokerColors.signalGood
     case .lan:
@@ -128,8 +130,11 @@ struct ServerEnvironmentPickerView: View {
                     }
                 }
 
-                // Presets: .local, .lan, .custom ONLY (no Fly.io preset per R1/R7)
-                HStack(spacing: 8) {
+                // Presets: .fly, .local, .lan, .custom
+                LazyVGrid(
+                    columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)],
+                    spacing: 8
+                ) {
                     ForEach(ServerPreset.allCases, id: \.self) { preset in
                         let isSelected = selectedPreset == preset
                         Button {
@@ -211,7 +216,7 @@ struct ServerEnvironmentPickerView: View {
                             .font(.system(size: 12))
                             .foregroundColor(PokerColors.errorTint)
                     } else {
-                        Text("Localhost (127.0.0.1:8443), Mac LAN Wi-Fi, or custom HTTP/HTTPS endpoint.")
+                        Text("Fly.io Sandbox, Localhost (127.0.0.1:8443), Mac LAN Wi-Fi, or custom HTTP/HTTPS endpoint.")
                             .font(.system(size: 11))
                             .foregroundColor(PokerColors.textMuted)
                     }

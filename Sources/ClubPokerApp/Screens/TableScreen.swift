@@ -646,8 +646,9 @@ public struct TableScreen: View {
 
     private var tableArenaView: some View {
         let notice = state.noticeBanner
-        let showTransientNotice = notice != nil &&
-            !(notice!.hasPrefix("Low hosting credits:") && (state.showLowCreditsAlertPill || !state.isFundingOwner))
+        let showTransientNotice = notice.map {
+            !($0.hasPrefix("Low hosting credits:") && (state.showLowCreditsAlertPill || !state.isFundingOwner))
+        } ?? false
 
         return ZStack(alignment: .top) {
             PortraitPokerFeltView(
@@ -1705,7 +1706,7 @@ private struct InTableRefillSheet: View {
                                 }
                             }
                         } else {
-                            Text("Direct pack purchases require store IAP on this server. Redeem a promo or voucher code below to refill.")
+                            Text("App Store in-app purchases are coming soon. Redeem a promo or voucher code below to refill hosting credits.")
                                 .font(.system(size: 12.5))
                                 .foregroundStyle(PokerColors.textMuted)
                                 .padding(10)

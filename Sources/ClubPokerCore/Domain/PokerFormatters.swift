@@ -375,8 +375,8 @@ public func computeBetChipCenter(
 
 public func formatCompactTableCode(roomCode: String?, tableIdOrCode: String) -> String {
     let trimmedRoom = roomCode?.trimmingCharacters(in: .whitespacesAndNewlines)
-    let hasRoom = !(trimmedRoom?.isEmpty ?? true)
-    let raw = hasRoom ? trimmedRoom! : tableIdOrCode.trimmingCharacters(in: .whitespacesAndNewlines)
+    let hasRoom = trimmedRoom.map { !$0.isEmpty } ?? false
+    let raw = (hasRoom ? trimmedRoom : nil) ?? tableIdOrCode.trimmingCharacters(in: .whitespacesAndNewlines)
     if !hasRoom && raw.count > 8 && raw.allSatisfy({ $0.isASCII && $0.isNumber }) {
         return "ID …\(raw.suffix(4))"
     }

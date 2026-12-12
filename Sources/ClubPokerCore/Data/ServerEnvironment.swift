@@ -1,12 +1,14 @@
 import Foundation
 
 public enum ServerPreset: String, CaseIterable, Sendable, Equatable, Hashable {
+    case fly
     case local
     case lan
     case custom
 
     public var label: String {
         switch self {
+        case .fly: return "Fly.io"
         case .local: return "Local :8443"
         case .lan: return "LAN :8443"
         case .custom: return "Custom"
@@ -15,6 +17,7 @@ public enum ServerPreset: String, CaseIterable, Sendable, Equatable, Hashable {
 
     public var url: String? {
         switch self {
+        case .fly: return ServerEnvironment.flyUrl
         case .local: return ServerEnvironment.localUrl
         case .lan: return ServerEnvironment.macLanUrl
         case .custom: return nil
@@ -48,9 +51,14 @@ public enum ServerUrlError: Error, LocalizedError, Equatable, Sendable {
 }
 
 public enum ServerEnvironment {
+    public static let flyUrl = "https://club-poker-backend.fly.dev"
     public static let localUrl = "http://127.0.0.1:8443"
     public static let macLanUrl = "http://192.168.1.169:8443"
+    #if DEBUG
     public static let defaultServerUrl = localUrl
+    #else
+    public static let defaultServerUrl = flyUrl
+    #endif
 
     public static func normalizeKey(_ rawUrl: String) -> String {
         var s = rawUrl.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -94,6 +102,8 @@ public enum ServerEnvironment {
 
     public static func presetFor(_ rawUrl: String) -> ServerPreset {
         switch normalizeKey(rawUrl) {
+        case flyUrl:
+            return .fly
         case localUrl, "http://localhost:8443", "http://0.0.0.0:8443", "http://10.0.2.2:8443":
             return .local
         case macLanUrl:
@@ -107,6 +117,8 @@ public enum ServerEnvironment {
         var norm = rawUrl.trimmingCharacters(in: .whitespacesAndNewlines)
         while norm.hasSuffix("/") { norm.removeLast() }
         switch presetFor(norm) {
+        case .fly:
+            return "Fly.io"
         case .local:
             let lower = norm.lowercased()
             if lower.contains("localhost") { return "Localhost :8443" }

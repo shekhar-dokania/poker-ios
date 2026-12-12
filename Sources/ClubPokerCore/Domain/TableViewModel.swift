@@ -241,6 +241,13 @@ public final class TableViewModel: ObservableObject {
         )
     }
 
+    public func handleForegroundResume() {
+        guard !uiState.tableTerminated, !uiState.takenOverByOtherDevice, uiState.tableLoadError == nil else {
+            return
+        }
+        ws.ensureConnectedOrResync()
+    }
+
     public func disconnect() {
         timerTask?.cancel()
         timerTask = nil

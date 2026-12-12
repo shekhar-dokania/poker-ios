@@ -77,9 +77,9 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
             )
             : nil
 
-        let isRitEligible = hero != nil && (state.ritEligibleSeats.isEmpty || state.ritEligibleSeats.contains(hero!.seat))
-        let hasCardsInHand = hero != nil && (!hero!.holeCards.isEmpty || hero!.holeCardCount > 0)
-        let heroAlreadyShown = hero != nil && state.showdownRevealedSeats.contains(hero!.seat)
+        let isRitEligible = hero.map { state.ritEligibleSeats.isEmpty || state.ritEligibleSeats.contains($0.seat) } ?? false
+        let hasCardsInHand = hero.map { !$0.holeCards.isEmpty || $0.holeCardCount > 0 } ?? false
+        let heroAlreadyShown = hero.map { state.showdownRevealedSeats.contains($0.seat) } ?? false
         let showMuckPending = hero != nil &&
             state.street == .showdown &&
             hasCardsInHand &&
@@ -89,8 +89,7 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
             state.street == .showdown &&
             state.showMuckDecidedHandId == state.handId &&
             state.showMuckChoice == .muck
-        let showRebuyCta = hero != nil &&
-            hero!.stack == 0 &&
+        let showRebuyCta = (hero?.stack == 0) &&
             !state.isHeroTurn &&
             !state.isPaused &&
             !state.tableTerminated &&

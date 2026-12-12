@@ -275,10 +275,18 @@ final class AppCoordinator: ObservableObject {
             tableViewModels.removeValue(forKey: key)
         }
     }
+
+    func handleAppBecameActive() {
+        guard isAuthenticated else { return }
+        for vm in tableViewModels.values {
+            vm.handleForegroundResume()
+        }
+    }
 }
 
 struct MainNavigationView: View {
     @ObservedObject var coordinator: AppCoordinator
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         Group {
@@ -344,6 +352,11 @@ struct MainNavigationView: View {
         }
         .background(PokerColors.deepBg.ignoresSafeArea())
         .tint(PokerColors.gold)
+        .onChange(of: scenePhase) { _, newPhase in
+            if newPhase == .active {
+                coordinator.handleAppBecameActive()
+            }
+        }
     }
 
     @ViewBuilder

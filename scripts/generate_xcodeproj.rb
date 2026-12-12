@@ -29,7 +29,6 @@ project.build_configurations.each do |config|
     s['ENABLE_TESTABILITY'] = 'YES'
     s['SWIFT_ACTIVE_COMPILATION_CONDITIONS'] = 'DEBUG'
     s['SWIFT_OPTIMIZATION_LEVEL'] = '-Onone'
-    s['CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]'] = 'ClubPoker.xcodeproj/ClubPokerDebug.entitlements'
     s['ENTITLEMENTS_ALLOWED[sdk=iphonesimulator*]'] = 'YES'
   else
     s['SWIFT_OPTIMIZATION_LEVEL'] = '-O'
@@ -58,7 +57,7 @@ def add_files_to_group(group, dir_path, target, resource_extensions: ['.xcassets
       if name.end_with?('.swift')
         ref = group.new_file(child.to_s)
         target.source_build_phase.add_file_reference(ref, true)
-      elsif name == 'Info.plist' || name.end_with?('.storekit')
+      elsif name == 'Info.plist' || name.end_with?('.storekit') || name.end_with?('.entitlements')
         group.new_file(child.to_s)
       elsif resource_extensions.any? { |ext| name.end_with?(ext) }
         ref = group.new_file(child.to_s)
@@ -93,6 +92,8 @@ core_target.build_configurations.each do |config|
   s = config.build_settings
   s['PRODUCT_NAME'] = 'ClubPokerCore'
   s['PRODUCT_BUNDLE_IDENTIFIER'] = 'com.example.clubpoker.core'
+  s['MARKETING_VERSION'] = '1.0'
+  s['CURRENT_PROJECT_VERSION'] = '1'
   s['DEFINES_MODULE'] = 'YES'
   s['SKIP_INSTALL'] = 'YES'
   s['GENERATE_INFOPLIST_FILE'] = 'YES'
@@ -102,6 +103,7 @@ core_target.build_configurations.each do |config|
   s['SWIFT_STRICT_CONCURRENCY'] = 'targeted'
   s['IPHONEOS_DEPLOYMENT_TARGET'] = '17.0'
   s['CODE_SIGN_STYLE'] = 'Automatic'
+  s['DEVELOPMENT_TEAM'] = 'RNUYCRA6B6'
   s['ENABLE_TESTING_SEARCH_PATHS'] = 'YES'
 end
 
@@ -109,8 +111,11 @@ app_target.build_configurations.each do |config|
   s = config.build_settings
   s['PRODUCT_NAME'] = 'ClubPoker'
   s['PRODUCT_BUNDLE_IDENTIFIER'] = 'com.example.clubpoker'
+  s['MARKETING_VERSION'] = '1.0'
+  s['CURRENT_PROJECT_VERSION'] = '1'
   s['GENERATE_INFOPLIST_FILE'] = 'NO'
   s['INFOPLIST_FILE'] = 'Sources/ClubPokerApp/Info.plist'
+  s['CODE_SIGN_ENTITLEMENTS'] = 'Sources/ClubPokerApp/ClubPoker.entitlements'
   s['ASSETCATALOG_COMPILER_APPICON_NAME'] = 'AppIcon'
   s['LD_RUNPATH_SEARCH_PATHS'] = '$(inherited) @executable_path/Frameworks @loader_path/Frameworks'
   s['SWIFT_VERSION'] = '5.0'
@@ -118,18 +123,22 @@ app_target.build_configurations.each do |config|
   s['IPHONEOS_DEPLOYMENT_TARGET'] = '17.0'
   s['TARGETED_DEVICE_FAMILY'] = '1'
   s['CODE_SIGN_STYLE'] = 'Automatic'
+  s['DEVELOPMENT_TEAM'] = 'RNUYCRA6B6'
 end
 
 tests_target.build_configurations.each do |config|
   s = config.build_settings
   s['PRODUCT_NAME'] = 'ClubPokerTests'
   s['PRODUCT_BUNDLE_IDENTIFIER'] = 'com.example.clubpoker.tests'
+  s['MARKETING_VERSION'] = '1.0'
+  s['CURRENT_PROJECT_VERSION'] = '1'
   s['GENERATE_INFOPLIST_FILE'] = 'YES'
   s['LD_RUNPATH_SEARCH_PATHS'] = '$(inherited) @executable_path/Frameworks @loader_path/Frameworks'
   s['SWIFT_VERSION'] = '5.0'
   s['SWIFT_STRICT_CONCURRENCY'] = 'targeted'
   s['IPHONEOS_DEPLOYMENT_TARGET'] = '17.0'
   s['CODE_SIGN_STYLE'] = 'Automatic'
+  s['DEVELOPMENT_TEAM'] = 'RNUYCRA6B6'
   s['ENABLE_TESTING_SEARCH_PATHS'] = 'YES'
   if has_app_sources
     s['TEST_HOST'] = '$(BUILT_PRODUCTS_DIR)/ClubPoker.app/ClubPoker'

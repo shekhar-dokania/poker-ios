@@ -14,7 +14,7 @@
             buildForAnalyzing = "YES">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "A412F307B3FCFD38FC06B12B"
+               BlueprintIdentifier = "8B068157CBFB6FD14FDED89E"
                BuildableName = "ClubPoker.app"
                BlueprintName = "ClubPoker"
                ReferencedContainer = "container:ClubPoker.xcodeproj">
@@ -30,7 +30,7 @@
       <MacroExpansion>
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "A412F307B3FCFD38FC06B12B"
+            BlueprintIdentifier = "8B068157CBFB6FD14FDED89E"
             BuildableName = "ClubPoker.app"
             BlueprintName = "ClubPoker"
             ReferencedContainer = "container:ClubPoker.xcodeproj">
@@ -41,7 +41,7 @@
             skipped = "NO">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "BF662BB4EA8F52024D9CD489"
+               BlueprintIdentifier = "3EA01BD38F58201D82334960"
                BuildableName = "ClubPokerTests.xctest"
                BlueprintName = "ClubPokerTests"
                ReferencedContainer = "container:ClubPoker.xcodeproj">
@@ -63,7 +63,7 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "A412F307B3FCFD38FC06B12B"
+            BlueprintIdentifier = "8B068157CBFB6FD14FDED89E"
             BuildableName = "ClubPoker.app"
             BlueprintName = "ClubPoker"
             ReferencedContainer = "container:ClubPoker.xcodeproj">
@@ -83,7 +83,7 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "A412F307B3FCFD38FC06B12B"
+            BlueprintIdentifier = "8B068157CBFB6FD14FDED89E"
             BuildableName = "ClubPoker.app"
             BlueprintName = "ClubPoker"
             ReferencedContainer = "container:ClubPoker.xcodeproj">

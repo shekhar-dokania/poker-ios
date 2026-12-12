@@ -318,13 +318,32 @@ struct BillingRunwayScreen: View {
     }
 
     private var promoRedeemCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let hasAnyStoreProduct = catalog?.packs.contains { storeBilling.storeProducts[$0.sku] != nil } ?? false
+        let highlightForBeta = !hasAnyStoreProduct
+
+        return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Image(systemName: "ticket.fill")
                     .foregroundColor(PokerColors.gold)
                 Text("Redeem Promo / Voucher Code")
                     .font(.system(size: 16, weight: .bold))
                     .foregroundColor(PokerColors.textPrimary)
+                Spacer()
+                if highlightForBeta {
+                    Text("Beta Credits")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(PokerColors.gold)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(PokerColors.goldSoft)
+                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                }
+            }
+
+            if highlightForBeta {
+                Text("Playing in the Friends Beta? Redeem a promo code below to add free hosting credits right away.")
+                    .font(.system(size: 12))
+                    .foregroundColor(PokerColors.textMuted)
             }
 
             HStack(spacing: 8) {
@@ -411,7 +430,7 @@ struct BillingRunwayScreen: View {
         .clipShape(RoundedRectangle(cornerRadius: 16))
         .overlay(
             RoundedRectangle(cornerRadius: 16)
-                .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
+                .strokeBorder(highlightForBeta ? PokerColors.gold.opacity(0.65) : PokerColors.surfaceElevated, lineWidth: highlightForBeta ? 1.5 : 1)
         )
     }
 
@@ -457,13 +476,23 @@ struct BillingRunwayScreen: View {
 
             if let currentCatalog = catalog {
                 if !currentCatalog.betaPurchaseEnabled && !hasAnyStoreProduct {
-                    Text("In-app store purchases are pending store configuration on this server. Redeem a promo code above or use a beta-enabled server.")
-                        .font(.system(size: 12))
-                        .foregroundColor(PokerColors.textMuted)
-                        .padding(10)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(PokerColors.surfaceElevated)
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: "sparkles")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundColor(PokerColors.gold)
+                            .padding(.top, 1)
+                        Text("App Store in-app purchases are coming soon. During the Friends Beta, use Redeem Promo / Voucher Code above to add hosting credits.")
+                            .font(.system(size: 12))
+                            .foregroundColor(PokerColors.textPrimary)
+                    }
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(PokerColors.goldSoft.opacity(0.55))
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10)
+                            .strokeBorder(PokerColors.gold.opacity(0.35), lineWidth: 1)
+                    )
                 }
 
                 ForEach(currentCatalog.packs, id: \.sku) { pack in

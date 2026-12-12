@@ -14,7 +14,7 @@
             buildForAnalyzing = "YES">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "5DA2E7DEB2EF1DE3ABAAC9B6"
+               BlueprintIdentifier = "835DC45FEB11F5CF081ED2FF"
                BuildableName = "ClubPokerCore.framework"
                BlueprintName = "ClubPokerCore"
                ReferencedContainer = "container:ClubPoker.xcodeproj">
@@ -30,7 +30,7 @@
       <MacroExpansion>
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "5DA2E7DEB2EF1DE3ABAAC9B6"
+            BlueprintIdentifier = "835DC45FEB11F5CF081ED2FF"
             BuildableName = "ClubPokerCore.framework"
             BlueprintName = "ClubPokerCore"
             ReferencedContainer = "container:ClubPoker.xcodeproj">
@@ -41,7 +41,7 @@
             skipped = "NO">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "BF662BB4EA8F52024D9CD489"
+               BlueprintIdentifier = "3EA01BD38F58201D82334960"
                BuildableName = "ClubPokerTests.xctest"
                BlueprintName = "ClubPokerTests"
                ReferencedContainer = "container:ClubPoker.xcodeproj">
@@ -63,7 +63,7 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "5DA2E7DEB2EF1DE3ABAAC9B6"
+            BlueprintIdentifier = "835DC45FEB11F5CF081ED2FF"
             BuildableName = "ClubPokerCore.framework"
             BlueprintName = "ClubPokerCore"
             ReferencedContainer = "container:ClubPoker.xcodeproj">
@@ -80,7 +80,7 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "5DA2E7DEB2EF1DE3ABAAC9B6"
+            BlueprintIdentifier = "835DC45FEB11F5CF081ED2FF"
             BuildableName = "ClubPokerCore.framework"
             BlueprintName = "ClubPokerCore"
             ReferencedContainer = "container:ClubPoker.xcodeproj">

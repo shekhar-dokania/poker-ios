@@ -49,6 +49,10 @@ private final class WsDelegateProxy: NSObject, URLSessionWebSocketDelegate, @unc
 
 @MainActor
 public final class PokerWebSocketClient: ObservableObject {
+    public static let heartbeatIntervalSec: TimeInterval = 5.0
+    public static let staleConnectionTimeoutSec: TimeInterval = 20.0
+    public static let foregroundStaleThresholdSec: TimeInterval = 12.0
+
     @Published public private(set) var connectionState: WsConnectionState = .disconnected
     @Published public private(set) var rttMs: Int = 0
     @Published public private(set) var disconnectReason: String?
@@ -74,6 +78,7 @@ public final class PokerWebSocketClient: ObservableObject {
     private var reconnectAttempts = 0
     private var receivedFrameSinceOpen = false
     private var lastDropWasUnacknowledged = false
+    private var lastReceivedFrameAt: Date = Date()
     private var targetBaseUrl = ""
     private var targetTableId = ""
     private var targetJwt = ""
@@ -132,6 +137,43 @@ public final class PokerWebSocketClient: ObservableObject {
         closedByUser = true
         teardownSocket(reason: "User left table")
         connectionState = .disconnected
+    }
+
+    public func ensureConnectedOrResync() {
+        guard !closedByUser, !targetBaseUrl.isEmpty, !targetTableId.isEmpty else { return }
+
+        if connectionState == .disconnected || connectionState == .reconnecting || !isSocketOpen || activeTask == nil {
+            reconnectAttempts = 0
+            openSocket(isReconnect: true)
+            return
+        }
+
+        guard let task = activeTask else {
+            reconnectAttempts = 0
+            openSocket(isReconnect: true)
+            return
+        }
+
+        if Date().timeIntervalSince(lastReceivedFrameAt) >= Self.foregroundStaleThresholdSec {
+            reconnectAttempts = 0
+            openSocket(isReconnect: true)
+            return
+        }
+
+        let ping = ProtoCodec.encodePing(clientMsgId: nextMsgId(), clientTsMs: Self.currentTimeMs())
+        sendBinary(ping, on: task)
+        task.sendPing { [weak self] error in
+            guard let error else { return }
+            Task { @MainActor [weak self] in
+                guard let self, self.isCurrentTask(task), !self.closedByUser else { return }
+                self.reconnectAttempts = 0
+                self.handleSocketError(task, error: error)
+            }
+        }
+    }
+
+    internal func setLastReceivedFrameAtForTesting(_ date: Date) {
+        lastReceivedFrameAt = date
     }
 
     private func teardownSocket(reason: String) {
@@ -236,6 +278,7 @@ public final class PokerWebSocketClient: ObservableObject {
         guard isCurrentTask(task), !closedByUser else { return }
         reconnectAttempts = 0
         receivedFrameSinceOpen = false
+        lastReceivedFrameAt = Date()
         isSocketOpen = true
         connectionState = .connected
 
@@ -316,6 +359,7 @@ public final class PokerWebSocketClient: ObservableObject {
             return
         }
         receivedFrameSinceOpen = true
+        lastReceivedFrameAt = Date()
 
         if case let .notice(notice) = env.payload {
             switch notice {
@@ -407,12 +451,17 @@ public final class PokerWebSocketClient: ObservableObject {
 
     private func startHeartbeat(on task: URLSessionWebSocketTask) {
         heartbeatTask?.cancel()
+        let intervalNanos = UInt64(Self.heartbeatIntervalSec * 1_000_000_000)
         heartbeatTask = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self, self.isCurrentTask(task), self.isSocketOpen, !self.closedByUser else { break }
+                if Date().timeIntervalSince(self.lastReceivedFrameAt) > Self.staleConnectionTimeoutSec {
+                    self.cleanupAfterDrop()
+                    break
+                }
                 let ping = ProtoCodec.encodePing(clientMsgId: self.nextMsgId(), clientTsMs: Self.currentTimeMs())
                 self.sendBinary(ping, on: task)
-                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                try? await Task.sleep(nanoseconds: intervalNanos)
             }
         }
     }
@@ -444,7 +493,12 @@ public final class PokerWebSocketClient: ObservableObject {
     @discardableResult
     private func sendBinary(_ data: Data, on task: URLSessionWebSocketTask) -> Bool {
         guard isSocketOpen, activeTask === task else { return false }
-        task.send(.data(data)) { _ in }
+        task.send(.data(data)) { [weak self] error in
+            guard let error else { return }
+            Task { @MainActor [weak self] in
+                self?.handleSocketError(task, error: error)
+            }
+        }
         return true
     }
 

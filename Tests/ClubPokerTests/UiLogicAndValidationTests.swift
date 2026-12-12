@@ -113,14 +113,26 @@ final class UiLogicAndValidationTests: XCTestCase {
     }
 
     func testServerEnvironmentMatchesPresetsAndFormatsShortLabels() {
+        XCTAssertEqual("https://club-poker-backend.fly.dev", ServerEnvironment.flyUrl)
+        XCTAssertEqual(.fly, ServerEnvironment.presetFor(ServerEnvironment.flyUrl))
+        XCTAssertEqual(.fly, ServerEnvironment.presetFor("https://club-poker-backend.fly.dev/"))
         XCTAssertEqual(.local, ServerEnvironment.presetFor("http://127.0.0.1:8443/"))
         XCTAssertEqual(.local, ServerEnvironment.presetFor("http://localhost:8443"))
         XCTAssertEqual(.lan, ServerEnvironment.presetFor(ServerEnvironment.macLanUrl))
         XCTAssertEqual(.custom, ServerEnvironment.presetFor("https://poker.example.com:9443"))
 
+        XCTAssertEqual("Fly.io", ServerPreset.fly.label)
+        XCTAssertEqual(ServerEnvironment.flyUrl, ServerPreset.fly.url)
+        XCTAssertEqual("Fly.io", ServerEnvironment.shortLabel(ServerEnvironment.flyUrl))
         XCTAssertEqual("Local :8443", ServerEnvironment.shortLabel("http://127.0.0.1:8443"))
         XCTAssertEqual("LAN :8443", ServerEnvironment.shortLabel(ServerEnvironment.macLanUrl))
         XCTAssertEqual("poker.example.com:9443", ServerEnvironment.shortLabel("https://poker.example.com:9443"))
+
+        #if DEBUG
+        XCTAssertEqual(ServerEnvironment.localUrl, ServerEnvironment.defaultServerUrl)
+        #else
+        XCTAssertEqual(ServerEnvironment.flyUrl, ServerEnvironment.defaultServerUrl)
+        #endif
     }
 
     func testTableStateReducerPopulatesNumericTableIdAndCompactTopBarCodeFormatsLongIds() {
@@ -292,5 +304,60 @@ final class UiLogicAndValidationTests: XCTestCase {
         floorPaused.isPaused = true
         floorPaused.pausedZeroBalance = false
         XCTAssertEqual(.resumeFloor, resolvePausedTableCardAction(floorPaused))
+    }
+
+    @MainActor
+    func testWebSocketHeartbeatAndForegroundResyncContracts() async {
+        // Heartbeat must be <= 25s so Fly.io's 60s idle proxy never drops idle players.
+        XCTAssertLessThanOrEqual(PokerWebSocketClient.heartbeatIntervalSec, 25.0)
+        XCTAssertGreaterThan(PokerWebSocketClient.heartbeatIntervalSec, 0.0)
+        XCTAssertGreaterThan(PokerWebSocketClient.staleConnectionTimeoutSec, PokerWebSocketClient.heartbeatIntervalSec)
+        XCTAssertGreaterThan(PokerWebSocketClient.foregroundStaleThresholdSec, 0.0)
+
+        let ws = PokerWebSocketClient()
+        let tokenResolved = expectation(description: "Token provider invoked on foreground resync")
+        tokenResolved.assertForOverFulfill = false
+
+        ws.connect(
+            baseUrl: "http://127.0.0.1:1",
+            tableIdOrCode: "42",
+            authJwt: "initial-jwt",
+            tokenProvider: { _ in
+                tokenResolved.fulfill()
+                return "refreshed-jwt"
+            }
+        )
+
+        // Simulate stale socket upon foreground resume
+        ws.setLastReceivedFrameAtForTesting(Date().addingTimeInterval(-(PokerWebSocketClient.foregroundStaleThresholdSec + 5.0)))
+        ws.ensureConnectedOrResync()
+        XCTAssertEqual(.reconnecting, ws.connectionState)
+        await fulfillment(of: [tokenResolved], timeout: 2.0)
+
+        // Explicit user disconnect must prevent foreground resync from reopening
+        ws.disconnect()
+        XCTAssertEqual(.disconnected, ws.connectionState)
+        ws.ensureConnectedOrResync()
+        XCTAssertEqual(.disconnected, ws.connectionState)
+    }
+
+    @MainActor
+    func testTableViewModelHandleForegroundResumeNoOpWhenNotConnectedOrTerminated() {
+        let vm = TableViewModel(
+            api: PokerApiClient(),
+            session: UserSession(
+                serverUrl: ServerEnvironment.flyUrl,
+                accessToken: "jwt-token",
+                userId: 7,
+                displayName: "BetaPlayer",
+                ageVerified: true
+            ),
+            tableIdOrCode: "42",
+            roomCode: "BETAFM",
+            autoConnect: false
+        )
+        vm.handleForegroundResume()
+        XCTAssertEqual(.disconnected, vm.uiState.connectionState)
+        vm.cleanup()
     }
 }
