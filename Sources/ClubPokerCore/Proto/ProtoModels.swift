@@ -430,6 +430,7 @@ public struct TableSnapshot: Sendable, Equatable {
     public var allowUtgStraddle: Bool
     public var allowMississippiStraddle: Bool
     public var viewerStraddleOptIn: Bool
+    public var isAllInRunout: Bool
 
     public init(
         tableId: String = "",
@@ -460,7 +461,8 @@ public struct TableSnapshot: Sendable, Equatable {
         rabbitHuntAvailable: Bool = false,
         allowUtgStraddle: Bool = false,
         allowMississippiStraddle: Bool = false,
-        viewerStraddleOptIn: Bool = false
+        viewerStraddleOptIn: Bool = false,
+        isAllInRunout: Bool = false
     ) {
         self.tableId = tableId
         self.tableName = tableName
@@ -491,6 +493,7 @@ public struct TableSnapshot: Sendable, Equatable {
         self.allowUtgStraddle = allowUtgStraddle
         self.allowMississippiStraddle = allowMississippiStraddle
         self.viewerStraddleOptIn = viewerStraddleOptIn
+        self.isAllInRunout = isAllInRunout
     }
 }
 
@@ -517,6 +520,7 @@ public struct SeatView: Sendable, Equatable {
     public var timebankRemainingMs: Int
     public var isStraddling: Bool
     public var avatarId: String
+    public var equityBps: Int?
 
     public init(
         seat: Int = 0,
@@ -530,7 +534,8 @@ public struct SeatView: Sendable, Equatable {
         signal: SignalQuality = .good,
         timebankRemainingMs: Int = 0,
         isStraddling: Bool = false,
-        avatarId: String = ""
+        avatarId: String = "",
+        equityBps: Int? = nil
     ) {
         self.seat = seat
         self.userId = userId
@@ -544,6 +549,7 @@ public struct SeatView: Sendable, Equatable {
         self.timebankRemainingMs = timebankRemainingMs
         self.isStraddling = isStraddling
         self.avatarId = avatarId
+        self.equityBps = equityBps
     }
 }
 

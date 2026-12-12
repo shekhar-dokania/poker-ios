@@ -243,4 +243,76 @@ final class ProtoCodecTests: XCTestCase {
             XCTAssertEqual(error as? ProtoError, .invalidWireType(0))
         }
     }
+
+    func testDecodeAllInRunoutFlagAndEquityBpsFieldsAndReduceCleanly() throws {
+        func appendVarint(_ value: UInt64, to data: inout Data) {
+            var v = value
+            while true {
+                if (v & ~0x7F) == 0 {
+                    data.append(UInt8(v))
+                    return
+                }
+                data.append(UInt8((v & 0x7F) | 0x80))
+                v >>= 7
+            }
+        }
+
+        func seatBytes(seatIdx: Int, userId: Int64, equityBps: Int?) -> Data {
+            var d = Data()
+            appendVarint(1 << 3, to: &d); appendVarint(UInt64(seatIdx), to: &d)
+            appendVarint(2 << 3, to: &d); appendVarint(UInt64(userId), to: &d)
+            appendVarint(6 << 3, to: &d); appendVarint(UInt64(SeatStatus.allIn.rawValue), to: &d)
+            if let equityBps {
+                appendVarint(13 << 3, to: &d); appendVarint(UInt64(equityBps), to: &d)
+            }
+            return d
+        }
+
+        var snapData = Data()
+        for s in [seatBytes(seatIdx: 0, userId: 1, equityBps: 6850),
+                  seatBytes(seatIdx: 1, userId: 2, equityBps: 0),
+                  seatBytes(seatIdx: 2, userId: 3, equityBps: nil)] {
+            appendVarint((20 << 3) | 2, to: &snapData)
+            appendVarint(UInt64(s.count), to: &snapData)
+            snapData.append(s)
+        }
+        appendVarint(8 << 3, to: &snapData); appendVarint(42, to: &snapData)
+        appendVarint(9 << 3, to: &snapData); appendVarint(UInt64(Street.flop.rawValue), to: &snapData)
+        appendVarint(30 << 3, to: &snapData); appendVarint(1, to: &snapData)
+
+        var envData = Data()
+        appendVarint(1 << 3, to: &envData); appendVarint(10, to: &envData)
+        appendVarint((3 << 3) | 2, to: &envData)
+        appendVarint(UInt64(snapData.count), to: &envData)
+        envData.append(snapData)
+
+        let decoded = try ProtoCodec.decodeServerEnvelope(envData)
+        guard case let .snapshot(snap) = decoded.payload else {
+            return XCTFail("Expected Snapshot")
+        }
+        XCTAssertTrue(snap.isAllInRunout)
+        XCTAssertEqual(6850, snap.seats[0].equityBps)
+        XCTAssertEqual(0, snap.seats[1].equityBps)
+        XCTAssertNil(snap.seats[2].equityBps)
+
+        let reduced = TableStateReducer.reduce(TableUiState(heroUserId: 1), decoded)
+        XCTAssertTrue(reduced.isAllInRunout)
+        XCTAssertEqual(6850, reduced.seats[0].equityBps)
+
+        let afterAward = TableStateReducer.reduce(
+            reduced,
+            ServerEnvelope(
+                serverSeq: 11,
+                payload: .delta(
+                    TableDelta(
+                        handId: 42,
+                        kind: .award(
+                            DoubleBoardAwardEvent(awards: [BoardPotAward(winnerSeats: [0], amountEach: 2000)])
+                        )
+                    )
+                )
+            )
+        )
+        XCTAssertFalse(afterAward.isAllInRunout)
+    }
 }

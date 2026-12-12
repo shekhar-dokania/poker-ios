@@ -863,6 +863,7 @@ public enum ProtoCodec {
             case 27: snap.allowUtgStraddle = try r.readBoolField(wire: wire); return true
             case 28: snap.allowMississippiStraddle = try r.readBoolField(wire: wire); return true
             case 29: snap.viewerStraddleOptIn = try r.readBoolField(wire: wire); return true
+            case 30: snap.isAllInRunout = try r.readBoolField(wire: wire); return true
             default: return false
             }
         }
@@ -897,6 +898,7 @@ public enum ProtoCodec {
             case 10: seat.timebankRemainingMs = try r.readIntField(wire: wire); return true
             case 11: seat.isStraddling = try r.readBoolField(wire: wire); return true
             case 12: seat.avatarId = try r.readStringField(wire: wire); return true
+            case 13: seat.equityBps = try r.readIntField(wire: wire); return true
             default: return false
             }
         }

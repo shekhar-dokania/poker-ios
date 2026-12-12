@@ -27,6 +27,7 @@ public struct TableScreen: View {
     @State private var feltEffects: [FeltEffect] = []
     @State private var nextEffectId: Int64 = 1
     @State private var lastBoardCount: Int = 0
+    @State private var lastBoardBCount: Int = 0
     @State private var prevBadges: [Int: SeatActionBadge] = [:]
     @State private var lastAwardedHandId: UInt64 = 0
 
@@ -144,17 +145,39 @@ public struct TableScreen: View {
         }
         .onChange(of: state.handId) { _, _ in
             lastBoardCount = state.boardA.count
+            lastBoardBCount = state.boardB.count
             prevBadges = [:]
         }
         .onChange(of: state.boardA.count) { _, newCount in
             if newCount > lastBoardCount {
                 feedback.play(
-                    .cardDeal,
+                    state.isAllInRunout ? .sweatReveal : .cardDeal,
                     playSound: displayPrefs.soundEffectsEnabled,
-                    playHaptic: false
+                    playHaptic: state.isAllInRunout && displayPrefs.hapticsEnabled
                 )
             }
             lastBoardCount = newCount
+        }
+        .onChange(of: state.boardB.count) { _, newCount in
+            if newCount > lastBoardBCount && state.isAllInRunout {
+                feedback.play(
+                    .sweatReveal,
+                    playSound: displayPrefs.soundEffectsEnabled,
+                    playHaptic: displayPrefs.hapticsEnabled
+                )
+            }
+            lastBoardBCount = newCount
+        }
+        .task(id: "\(state.handId)_\(state.isAllInRunout)_\(state.isPaused)_\(state.boardA.count)_\(state.boardB.count)") {
+            let awaitingBoard = state.boardA.count < 5 || (state.isDoubleBoard && state.boardB.count < 5)
+            guard state.isAllInRunout, !state.isPaused, awaitingBoard else { return }
+            try? await Task.sleep(nanoseconds: 520_000_000)
+            guard !Task.isCancelled else { return }
+            feedback.play(
+                .sweatPulse,
+                playSound: displayPrefs.soundEffectsEnabled,
+                playHaptic: displayPrefs.hapticsEnabled
+            )
         }
         .onChange(of: state.seatActionBadges) { _, newBadges in
             let heroSeatIdx = state.heroSeat?.seat
@@ -822,6 +845,7 @@ private struct PortraitPokerFeltView: View {
     let onOpenRefill: () -> Void
 
     @State private var potPulse = false
+    @State private var sweatGlow = false
 
     var body: some View {
         GeometryReader { proxy in
@@ -990,6 +1014,16 @@ private struct PortraitPokerFeltView: View {
                 }
             }
         }
+        .task(id: state.isAllInRunout) {
+            if state.isAllInRunout {
+                sweatGlow = false
+                withAnimation(.easeInOut(duration: 0.65).repeatForever(autoreverses: true)) {
+                    sweatGlow = true
+                }
+            } else {
+                sweatGlow = false
+            }
+        }
     }
 
     @ViewBuilder
@@ -998,6 +1032,31 @@ private struct PortraitPokerFeltView: View {
         let boardCardH: CGFloat = hasDualBoard ? 56 : 62
         let winCardsA = state.winningCardsBoardA
         let hasWinComboA = !winCardsA.isEmpty
+        let sweatSlotsA: Set<Int> = {
+            guard state.isAllInRunout else { return [] }
+            switch state.boardA.count {
+            case 0: return [0, 1, 2]
+            case 3: return [3]
+            case 4: return [4]
+            default: return []
+            }
+        }()
+        let sweatSlotsB: Set<Int> = {
+            guard state.isAllInRunout,
+                  !state.boardB.isEmpty,
+                  state.boardB.count < 5,
+                  state.boardA.count == 5 || state.boardA.count == state.boardB.count
+            else { return [] }
+            switch state.boardB.count {
+            case 0: return [0, 1, 2]
+            case 3: return [3]
+            case 4: return [4]
+            default: return []
+            }
+        }()
+        let potBorderColor: Color = state.isAllInRunout
+            ? (sweatGlow ? Color(hex: 0xE05246) : PokerColors.gold)
+            : PokerColors.goldSoft
 
         VStack(spacing: 8) {
             // Pot Pill
@@ -1008,11 +1067,11 @@ private struct PortraitPokerFeltView: View {
                     .padding(.horizontal, 14)
                     .padding(.vertical, 4)
                     .background(Color.black.opacity(0.60), in: Capsule())
-                    .overlay(Capsule().strokeBorder(PokerColors.goldSoft, lineWidth: 1))
+                    .overlay(Capsule().strokeBorder(potBorderColor, lineWidth: state.isAllInRunout ? 2.0 : 1.0))
             }
             .scaleEffect(potPulse ? 1.14 : 1.0)
 
-            // Board A (up to 5 cards + Rabbit Hunt preview)
+            // Board A (up to 5 cards + Rabbit Hunt preview + All-In Sweat slots)
             HStack(spacing: 4) {
                 if hasDualBoard {
                     Text("R1")
@@ -1031,6 +1090,11 @@ private struct PortraitPokerFeltView: View {
                     if let card {
                         let inCombo = hasWinComboA && winCardsA.contains(card.raw)
                         let comboDimmed = hasWinComboA && !inCombo
+                        let cardDelayMs: Int = {
+                            if state.isAllInRunout && i < 3 { return i * 170 }
+                            if i < 3 { return i * 60 }
+                            return 0
+                        }()
                         AnimatedPlayingCardView(
                             card: card,
                             animKey: "\(state.handId)_bA_\(i)_\(card.raw)",
@@ -1039,7 +1103,9 @@ private struct PortraitPokerFeltView: View {
                             dimmed: comboDimmed,
                             fourColorDeck: displayPrefs.fourColorDeck,
                             isWinningHighlight: inCombo,
-                            delayMs: i < 3 ? i * 60 : 0
+                            delayMs: cardDelayMs,
+                            dramaticFlip: state.isAllInRunout,
+                            flipDuration: i == 4 ? 0.62 : 0.46
                         )
                         .offset(y: inCombo ? -4 : 0)
                     } else if let rabbitCard {
@@ -1051,6 +1117,12 @@ private struct PortraitPokerFeltView: View {
                             dimmed: true,
                             fourColorDeck: displayPrefs.fourColorDeck,
                             delayMs: max(0, rhIdx) * 55
+                        )
+                    } else if sweatSlotsA.contains(i) {
+                        SweatCardBackSlotView(
+                            width: boardCardW,
+                            height: boardCardH,
+                            isRiver: i == 4
                         )
                     } else if state.street != .waiting {
                         RoundedRectangle(cornerRadius: 8, style: .continuous)
@@ -1064,7 +1136,9 @@ private struct PortraitPokerFeltView: View {
             if hasDualBoard {
                 let winCardsB = state.winningCardsBoardB
                 let hasWinComboB = !winCardsB.isEmpty
-                let boardBOffset = max(0, 5 - state.boardB.count)
+                let boardBOffset = (state.boardB.count >= 3 || state.isDoubleBoard)
+                    ? 0
+                    : max(0, 5 - state.boardB.count)
 
                 HStack(spacing: 4) {
                     Text("R2")
@@ -1078,6 +1152,11 @@ private struct PortraitPokerFeltView: View {
                             let card = state.boardB[bIdx]
                             let inCombo = hasWinComboB && winCardsB.contains(card.raw)
                             let comboDimmed = hasWinComboB && !inCombo
+                            let delayMs: Int = {
+                                if state.isAllInRunout && bIdx < 3 { return bIdx * 170 }
+                                if bIdx < 3 { return bIdx * 60 }
+                                return 0
+                            }()
                             AnimatedPlayingCardView(
                                 card: card,
                                 animKey: "\(state.handId)_bB_\(slot)_\(card.raw)",
@@ -1086,9 +1165,17 @@ private struct PortraitPokerFeltView: View {
                                 dimmed: comboDimmed,
                                 fourColorDeck: displayPrefs.fourColorDeck,
                                 isWinningHighlight: inCombo,
-                                delayMs: bIdx < 3 ? bIdx * 60 : 0
+                                delayMs: delayMs,
+                                dramaticFlip: state.isAllInRunout && slot >= 3,
+                                flipDuration: slot == 4 ? 0.62 : 0.46
                             )
                             .offset(y: inCombo ? -4 : 0)
+                        } else if sweatSlotsB.contains(slot) {
+                            SweatCardBackSlotView(
+                                width: boardCardW,
+                                height: boardCardH,
+                                isRiver: slot == 4
+                            )
                         } else {
                             Spacer()
                                 .frame(width: boardCardW, height: boardCardH)
@@ -1416,8 +1503,8 @@ private struct SeatNodeView: View {
                     .offset(x: cardsOffsetX, y: cardsOffsetY)
                 }
 
-                // Floating Overhead Pill (Reactions & Showdown Payout)
-                if reactionText != nil || wonAmount > 0 {
+                // Floating Overhead Pill (Reactions, Showdown Payout, & Live All-In Equity)
+                if reactionText != nil || wonAmount > 0 || seat.equityBps != nil {
                     let pillOffsetY: CGFloat = {
                         if hasRevealedOpponentCards { return compact ? -56 : -64 }
                         if hasOpponentCards { return compact ? -40 : -46 }
@@ -1442,6 +1529,8 @@ private struct SeatNodeView: View {
                                 .padding(.vertical, 2)
                                 .background(PokerColors.emeraldAction, in: Capsule())
                                 .overlay(Capsule().strokeBorder(PokerColors.gold, lineWidth: 1))
+                        } else if let equityBps = seat.equityBps {
+                            SeatEquityPillView(equityBps: equityBps)
                         }
                     }
                     .offset(y: pillOffsetY - (avatarSize / 2))
@@ -1458,6 +1547,42 @@ private struct SeatNodeView: View {
         case .disconnected: return "OFFLINE"
         case .empty, .active: return nil
         }
+    }
+}
+
+// MARK: - Live All-In Equity Pill
+
+private struct SeatEquityPillView: View {
+    let equityBps: Int
+
+    var body: some View {
+        let pct = min(100, max(0, (equityBps + 50) / 100))
+        let colors: (bg: Color, text: Color, border: Color) = {
+            if pct == 100 {
+                return (Color(hex: 0x1B7A43), .white, PokerColors.gold)
+            }
+            if pct >= 60 {
+                return (Color(hex: 0x145832).opacity(0.92), Color(hex: 0xD9FFE8), Color(hex: 0x34D399))
+            }
+            if pct >= 40 {
+                return (Color(hex: 0x3A2D0B).opacity(0.92), PokerColors.gold, PokerColors.goldSoft)
+            }
+            if pct > 0 {
+                return (Color(hex: 0x7F2323).opacity(0.92), Color(hex: 0xFFD8D8), Color(hex: 0xE05246))
+            }
+            return (Color(hex: 0x222C29).opacity(0.85), Color(hex: 0x9FB0AA), Color.white.opacity(0.35))
+        }()
+
+        Text("\(pct)%")
+            .font(.system(size: 10.5, weight: .heavy))
+            .foregroundStyle(colors.text)
+            .contentTransition(.numericText())
+            .animation(.easeInOut(duration: 0.35), value: pct)
+            .lineLimit(1)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 2)
+            .background(colors.bg, in: Capsule())
+            .overlay(Capsule().strokeBorder(colors.border, lineWidth: pct == 100 ? 1.5 : 1.0))
     }
 }
 

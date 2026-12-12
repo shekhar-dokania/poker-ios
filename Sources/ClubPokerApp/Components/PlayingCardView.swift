@@ -228,36 +228,113 @@ struct AnimatedPlayingCardView: View {
     var isWinningHighlight: Bool = false
     var delayMs: Int = 0
     var rotationDeg: Double = 0
+    var dramaticFlip: Bool = false
+    var flipDuration: Double = 0.46
 
     @State private var appeared = false
+    @State private var flipProgress: Double = 0
 
     var body: some View {
-        PlayingCardView(
-            card: card,
-            width: width,
-            height: height,
-            dimmed: dimmed,
-            fourColorDeck: fourColorDeck,
-            isWinningHighlight: isWinningHighlight
-        )
-        .scaleEffect(appeared ? 1.0 : 0.78)
-        .opacity(appeared ? 1.0 : 0.0)
-        .offset(y: appeared ? 0 : -14)
-        .rotationEffect(.degrees(appeared ? rotationDeg : 0))
-        .onAppear {
-            guard !appeared else { return }
-            let delay = Double(max(0, delayMs)) / 1000.0
+        let content: AnyView = {
+            if dramaticFlip, let card {
+                let p = flipProgress
+                let rotY = (1.0 - p) * 180.0
+                let showFront = rotY <= 90.0
+                let pop = 1.0 + 0.08 * sin(p * .pi)
+                return AnyView(
+                    PlayingCardView(
+                        card: showFront ? card : nil,
+                        width: width,
+                        height: height,
+                        dimmed: dimmed,
+                        fourColorDeck: fourColorDeck,
+                        isWinningHighlight: isWinningHighlight
+                    )
+                    .rotation3DEffect(
+                        .degrees(showFront ? rotY : rotY - 180.0),
+                        axis: (x: 0, y: 1, z: 0),
+                        perspective: 0.45
+                    )
+                    .scaleEffect(pop)
+                    .rotationEffect(.degrees(rotationDeg * p))
+                )
+            } else {
+                return AnyView(
+                    PlayingCardView(
+                        card: card,
+                        width: width,
+                        height: height,
+                        dimmed: dimmed,
+                        fourColorDeck: fourColorDeck,
+                        isWinningHighlight: isWinningHighlight
+                    )
+                    .scaleEffect(appeared ? 1.0 : 0.78)
+                    .opacity(appeared ? 1.0 : 0.0)
+                    .offset(y: appeared ? 0 : -14)
+                    .rotationEffect(.degrees(appeared ? rotationDeg : 0))
+                )
+            }
+        }()
+
+        content
+            .onAppear {
+                triggerAnimation(reset: false)
+            }
+            .onChange(of: animKey) { _, _ in
+                triggerAnimation(reset: true)
+            }
+    }
+
+    private func triggerAnimation(reset: Bool) {
+        let delay = Double(max(0, delayMs)) / 1000.0
+        if dramaticFlip && card != nil {
+            if reset || flipProgress > 0 {
+                flipProgress = 0
+            }
+            withAnimation(.easeInOut(duration: flipDuration).delay(delay)) {
+                flipProgress = 1.0
+            }
+        } else {
+            if reset {
+                appeared = false
+            } else if appeared {
+                return
+            }
             withAnimation(.spring(response: 0.34, dampingFraction: 0.72).delay(delay)) {
                 appeared = true
             }
         }
-        .onChange(of: animKey) { _, _ in
-            appeared = false
-            let delay = Double(max(0, delayMs)) / 1000.0
-            withAnimation(.spring(response: 0.34, dampingFraction: 0.72).delay(delay)) {
-                appeared = true
+    }
+}
+
+/// Pulsing face-down community card slot used while players are sweating the next turn or river card.
+struct SweatCardBackSlotView: View {
+    let width: CGFloat
+    let height: CGFloat
+    let isRiver: Bool
+
+    @State private var pulsing = false
+
+    var body: some View {
+        let glowColor = pulsing
+            ? (isRiver ? Color(hex: 0xE5534B) : Color(hex: 0xFFE599))
+            : PokerColors.gold
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+
+        PlayingCardView(card: nil, width: width, height: height)
+            .overlay(
+                shape.strokeBorder(glowColor, lineWidth: 1.8)
+            )
+            .shadow(color: glowColor.opacity(0.75), radius: isRiver ? 9 : 6, x: 0, y: 0)
+            .scaleEffect(pulsing ? 1.05 : 1.0)
+            .onAppear {
+                withAnimation(
+                    .easeInOut(duration: isRiver ? 0.58 : 0.76)
+                        .repeatForever(autoreverses: true)
+                ) {
+                    pulsing = true
+                }
             }
-        }
     }
 }
 

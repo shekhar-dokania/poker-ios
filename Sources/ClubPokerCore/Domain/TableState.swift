@@ -148,6 +148,7 @@ public struct TableUiState: Sendable, Equatable {
     public var allowUtgStraddle: Bool
     public var allowMississippiStraddle: Bool
     public var heroStraddleOptIn: Bool
+    public var isAllInRunout: Bool
     public var lastAwards: [BoardPotAward]
     public var showdownRevealedSeats: Set<Int>
     public var revealedHandsBySeat: [Int: [PokerCard]]
@@ -222,6 +223,7 @@ public struct TableUiState: Sendable, Equatable {
         allowUtgStraddle: Bool = false,
         allowMississippiStraddle: Bool = false,
         heroStraddleOptIn: Bool = false,
+        isAllInRunout: Bool = false,
         lastAwards: [BoardPotAward] = [],
         showdownRevealedSeats: Set<Int> = [],
         revealedHandsBySeat: [Int: [PokerCard]] = [:],
@@ -295,6 +297,7 @@ public struct TableUiState: Sendable, Equatable {
         self.allowUtgStraddle = allowUtgStraddle
         self.allowMississippiStraddle = allowMississippiStraddle
         self.heroStraddleOptIn = heroStraddleOptIn
+        self.isAllInRunout = isAllInRunout
         self.lastAwards = lastAwards
         self.showdownRevealedSeats = showdownRevealedSeats
         self.revealedHandsBySeat = revealedHandsBySeat
@@ -501,6 +504,7 @@ public enum TableStateReducer {
             next.allowUtgStraddle = s.allowUtgStraddle
             next.allowMississippiStraddle = s.allowMississippiStraddle
             next.heroStraddleOptIn = s.viewerStraddleOptIn
+            next.isAllInRunout = s.isAllInRunout
             if clearStaleShowdown {
                 next.lastAwards = []
                 next.revealedHandsBySeat = [:]
@@ -613,6 +617,7 @@ public enum TableStateReducer {
             copy.holeCards = []
             copy.holeCardCount = 0
             copy.isStraddling = false
+            copy.equityBps = nil
             return copy
         }
         next.street = .waiting
@@ -620,6 +625,7 @@ public enum TableStateReducer {
         next.turnRemainingMs = 0
         next.isDisconnectGrace = false
         next.isDoubleBoard = false
+        next.isAllInRunout = false
         next.boardA = []
         next.boardB = []
         next.pots = []
@@ -698,6 +704,7 @@ public enum TableStateReducer {
                 next.seatActionBadges = [:]
             }
             if isNewHand {
+                next.isAllInRunout = false
                 next.lastAwards = []
                 next.showdownRevealedSeats = []
                 next.revealedHandsBySeat = [:]
@@ -844,6 +851,7 @@ public enum TableStateReducer {
             var next = state
             next.street = .showdown
             next.actingSeat = nil
+            next.isAllInRunout = false
             next.seats = updatedSeats
             next.lastAwards = ev.awards
             next.revealedHandsBySeat = revealedMap

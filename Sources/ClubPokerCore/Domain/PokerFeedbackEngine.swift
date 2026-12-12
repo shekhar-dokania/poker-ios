@@ -13,6 +13,8 @@ public enum PokerCue: String, CaseIterable, Sendable, Equatable {
     case yourTurn
     case potWin
     case dragThreshold
+    case sweatPulse
+    case sweatReveal
 }
 
 public struct HapticWaveform: Sendable, Equatable {
@@ -48,6 +50,10 @@ public enum PokerHapticPatterns {
             return HapticWaveform(timingsMs: [0, 16, 45, 20, 45, 34], amplitudes: [0, 150, 0, 190, 0, 240])
         case .dragThreshold:
             return HapticWaveform(timingsMs: [0, 12], amplitudes: [0, 125])
+        case .sweatPulse:
+            return HapticWaveform(timingsMs: [0, 18, 95, 22], amplitudes: [0, 110, 0, 145])
+        case .sweatReveal:
+            return HapticWaveform(timingsMs: [0, 20, 30, 32], amplitudes: [0, 155, 0, 225])
         }
     }
 }
@@ -67,6 +73,8 @@ public enum PokerSoundSynth {
         case .yourTurn: return synthesizeYourTurn()
         case .potWin: return synthesizePotWin()
         case .dragThreshold: return synthesizeChipTick()
+        case .sweatPulse: return synthesizeSweatPulse()
+        case .sweatReveal: return synthesizeSweatReveal()
         }
     }
 
@@ -297,6 +305,49 @@ public enum PokerSoundSynth {
         addDryClayChipClack(&buf, startSec: 0.001, amp: 0.58, pitchMul: 1.05, rng: &rng)
         return toPcm(buf, gain: 0.36)
     }
+
+    private static func synthesizeSweatPulse() -> [Int16] {
+        var buf = [Double](repeating: 0.0, count: Int(0.26 * Double(sampleRate)))
+        let beats = [0.005, 0.115]
+        let amps = [0.68, 0.92]
+        let beatLen = Int(0.095 * Double(sampleRate))
+        for b in beats.indices {
+            let start = Int(beats[b] * Double(sampleRate))
+            for i in 0..<beatLen {
+                let idx = start + i
+                guard idx >= 0 && idx < buf.count else { break }
+                let t = Double(i) / Double(sampleRate)
+                let freq = 62.0 - 14.0 * (1.0 - exp(-t / 0.018))
+                let attack = min(1.0, t / 0.004)
+                buf[idx] += sin(2.0 * Double.pi * freq * t) * exp(-t / 0.028) * attack * amps[b]
+            }
+        }
+        return toPcm(buf, gain: 0.52)
+    }
+
+    private static func synthesizeSweatReveal() -> [Int16] {
+        var buf = [Double](repeating: 0.0, count: Int(0.16 * Double(sampleRate)))
+        var rng: Int32 = 0x41B9_220D
+        addFeltSlide(&buf, startSec: 0.0, durSec: 0.055, amp: 0.72, rng: &rng)
+        var prev = 0.0
+        let snapLen = Int(0.035 * Double(sampleRate))
+        for i in 0..<min(buf.count, snapLen) {
+            let t = Double(i) / Double(sampleRate)
+            let n = nextNoise(&rng)
+            let hp = n - prev * 0.65
+            prev = n
+            buf[i] += hp * exp(-t / 0.0075) * 0.85
+        }
+        let thudStart = Int(0.015 * Double(sampleRate))
+        let thudLen = Int(0.12 * Double(sampleRate))
+        for i in 0..<thudLen {
+            let idx = thudStart + i
+            guard idx >= 0 && idx < buf.count else { break }
+            let t = Double(i) / Double(sampleRate)
+            buf[idx] += sin(2.0 * Double.pi * 92.0 * t) * exp(-t / 0.028) * 0.78
+        }
+        return toPcm(buf, gain: 0.78)
+    }
 }
 
 private final class AudioPlaybackWorker: @unchecked Sendable {
@@ -449,6 +500,10 @@ public final class PokerFeedbackEngine: ObservableObject {
             selectionFeedback.selectionChanged()
         case .potWin:
             notificationFeedback.notificationOccurred(.success)
+        case .sweatPulse:
+            mediumImpact.impactOccurred(intensity: 0.72)
+        case .sweatReveal:
+            heavyImpact.impactOccurred(intensity: 0.92)
         }
     }
 
