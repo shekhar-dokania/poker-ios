@@ -1,6 +1,21 @@
 import ClubPokerCore
 import SwiftUI
 
+struct BottomControlsHeightPreferenceKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        let next = nextValue()
+        if next > 0 { value = next }
+    }
+}
+
+private struct Tier1MatHeightPreferenceKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = nextValue()
+    }
+}
+
 // MARK: - Real-World Split Table Layout (Felt Mat + Gold Rail + Radial Wheel)
 
 struct RealWorldSplitTableLayout<TableContent: View>: View {
@@ -8,6 +23,9 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
     let displayPrefs: GameplayDisplayPrefs
     let feedback: PokerFeedbackEngine
     let onAction: (ActionKind, Int64) -> Void
+    let onActivateTimebank: () -> Void
+    let onSitBackIn: () -> Void
+    let onOpenGuide: () -> Void
     let onRit: (Bool) -> Void
     let onShowCards: (ShowMask, Int) -> Void
     let onRabbitHunt: () -> Void
@@ -24,8 +42,7 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
     @State private var wheelTossAlpha: Double = 1
     @State private var wheelDragBanner: String? = nil
     @State private var wheelOverTable: Bool = false
-
-    private let wheelSize: CGFloat = 168
+    @State private var tier1Height: CGFloat = 0
 
     var body: some View {
         let hero = state.heroSeat
@@ -96,34 +113,48 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
             (state.street == .waiting || state.street == .showdown)
         let canDoubleTapCheck = hero != nil && state.isHeroTurn && toCall == 0 && enabled
         let hasPrompt = (state.ritOffered && isRitEligible) || state.rabbitHuntAvailable || showMuckPending
+        let showSittingOutCta = hero?.status == .sittingOut && !state.isHeroTurn
+        let showTimerBar = state.isHeroTurn && state.turnRemainingMs > 0
+        let hasTier1 = showTimerBar || showSittingOutCta || hasPrompt
 
         GeometryReader { proxy in
             let totalWidth = proxy.size.width
             let totalHeight = proxy.size.height
             let tableFraction: CGFloat = 0.55
             let tableHeight = totalHeight * tableFraction
-            let matHeight = max(140, totalHeight - tableHeight - 2.5)
+            let matHeight = max(168, totalHeight - tableHeight - 2.5)
             let dividerY = tableHeight
-
-            let padX: CGFloat = 6
-            let padTop: CGFloat = 6
-            let padBottom: CGFloat = 24
-            let minWheelX = padX
-            let maxWheelX = max(minWheelX, totalWidth - wheelSize - padX)
-            let minWheelY = dividerY + padTop
-            let maxWheelY = max(minWheelY, totalHeight - wheelSize - padBottom)
-
-            let clampedNorm = clampWheelNormalizedPos(displayPrefs.radialWheelPosX, displayPrefs.radialWheelPosY)
-            let restingWheelX = minWheelX + CGFloat(clampedNorm.x) * (maxWheelX - minWheelX)
-            let restingWheelY = minWheelY + CGFloat(clampedNorm.y) * (maxWheelY - minWheelY)
-
+            let tier3Height: CGFloat = 24
+            let effectiveTier1H = hasTier1 ? tier1Height : 0
+            let tier2TopY = dividerY + 2.5 + effectiveTier1H
+            let tier2BottomY = totalHeight - tier3Height
+            let rawTier2Height = max(72, tier2BottomY - tier2TopY)
             let cardCount = hero?.holeCards.count ?? 2
             let targetCardSize = computeFeltMatCardSize(
                 matWidthDp: Float(totalWidth),
-                matHeightDp: Float(matHeight),
+                matHeightDp: Float(rawTier2Height),
                 cardCount: cardCount,
                 hasContextualPrompt: hasPrompt
             )
+            let wheelActive = chipSpec != nil
+            let tier2Geo = computeRealWorldTier2Geometry(
+                totalWidth: totalWidth,
+                tier2Height: rawTier2Height,
+                tier2TopY: tier2TopY,
+                tier2BottomY: tier2BottomY,
+                normX: displayPrefs.radialWheelPosX,
+                normY: displayPrefs.radialWheelPosY,
+                cardCount: cardCount,
+                wheelActive: wheelActive,
+                targetCardSize: targetCardSize
+            )
+            let wheelSize = tier2Geo.wheelSize
+            let minWheelX = tier2Geo.minWheelX
+            let maxWheelX = tier2Geo.maxWheelX
+            let minWheelY = tier2Geo.minWheelY
+            let maxWheelY = tier2Geo.maxWheelY
+            let restingWheelX = tier2Geo.restingWheelX
+            let restingWheelY = tier2Geo.restingWheelY
 
             ZStack(alignment: .topLeading) {
                 VStack(spacing: 0) {
@@ -131,174 +162,236 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                     tableContent()
                         .frame(width: totalWidth, height: tableHeight)
 
-                    // 2. Crisp Metallic Gold Rail Divider
-                    Rectangle()
-                        .fill(
+                    // 2. Crisp Metallic Gold Rail Divider + 3. Bottom Personal Felt Mat
+                    VStack(spacing: 0) {
+                        Rectangle()
+                            .fill(
+                                LinearGradient(
+                                    colors: [
+                                        Color(hex: 0x5D4422),
+                                        Color(hex: 0xE0BC72),
+                                        Color(hex: 0xF6DCA0),
+                                        Color(hex: 0xE0BC72),
+                                        Color(hex: 0x5D4422),
+                                    ],
+                                    startPoint: .leading,
+                                    endPoint: .trailing
+                                )
+                            )
+                            .frame(width: totalWidth, height: 2.5)
+
+                        ZStack {
                             LinearGradient(
                                 colors: [
-                                    Color(hex: 0x5D4422),
-                                    Color(hex: 0xE0BC72),
-                                    Color(hex: 0xF6DCA0),
-                                    Color(hex: 0xE0BC72),
-                                    Color(hex: 0x5D4422),
+                                    Color(hex: 0x1F5A42),
+                                    Color(hex: 0x164330),
+                                    Color(hex: 0x0E2E20),
                                 ],
-                                startPoint: .leading,
-                                endPoint: .trailing
+                                startPoint: .top,
+                                endPoint: .bottom
                             )
-                        )
-                        .frame(width: totalWidth, height: 2.5)
 
-                    // 3. Bottom Personal Felt Mat (~45%)
-                    ZStack {
-                        LinearGradient(
-                            colors: [
-                                Color(hex: 0x1F5A42),
-                                Color(hex: 0x164330),
-                                Color(hex: 0x0E2E20),
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-
-                        // Top felt shadow vignette + double-tap check ripple
-                        Canvas { context, size in
-                            context.fill(
-                                Path(CGRect(x: 0, y: 0, width: size.width, height: 20)),
-                                with: .linearGradient(
-                                    Gradient(colors: [Color.black.opacity(0.33), .clear]),
-                                    startPoint: CGPoint(x: 0, y: 0),
-                                    endPoint: CGPoint(x: 0, y: 20)
-                                )
-                            )
-                            if matCheckRipple > 0.01 {
-                                let center = matTapPoint == .zero
-                                    ? CGPoint(x: size.width / 2, y: size.height / 2)
-                                    : matTapPoint
-                                let radius = 18.0 + matCheckRipple * 58.0
-                                let rect = CGRect(
-                                    x: center.x - radius,
-                                    y: center.y - radius,
-                                    width: radius * 2,
-                                    height: radius * 2
-                                )
-                                context.stroke(
-                                    Path(ellipseIn: rect),
-                                    with: .color(PokerColors.gold.opacity((1.0 - matCheckRipple) * 0.7)),
-                                    lineWidth: 2.5
-                                )
-                            }
-                        }
-                        .allowsHitTesting(false)
-
-                        // Double-tap felt surface to check
-                        if canDoubleTapCheck {
-                            Color.clear
-                                .contentShape(Rectangle())
-                                .onTapGesture(count: 2) { location in
-                                    matTapPoint = location
-                                    feedback.play(
-                                        .checkKnock,
-                                        playSound: displayPrefs.soundEffectsEnabled,
-                                        playHaptic: displayPrefs.hapticsEnabled
+                            // Top felt shadow vignette + double-tap check ripple
+                            Canvas { context, size in
+                                context.fill(
+                                    Path(CGRect(x: 0, y: 0, width: size.width, height: 20)),
+                                    with: .linearGradient(
+                                        Gradient(colors: [Color.black.opacity(0.33), .clear]),
+                                        startPoint: CGPoint(x: 0, y: 0),
+                                        endPoint: CGPoint(x: 0, y: 20)
                                     )
-                                    matCheckRipple = 0.05
-                                    withAnimation(.easeOut(duration: 0.28)) {
-                                        matCheckRipple = 1.0
-                                    }
-                                    Task { @MainActor in
-                                        try? await Task.sleep(nanoseconds: 290_000_000)
-                                        matCheckRipple = 0
-                                    }
-                                    onAction(.check, 0)
+                                )
+                                if matCheckRipple > 0.01 {
+                                    let center = matTapPoint == .zero
+                                        ? CGPoint(x: size.width / 2, y: size.height / 2)
+                                        : matTapPoint
+                                    let radius = 18.0 + matCheckRipple * 58.0
+                                    let rect = CGRect(
+                                        x: center.x - radius,
+                                        y: center.y - radius,
+                                        width: radius * 2,
+                                        height: radius * 2
+                                    )
+                                    context.stroke(
+                                        Path(ellipseIn: rect),
+                                        with: .color(PokerColors.gold.opacity((1.0 - matCheckRipple) * 0.7)),
+                                        lineWidth: 2.5
+                                    )
                                 }
-                        }
-
-                        // Contextual prompts docked at top of personal felt mat
-                        if hasPrompt {
-                            VStack(spacing: 4) {
-                                ContextualTablePromptsView(
-                                    state: state,
-                                    hero: hero,
-                                    isRitEligible: isRitEligible,
-                                    showMuckPending: showMuckPending,
-                                    onRit: onRit,
-                                    onRabbitHunt: onRabbitHunt,
-                                    onShowCards: onShowCards
-                                )
-                                Spacer(minLength: 0)
                             }
-                            .padding(.top, 6)
-                            .padding(.horizontal, 12)
-                            .zIndex(20)
-                        }
+                            .allowsHitTesting(false)
 
-                        // Full-Area Fanned Hero Hole Cards (or Rebuy CTA)
-                        if let hero, !hero.holeCards.isEmpty {
-                            let heroWinningCards: Set<Int> = (state.winningSeatIndices.contains(hero.seat) && !state.winningCardsAll.isEmpty)
-                                ? state.winningCardsAll
-                                : []
-                            let visibility = resolveHeroShowdownCardVisibility(
-                                hideByDefaultPref: (state.isAllInRunout && hero.status != .folded) ? false : displayPrefs.hideHoleCardsByDefault,
-                                heroAlreadyShown: heroAlreadyShown,
-                                showMuckChoice: state.showMuckChoice,
-                                decidedThisHand: state.street == .showdown && state.showMuckDecidedHandId == state.handId,
-                                hasWinningCombo: !heroWinningCards.isEmpty,
-                                showMuckCustomMask: state.showMuckCustomMask
-                            )
-                            let canDragToFold = state.isHeroTurn && toCall > 0 && enabled
-                            let isTwoCard = hero.holeCards.count == 2
-
-                            VStack {
-                                Spacer(minLength: 0)
-                                PeekableHoleCardTrayView(
-                                    cards: hero.holeCards,
-                                    handId: state.handId,
-                                    hideByDefault: visibility.hideByDefault,
-                                    dimmed: heroMucked,
-                                    fourColorDeck: displayPrefs.fourColorDeck,
-                                    hapticsEnabled: displayPrefs.hapticsEnabled,
-                                    soundEnabled: displayPrefs.soundEffectsEnabled,
-                                    feedback: feedback,
-                                    canDragToFold: canDragToFold,
-                                    onFoldByMuck: { onAction(.fold, 0) },
-                                    canDoubleTapCheck: canDoubleTapCheck,
-                                    onDoubleTapCheck: { onAction(.check, 0) },
-                                    highlightedCards: heroWinningCards,
-                                    forcedRevealedIndices: visibility.shownIndices,
-                                    cardWidth: CGFloat(targetCardSize.width),
-                                    cardHeight: CGFloat(targetCardSize.height),
-                                    cardSpacing: isTwoCard ? -20 : -4,
-                                    fanAngleDeg: isTwoCard ? 7.5 : 3.0,
-                                    showPeekHint: false
-                                )
-                                .animation(.easeInOut(duration: 0.18), value: hasPrompt)
-                                .padding(.bottom, 24)
+                            // Double-tap felt surface to check
+                            if canDoubleTapCheck {
+                                Color.clear
+                                    .contentShape(Rectangle())
+                                    .onTapGesture(count: 2) { location in
+                                        matTapPoint = location
+                                        feedback.play(
+                                            .checkKnock,
+                                            playSound: displayPrefs.soundEffectsEnabled,
+                                            playHaptic: displayPrefs.hapticsEnabled
+                                        )
+                                        matCheckRipple = 0.05
+                                        withAnimation(.easeOut(duration: 0.28)) {
+                                            matCheckRipple = 1.0
+                                        }
+                                        Task { @MainActor in
+                                            try? await Task.sleep(nanoseconds: 290_000_000)
+                                            matCheckRipple = 0
+                                        }
+                                        onAction(.check, 0)
+                                    }
                             }
-                            .zIndex(5)
-                        } else if showRebuyCta {
-                            Button(action: onOpenTopUp) {
-                                Text("Rebuy Chips")
-                                    .font(.system(size: 14, weight: .bold))
-                                    .foregroundStyle(PokerColors.onGold)
-                                    .padding(.horizontal, 24)
-                                    .padding(.vertical, 10)
-                                    .background(PokerColors.gold, in: Capsule())
-                            }
-                        }
 
-                        // Subtle bottom-edge status or contextual gesture whisper
-                        VStack {
-                            Spacer(minLength: 0)
-                            Text(footerWhisperText(state: state, toCall: toCall))
-                                .font(.system(size: 10, weight: .medium))
-                                .foregroundStyle(state.isHeroTurn ? PokerColors.gold.opacity(0.85) : Color(hex: 0xDCE8E0).opacity(0.70))
-                                .lineLimit(1)
-                                .truncationMode(.tail)
-                                .padding(.bottom, 6)
+                            // Disciplined 3-Tier Personal Felt Layout
+                            VStack(spacing: 0) {
+                                // Tier 1 (Top Strip): Turn Timer / +TB / I'm Back / Contextual Prompts
+                                if hasTier1 {
+                                    VStack(spacing: 6) {
+                                        if showTimerBar {
+                                            HeroTurnTimerBarView(
+                                                state: state,
+                                                hero: hero,
+                                                onActivateTimebank: onActivateTimebank
+                                            )
+                                        }
+
+                                        if showSittingOutCta {
+                                            Button(action: onSitBackIn) {
+                                                Text("I'm Back")
+                                                    .font(.system(size: 13, weight: .bold))
+                                                    .foregroundStyle(PokerColors.onGold)
+                                                    .padding(.horizontal, 22)
+                                                    .frame(height: 34)
+                                                    .background(PokerColors.gold, in: Capsule())
+                                            }
+                                        }
+
+                                        if hasPrompt {
+                                            ContextualTablePromptsView(
+                                                state: state,
+                                                hero: hero,
+                                                isRitEligible: isRitEligible,
+                                                showMuckPending: showMuckPending,
+                                                onRit: onRit,
+                                                onRabbitHunt: onRabbitHunt,
+                                                onShowCards: onShowCards
+                                            )
+                                        }
+                                    }
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.top, 8)
+                                    .padding(.bottom, 4)
+                                    .padding(.horizontal, 12)
+                                    .background(
+                                        GeometryReader { t1Geo in
+                                            Color.clear.preference(key: Tier1MatHeightPreferenceKey.self, value: t1Geo.size.height)
+                                        }
+                                    )
+                                }
+
+                                // Tier 2 (Middle Play Zone): Cards dynamically placed & sized outside resting wheel bounds
+                                GeometryReader { playGeo in
+                                    let playW = playGeo.size.width
+                                    let playH = playGeo.size.height
+                                    let isTwoCard = (hero?.holeCards.count ?? 2) <= 2
+
+                                    ZStack(alignment: .topLeading) {
+                                        if let hero, !hero.holeCards.isEmpty {
+                                            let heroWinningCards: Set<Int> = (state.winningSeatIndices.contains(hero.seat) && !state.winningCardsAll.isEmpty)
+                                                ? state.winningCardsAll
+                                                : []
+                                            let visibility = resolveHeroShowdownCardVisibility(
+                                                hideByDefaultPref: (state.isAllInRunout && hero.status != .folded) ? false : displayPrefs.hideHoleCardsByDefault,
+                                                heroAlreadyShown: heroAlreadyShown,
+                                                showMuckChoice: state.showMuckChoice,
+                                                decidedThisHand: state.street == .showdown && state.showMuckDecidedHandId == state.handId,
+                                                hasWinningCombo: !heroWinningCards.isEmpty,
+                                                showMuckCustomMask: state.showMuckCustomMask
+                                            )
+                                            let canDragToFold = canHeroDragToFold(
+                                                isHeroTurn: state.isHeroTurn,
+                                                isFolded: hero.status == .folded,
+                                                isAllIn: hero.status == .allIn,
+                                                isSittingOut: hero.status == .sittingOut,
+                                                isPending: !enabled
+                                            )
+
+                                            PeekableHoleCardTrayView(
+                                                cards: hero.holeCards,
+                                                handId: state.handId,
+                                                hideByDefault: visibility.hideByDefault,
+                                                dimmed: heroMucked,
+                                                fourColorDeck: displayPrefs.fourColorDeck,
+                                                hapticsEnabled: displayPrefs.hapticsEnabled,
+                                                soundEnabled: displayPrefs.soundEffectsEnabled,
+                                                feedback: feedback,
+                                                canDragToFold: canDragToFold,
+                                                onFoldByMuck: { onAction(.fold, 0) },
+                                                canDoubleTapCheck: canDoubleTapCheck,
+                                                onDoubleTapCheck: { onAction(.check, 0) },
+                                                highlightedCards: heroWinningCards,
+                                                forcedRevealedIndices: visibility.shownIndices,
+                                                cardWidth: tier2Geo.cardWidth,
+                                                cardHeight: tier2Geo.cardHeight,
+                                                cardSpacing: tier2Geo.cardSpacing,
+                                                fanAngleDeg: isTwoCard ? 7.0 : 3.0,
+                                                showPeekHint: false,
+                                                showFoldCue: true
+                                            )
+                                            .position(x: tier2Geo.cardsCenterX, y: playH / 2)
+                                            .animation(.easeInOut(duration: 0.18), value: hasPrompt)
+                                        } else if showRebuyCta {
+                                            Button(action: onOpenTopUp) {
+                                                Text("Rebuy Chips")
+                                                    .font(.system(size: 14, weight: .bold))
+                                                    .foregroundStyle(PokerColors.onGold)
+                                                    .padding(.horizontal, 24)
+                                                    .padding(.vertical, 10)
+                                                    .background(PokerColors.gold, in: Capsule())
+                                            }
+                                            .position(x: playW / 2, y: playH / 2)
+                                        }
+                                    }
+                                    .frame(width: playW, height: playH, alignment: .topLeading)
+                                }
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                                // Tier 3 (Dedicated Bottom Bar, 24pt): Persistent Hints + '?' Guide Button
+                                HStack(spacing: 8) {
+                                    Text(footerWhisperText(state: state, hero: hero, toCall: toCall))
+                                        .font(.system(size: 10.5, weight: .medium))
+                                        .foregroundStyle(state.isHeroTurn ? PokerColors.gold.opacity(0.90) : PokerColors.textMuted)
+                                        .lineLimit(1)
+                                        .truncationMode(.tail)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                                    Button(action: onOpenGuide) {
+                                        Text("?")
+                                            .font(.system(size: 12, weight: .black))
+                                            .foregroundStyle(PokerColors.gold)
+                                            .frame(width: 22, height: 22)
+                                            .background(Color(hex: 0x0A1C15).opacity(0.9), in: Circle())
+                                            .overlay(Circle().strokeBorder(PokerColors.gold.opacity(0.65), lineWidth: 1))
+                                    }
+                                    .accessibilityLabel("Real Felt Gesture Guide")
+                                }
                                 .padding(.horizontal, 12)
+                                .frame(height: tier3Height)
+                                .background(Color.black.opacity(0.22))
+                            }
                         }
+                        .frame(width: totalWidth, height: matHeight)
                     }
-                    .frame(width: totalWidth, height: matHeight)
+                    .background(
+                        GeometryReader { matGeo in
+                            Color.clear.preference(key: BottomControlsHeightPreferenceKey.self, value: matGeo.size.height)
+                        }
+                    )
+                }
+                .onPreferenceChange(Tier1MatHeightPreferenceKey.self) { h in
+                    tier1Height = h
                 }
 
                 // 4. Movable Radial Casino Betting Wheel
@@ -501,25 +594,89 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
         }
     }
 
-    private func footerWhisperText(state: TableUiState, toCall: Int64) -> String {
+    private func footerWhisperText(state: TableUiState, hero: SeatView?, toCall: Int64) -> String {
         if state.isHeroTurn && toCall == 0 {
-            return "Double-tap felt to check • Flick or tap wheel to bet"
+            return "Double-tap felt: Check  •  Drag wheel ↑: Bet  •  Flick cards ↑: Fold"
         }
         if state.isHeroTurn && toCall > 0 {
-            return "Flick or tap wheel to call/raise • Flick cards up to fold"
+            return "Drag wheel ↑: Call/Raise  •  Tap wedges: Size  •  Flick cards ↑: Fold"
         }
         if state.tableTerminated { return "Table closed" }
         if state.isPaused { return "Table paused" }
         if state.heroSeat == nil { return "Tap any '+ Sit' seat to join the table" }
+        if let hero, !hero.holeCards.isEmpty {
+            return "Hold cards to peek  •  Drag wheel ◀▶ to move  •  Tap ? for guide"
+        }
         if let actingSeat = state.actingSeat {
             let rawName = state.seats.first { $0.seat == actingSeat }?.displayName ?? ""
             let clean = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
             let name = clean.isEmpty ? "Seat \(actingSeat + 1)" : clean
             return "Waiting for \(name) to act..."
         }
-        if state.street == .showdown { return "Hand complete • Next hand dealing shortly" }
+        if state.street == .showdown {
+            let secs = formatCountdownSeconds(state.postHandRemainingMs)
+            return secs > 0 ? "Next hand in \(secs)s" : "Hand complete • Next hand dealing shortly"
+        }
         if state.seatedCount < 2 { return "Waiting for another player to sit..." }
         return "Waiting for next hand..."
+    }
+}
+
+// MARK: - Hero Turn Timer Pill & +TB Button
+
+struct HeroTurnTimerBarView: View {
+    let state: TableUiState
+    let hero: SeatView?
+    let onActivateTimebank: () -> Void
+
+    var body: some View {
+        let secs = formatCountdownSeconds(state.turnRemainingMs)
+        let tbMs = hero?.timebankRemainingMs ?? 0
+        let tbSecs = formatCountdownSeconds(tbMs)
+        let showPlusTb = !state.isTimebankActive && !state.isDisconnectGrace && tbMs > 0
+
+        let pillLabel: String = {
+            if state.isDisconnectGrace { return "RECONNECT • \(secs)s" }
+            if state.isTimebankActive { return "TIMEBANK • \(secs)s" }
+            return "YOUR TURN • \(secs)s"
+        }()
+        let pillBg: Color = {
+            if state.isDisconnectGrace { return Color(hex: 0x92400E).opacity(0.90) }
+            if state.isTimebankActive { return Color(hex: 0x78350F).opacity(0.90) }
+            if secs <= 3 { return Color(hex: 0x7F1D1D).opacity(0.90) }
+            if secs <= 5 { return Color(hex: 0x78350F).opacity(0.90) }
+            return Color(hex: 0x0B291E).opacity(0.90)
+        }()
+        let pillFg: Color = state.isTimebankActive ? PokerColors.gold : Color.white
+        let pillBorder: Color = {
+            if state.isTimebankActive { return Color(hex: 0xF59E0B) }
+            if state.isDisconnectGrace { return PokerColors.signalFair }
+            if secs <= 3 { return PokerColors.crimsonFold }
+            if secs <= 5 { return PokerColors.gold }
+            return PokerColors.emeraldAction
+        }()
+
+        HStack(spacing: 6) {
+            Text(pillLabel)
+                .font(.system(size: 11, weight: .heavy, design: .monospaced))
+                .foregroundStyle(pillFg)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(pillBg, in: Capsule())
+                .overlay(Capsule().strokeBorder(pillBorder, lineWidth: 1.2))
+
+            if showPlusTb {
+                Button(action: onActivateTimebank) {
+                    Text("+TB \(tbSecs)s")
+                        .font(.system(size: 11, weight: .heavy, design: .monospaced))
+                        .foregroundStyle(PokerColors.gold)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(Color(hex: 0x2E2208).opacity(0.90), in: Capsule())
+                        .overlay(Capsule().strokeBorder(PokerColors.gold, lineWidth: 1.2))
+                }
+            }
+        }
     }
 }
 
@@ -535,74 +692,106 @@ struct ContextualTablePromptsView: View {
     let onShowCards: (ShowMask, Int) -> Void
 
     var body: some View {
-        VStack(spacing: 4) {
+        let ritSecs = formatCountdownSeconds(state.ritRemainingMs)
+        let postSecs = formatCountdownSeconds(state.postHandRemainingMs)
+
+        VStack(spacing: 6) {
             if state.ritOffered && isRitEligible {
-                HStack(spacing: 8) {
-                    Button {
-                        onRit(true)
-                    } label: {
-                        Text("Run It Twice: YES")
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundStyle(Color.white)
-                            .padding(.horizontal, 14)
-                            .frame(height: 32)
-                            .background(PokerColors.emeraldAction, in: Capsule())
+                VStack(spacing: 4) {
+                    HStack(spacing: 8) {
+                        Text(ritSecs > 0 ? "Run It Twice? • \(ritSecs)s" : "Run It Twice?")
+                            .font(.system(size: 11, weight: .heavy))
+                            .foregroundStyle(PokerColors.gold)
+
+                        Button {
+                            onRit(true)
+                        } label: {
+                            Text("YES")
+                                .font(.system(size: 11.5, weight: .bold))
+                                .foregroundStyle(Color.white)
+                                .padding(.horizontal, 12)
+                                .frame(height: 28)
+                                .background(PokerColors.emeraldAction, in: Capsule())
+                        }
+
+                        Button {
+                            onRit(false)
+                        } label: {
+                            Text("Once")
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .foregroundStyle(Color.white)
+                                .padding(.horizontal, 12)
+                                .frame(height: 28)
+                                .overlay(Capsule().strokeBorder(Color.white.opacity(0.45), lineWidth: 1))
+                        }
                     }
 
-                    Button {
-                        onRit(false)
-                    } label: {
-                        Text("Once")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(Color.white)
-                            .padding(.horizontal, 14)
-                            .frame(height: 32)
-                            .overlay(Capsule().strokeBorder(Color.white.opacity(0.45), lineWidth: 1))
+                    if ritSecs > 0 {
+                        let frac = CGFloat(min(1.0, max(0.0, Double(state.ritRemainingMs) / 8000.0)))
+                        GeometryReader { barGeo in
+                            ZStack(alignment: .leading) {
+                                Capsule().fill(Color.white.opacity(0.16))
+                                Capsule().fill(PokerColors.gold).frame(width: barGeo.size.width * frac)
+                            }
+                        }
+                        .frame(width: 180, height: 3)
                     }
                 }
             }
 
             if state.rabbitHuntAvailable {
                 Button(action: onRabbitHunt) {
-                    Text("Rabbit Hunt Peek")
-                        .font(.system(size: 11.5, weight: .semibold))
+                    Text(postSecs > 0 ? "Rabbit Hunt • \(postSecs)s" : "Rabbit Hunt Peek")
+                        .font(.system(size: 12.5, weight: .semibold))
                         .foregroundStyle(PokerColors.gold)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 5)
-                        .background(Color(hex: 0x0A1C15).opacity(0.85), in: Capsule())
+                        .padding(.horizontal, 16)
+                        .frame(height: 32)
+                        .background(Color(hex: 0x0A1C15).opacity(0.88), in: Capsule())
                         .overlay(Capsule().strokeBorder(PokerColors.goldSoft, lineWidth: 1))
                 }
             }
 
             if showMuckPending {
                 let isPlo = state.variant == .plo4 || (hero?.holeCards.count ?? 0) > 2
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 5) {
-                        showChip("Show 1") { onShowCards(.first, 0) }
-                        showChip("Show 2") { onShowCards(.second, 0) }
-                        if isPlo {
-                            showChip("Show 3") { onShowCards(.custom, 0b0100) }
-                            showChip("Show 4") { onShowCards(.custom, 0b1000) }
-                        }
-                        showChip(isPlo ? "Show All" : "Show Both") { onShowCards(.both, 0) }
-                        showChip("Muck") { onShowCards(.muck, 0) }
+                let showChipsBar = HStack(spacing: 6) {
+                    showChip("Show 1") { onShowCards(.first, 0) }
+                    showChip("Show 2") { onShowCards(.second, 0) }
+                    if isPlo {
+                        showChip("Show 3") { onShowCards(.custom, 0b0100) }
+                        showChip("Show 4") { onShowCards(.custom, 0b1000) }
                     }
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 3)
-                    .background(Color(hex: 0x091913).opacity(0.85), in: Capsule())
+                    showChip(isPlo ? "Show All" : "Show Both") { onShowCards(.both, 0) }
+                    showChip("Muck") { onShowCards(.muck, 0) }
+                }
+                .padding(.horizontal, 6)
+                .padding(.vertical, 4)
+                .background(Color(hex: 0x091913).opacity(0.88), in: Capsule())
+
+                VStack(spacing: 5) {
+                    Text(postSecs > 0 ? "Show Cards? • \(postSecs)s" : "Show Cards?")
+                        .font(.system(size: 11.5, weight: .bold))
+                        .foregroundStyle(PokerColors.gold)
+
+                    ViewThatFits(in: .horizontal) {
+                        showChipsBar
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            showChipsBar
+                        }
+                    }
                 }
             }
         }
+        .frame(maxWidth: .infinity)
     }
 
     private func showChip(_ title: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 11, weight: .semibold))
+                .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(Color.white)
                 .lineLimit(1)
-                .padding(.horizontal, 10)
-                .frame(height: 28)
+                .padding(.horizontal, 12)
+                .frame(height: 32)
                 .background(Color(hex: 0x132E23), in: Capsule())
                 .overlay(Capsule().strokeBorder(PokerColors.gold.opacity(0.30), lineWidth: 1))
         }
@@ -649,9 +838,9 @@ struct RadialBettingWheelView: View {
     private let quickTapSlop: CGFloat = 14
 
     var body: some View {
-        let labelRadius = wheelSize * 0.355
-        let sideOffset = wheelSize * 0.36
-        let centerChipSize = wheelSize * 0.45
+        let labelRadius = wheelSize * 0.365
+        let sideOffset = wheelSize * 0.365
+        let centerChipSize = wheelSize * 0.42
 
         ZStack {
             // 1. Metallic casing, pockets, preset wedges & top arc slider
@@ -660,7 +849,7 @@ struct RadialBettingWheelView: View {
                 let cy = size.height / 2
                 let center = CGPoint(x: cx, y: cy)
                 let outerR = min(size.width, size.height) / 2
-                let innerR = outerR * 0.48
+                let innerR = outerR * 0.44
                 let ringMidR = (outerR + innerR) / 2
                 let ringThick = outerR - innerR - 4
 
@@ -690,7 +879,7 @@ struct RadialBettingWheelView: View {
                 leftArc.addArc(
                     center: center,
                     radius: ringMidR,
-                    startAngle: .degrees(152),
+                    startAngle: .degrees(156),
                     endAngle: .degrees(198),
                     clockwise: false
                 )
@@ -701,7 +890,7 @@ struct RadialBettingWheelView: View {
                     center: center,
                     radius: ringMidR,
                     startAngle: .degrees(-18),
-                    endAngle: .degrees(28),
+                    endAngle: .degrees(24),
                     clockwise: false
                 )
                 context.stroke(rightArc, with: .color(Color(hex: 0x133327)), lineWidth: ringThick * 0.78)
@@ -804,14 +993,16 @@ struct RadialBettingWheelView: View {
             }
 
             // 2. Side − and + labels
+            let sideFont: CGFloat = wheelSize >= 180 ? 22 : 19
+            let wedgeFont: CGFloat = wheelSize >= 180 ? 13 : 11.5
             Text("−")
-                .font(.system(size: 20, weight: .black))
+                .font(.system(size: sideFont, weight: .black))
                 .foregroundStyle(PokerColors.gold)
                 .offset(x: -sideOffset, y: 2)
                 .allowsHitTesting(false)
 
             Text("+")
-                .font(.system(size: 20, weight: .black))
+                .font(.system(size: sideFont, weight: .black))
                 .foregroundStyle(PokerColors.gold)
                 .offset(x: sideOffset, y: 2)
                 .allowsHitTesting(false)
@@ -830,7 +1021,7 @@ struct RadialBettingWheelView: View {
                         : (raiseMode && selectedRaise == wedge.amount)
 
                     Text(wedge.label)
-                        .font(.system(size: 12, weight: .heavy))
+                        .font(.system(size: wedgeFont, weight: .heavy))
                         .foregroundStyle(isSelected ? Color(hex: 0x08140F) : Color(hex: 0xE6EFEA))
                         .lineLimit(1)
                         .fixedSize()
@@ -850,9 +1041,9 @@ struct RadialBettingWheelView: View {
             // Split hit-testing cleanly into Outer Ring (local coordinates) vs Center Chip (named parent coordinates)
             ZStack {
                 // Outer ring (slider arc, −/+, bottom wedges) in local wheel coordinates
-                RingOnlyShape(innerRadiusRatio: 0.48)
+                RingOnlyShape(innerRadiusRatio: 0.44)
                     .fill(Color.clear)
-                    .contentShape(RingOnlyShape(innerRadiusRatio: 0.48))
+                    .contentShape(RingOnlyShape(innerRadiusRatio: 0.44))
                     .gesture(
                         DragGesture(minimumDistance: 0, coordinateSpace: .local)
                             .onChanged { value in
@@ -868,7 +1059,7 @@ struct RadialBettingWheelView: View {
                 // Center chip in parent named coordinate space so wheel movement doesn't warp translation
                 Circle()
                     .fill(Color.clear)
-                    .frame(width: wheelSize * 0.48, height: wheelSize * 0.48)
+                    .frame(width: wheelSize * 0.44, height: wheelSize * 0.44)
                     .contentShape(Circle())
                     .gesture(
                         DragGesture(minimumDistance: 0, coordinateSpace: .named(coordinateSpaceName))
@@ -962,7 +1153,7 @@ struct RadialBettingWheelView: View {
         let cx = wheelSize / 2
         let cy = wheelSize / 2
         let outerR = wheelSize / 2
-        let innerR = outerR * 0.48
+        let innerR = outerR * 0.44
         let pos = value.location
         let dx = pos.x - cx
         let dy = pos.y - cy
@@ -973,9 +1164,9 @@ struct RadialBettingWheelView: View {
         let wedgeIdx = computeRadialWedgeIndex(a, wedgeCount: wedges.count)
         if wedgeIdx >= 0 && wedgeIdx < wedges.count {
             onSelectWedge(wedges[wedgeIdx])
-        } else if a >= 148 && a <= 205 {
+        } else if a >= 154 && a <= 205 {
             onStepDown()
-        } else if a <= 32 || a >= 335 {
+        } else if a <= 26 || a >= 335 {
             onStepUp()
         }
     }
@@ -1039,12 +1230,13 @@ private struct CenterWheelChipButton: View {
                 .strokeBorder(borderColor, lineWidth: 3)
 
             VStack(spacing: 1) {
-                Text(spec.title)
-                    .font(.system(size: 12.5, weight: .bold))
+                Text("↑ \(spec.title.uppercased())")
+                    .font(.system(size: 10.5, weight: .bold))
                     .foregroundStyle(titleColor)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.75)
                 Text(spec.amountLabel)
-                    .font(.system(size: 16.5, weight: .black))
+                    .font(.system(size: 15.5, weight: .black))
                     .foregroundStyle(Color.white)
                     .lineLimit(1)
                     .minimumScaleFactor(0.65)
@@ -1066,6 +1258,7 @@ struct HeroZoneView: View {
     let onRabbitHunt: () -> Void
     let onFoldByMuck: () -> Void
     let onOpenTopUp: () -> Void
+    let onSitBackIn: () -> Void
 
     var body: some View {
         if let hero = state.heroSeat {
@@ -1084,8 +1277,21 @@ struct HeroZoneView: View {
                 !state.isPaused &&
                 !state.tableTerminated &&
                 (state.street == .waiting || state.street == .showdown)
+            let showSittingOut = hero.status == .sittingOut && !state.isHeroTurn
+            let isPloCards = hero.holeCards.count > 2
 
             VStack(spacing: 6) {
+                if showSittingOut {
+                    Button(action: onSitBackIn) {
+                        Text("I'm Back")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(PokerColors.onGold)
+                            .padding(.horizontal, 22)
+                            .padding(.vertical, 8)
+                            .background(PokerColors.gold, in: Capsule())
+                    }
+                }
+
                 ContextualTablePromptsView(
                     state: state,
                     hero: hero,
@@ -1119,11 +1325,14 @@ struct HeroZoneView: View {
                         hasWinningCombo: !heroWinningCards.isEmpty,
                         showMuckCustomMask: state.showMuckCustomMask
                     )
-                    let toCall = max(0, state.currentBet - hero.streetBet)
                     let canDragToFold = displayPrefs.controlMode == .realWorld &&
-                        state.isHeroTurn &&
-                        toCall > 0 &&
-                        state.pendingActionMsgId == nil
+                        canHeroDragToFold(
+                            isHeroTurn: state.isHeroTurn,
+                            isFolded: hero.status == .folded,
+                            isAllIn: hero.status == .allIn,
+                            isSittingOut: hero.status == .sittingOut,
+                            isPending: state.pendingActionMsgId != nil
+                        )
 
                     PeekableHoleCardTrayView(
                         cards: hero.holeCards,
@@ -1137,12 +1346,14 @@ struct HeroZoneView: View {
                         canDragToFold: canDragToFold,
                         onFoldByMuck: onFoldByMuck,
                         highlightedCards: heroWinningCards,
-                        forcedRevealedIndices: visibility.shownIndices
+                        forcedRevealedIndices: visibility.shownIndices,
+                        cardWidth: isPloCards ? 44 : 62,
+                        cardHeight: isPloCards ? 62 : 88,
+                        cardSpacing: isPloCards ? 4 : 8
                     )
                 }
             }
             .frame(maxWidth: .infinity)
-            .frame(minHeight: 104, alignment: .bottom)
             .padding(.horizontal, 16)
             .padding(.vertical, 4)
         }
@@ -1158,12 +1369,15 @@ struct IdleActionDockFooterView: View {
             let clean = raw.trimmingCharacters(in: .whitespacesAndNewlines)
             return clean.isEmpty ? "Seat \(seatIdx + 1)" : clean
         }
+        let postSecs = formatCountdownSeconds(state.postHandRemainingMs)
         let statusText: String = {
             if state.tableTerminated { return "Table closed" }
             if state.isPaused { return "Table paused" }
             if state.heroSeat == nil { return "Tap any '+ Sit' seat to join the table" }
             if let actingName { return "Waiting for \(actingName) to act..." }
-            if state.street == .showdown { return "Hand complete • Next hand dealing shortly" }
+            if state.street == .showdown {
+                return postSecs > 0 ? "Next hand in \(postSecs)s" : "Hand complete • Next hand dealing shortly"
+            }
             if state.seatedCount < 2 { return "Waiting for another player to sit..." }
             return "Waiting for next hand..."
         }()
@@ -1194,6 +1408,7 @@ struct OneHandedActionBarView: View {
     let state: TableUiState
     let displayPrefs: GameplayDisplayPrefs
     let onAction: (ActionKind, Int64) -> Void
+    let onActivateTimebank: () -> Void
 
     @State private var sliderValue: Double = 0
 
@@ -1225,9 +1440,22 @@ struct OneHandedActionBarView: View {
                 playerStreetBet: hero.streetBet
             )
             let isPending = state.pendingActionMsgId != nil
-            let canFold = toCall > 0
+            let canFold = canHeroFold(
+                isHeroTurn: state.isHeroTurn,
+                isFolded: hero.status == .folded,
+                isAllIn: hero.status == .allIn,
+                isPending: isPending
+            )
 
             VStack(spacing: 8) {
+                if state.isHeroTurn && state.turnRemainingMs > 0 {
+                    HeroTurnTimerBarView(
+                        state: state,
+                        hero: hero,
+                        onActivateTimebank: onActivateTimebank
+                    )
+                }
+
                 if canRaise {
                     HStack(spacing: 5) {
                         ForEach(Array(presets.enumerated()), id: \.offset) { _, preset in
@@ -1397,4 +1625,129 @@ struct OneHandedActionBarView: View {
             }
         }
     }
+}
+
+struct RealWorldTier2Geometry: Equatable {
+    let wheelSize: CGFloat
+    let restingWheelX: CGFloat
+    let restingWheelY: CGFloat
+    let minWheelX: CGFloat
+    let maxWheelX: CGFloat
+    let minWheelY: CGFloat
+    let maxWheelY: CGFloat
+    let cardsCenterX: CGFloat
+    let cardWidth: CGFloat
+    let cardHeight: CGFloat
+    let cardSpacing: CGFloat
+    let totalCardsWidth: CGFloat
+}
+
+func computeRealWorldTier2Geometry(
+    totalWidth: CGFloat,
+    tier2Height: CGFloat,
+    tier2TopY: CGFloat,
+    tier2BottomY: CGFloat,
+    normX: Float,
+    normY: Float,
+    cardCount: Int,
+    wheelActive: Bool,
+    targetCardSize: (width: Float, height: Float)
+) -> RealWorldTier2Geometry {
+    let safeTier2H = max(72, tier2Height)
+    let padX: CGFloat = 8
+    let padTop: CGFloat = 4
+    let padBottom: CGFloat = 4
+    let wheelSize = min(208, max(72, min(safeTier2H - (padTop + padBottom), totalWidth * 0.53)))
+
+    let minWheelX = padX
+    let maxWheelX = max(minWheelX, totalWidth - wheelSize - padX)
+    let minWheelY = tier2TopY + padTop
+    let maxWheelY = max(minWheelY, tier2BottomY - wheelSize - padBottom)
+
+    let clampedNorm = clampWheelNormalizedPos(normX, normY)
+    let restingWheelX = minWheelX + CGFloat(clampedNorm.x) * (maxWheelX - minWheelX)
+    let restingWheelY = minWheelY + CGFloat(clampedNorm.y) * (maxWheelY - minWheelY)
+
+    let safeCards = max(2, cardCount)
+    let isTwoCard = safeCards <= 2
+    let aspect: CGFloat = isTwoCard ? 0.72 : 0.68
+    let maxCardH = max(46, safeTier2H - (safeTier2H < 110 ? 12 : 16))
+
+    if !wheelActive {
+        let cardSpacing: CGFloat = isTwoCard ? -18 : -4
+        let maxWByZone = isTwoCard
+            ? (totalWidth - 28 - cardSpacing) / 2
+            : (totalWidth - 28 - CGFloat(safeCards - 1) * cardSpacing) / CGFloat(safeCards)
+        let maxWByH = maxCardH * aspect
+        let cardW = max(isTwoCard ? 46 : 36, min(CGFloat(targetCardSize.width), min(maxWByH, maxWByZone)))
+        let cardH = min(maxCardH, cardW / aspect)
+        let fanSlack: CGFloat = 12
+        let totalW = CGFloat(safeCards) * cardW + CGFloat(safeCards - 1) * cardSpacing + fanSlack
+        return RealWorldTier2Geometry(
+            wheelSize: wheelSize,
+            restingWheelX: restingWheelX,
+            restingWheelY: restingWheelY,
+            minWheelX: minWheelX,
+            maxWheelX: maxWheelX,
+            minWheelY: minWheelY,
+            maxWheelY: maxWheelY,
+            cardsCenterX: totalWidth / 2,
+            cardWidth: cardW,
+            cardHeight: cardH,
+            cardSpacing: cardSpacing,
+            totalCardsWidth: totalW
+        )
+    }
+
+    let gap: CGFloat = 10
+    let leftStart: CGFloat = padX
+    let leftEnd = restingWheelX - gap
+    let leftZoneW = max(0, leftEnd - leftStart)
+
+    let rightStart = restingWheelX + wheelSize + gap
+    let rightEnd = totalWidth - padX
+    let rightZoneW = max(0, rightEnd - rightStart)
+
+    let useRightZone = rightZoneW >= leftZoneW
+    let zoneStart = useRightZone ? rightStart : leftStart
+    let zoneEnd = useRightZone ? rightEnd : leftEnd
+    let zoneW = max(44, useRightZone ? rightZoneW : leftZoneW)
+    let cardsCenterX = (zoneStart + zoneEnd) * 0.5
+
+    let fanSlack: CGFloat = 12
+    let maxWByH = maxCardH * aspect
+    let cardW: CGFloat
+    let cardSpacing: CGFloat
+    if isTwoCard {
+        let overlapK: CGFloat = zoneW < 120 ? 0.38 : 0.24
+        let maxWByZone = max(24, (zoneW - fanSlack) / (1 + (1 - overlapK)))
+        cardW = min(CGFloat(targetCardSize.width), min(maxWByH, maxWByZone))
+        let rawSpacing = max(-22, min(-6, -cardW * overlapK))
+        let maxStep = max(8, (zoneW - fanSlack - cardW) / CGFloat(max(1, safeCards - 1)))
+        cardSpacing = min(rawSpacing, maxStep - cardW)
+    } else {
+        let maxWByZone = max(24, zoneW - fanSlack - CGFloat(safeCards - 1) * 10)
+        let comfortW = max(28, min(56, zoneW / 2.15))
+        cardW = min(CGFloat(targetCardSize.width), min(maxWByH, min(maxWByZone, comfortW)))
+        let rawSpacing: CGFloat = zoneW >= 150 ? -8 : -14
+        let maxStep = max(8, (zoneW - fanSlack - cardW) / CGFloat(max(1, safeCards - 1)))
+        cardSpacing = min(rawSpacing, maxStep - cardW)
+    }
+    let cardH = min(maxCardH, cardW / aspect)
+    let totalW = CGFloat(safeCards) * cardW + CGFloat(safeCards - 1) * cardSpacing + fanSlack
+
+    return RealWorldTier2Geometry(
+        wheelSize: wheelSize,
+        restingWheelX: restingWheelX,
+        restingWheelY: restingWheelY,
+        minWheelX: minWheelX,
+        maxWheelX: maxWheelX,
+        minWheelY: minWheelY,
+        maxWheelY: maxWheelY,
+        cardsCenterX: cardsCenterX,
+        cardWidth: cardW,
+        cardHeight: cardH,
+        cardSpacing: cardSpacing,
+        totalCardsWidth: totalW
+    )
 }

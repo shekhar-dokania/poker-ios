@@ -3,6 +3,7 @@ import SwiftUI
 
 @main
 struct ClubPokerApp: App {
+    @UIApplicationDelegateAdaptor(PushNotificationCoordinator.self) private var pushCoordinator
     @StateObject private var coordinator = AppCoordinator()
 
     var body: some Scene {

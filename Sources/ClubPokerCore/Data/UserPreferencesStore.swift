@@ -21,6 +21,7 @@ public struct TableCreationDefaults: Sendable, Equatable {
     public var minBuyin: Int64
     public var maxBuyin: Int64
     public var actionClockMs: Int64?
+    public var timebankInitialMs: Int64
     public var disconnectGraceMs: Int64
     public var allowRunItTwice: Bool
     public var allowRabbitHunt: Bool
@@ -35,6 +36,7 @@ public struct TableCreationDefaults: Sendable, Equatable {
         minBuyin: Int64 = 400,
         maxBuyin: Int64 = 2000,
         actionClockMs: Int64? = 20_000,
+        timebankInitialMs: Int64 = 30_000,
         disconnectGraceMs: Int64 = 60_000,
         allowRunItTwice: Bool = true,
         allowRabbitHunt: Bool = true,
@@ -48,6 +50,7 @@ public struct TableCreationDefaults: Sendable, Equatable {
         self.minBuyin = minBuyin
         self.maxBuyin = maxBuyin
         self.actionClockMs = actionClockMs
+        self.timebankInitialMs = timebankInitialMs
         self.disconnectGraceMs = disconnectGraceMs
         self.allowRunItTwice = allowRunItTwice
         self.allowRabbitHunt = allowRabbitHunt
@@ -79,6 +82,7 @@ public struct GameplayDisplayPrefs: Sendable, Equatable {
     public var radialWheelPosY: Float
     public var chatFabOnLeft: Bool
     public var chatMuted: Bool
+    public var hasSeenRealFeltGuide: Bool
 
     public init(
         fourColorDeck: Bool = true,
@@ -90,7 +94,8 @@ public struct GameplayDisplayPrefs: Sendable, Equatable {
         radialWheelPosX: Float = 0.04,
         radialWheelPosY: Float = 0.08,
         chatFabOnLeft: Bool = false,
-        chatMuted: Bool = false
+        chatMuted: Bool = false,
+        hasSeenRealFeltGuide: Bool = false
     ) {
         self.fourColorDeck = fourColorDeck
         self.displayInBigBlinds = displayInBigBlinds
@@ -102,6 +107,7 @@ public struct GameplayDisplayPrefs: Sendable, Equatable {
         self.radialWheelPosY = radialWheelPosY
         self.chatFabOnLeft = chatFabOnLeft
         self.chatMuted = chatMuted
+        self.hasSeenRealFeltGuide = hasSeenRealFeltGuide
     }
 }
 
@@ -117,6 +123,7 @@ public final class UserPreferencesStore {
         static let radialWheelY = "club_poker.prefs.radial_wheel_pos_y"
         static let chatFabOnLeft = "club_poker.prefs.chat_fab_on_left"
         static let chatMuted = "club_poker.prefs.chat_muted"
+        static let hasSeenRealFeltGuide = "has_seen_real_felt_guide"
         static let buyInPref = "club_poker.prefs.buyin_pref"
 
         static let tblVariant = "club_poker.prefs.tbl_variant"
@@ -126,6 +133,7 @@ public final class UserPreferencesStore {
         static let tblMinBuyin = "club_poker.prefs.tbl_min_buyin"
         static let tblMaxBuyin = "club_poker.prefs.tbl_max_buyin"
         static let tblActionClockMs = "club_poker.prefs.tbl_action_clock_ms"
+        static let tblTimebankMs = "club_poker.prefs.tbl_timebank_ms"
         static let tblGraceMs = "club_poker.prefs.tbl_grace_ms"
         static let tblRit = "club_poker.prefs.tbl_rit"
         static let tblRabbit = "club_poker.prefs.tbl_rabbit"
@@ -165,7 +173,8 @@ public final class UserPreferencesStore {
             radialWheelPosX: min(1, max(0, floatOrDefault(Keys.radialWheelX, defaultValue: 0.04))),
             radialWheelPosY: min(1, max(0, floatOrDefault(Keys.radialWheelY, defaultValue: 0.08))),
             chatFabOnLeft: boolOrDefault(Keys.chatFabOnLeft, defaultValue: false),
-            chatMuted: boolOrDefault(Keys.chatMuted, defaultValue: false)
+            chatMuted: boolOrDefault(Keys.chatMuted, defaultValue: false),
+            hasSeenRealFeltGuide: boolOrDefault(Keys.hasSeenRealFeltGuide, defaultValue: false)
         )
     }
 
@@ -206,6 +215,14 @@ public final class UserPreferencesStore {
         defaults.set(muted, forKey: Keys.chatMuted)
     }
 
+    public func markRealFeltGuideSeen() {
+        defaults.set(true, forKey: Keys.hasSeenRealFeltGuide)
+    }
+
+    public func setHasSeenRealFeltGuide(_ seen: Bool) {
+        defaults.set(seen, forKey: Keys.hasSeenRealFeltGuide)
+    }
+
     public func loadBuyInPreference() -> BuyInPreference {
         BuyInPreference.fromKey(defaults.string(forKey: Keys.buyInPref))
     }
@@ -237,6 +254,7 @@ public final class UserPreferencesStore {
         let variant: GameVariant = (variantStr == "PLO4" || variantStr == "plo4") ? .plo4 : .nlh
         let clockRaw = int64OrDefault(Keys.tblActionClockMs, defaultValue: 20_000)
         let actionClockMs: Int64? = clockRaw <= 0 ? nil : clockRaw
+        let timebankMs = min(120_000, max(0, int64OrDefault(Keys.tblTimebankMs, defaultValue: 30_000)))
         let maxSeatsRaw = defaults.object(forKey: Keys.tblMaxSeats) != nil ? defaults.integer(forKey: Keys.tblMaxSeats) : 6
 
         return TableCreationDefaults(
@@ -247,6 +265,7 @@ public final class UserPreferencesStore {
             minBuyin: max(20, int64OrDefault(Keys.tblMinBuyin, defaultValue: 400)),
             maxBuyin: max(40, int64OrDefault(Keys.tblMaxBuyin, defaultValue: 2000)),
             actionClockMs: actionClockMs,
+            timebankInitialMs: timebankMs,
             disconnectGraceMs: min(180_000, max(15_000, int64OrDefault(Keys.tblGraceMs, defaultValue: 60_000))),
             allowRunItTwice: boolOrDefault(Keys.tblRit, defaultValue: true),
             allowRabbitHunt: boolOrDefault(Keys.tblRabbit, defaultValue: true),
@@ -263,6 +282,7 @@ public final class UserPreferencesStore {
         defaults.set(tblDefaults.minBuyin, forKey: Keys.tblMinBuyin)
         defaults.set(tblDefaults.maxBuyin, forKey: Keys.tblMaxBuyin)
         defaults.set(tblDefaults.actionClockMs ?? 0, forKey: Keys.tblActionClockMs)
+        defaults.set(min(120_000, max(0, tblDefaults.timebankInitialMs)), forKey: Keys.tblTimebankMs)
         defaults.set(tblDefaults.disconnectGraceMs, forKey: Keys.tblGraceMs)
         defaults.set(tblDefaults.allowRunItTwice, forKey: Keys.tblRit)
         defaults.set(tblDefaults.allowRabbitHunt, forKey: Keys.tblRabbit)

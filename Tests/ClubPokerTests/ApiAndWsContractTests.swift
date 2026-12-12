@@ -296,8 +296,14 @@ final class ApiAndWsContractTests: XCTestCase {
         XCTAssertEqual(501, clubTable.tableId)
         XCTAssertEqual(99, clubTable.clubId)
 
-        let standalone = try await api.createStandaloneTable(baseUrl: base, authJwt: tok, params: CreateTableParams(tableName: "Friends")).get()
+        let standalone = try await api.createStandaloneTable(baseUrl: base, authJwt: tok, params: CreateTableParams(tableName: "Friends", timebankInitialMs: 45_000)).get()
         XCTAssertEqual("XYZ789", standalone.roomCode)
+        let standaloneJson = try MiniJson.parseObject(recorded.value.last { $0.path == "/v1/tables/standalone" }!.body)
+        XCTAssertEqual(45_000, standaloneJson.optInt64("timebank_initial_ms"))
+        XCTAssertEqual(10, standaloneJson.optInt64("timebank_replenish_hands"))
+        let clubReqJson = try MiniJson.parseObject(recorded.value.last { $0.path == "/v1/tables/club" }!.body)
+        XCTAssertEqual(30_000, clubReqJson.optInt64("timebank_initial_ms"))
+        XCTAssertEqual(10, clubReqJson.optInt64("timebank_replenish_hands"))
 
         let active = try await api.listActiveTables(baseUrl: base, authJwt: tok).get()
         XCTAssertEqual(1, active.count)

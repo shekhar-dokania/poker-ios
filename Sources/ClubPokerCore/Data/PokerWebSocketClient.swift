@@ -12,12 +12,12 @@ public typealias WebSocketConnectionState = WsConnectionState
 
 private final class WsDelegateProxy: NSObject, URLSessionWebSocketDelegate, @unchecked Sendable {
     private let onOpen: @Sendable (URLSessionWebSocketTask) -> Void
-    private let onClose: @Sendable (URLSessionWebSocketTask, URLSessionWebSocketTask.CloseCode) -> Void
+    private let onClose: @Sendable (URLSessionWebSocketTask, URLSessionWebSocketTask.CloseCode, Data?) -> Void
     private let onError: @Sendable (URLSessionTask, Error?) -> Void
 
     init(
         onOpen: @escaping @Sendable (URLSessionWebSocketTask) -> Void,
-        onClose: @escaping @Sendable (URLSessionWebSocketTask, URLSessionWebSocketTask.CloseCode) -> Void,
+        onClose: @escaping @Sendable (URLSessionWebSocketTask, URLSessionWebSocketTask.CloseCode, Data?) -> Void,
         onError: @escaping @Sendable (URLSessionTask, Error?) -> Void
     ) {
         self.onOpen = onOpen
@@ -39,7 +39,7 @@ private final class WsDelegateProxy: NSObject, URLSessionWebSocketDelegate, @unc
         didCloseWith closeCode: URLSessionWebSocketTask.CloseCode,
         reason: Data?
     ) {
-        onClose(webSocketTask, closeCode)
+        onClose(webSocketTask, closeCode, reason)
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
@@ -244,9 +244,9 @@ public final class PokerWebSocketClient: ObservableObject {
                     self?.handleSocketOpen(task)
                 }
             },
-            onClose: { [weak self] task, _ in
+            onClose: { [weak self] task, closeCode, reason in
                 Task { @MainActor [weak self] in
-                    self?.handleSocketClosed(task)
+                    self?.handleSocketClosed(task, closeCode: closeCode, reason: reason)
                 }
             },
             onError: { [weak self] task, error in
@@ -295,9 +295,17 @@ public final class PokerWebSocketClient: ObservableObject {
         startReceiveLoop(on: task)
     }
 
-    private func handleSocketClosed(_ task: URLSessionWebSocketTask) {
+    private func handleSocketClosed(
+        _ task: URLSessionWebSocketTask,
+        closeCode: URLSessionWebSocketTask.CloseCode,
+        reason: Data?
+    ) {
         guard isCurrentTask(task) else { return }
-        cleanupAfterDrop()
+        let reasonText = reason.flatMap { String(data: $0, encoding: .utf8) }?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased() ?? ""
+        let isKnownNonAuthClose = reasonText == "table_not_found" || reasonText == "not_a_club_member"
+        cleanupAfterDrop(forceNonAuthDrop: isKnownNonAuthClose)
     }
 
     private func handleSocketError(_ task: URLSessionTask, error: Error) {
@@ -306,8 +314,8 @@ public final class PokerWebSocketClient: ObservableObject {
         cleanupAfterDrop()
     }
 
-    private func cleanupAfterDrop() {
-        lastDropWasUnacknowledged = !receivedFrameSinceOpen
+    private func cleanupAfterDrop(forceNonAuthDrop: Bool = false) {
+        lastDropWasUnacknowledged = !forceNonAuthDrop && !receivedFrameSinceOpen
         heartbeatTask?.cancel()
         heartbeatTask = nil
         receiveTask?.cancel()
@@ -600,6 +608,17 @@ public final class PokerWebSocketClient: ObservableObject {
     public func sendFloorCommand(_ command: FloorCommand) -> Bool {
         guard let task = activeTask, isSocketOpen else { return false }
         let frame = ProtoCodec.encodeFloorCommand(clientMsgId: nextMsgId(), command: command)
+        return sendBinary(frame, on: task)
+    }
+
+    @discardableResult
+    public func sendActivateTimebank(handId: UInt64, turnToken: UInt64) -> Bool {
+        guard let task = activeTask, isSocketOpen else { return false }
+        let frame = ProtoCodec.encodeActivateTimebank(
+            clientMsgId: nextMsgId(),
+            handId: handId,
+            turnToken: turnToken
+        )
         return sendBinary(frame, on: task)
     }
 

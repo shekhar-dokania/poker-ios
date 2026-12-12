@@ -4,7 +4,7 @@ import SwiftUI
 
 enum AppRoute: Hashable, Sendable {
     case clubs
-    case clubDetail(clubId: Int64, clubName: String, role: String, status: String, nickname: String)
+    case clubDetail(clubId: Int64, clubName: String, role: String, status: String, nickname: String, initialOpenMembers: Bool)
     case clubLedger(clubId: Int64, clubName: String)
     case table(tableIdOrCode: String, roomCode: String?, tableName: String?, numericTableId: Int64?, instanceId: String)
     case tableHands(tableIdOrCode: String, tableName: String)
@@ -27,6 +27,9 @@ final class AppCoordinator: ObservableObject {
     @Published var recentTables: [RecentTableEntry]
     @Published var path: [AppRoute] = []
     @Published var pendingInviteCode: String?
+    @Published var unreadNotificationsCount: Int = 0
+    @Published var showNotificationsSheet: Bool = false
+    @Published var notifClubs: [ClubSummary] = []
 
     private var tableViewModels: [String: TableViewModel] = [:]
 
@@ -58,6 +61,10 @@ final class AppCoordinator: ObservableObject {
                           currentStored.accessToken == updated.accessToken
                     else { return }
                     strongSelf.session = updated
+                    PushNotificationCoordinator.shared.requestPermissionAndSync(
+                        api: strongSelf.api,
+                        session: updated
+                    )
                 }
             },
             onSessionInvalidated: {
@@ -75,6 +82,13 @@ final class AppCoordinator: ObservableObject {
         }
         if isAuthenticated {
             startBillingRecoveryIfAuthenticated()
+            PushNotificationCoordinator.shared.requestPermissionAndSync(api: api, session: session)
+            refreshNotificationsBadge()
+        }
+        PushNotificationCoordinator.shared.onNotificationTap = { [weak self] target in
+            Task { @MainActor in
+                self?.handleNotificationDeepLink(target)
+            }
         }
     }
 
@@ -124,6 +138,8 @@ final class AppCoordinator: ObservableObject {
             path.append(.clubs)
         }
         startBillingRecoveryIfAuthenticated()
+        PushNotificationCoordinator.shared.requestPermissionAndSync(api: api, session: authed)
+        refreshNotificationsBadge()
     }
 
     func updateAvatarId(_ avatarId: String?) {
@@ -131,10 +147,21 @@ final class AppCoordinator: ObservableObject {
         session.avatarId = avatarId
     }
 
-    func saveAvatar(_ chosen: String?) async -> Result<String?, Error> {
-        let res = await api.updateMyAvatar(baseUrl: session.serverUrl, authJwt: session.accessToken, avatarId: chosen)
+    func updateProfile(displayName: String, avatarId: String?) {
+        sessionStore.saveProfile(displayName: displayName, avatarId: avatarId)
+        session.displayName = displayName
+        session.avatarId = avatarId
+    }
+
+    func saveProfile(displayName: String, avatarId: String?) async -> Result<UserProfileUpdateResult, Error> {
+        let res = await api.updateMyProfile(
+            baseUrl: session.serverUrl,
+            authJwt: session.accessToken,
+            displayName: displayName,
+            avatarId: avatarId
+        )
         if case let .success(saved) = res {
-            updateAvatarId(saved)
+            updateProfile(displayName: saved.displayName, avatarId: saved.avatarId)
         }
         return res
     }
@@ -191,6 +218,9 @@ final class AppCoordinator: ObservableObject {
         }
         tableViewModels.removeAll()
         path.removeAll()
+        showNotificationsSheet = false
+        unreadNotificationsCount = 0
+        notifClubs = []
         let next = sessionStore.load()
         session = next
         recentCodes = sessionStore.recentRoomCodes(serverUrl: next.serverUrl)
@@ -208,6 +238,17 @@ final class AppCoordinator: ObservableObject {
         }
         tableViewModels.removeAll()
         path.removeAll()
+        showNotificationsSheet = false
+        unreadNotificationsCount = 0
+        notifClubs = []
+
+        if !prevAccessToken.isEmpty {
+            PushNotificationCoordinator.shared.unregisterIfSignedOut(
+                api: apiClient,
+                serverUrl: prevServerUrl,
+                accessToken: prevAccessToken
+            )
+        }
 
         sessionStore.clearAuth()
         if let targetServerUrl, !targetServerUrl.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -281,6 +322,106 @@ final class AppCoordinator: ObservableObject {
         for vm in tableViewModels.values {
             vm.handleForegroundResume()
         }
+        PushNotificationCoordinator.shared.requestPermissionAndSync(api: api, session: session)
+        refreshNotificationsBadge()
+    }
+
+    func openNotifications() {
+        guard isAuthenticated else { return }
+        PushNotificationCoordinator.shared.requestPermissionAndSync(api: api, session: session)
+        showNotificationsSheet = true
+        let currentSession = session
+        Task {
+            let clubsRes = await api.listClubs(
+                serverUrl: currentSession.serverUrl,
+                token: currentSession.accessToken
+            )
+            if case let .success(list) = clubsRes {
+                notifClubs = list
+            }
+        }
+    }
+
+    func refreshNotificationsBadge() {
+        guard isAuthenticated, !session.accessToken.isEmpty else {
+            unreadNotificationsCount = 0
+            return
+        }
+        let currentSession = session
+        Task {
+            let res = await api.listNotifications(
+                serverUrl: currentSession.serverUrl,
+                token: currentSession.accessToken,
+                limit: 20
+            )
+            if case let .success(body) = res {
+                unreadNotificationsCount = body.unreadCount
+            }
+        }
+    }
+
+    func handleNotificationDeepLink(_ target: NotificationDeepLinkTarget) {
+        showNotificationsSheet = false
+        guard isAuthenticated else { return }
+        switch target {
+        case let .openTable(tableId):
+            openTable(
+                idOrCode: "\(tableId)",
+                roomCode: nil,
+                tableName: "Table \(tableId)",
+                numericTableId: tableId
+            )
+        case let .openClubMembers(clubId):
+            Task {
+                await openClubRouteFromNotification(clubId: clubId, openMembers: true, openLedger: false)
+            }
+        case let .openClubDetail(clubId):
+            Task {
+                await openClubRouteFromNotification(clubId: clubId, openMembers: false, openLedger: false)
+            }
+        case let .openClubLedger(clubId):
+            Task {
+                await openClubRouteFromNotification(clubId: clubId, openMembers: false, openLedger: true)
+            }
+        case .openBilling:
+            path = [.billingRunway]
+        case .openClubs:
+            path = [.clubs]
+        case .openLobby:
+            path.removeAll()
+        }
+    }
+
+    private func openClubRouteFromNotification(
+        clubId: Int64,
+        openMembers: Bool,
+        openLedger: Bool
+    ) async {
+        var resolvedClub = notifClubs.first(where: { $0.clubId == clubId })
+        if resolvedClub == nil {
+            let res = await api.listClubs(serverUrl: session.serverUrl, token: session.accessToken)
+            if case let .success(list) = res {
+                notifClubs = list
+                resolvedClub = list.first(where: { $0.clubId == clubId })
+            }
+        }
+        guard let club = resolvedClub else {
+            path = [.clubs]
+            return
+        }
+        let detailRoute = AppRoute.clubDetail(
+            clubId: club.clubId,
+            clubName: club.name,
+            role: club.role,
+            status: club.status,
+            nickname: club.nickname,
+            initialOpenMembers: openMembers
+        )
+        if openLedger {
+            path = [.clubs, detailRoute, .clubLedger(clubId: club.clubId, clubName: club.name)]
+        } else {
+            path = [.clubs, detailRoute]
+        }
     }
 }
 
@@ -309,11 +450,15 @@ struct MainNavigationView: View {
                         userPrefs: coordinator.userPrefs,
                         recentCodes: coordinator.recentCodes,
                         recentTables: coordinator.recentTables,
-                        onAvatarUpdated: { newAvatarId in
-                            coordinator.updateAvatarId(newAvatarId)
+                        unreadNotificationsCount: coordinator.unreadNotificationsCount,
+                        onOpenNotifications: {
+                            coordinator.openNotifications()
                         },
-                        onSaveAvatar: { chosen in
-                            await coordinator.saveAvatar(chosen)
+                        onProfileUpdated: { nextName, newAvatarId in
+                            coordinator.updateProfile(displayName: nextName, avatarId: newAvatarId)
+                        },
+                        onSaveProfile: { nextName, chosenAvatar in
+                            await coordinator.saveProfile(displayName: nextName, avatarId: chosenAvatar)
                         },
                         onOpenTable: { idOrCode, code, tableName, numericTableId in
                             coordinator.openTable(
@@ -345,6 +490,23 @@ struct MainNavigationView: View {
                             .toolbar(.hidden, for: .navigationBar)
                     }
                 }
+                .sheet(isPresented: $coordinator.showNotificationsSheet) {
+                    NotificationsSheetView(
+                        api: coordinator.api,
+                        session: coordinator.session,
+                        clubs: coordinator.notifClubs,
+                        onUnreadCountChanged: { coordinator.unreadNotificationsCount = $0 },
+                        onOpenNotification: { item in
+                            let target = resolveNotificationDeepLink(
+                                kind: item.kind,
+                                clubId: item.clubId,
+                                tableId: item.tableId
+                            )
+                            coordinator.handleNotificationDeepLink(target)
+                        },
+                        onDismiss: { coordinator.showNotificationsSheet = false }
+                    )
+                }
                 .onChange(of: coordinator.path) { _, _ in
                     coordinator.pruneStaleTableViewModels()
                 }
@@ -352,7 +514,7 @@ struct MainNavigationView: View {
         }
         .background(PokerColors.deepBg.ignoresSafeArea())
         .tint(PokerColors.gold)
-        .onChange(of: scenePhase) { _, newPhase in
+        .onChange(of: scenePhase, initial: true) { _, newPhase in
             if newPhase == .active {
                 coordinator.handleAppBecameActive()
             }
@@ -369,6 +531,10 @@ struct MainNavigationView: View {
                 sessionStore: coordinator.sessionStore,
                 userPrefs: coordinator.userPrefs,
                 initialInviteCode: coordinator.pendingInviteCode,
+                unreadNotificationsCount: coordinator.unreadNotificationsCount,
+                onOpenNotifications: {
+                    coordinator.openNotifications()
+                },
                 onConsumeInviteCode: { coordinator.consumeInviteCode() },
                 onSelectClub: { club in
                     coordinator.push(
@@ -377,7 +543,8 @@ struct MainNavigationView: View {
                             clubName: club.name,
                             role: club.role,
                             status: club.status,
-                            nickname: club.nickname
+                            nickname: club.nickname,
+                            initialOpenMembers: false
                         )
                     )
                 },
@@ -395,7 +562,7 @@ struct MainNavigationView: View {
                 onBack: { coordinator.pop() }
             )
 
-        case let .clubDetail(clubId, clubName, role, status, nickname):
+        case let .clubDetail(clubId, clubName, role, status, nickname, initialOpenMembers):
             ClubDetailScreen(
                 api: coordinator.api,
                 session: coordinator.session,
@@ -407,6 +574,7 @@ struct MainNavigationView: View {
                     nickname: nickname,
                     status: status
                 ),
+                initialOpenMembers: initialOpenMembers,
                 onOpenTable: { tableId, tableName in
                     coordinator.openTable(
                         idOrCode: String(tableId),
@@ -455,8 +623,8 @@ struct MainNavigationView: View {
                 viewModel: vm,
                 heroDisplayName: coordinator.session.displayName,
                 currentAvatarId: coordinator.session.avatarId,
-                onSaveAvatar: { chosen in
-                    await coordinator.saveAvatar(chosen)
+                onSaveProfile: { nextName, chosenAvatar in
+                    await coordinator.saveProfile(displayName: nextName, avatarId: chosenAvatar)
                 },
                 onOpenHandHistory: { idOrCode, tName in
                     coordinator.push(.tableHands(tableIdOrCode: idOrCode, tableName: tName))

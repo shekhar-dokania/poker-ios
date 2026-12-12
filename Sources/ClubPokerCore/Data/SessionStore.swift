@@ -410,6 +410,26 @@ public final class SessionStore: @unchecked Sendable {
         }
     }
 
+    public func saveProfile(displayName: String, avatarId: String?) {
+        lock.lock()
+        defer { lock.unlock() }
+        var current = loadLocked()
+        let trimmedName = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedName.isEmpty {
+            current.displayName = trimmedName
+            defaults.set(trimmedName, forKey: Keys.displayName)
+        }
+        let trimmedAvatar = avatarId?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanAvatar = (trimmedAvatar?.isEmpty == false) ? trimmedAvatar : nil
+        current.avatarId = cleanAvatar
+        cachedSession = current
+        if let cleanAvatar {
+            defaults.set(cleanAvatar, forKey: Keys.avatarId)
+        } else {
+            defaults.removeObject(forKey: Keys.avatarId)
+        }
+    }
+
     public func clearAuth() {
         lock.lock()
         defer { lock.unlock() }

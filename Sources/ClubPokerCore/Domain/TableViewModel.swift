@@ -288,16 +288,17 @@ public final class TableViewModel: ObservableObject {
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 100_000_000)
                 guard !Task.isCancelled, let self else { break }
-                if !self.uiState.isPaused {
-                    if self.uiState.actingSeat != nil && self.uiState.turnRemainingMs > 0 {
-                        self.uiState.turnRemainingMs = max(0, self.uiState.turnRemainingMs - 100)
-                    }
-                    if self.uiState.ritOffered && self.uiState.ritRemainingMs > 0 {
-                        self.uiState.ritRemainingMs = max(0, self.uiState.ritRemainingMs - 100)
-                    }
-                }
+                self.tickCountdownsForTesting(deltaMs: 100)
             }
         }
+    }
+
+    internal func tickCountdownsForTesting(deltaMs: Int = 100) {
+        uiState = TableStateReducer.advanceCountdowns(uiState, deltaMs: deltaMs)
+    }
+
+    internal func setUiStateForTesting(_ state: TableUiState) {
+        uiState = state
     }
 
     public func dismissNotice() {
@@ -460,6 +461,18 @@ public final class TableViewModel: ObservableObject {
         }
     }
 
+    public func activateTimebank() {
+        guard uiState.isHeroTurn,
+              !uiState.isTimebankActive,
+              !uiState.isDisconnectGrace,
+              (uiState.heroSeat?.timebankRemainingMs ?? 0) > 0,
+              uiState.handId != 0
+        else { return }
+        if !ws.sendActivateTimebank(handId: uiState.handId, turnToken: uiState.turnToken) {
+            showTransientNotice("Not connected — timebank not activated")
+        }
+    }
+
     public func respondRit(accept: Bool) {
         ws.sendRitResponse(handId: uiState.handId, accept: accept)
         uiState.ritOffered = false
@@ -528,6 +541,22 @@ public final class TableViewModel: ObservableObject {
 
     public func sendFloorCommand(_ command: FloorCommand) {
         ws.sendFloorCommand(command)
+    }
+
+    public func kickPlayer(userId: Int64, seat: Int, reason: String = "Removed by table manager") {
+        ws.sendFloorCommand(.kick(KickPlayer(userId: userId, seat: seat, banFromClub: false, reason: reason)))
+    }
+
+    public func forceSitOut(userId: Int64, seat: Int) {
+        ws.sendFloorCommand(.forceSitOut(ForceSitOut(userId: userId, seat: seat)))
+    }
+
+    public func adjustStack(seat: Int, delta: Int64, reason: String = "Floor adjustment") {
+        ws.sendFloorCommand(.adjustStack(AdjustStackCmd(seat: seat, delta: delta, reason: reason)))
+    }
+
+    public func approveBuyIn(requestId: String, userId: Int64, amount: Int64, approved: Bool) {
+        ws.sendFloorCommand(.approveBuyIn(ApproveBuyIn(requestId: requestId, userId: userId, amount: amount, approved: approved)))
     }
 
     public func pauseTable(_ paused: Bool) {

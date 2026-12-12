@@ -16,6 +16,7 @@ struct AuthScreen: View {
     @State private var showServerPicker = false
     @State private var providers = AuthProvidersResponse()
     @State private var providersLoaded = false
+    @State private var providerFetchFailed = false
     @State private var providerFetchTask: Task<Void, Never>?
     @State private var socialService: SocialAuthService
 
@@ -397,6 +398,29 @@ struct AuthScreen: View {
                         RoundedRectangle(cornerRadius: 16)
                             .strokeBorder(PokerColors.goldSoft, lineWidth: 1)
                     )
+                    } else if !providersLoaded && providerFetchFailed {
+                        VStack(spacing: 10) {
+                            Text("Unable to reach server")
+                                .font(.system(size: 13.5, weight: .semibold))
+                                .foregroundColor(PokerColors.textPrimary)
+                            Text("Check your connection and try again.")
+                                .font(.system(size: 12))
+                                .foregroundColor(PokerColors.textMuted)
+                            Button {
+                                scheduleProviderDiscovery(debounceMs: 0)
+                            } label: {
+                                Text("Retry")
+                                    .font(.system(size: 13.5, weight: .bold))
+                                    .foregroundColor(PokerColors.onGold)
+                                    .padding(.horizontal, 20)
+                                    .padding(.vertical, 8)
+                                    .background(PokerColors.gold, in: Capsule())
+                            }
+                        }
+                        .padding(14)
+                        .frame(maxWidth: .infinity)
+                        .background(PokerColors.surfaceDark)
+                        .clipShape(RoundedRectangle(cornerRadius: 14))
                     } else if !providersLoaded {
                         HStack(spacing: 10) {
                             ProgressView()
@@ -512,6 +536,7 @@ struct AuthScreen: View {
 
     private func scheduleProviderDiscovery(debounceMs: UInt64) {
         providerFetchTask?.cancel()
+        providerFetchFailed = false
         let rawUrl = serverUrl
         providerFetchTask = Task {
             if debounceMs > 0 {
@@ -519,13 +544,18 @@ struct AuthScreen: View {
                 guard !Task.isCancelled else { return }
             }
             guard case let .success(normalized) = api.normalizeAndValidateServerUrl(rawUrl) else {
+                providerFetchFailed = true
                 return
             }
             let res = await api.getAuthProviders(baseUrl: normalized)
             guard !Task.isCancelled else { return }
-            if case let .success(fetched) = res {
+            switch res {
+            case let .success(fetched):
                 providers = fetched
                 providersLoaded = true
+                providerFetchFailed = false
+            case .failure:
+                providerFetchFailed = true
             }
         }
     }

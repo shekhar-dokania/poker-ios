@@ -129,6 +129,9 @@ public struct TableUiState: Sendable, Equatable {
     public var turnRemainingMs: Int
     public var turnTotalMs: Int
     public var isDisconnectGrace: Bool
+    public var isTimebankActive: Bool
+    public var postHandRemainingMs: Int
+    public var postHandTotalMs: Int
     public var isPaused: Bool
     public var pauseReason: String?
     public var pausedZeroBalance: Bool
@@ -208,6 +211,9 @@ public struct TableUiState: Sendable, Equatable {
         turnRemainingMs: Int = 0,
         turnTotalMs: Int = 20_000,
         isDisconnectGrace: Bool = false,
+        isTimebankActive: Bool = false,
+        postHandRemainingMs: Int = 0,
+        postHandTotalMs: Int = 0,
         isPaused: Bool = false,
         pauseReason: String? = nil,
         pausedZeroBalance: Bool = false,
@@ -286,6 +292,9 @@ public struct TableUiState: Sendable, Equatable {
         self.turnRemainingMs = turnRemainingMs
         self.turnTotalMs = turnTotalMs
         self.isDisconnectGrace = isDisconnectGrace
+        self.isTimebankActive = isTimebankActive
+        self.postHandRemainingMs = postHandRemainingMs
+        self.postHandTotalMs = postHandTotalMs
         self.isPaused = isPaused
         self.pauseReason = pauseReason
         self.pausedZeroBalance = pausedZeroBalance
@@ -434,6 +443,30 @@ public struct TableUiState: Sendable, Equatable {
     }
 }
 
+public func formatCountdownSeconds(_ ms: Int) -> Int {
+    ms > 0 ? Int(ceil(Double(ms) / 1000.0)) : 0
+}
+
+public func canHeroFold(
+    isHeroTurn: Bool,
+    isFolded: Bool = false,
+    isAllIn: Bool = false,
+    isPending: Bool
+) -> Bool {
+    isHeroTurn && !isFolded && !isAllIn && !isPending
+}
+
+public func canHeroDragToFold(
+    isHeroTurn: Bool,
+    isFolded: Bool,
+    isAllIn: Bool = false,
+    isSittingOut: Bool = false,
+    isPending: Bool
+) -> Bool {
+    _ = isSittingOut
+    return isHeroTurn && !isFolded && !isAllIn && !isPending
+}
+
 public enum TableStateReducer {
     private static let chatIdLock = OSAllocatedUnfairLock<UInt64>(initialState: 1)
 
@@ -505,6 +538,15 @@ public enum TableStateReducer {
             next.turnRemainingMs = s.turnRemainingMs
             next.turnTotalMs = nextTurnTotal
             next.isDisconnectGrace = s.isDisconnectGrace
+            next.isTimebankActive = s.isTimebankActive
+            next.postHandRemainingMs = s.postHandRemainingMs
+            if s.postHandRemainingMs <= 0 {
+                next.postHandTotalMs = 0
+            } else if clearStaleShowdown || state.postHandTotalMs <= 0 {
+                next.postHandTotalMs = s.postHandRemainingMs
+            } else {
+                next.postHandTotalMs = max(state.postHandTotalMs, s.postHandRemainingMs)
+            }
             next.isPaused = s.isPaused
             next.pauseReason = s.isPaused ? state.pauseReason : nil
             next.pausedZeroBalance = s.isPaused ? state.pausedZeroBalance : false
@@ -651,6 +693,9 @@ public enum TableStateReducer {
         next.actingSeat = nil
         next.turnRemainingMs = 0
         next.isDisconnectGrace = false
+        next.isTimebankActive = false
+        next.postHandRemainingMs = 0
+        next.postHandTotalMs = 0
         next.isDoubleBoard = false
         next.isAllInRunout = false
         next.boardA = []
@@ -725,6 +770,9 @@ public enum TableStateReducer {
                 next.turnTotalMs = d.turnRemainingMs
             }
             next.isDisconnectGrace = false
+            next.isTimebankActive = false
+            next.postHandRemainingMs = 0
+            next.postHandTotalMs = 0
             next.isDoubleBoard = d.isDoubleBoard
             next.boardA = newBoardA
             next.boardB = newBoardB
@@ -761,6 +809,8 @@ public enum TableStateReducer {
                 switch a.actionKind {
                 case .fold:
                     copy.status = .folded
+                    copy.holeCardCount = 0
+                    copy.holeCards = []
                 case .allIn:
                     copy.status = .allIn
                 default:
@@ -832,6 +882,7 @@ public enum TableStateReducer {
                 next.turnTotalMs = a.turnRemainingMs
             }
             next.isDisconnectGrace = false
+            next.isTimebankActive = false
             next.pendingActionMsgId = nil
             next.lastActionBanner = "\(actorName) \(verb)"
             next.seatActionBadges[a.seat] = badge
@@ -883,7 +934,10 @@ public enum TableStateReducer {
             var next = state
             next.street = .showdown
             next.actingSeat = nil
+            next.isTimebankActive = false
             next.isAllInRunout = false
+            next.postHandRemainingMs = ev.postHandTimeoutMs
+            next.postHandTotalMs = ev.postHandTimeoutMs
             next.seats = updatedSeats
             next.lastAwards = ev.awards
             next.revealedHandsBySeat = revealedMap
@@ -943,6 +997,21 @@ public enum TableStateReducer {
             }
             return next
         }
+    }
+
+    public static func advanceCountdowns(_ state: TableUiState, deltaMs: Int = 100) -> TableUiState {
+        guard !state.isPaused, deltaMs > 0 else { return state }
+        var next = state
+        if next.actingSeat != nil && next.turnRemainingMs > 0 {
+            next.turnRemainingMs = max(0, next.turnRemainingMs - deltaMs)
+        }
+        if next.ritOffered && next.ritRemainingMs > 0 {
+            next.ritRemainingMs = max(0, next.ritRemainingMs - deltaMs)
+        }
+        if next.postHandRemainingMs > 0 {
+            next.postHandRemainingMs = max(0, next.postHandRemainingMs - deltaMs)
+        }
+        return next
     }
 
     private static func mergeUniqueCards(_ existing: [PokerCard], _ incoming: [PokerCard]) -> [PokerCard] {

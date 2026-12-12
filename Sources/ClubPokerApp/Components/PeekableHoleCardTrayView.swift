@@ -22,6 +22,7 @@ struct PeekableHoleCardTrayView: View {
     var cardSpacing: CGFloat? = nil
     var fanAngleDeg: Double? = nil
     var showPeekHint: Bool = true
+    var showFoldCue: Bool = true
 
     @State private var peekProgress: CGFloat = 0
     @State private var tapToggledOpen: Bool = false
@@ -45,9 +46,8 @@ struct PeekableHoleCardTrayView: View {
     @State private var holdTask: Task<Void, Never>? = nil
     @State private var rowWidth: CGFloat = 180
 
-    private let maxPeelRangePx: CGFloat = 118
     private let quickTapSlopPx: CGFloat = 14
-    private let dragSlopPx: CGFloat = 12
+    private let holdMoveSlopPx: CGFloat = 22
     private let muckEngagePx: CGFloat = 28
     private let muckCommitPx: CGFloat = 88
     private let muckFlickVelPxPerSec: CGFloat = 480
@@ -66,56 +66,73 @@ struct PeekableHoleCardTrayView: View {
             let midIdx = Double(cards.count - 1) / 2.0
 
             ZStack(alignment: .bottom) {
-                VStack(spacing: 4) {
-                    HStack(spacing: resolvedSpacing) {
-                        ForEach(Array(cards.enumerated()), id: \.offset) { idx, card in
-                            let tilt: Double = {
-                                guard cards.count > 1 && baseFan > 0 else { return 0 }
-                                let norm = (Double(idx) - midIdx) / max(1.0, midIdx)
-                                return norm * baseFan
-                            }()
-                            let arcDropY: CGFloat = {
-                                guard cards.count > 1 && baseFan > 4 else { return 0 }
-                                let norm = abs(Double(idx) - midIdx) / max(1.0, midIdx)
-                                return CGFloat(norm * 6.0)
-                            }()
-                            let hasHighlight = !highlightedCards.isEmpty
-                            let inCombo = hasHighlight && highlightedCards.contains(card.raw)
-                            let comboDimmed = hasHighlight && !inCombo
-                            let isForcedRevealed = forcedRevealedIndices.contains(idx)
-                            let cardProgress: CGFloat = isForcedRevealed ? 1.0 : peekProgress
+                VStack(spacing: 3) {
+                    let peekLiftY: CGFloat = (holdPeekActive && !muckDragging) ? -34 : 0
+                    ZStack {
+                        HStack(spacing: resolvedSpacing) {
+                            ForEach(Array(cards.enumerated()), id: \.offset) { idx, card in
+                                let tilt: Double = {
+                                    guard cards.count > 1 && baseFan > 0 else { return 0 }
+                                    let norm = (Double(idx) - midIdx) / max(1.0, midIdx)
+                                    return norm * baseFan
+                                }()
+                                let arcDropY: CGFloat = {
+                                    guard cards.count > 1 && baseFan > 4 else { return 0 }
+                                    let norm = abs(Double(idx) - midIdx) / max(1.0, midIdx)
+                                    return CGFloat(norm * 6.0)
+                                }()
+                                let hasHighlight = !highlightedCards.isEmpty
+                                let inCombo = hasHighlight && highlightedCards.contains(card.raw)
+                                let comboDimmed = hasHighlight && !inCombo
+                                let isForcedRevealed = forcedRevealedIndices.contains(idx)
+                                let cardProgress: CGFloat = isForcedRevealed ? 1.0 : peekProgress
 
-                            PeelableHoleCardView(
-                                card: card,
-                                animKey: "\(handId)_hero_\(idx)_\(card.raw)",
-                                peekProgress: cardProgress,
-                                peelCorner: peelCorner,
-                                showCornerCue: hideByDefault && !isForcedRevealed,
-                                highlighted: inCombo,
-                                width: resolvedW,
-                                height: resolvedH,
-                                dimmed: dimmed,
-                                fourColorDeck: fourColorDeck,
-                                delayMs: idx * 65,
-                                rotationDeg: tilt
-                            )
-                            .offset(y: arcDropY + (inCombo ? -6 : 0))
-                            .opacity(comboDimmed ? 0.45 : 1.0)
+                                PeelableHoleCardView(
+                                    card: card,
+                                    animKey: "\(handId)_hero_\(idx)_\(card.raw)",
+                                    peekProgress: cardProgress,
+                                    peelCorner: peelCorner,
+                                    showCornerCue: false,
+                                    showTopRightIndex: idx == cards.count - 1,
+                                    highlighted: inCombo,
+                                    width: resolvedW,
+                                    height: resolvedH,
+                                    dimmed: dimmed,
+                                    fourColorDeck: fourColorDeck,
+                                    delayMs: idx * 65,
+                                    rotationDeg: tilt
+                                )
+                                .offset(y: arcDropY + (inCombo ? -6 : 0))
+                                .opacity(comboDimmed ? 0.45 : 1.0)
+                            }
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(
+                            GeometryReader { proxy in
+                                Color.clear
+                                    .onAppear { rowWidth = proxy.size.width }
+                                    .onChange(of: proxy.size.width) { _, w in rowWidth = w }
+                            }
+                        )
+                        .offset(y: muckOffsetY + peekLiftY)
+                        .scaleEffect(muckShrinkScale * checkKnockScale)
+                        .rotationEffect(.degrees(muckOffsetY < -20 ? max(-12, min(0, Double(muckOffsetY) / 18.0)) : 0))
+                        .opacity(muckAlpha)
+                        .animation(.spring(response: 0.22, dampingFraction: 0.85), value: holdPeekActive)
+                    }
+                    .overlay(alignment: .top) {
+                        if showFoldCue && canDragToFold && !muckDragging && !holdPeekActive {
+                            Text("↑ FOLD")
+                                .font(.system(size: 9, weight: .bold))
+                                .foregroundStyle(PokerColors.textMuted.opacity(0.85))
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 1.5)
+                                .background(Color.black.opacity(0.32), in: Capsule())
+                                .offset(y: -18)
+                                .allowsHitTesting(false)
                         }
                     }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background(
-                        GeometryReader { proxy in
-                            Color.clear
-                                .onAppear { rowWidth = proxy.size.width }
-                                .onChange(of: proxy.size.width) { _, w in rowWidth = w }
-                        }
-                    )
-                    .offset(y: muckOffsetY)
-                    .scaleEffect(muckShrinkScale * checkKnockScale)
-                    .rotationEffect(.degrees(muckOffsetY < -20 ? max(-12, min(0, Double(muckOffsetY) / 18.0)) : 0))
-                    .opacity(muckAlpha)
                     .contentShape(Rectangle())
                     .gesture(
                         DragGesture(minimumDistance: 0, coordinateSpace: .local)
@@ -128,11 +145,19 @@ struct PeekableHoleCardTrayView: View {
                     )
 
                     if showPeekHint && hideByDefault && !hasPeekedThisHand && !tapToggledOpen {
-                        Text("Hold or lift edge to peek")
+                        Text("Tap & hold cards to peek")
                             .font(.system(size: 10, weight: .medium))
                             .foregroundStyle(PokerColors.textMuted)
                             .transition(.opacity)
                     }
+                }
+
+                if holdPeekActive && !muckDragging && hideByDefault && !tapToggledOpen {
+                    PeekPreviewPillView(cards: cards, fourColorDeck: fourColorDeck)
+                        .offset(y: -(resolvedH + 38))
+                        .zIndex(30)
+                        .allowsHitTesting(false)
+                        .transition(.opacity.combined(with: .scale(scale: 0.92)))
                 }
 
                 if muckDragging {
@@ -177,6 +202,8 @@ struct PeekableHoleCardTrayView: View {
         holdTask?.cancel()
         holdTask = nil
         gestureActive = false
+        holdPeekActive = false
+        dragging = false
         tapToggledOpen = false
         hasPeekedThisHand = false
         muckDragging = false
@@ -218,7 +245,7 @@ struct PeekableHoleCardTrayView: View {
             if effectiveHide {
                 holdTask?.cancel()
                 holdTask = Task { @MainActor in
-                    try? await Task.sleep(nanoseconds: 120_000_000)
+                    try? await Task.sleep(nanoseconds: 80_000_000)
                     guard !Task.isCancelled, gestureActive, !dragging, hideByDefault && !tapToggledOpen else { return }
                     holdPeekActive = true
                     hasPeekedThisHand = true
@@ -226,7 +253,7 @@ struct PeekableHoleCardTrayView: View {
                         hapticFired = true
                         feedback.play(.cardPeek, playSound: soundEnabled, playHaptic: hapticsEnabled)
                     }
-                    withAnimation(.easeOut(duration: 0.19)) {
+                    withAnimation(.easeOut(duration: 0.16)) {
                         peekProgress = 1.0
                     }
                 }
@@ -243,13 +270,13 @@ struct PeekableHoleCardTrayView: View {
             upward >= muckEngagePx &&
             upward >= abs(dx) * 1.15
 
-        if !dragging && !holdPeekActive && dist > dragSlopPx {
+        if !dragging && !holdPeekActive && dist > holdMoveSlopPx {
             dragging = true
             holdTask?.cancel()
             holdTask = nil
         }
 
-        if isStraightUpwardMuck || (muckDragging && canDragToFold && upward > dragSlopPx) {
+        if isStraightUpwardMuck || (muckDragging && canDragToFold && upward > holdMoveSlopPx) {
             holdPeekActive = false
             holdTask?.cancel()
             holdTask = nil
@@ -272,30 +299,10 @@ struct PeekableHoleCardTrayView: View {
                 }
             }
             muckOffsetY = glideY
-        } else if dragging {
-            if muckDragging {
-                muckDragging = false
-                muckCommitted = false
-                muckOffsetY = 0
-            }
-            if effectiveHide {
-                let peelRange = min(cardHeightPx, maxPeelRangePx)
-                let target = CGFloat(
-                    computePeelProgress(
-                        dragX: Float(dx),
-                        dragY: Float(dy),
-                        cardHeightPx: Float(peelRange)
-                    )
-                )
-                if target >= 0.20 {
-                    hasPeekedThisHand = true
-                }
-                if !hapticFired && target >= 0.30 {
-                    hapticFired = true
-                    feedback.play(.cardPeek, playSound: soundEnabled, playHaptic: hapticsEnabled)
-                }
-                peekProgress = target
-            }
+        } else if muckDragging {
+            muckDragging = false
+            muckCommitted = false
+            muckOffsetY = 0
         }
     }
 
@@ -387,6 +394,34 @@ struct PeekableHoleCardTrayView: View {
     }
 }
 
+private struct PeekPreviewPillView: View {
+    let cards: [PokerCard]
+    let fourColorDeck: Bool
+
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach(Array(cards.enumerated()), id: \.offset) { _, card in
+                let fg = cardForegroundColor(for: card, fourColorDeck: fourColorDeck)
+                HStack(spacing: 2.5) {
+                    Text(card.rankText)
+                        .font(.system(size: 13, weight: .black))
+                        .foregroundStyle(fg)
+                        .lineLimit(1)
+                    SuitIconView(suitIndex: card.suitIndex, color: fg, size: 11.5)
+                }
+                .padding(.horizontal, 6)
+                .padding(.vertical, 3)
+                .background(Color.white, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .background(Color(hex: 0x0A1C15).opacity(0.95), in: Capsule())
+        .overlay(Capsule().strokeBorder(PokerColors.gold, lineWidth: 1.2))
+        .shadow(color: Color.black.opacity(0.45), radius: 6, x: 0, y: 2)
+    }
+}
+
 // MARK: - Single Peelable Card
 
 private struct PeelableHoleCardView: View {
@@ -395,6 +430,7 @@ private struct PeelableHoleCardView: View {
     let peekProgress: CGFloat
     let peelCorner: PeelCorner
     let showCornerCue: Bool
+    var showTopRightIndex: Bool = false
     var highlighted: Bool = false
     let width: CGFloat
     let height: CGFloat
@@ -419,7 +455,8 @@ private struct PeelableHoleCardView: View {
                 fourColorDeck: fourColorDeck,
                 compact: width < 58,
                 medium: width >= 76 && width <= 109,
-                large: width >= 110
+                large: width >= 110,
+                showTopRightIndex: showTopRightIndex
             )
 
             PeelingCardBackCanvas(
@@ -464,6 +501,7 @@ private struct HeroCardFaceView: View {
     let compact: Bool
     let medium: Bool
     let large: Bool
+    var showTopRightIndex: Bool = false
 
     var body: some View {
         let fg = cardForegroundColor(for: card, fourColorDeck: fourColorDeck)
@@ -493,6 +531,15 @@ private struct HeroCardFaceView: View {
                         SuitIconView(suitIndex: card.suitIndex, color: fg, size: cornerSuitSize)
                     }
                     Spacer(minLength: 0)
+                    if showTopRightIndex {
+                        VStack(spacing: 1) {
+                            Text(card.rankText)
+                                .font(.system(size: cornerRankSize, weight: .heavy))
+                                .foregroundStyle(fg)
+                                .lineLimit(1)
+                            SuitIconView(suitIndex: card.suitIndex, color: fg, size: cornerSuitSize)
+                        }
+                    }
                 }
                 Spacer(minLength: 0)
                 HStack {

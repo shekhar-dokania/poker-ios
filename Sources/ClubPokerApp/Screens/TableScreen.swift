@@ -5,7 +5,7 @@ public struct TableScreen: View {
     @ObservedObject private var viewModel: TableViewModel
     private let heroDisplayName: String
     private let currentAvatarId: String?
-    private let onSaveAvatar: (String?) async -> Result<String?, Error>
+    private let onSaveProfile: (String, String?) async -> Result<UserProfileUpdateResult, Error>
     private let onOpenHandHistory: (_ idOrCode: String, _ tableName: String) -> Void
     private let onOpenTableLedger: (_ idOrCode: String, _ tableName: String) -> Void
     private let onOpenGrievance: () -> Void
@@ -23,6 +23,10 @@ public struct TableScreen: View {
     @State private var floorControlsOpen = false
     @State private var showTerminateAlert = false
     @State private var shareRoomSheetOpen = false
+    @State private var showRealFeltGuide = false
+    @State private var bottomControlsHeight: CGFloat = 0
+    @State private var managerSeatTarget: SeatView? = nil
+    @State private var kickConfirmTarget: SeatView? = nil
 
     @State private var feltEffects: [FeltEffect] = []
     @State private var nextEffectId: Int64 = 1
@@ -35,7 +39,7 @@ public struct TableScreen: View {
         viewModel: TableViewModel,
         heroDisplayName: String,
         currentAvatarId: String?,
-        onSaveAvatar: @escaping (String?) async -> Result<String?, Error>,
+        onSaveProfile: @escaping (String, String?) async -> Result<UserProfileUpdateResult, Error>,
         onOpenHandHistory: @escaping (_ idOrCode: String, _ tableName: String) -> Void,
         onOpenTableLedger: @escaping (_ idOrCode: String, _ tableName: String) -> Void,
         onOpenGrievance: @escaping () -> Void,
@@ -44,7 +48,7 @@ public struct TableScreen: View {
         self.viewModel = viewModel
         self.heroDisplayName = heroDisplayName
         self.currentAvatarId = currentAvatarId
-        self.onSaveAvatar = onSaveAvatar
+        self.onSaveProfile = onSaveProfile
         self.onOpenHandHistory = onOpenHandHistory
         self.onOpenTableLedger = onOpenTableLedger
         self.onOpenGrievance = onOpenGrievance
@@ -57,82 +61,39 @@ public struct TableScreen: View {
     }
 
     public var body: some View {
+        attachSecondarySheetsAndAlerts(
+            to: attachPrimarySheets(
+                to: attachLifecycleHandlers(to: rootZStack)
+            )
+        )
+    }
+
+    @ViewBuilder
+    private var rootZStack: some View {
         ZStack {
             PokerColors.deepBg.ignoresSafeArea()
 
             VStack(spacing: 0) {
                 tableTopBar
+                noticeBannersSlot
 
                 if displayPrefs.controlMode == .realWorld {
-                    RealWorldSplitTableLayout(
-                        state: state,
-                        displayPrefs: displayPrefs,
-                        feedback: feedback,
-                        onAction: { kind, amt in
-                            viewModel.sendAction(kind, amount: amt)
-                        },
-                        onRit: { accept in
-                            viewModel.respondRit(accept: accept)
-                        },
-                        onShowCards: { mask, customMask in
-                            viewModel.showCards(mask: mask, customMask: customMask)
-                        },
-                        onRabbitHunt: {
-                            viewModel.requestRabbitHunt()
-                        },
-                        onOpenTopUp: {
-                            topUpOpen = true
-                        },
-                        onSaveWheelPosition: { nx, ny in
-                            prefsStore.setRadialWheelPosition(normX: nx, normY: ny)
-                            displayPrefs.radialWheelPosX = nx
-                            displayPrefs.radialWheelPosY = ny
-                        },
-                        tableContent: {
-                            tableArenaView
-                        }
-                    )
+                    realWorldLayout
                 } else {
-                    tableArenaView
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-                    HeroZoneView(
-                        state: state,
-                        displayPrefs: displayPrefs,
-                        feedback: feedback,
-                        onRit: { accept in viewModel.respondRit(accept: accept) },
-                        onShowCards: { mask, customMask in
-                            viewModel.showCards(mask: mask, customMask: customMask)
-                        },
-                        onRabbitHunt: { viewModel.requestRabbitHunt() },
-                        onFoldByMuck: { viewModel.sendAction(.fold, amount: 0) },
-                        onOpenTopUp: { topUpOpen = true }
-                    )
-
-                    ZStack(alignment: .bottom) {
-                        if state.isHeroTurn {
-                            OneHandedActionBarView(
-                                state: state,
-                                displayPrefs: displayPrefs,
-                                onAction: { kind, amt in
-                                    playQuickButtonFeedback(kind)
-                                    viewModel.sendAction(kind, amount: amt)
-                                }
-                            )
-                            .transition(.opacity)
-                        } else {
-                            IdleActionDockFooterView(state: state)
-                                .transition(.opacity)
-                        }
-                    }
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 156, alignment: .bottom)
+                    quickButtonsLayout
+                }
+            }
+            .onPreferenceChange(BottomControlsHeightPreferenceKey.self) { height in
+                if height > 0 {
+                    bottomControlsHeight = height
                 }
             }
 
             if !state.takenOverByOtherDevice && state.tableLoadError == nil {
+                let fallbackBottom: CGFloat = displayPrefs.controlMode == .realWorld ? 260 : 180
+                let resolvedBottomPadding = (bottomControlsHeight > 0 ? bottomControlsHeight : fallbackBottom) + 8
                 FloatingChatOverlayView(
-                    bottomPadding: displayPrefs.controlMode == .realWorld ? 14 : 166,
+                    bottomPadding: resolvedBottomPadding,
                     onLeft: displayPrefs.chatFabOnLeft,
                     unreadCount: state.unreadChatCount,
                     chatMuted: displayPrefs.chatMuted,
@@ -149,12 +110,130 @@ public struct TableScreen: View {
                 )
             }
 
+            if showRealFeltGuide && !state.takenOverByOtherDevice && state.tableLoadError == nil {
+                RealFeltGuideOverlayView {
+                    showRealFeltGuide = false
+                    prefsStore.markRealFeltGuideSeen()
+                    displayPrefs.hasSeenRealFeltGuide = true
+                }
+                .zIndex(90)
+            }
+
             if state.takenOverByOtherDevice || state.tableLoadError != nil {
                 blockingOverlay
             }
         }
+    }
+
+    @ViewBuilder
+    private var realWorldLayout: some View {
+        RealWorldSplitTableLayout(
+            state: state,
+            displayPrefs: displayPrefs,
+            feedback: feedback,
+            onAction: { kind, amt in
+                viewModel.sendAction(kind, amount: amt)
+            },
+            onActivateTimebank: {
+                viewModel.activateTimebank()
+            },
+            onSitBackIn: {
+                viewModel.toggleSitOut(false)
+            },
+            onOpenGuide: {
+                showRealFeltGuide = true
+            },
+            onRit: { accept in
+                viewModel.respondRit(accept: accept)
+            },
+            onShowCards: { mask, customMask in
+                viewModel.showCards(mask: mask, customMask: customMask)
+            },
+            onRabbitHunt: {
+                viewModel.requestRabbitHunt()
+            },
+            onOpenTopUp: {
+                topUpOpen = true
+            },
+            onSaveWheelPosition: { nx, ny in
+                prefsStore.setRadialWheelPosition(normX: nx, normY: ny)
+                displayPrefs.radialWheelPosX = nx
+                displayPrefs.radialWheelPosY = ny
+            },
+            tableContent: {
+                tableArenaView
+            }
+        )
+    }
+
+    @ViewBuilder
+    private var quickButtonsLayout: some View {
+        tableArenaView
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+        VStack(spacing: 0) {
+            HeroZoneView(
+                state: state,
+                displayPrefs: displayPrefs,
+                feedback: feedback,
+                onRit: { accept in viewModel.respondRit(accept: accept) },
+                onShowCards: { mask, customMask in
+                    viewModel.showCards(mask: mask, customMask: customMask)
+                },
+                onRabbitHunt: { viewModel.requestRabbitHunt() },
+                onFoldByMuck: { viewModel.sendAction(.fold, amount: 0) },
+                onOpenTopUp: { topUpOpen = true },
+                onSitBackIn: { viewModel.toggleSitOut(false) }
+            )
+
+            Group {
+                if state.isHeroTurn {
+                    OneHandedActionBarView(
+                        state: state,
+                        displayPrefs: displayPrefs,
+                        onAction: { kind, amt in
+                            playQuickButtonFeedback(kind)
+                            viewModel.sendAction(kind, amount: amt)
+                        },
+                        onActivateTimebank: {
+                            viewModel.activateTimebank()
+                        }
+                    )
+                    .transition(.opacity)
+                } else {
+                    IdleActionDockFooterView(state: state)
+                        .transition(.opacity)
+                }
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .background(
+            GeometryReader { lowerGeo in
+                Color.clear.preference(key: BottomControlsHeightPreferenceKey.self, value: lowerGeo.size.height)
+            }
+        )
+    }
+
+    private func attachLifecycleHandlers<Content: View>(to content: Content) -> some View {
+        content
         .onAppear {
             viewModel.setChatMuted(displayPrefs.chatMuted)
+            if displayPrefs.controlMode == .realWorld &&
+                !displayPrefs.hasSeenRealFeltGuide &&
+                !state.takenOverByOtherDevice &&
+                state.tableLoadError == nil
+            {
+                showRealFeltGuide = true
+            }
+        }
+        .onChange(of: displayPrefs.controlMode) { _, newMode in
+            if newMode == .realWorld &&
+                !displayPrefs.hasSeenRealFeltGuide &&
+                !state.takenOverByOtherDevice &&
+                state.tableLoadError == nil
+            {
+                showRealFeltGuide = true
+            }
         }
         .onChange(of: chatOpen) { _, open in
             viewModel.setChatOpen(open)
@@ -256,6 +335,10 @@ public struct TableScreen: View {
                 playHaptic: heroWon && displayPrefs.hapticsEnabled
             )
         }
+    }
+
+    private func attachPrimarySheets<Content: View>(to content: Content) -> some View {
+        content
         .sheet(isPresented: Binding(
             get: { buyInSeatTarget != nil },
             set: { if !$0 { buyInSeatTarget = nil } }
@@ -378,6 +461,10 @@ public struct TableScreen: View {
                     settingsOpen = false
                     floorControlsOpen = true
                 },
+                onOpenRealFeltGuide: {
+                    settingsOpen = false
+                    showRealFeltGuide = true
+                },
                 onOpenGrievance: {
                     settingsOpen = false
                     onOpenGrievance()
@@ -394,10 +481,14 @@ public struct TableScreen: View {
             PokerAvatarPickerSheet(
                 currentAvatarId: currentAvatarId,
                 displayName: resolvedHeroDisplayName,
-                onSave: onSaveAvatar,
+                onSave: onSaveProfile,
                 onDismiss: { avatarPickerOpen = false }
             )
         }
+    }
+
+    private func attachSecondarySheetsAndAlerts<Content: View>(to content: Content) -> some View {
+        content
         .sheet(isPresented: $floorControlsOpen) {
             FloorControlsSheet(
                 state: state,
@@ -448,6 +539,51 @@ public struct TableScreen: View {
                 onRedeemPromo: { code in viewModel.redeemRefillPromo(code) }
             )
             .presentationDetents([.medium, .large])
+        }
+        .sheet(isPresented: Binding(
+            get: { managerSeatTarget != nil },
+            set: { if !$0 { managerSeatTarget = nil } }
+        )) {
+            if let seat = managerSeatTarget {
+                ManagerSeatActionSheet(
+                    seat: seat,
+                    onKick: {
+                        managerSeatTarget = nil
+                        kickConfirmTarget = seat
+                    },
+                    onForceSitOut: {
+                        managerSeatTarget = nil
+                        viewModel.forceSitOut(userId: seat.userId, seat: seat.seat)
+                        viewModel.showNotice("Forced seat \(seat.seat + 1) to sit out")
+                    },
+                    onAdjustStack: { delta, reason in
+                        managerSeatTarget = nil
+                        viewModel.adjustStack(seat: seat.seat, delta: delta, reason: reason)
+                        viewModel.showNotice("Adjusted seat \(seat.seat + 1) stack by \(delta >= 0 ? "+\(delta)" : "\(delta)")")
+                    },
+                    onDismiss: { managerSeatTarget = nil }
+                )
+                .presentationDetents([.medium])
+            }
+        }
+        .alert(
+            "Kick \(kickConfirmTarget?.displayName ?? "Player")?",
+            isPresented: Binding(
+                get: { kickConfirmTarget != nil },
+                set: { if !$0 { kickConfirmTarget = nil } }
+            ),
+            presenting: kickConfirmTarget
+        ) { target in
+            Button("Cancel", role: .cancel) {
+                kickConfirmTarget = nil
+            }
+            Button("Kick (Allow Rejoin)", role: .destructive) {
+                viewModel.kickPlayer(userId: target.userId, seat: target.seat, reason: "Removed by table manager")
+                viewModel.showNotice("Removed \(target.displayName) from Seat \(target.seat + 1) (rejoin allowed)")
+                kickConfirmTarget = nil
+            }
+        } message: { target in
+            Text("This removes \(target.displayName) from Seat \(target.seat + 1) and returns their remaining chips. They are NOT banned and may rejoin an open seat anytime.")
         }
         .alert("Terminate Table?", isPresented: $showTerminateAlert) {
             Button("Terminate", role: .destructive) {
@@ -689,45 +825,16 @@ public struct TableScreen: View {
         .background(PokerColors.surfaceDark)
     }
 
-    // MARK: - Table Arena + Floating Notices
+    // MARK: - Table Arena + Non-Overlapping Notice Slot
 
-    private var tableArenaView: some View {
+    @ViewBuilder
+    private var noticeBannersSlot: some View {
         let notice = state.noticeBanner
         let showTransientNotice = notice.map {
             !($0.hasPrefix("Low hosting credits:") && (state.showLowCreditsAlertPill || !state.isFundingOwner))
         } ?? false
 
-        return ZStack(alignment: .top) {
-            PortraitPokerFeltView(
-                state: state,
-                displayPrefs: displayPrefs,
-                feltEffects: feltEffects,
-                onEffectFinished: { id in
-                    feltEffects.removeAll { $0.id == id }
-                },
-                onToggleBigBlinds: {
-                    let next = !displayPrefs.displayInBigBlinds
-                    prefsStore.setDisplayInBigBlinds(next)
-                    displayPrefs.displayInBigBlinds = next
-                },
-                onTapEmptySeat: { seatIdx in
-                    buyInSeatTarget = seatIdx
-                },
-                onTapHeroSeat: {
-                    topUpOpen = true
-                },
-                onDealNextHand: {
-                    viewModel.startHand()
-                },
-                onResumeTable: {
-                    viewModel.pauseTable(false)
-                },
-                onOpenRefill: {
-                    viewModel.openRefillSheet()
-                }
-            )
-            .padding(2)
-
+        if state.showLowCreditsAlertPill || showTransientNotice {
             VStack(spacing: 4) {
                 if state.showLowCreditsAlertPill, let alert = state.lowCreditsAlert {
                     LowCreditsAlertPillView(
@@ -767,10 +874,51 @@ public struct TableScreen: View {
                 }
             }
             .padding(.top, 4)
+            .padding(.bottom, 2)
             .padding(.horizontal, 8)
+            .background(PokerColors.deepBg)
             .animation(.easeInOut(duration: 0.14), value: state.showLowCreditsAlertPill)
             .animation(.easeInOut(duration: 0.14), value: showTransientNotice)
         }
+    }
+
+    private var tableArenaView: some View {
+        let canManage = state.canTerminate || (state.ownerId != nil && state.ownerId == state.heroUserId)
+        return PortraitPokerFeltView(
+            state: state,
+            displayPrefs: displayPrefs,
+            canManage: canManage,
+            feltEffects: feltEffects,
+            onEffectFinished: { id in
+                feltEffects.removeAll { $0.id == id }
+            },
+            onToggleBigBlinds: {
+                let next = !displayPrefs.displayInBigBlinds
+                prefsStore.setDisplayInBigBlinds(next)
+                displayPrefs.displayInBigBlinds = next
+            },
+            onTapEmptySeat: { seatIdx in
+                buyInSeatTarget = seatIdx
+            },
+            onTapHeroSeat: {
+                topUpOpen = true
+            },
+            onTapOpponentSeat: { seat in
+                if canManage {
+                    managerSeatTarget = seat
+                }
+            },
+            onDealNextHand: {
+                viewModel.startHand()
+            },
+            onResumeTable: {
+                viewModel.pauseTable(false)
+            },
+            onOpenRefill: {
+                viewModel.openRefillSheet()
+            }
+        )
+        .padding(2)
     }
 
     // MARK: - Blocking Overlay
@@ -859,11 +1007,13 @@ public struct TableScreen: View {
 private struct PortraitPokerFeltView: View {
     let state: TableUiState
     let displayPrefs: GameplayDisplayPrefs
+    let canManage: Bool
     let feltEffects: [FeltEffect]
     let onEffectFinished: (Int64) -> Void
     let onToggleBigBlinds: () -> Void
     let onTapEmptySeat: (Int) -> Void
     let onTapHeroSeat: () -> Void
+    let onTapOpponentSeat: (SeatView) -> Void
     let onDealNextHand: () -> Void
     let onResumeTable: () -> Void
     let onOpenRefill: () -> Void
@@ -878,13 +1028,14 @@ private struct PortraitPokerFeltView: View {
             let totalSeats = max(2, state.maxSeats)
             let rotationOffset = state.heroSeat?.seat ?? 0
             let seatsByIdx = Dictionary(uniqueKeysWithValues: state.seats.map { ($0.seat, $0) })
+            let compactArena = proxy.size.height < 365 || proxy.size.width < 380
             let geom = computeSeatRingGeometry(
                 widthDp: wDp,
                 heightDp: hDp,
                 totalSeats: totalSeats,
                 heroSeat: rotationOffset,
-                edgeMarginDp: 4,
-                bottomMarginDp: 24
+                edgeMarginDp: 18,
+                bottomMarginDp: compactArena ? 12 : 16
             )
             let seatWonAmounts: [Int: Int64] = {
                 var map: [Int: Int64] = [:]
@@ -958,7 +1109,12 @@ private struct PortraitPokerFeltView: View {
                 .allowsHitTesting(false)
 
                 // 2. Center Pot + Community Board + Paused/Deal Overlay
-                centerBoardContent(hasDualBoard: hasDualBoard)
+                centerBoardContent(
+                    hasDualBoard: hasDualBoard,
+                    totalSeats: totalSeats,
+                    arenaWidth: proxy.size.width,
+                    arenaHeight: proxy.size.height
+                )
 
                 // 3. Seat Ring
                 ForEach(geom.seats, id: \.visualSlot) { pos in
@@ -972,6 +1128,7 @@ private struct PortraitPokerFeltView: View {
                         seat: seat,
                         isHero: isHeroSeat,
                         heroAlreadySeated: state.heroSeat != nil,
+                        canManage: canManage,
                         isLeftSide: isLeftSide,
                         isRightSide: isRightSide,
                         isDealer: state.dealerSeat == seat.seat && state.street != .waiting,
@@ -979,6 +1136,8 @@ private struct PortraitPokerFeltView: View {
                         isBigBlind: blinds.bb == seat.seat && state.street != .waiting,
                         isActing: state.actingSeat == seat.seat,
                         isDisconnectGrace: state.actingSeat == seat.seat && state.isDisconnectGrace,
+                        isTimebankActive: state.actingSeat == seat.seat && state.isTimebankActive,
+                        showTimebankReserve: state.turnTotalMs > 0,
                         turnRemainingMs: state.actingSeat == seat.seat ? state.turnRemainingMs : 0,
                         turnProgress: (state.actingSeat == seat.seat && state.turnTotalMs > 0)
                             ? min(1, max(0, Float(state.turnRemainingMs) / Float(state.turnTotalMs)))
@@ -990,7 +1149,8 @@ private struct PortraitPokerFeltView: View {
                         reactionText: state.seatReactions[seat.seat],
                         compact: geom.compact,
                         onTapEmpty: { onTapEmptySeat(seat.seat) },
-                        onTapHero: onTapHeroSeat
+                        onTapHero: onTapHeroSeat,
+                        onTapOpponent: { onTapOpponentSeat(seat) }
                     )
                     .frame(width: CGFloat(geom.badgeWidth))
                     .position(x: CGFloat(pos.centerX), y: CGFloat(pos.centerY))
@@ -1051,9 +1211,18 @@ private struct PortraitPokerFeltView: View {
     }
 
     @ViewBuilder
-    private func centerBoardContent(hasDualBoard: Bool) -> some View {
-        let boardCardW: CGFloat = hasDualBoard ? 40 : 44
-        let boardCardH: CGFloat = hasDualBoard ? 56 : 62
+    private func centerBoardContent(hasDualBoard: Bool, totalSeats: Int, arenaWidth: CGFloat, arenaHeight: CGFloat) -> some View {
+        let useUltraCompactDual = arenaWidth < 375 || arenaHeight < 345
+        let useCompactBoard = totalSeats >= 7 || arenaWidth < 400 || arenaHeight < 375
+        let boardCardW: CGFloat = hasDualBoard
+            ? (useUltraCompactDual ? 24 : (useCompactBoard ? 28 : 34))
+            : (useCompactBoard ? 36 : 42)
+        let boardCardH: CGFloat = hasDualBoard
+            ? (useUltraCompactDual ? 34 : (useCompactBoard ? 40 : 48))
+            : (useCompactBoard ? 52 : 60)
+        let boardCardSpacing: CGFloat = (hasDualBoard && useCompactBoard) ? 3 : 4
+        let boardStackSpacing: CGFloat = hasDualBoard ? (useUltraCompactDual ? 5 : 6) : 8
+        let runLabelWidth: CGFloat = (hasDualBoard && useCompactBoard) ? 14 : 15
         let winCardsA = state.winningCardsBoardA
         let hasWinComboA = !winCardsA.isEmpty
         let sweatSlotsA: Set<Int> = {
@@ -1082,26 +1251,26 @@ private struct PortraitPokerFeltView: View {
             ? (sweatGlow ? Color(hex: 0xE05246) : PokerColors.gold)
             : PokerColors.goldSoft
 
-        VStack(spacing: 8) {
+        VStack(spacing: boardStackSpacing) {
             // Pot Pill
             Button(action: onToggleBigBlinds) {
                 Text("POT \(formatChipAmount(chips: state.potTotal, bigBlind: state.bigBlind, displayInBigBlinds: displayPrefs.displayInBigBlinds))")
-                    .font(.system(size: 14, weight: .heavy))
+                    .font(.system(size: hasDualBoard ? 12.5 : 14, weight: .heavy))
                     .foregroundStyle(PokerColors.gold)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 4)
+                    .padding(.horizontal, hasDualBoard ? 12 : 14)
+                    .padding(.vertical, hasDualBoard ? 3 : 4)
                     .background(Color.black.opacity(0.60), in: Capsule())
                     .overlay(Capsule().strokeBorder(potBorderColor, lineWidth: state.isAllInRunout ? 2.0 : 1.0))
             }
             .scaleEffect(potPulse ? 1.14 : 1.0)
 
             // Board A (up to 5 cards + Rabbit Hunt preview + All-In Sweat slots)
-            HStack(spacing: 4) {
+            HStack(spacing: boardCardSpacing) {
                 if hasDualBoard {
                     Text("R1")
-                        .font(.system(size: 9, weight: .heavy))
+                        .font(.system(size: 8.5, weight: .heavy))
                         .foregroundStyle(PokerColors.gold)
-                        .frame(width: 15)
+                        .frame(width: runLabelWidth)
                 }
 
                 ForEach(0..<5, id: \.self) { i in
@@ -1164,11 +1333,11 @@ private struct PortraitPokerFeltView: View {
                     ? 0
                     : max(0, 5 - state.boardB.count)
 
-                HStack(spacing: 4) {
+                HStack(spacing: boardCardSpacing) {
                     Text("R2")
-                        .font(.system(size: 9, weight: .heavy))
+                        .font(.system(size: 8.5, weight: .heavy))
                         .foregroundStyle(PokerColors.gold)
-                        .frame(width: 15)
+                        .frame(width: runLabelWidth)
 
                     ForEach(0..<5, id: \.self) { slot in
                         let bIdx = slot - boardBOffset
@@ -1314,6 +1483,7 @@ private struct SeatNodeView: View {
     let seat: SeatView
     let isHero: Bool
     let heroAlreadySeated: Bool
+    let canManage: Bool
     let isLeftSide: Bool
     let isRightSide: Bool
     let isDealer: Bool
@@ -1321,6 +1491,8 @@ private struct SeatNodeView: View {
     let isBigBlind: Bool
     let isActing: Bool
     let isDisconnectGrace: Bool
+    let isTimebankActive: Bool
+    let showTimebankReserve: Bool
     let turnRemainingMs: Int
     let turnProgress: Float
     let wonAmount: Int64
@@ -1331,6 +1503,7 @@ private struct SeatNodeView: View {
     let compact: Bool
     let onTapEmpty: () -> Void
     let onTapHero: () -> Void
+    let onTapOpponent: () -> Void
 
     var body: some View {
         let isEmpty = seat.status == .empty || seat.userId == 0
@@ -1367,8 +1540,9 @@ private struct SeatNodeView: View {
         } else {
             let timerColor: Color = {
                 if isDisconnectGrace { return PokerColors.signalFair }
-                if (1...5_000).contains(turnRemainingMs) { return PokerColors.crimsonFold }
-                if (5_001...8_000).contains(turnRemainingMs) { return PokerColors.gold }
+                if isTimebankActive { return Color(hex: 0xF59E0B) }
+                if (1...3_000).contains(turnRemainingMs) { return PokerColors.crimsonFold }
+                if (3_001...5_000).contains(turnRemainingMs) { return Color(hex: 0xF59E0B) }
                 return PokerColors.signalGood
             }()
             let borderColor: Color? = {
@@ -1380,10 +1554,11 @@ private struct SeatNodeView: View {
             let initialsFallback = String(seat.displayName.prefix(2)).uppercased()
             let cleanFallback = initialsFallback.isEmpty ? "P\(seat.seat + 1)" : initialsFallback
 
-            let hasOpponentCards = !isHero && (!seat.holeCards.isEmpty || seat.holeCardCount > 0)
-            let hasRevealedOpponentCards = !isHero && !seat.holeCards.isEmpty
+            let hasOpponentCards = !isHero && seat.status != .folded && (!seat.holeCards.isEmpty || seat.holeCardCount > 0)
+            let hasRevealedOpponentCards = !isHero && seat.status != .folded && !seat.holeCards.isEmpty
+            let turnSecs = formatCountdownSeconds(turnRemainingMs)
 
-            ZStack(alignment: .center) {
+            ZStack(alignment: .top) {
                 VStack(spacing: 0) {
                     ZStack {
                         if isActing {
@@ -1447,25 +1622,29 @@ private struct SeatNodeView: View {
                             }
                         }
                         .onTapGesture {
-                            if isHero { onTapHero() }
+                            if isHero {
+                                onTapHero()
+                            } else if canManage {
+                                onTapOpponent()
+                            }
                         }
                     }
 
-                    // Nameplate & Stack
-                    let nameplateOffsetX: CGFloat = isLeftSide ? 10 : (isRightSide ? -10 : 0)
+                    // Nameplate & Stack (aligned outward on side seats so they never intrude into center boards)
+                    let nameplateOffsetX: CGFloat = isLeftSide ? -4 : (isRightSide ? 4 : 0)
                     VStack(spacing: 1) {
                         Text(seat.displayName.isEmpty ? "Seat \(seat.seat + 1)" : seat.displayName)
-                            .font(.system(size: compact ? 10 : 11.5, weight: .medium))
+                            .font(.system(size: compact ? 10 : 11, weight: .medium))
                             .foregroundStyle(PokerColors.textPrimary)
                             .lineLimit(1)
                             .truncationMode(.tail)
 
                         Text(formatChipAmount(chips: seat.stack, bigBlind: bigBlind, displayInBigBlinds: displayPrefs.displayInBigBlinds))
-                            .font(.system(size: compact ? 10 : 12, weight: .heavy))
+                            .font(.system(size: compact ? 10 : 11.5, weight: .heavy))
                             .foregroundStyle(wonAmount > 0 ? PokerColors.signalGood : PokerColors.gold)
                             .lineLimit(1)
                     }
-                    .frame(minWidth: compact ? 62 : 72, maxWidth: compact ? 108 : 124)
+                    .frame(minWidth: compact ? 58 : 66, maxWidth: compact ? 76 : 86)
                     .padding(.horizontal, compact ? 6 : 8)
                     .padding(.vertical, compact ? 2 : 3)
                     .background(Color(hex: 0x0A1813).opacity(0.90), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
@@ -1474,32 +1653,70 @@ private struct SeatNodeView: View {
                             .strokeBorder(wonAmount > 0 ? PokerColors.gold : Color.white.opacity(0.20), lineWidth: 1)
                     )
                     .offset(x: nameplateOffsetX, y: -4)
+                    .overlay(alignment: .bottom) {
+                        if isActing && turnSecs > 0 {
+                            let countdownText = isDisconnectGrace
+                                ? "DC \(turnSecs)s"
+                                : (isTimebankActive ? "TB \(turnSecs)s" : "\(turnSecs)s")
+                            let pillBg: Color = {
+                                if isTimebankActive { return Color(hex: 0x78350F).opacity(0.95) }
+                                if isDisconnectGrace { return Color(hex: 0x92400E).opacity(0.95) }
+                                if turnSecs <= 3 { return Color(hex: 0x7F1D1D).opacity(0.95) }
+                                if turnSecs <= 5 { return Color(hex: 0x78350F).opacity(0.95) }
+                                return Color(hex: 0x0B291E).opacity(0.95)
+                            }()
+                            Text(countdownText)
+                                .font(.system(size: compact ? 8.5 : 9, weight: .heavy, design: .monospaced))
+                                .foregroundStyle(isTimebankActive ? PokerColors.gold : Color.white)
+                                .lineLimit(1)
+                                .fixedSize()
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 1)
+                                .background(pillBg, in: Capsule())
+                                .overlay(Capsule().strokeBorder(timerColor, lineWidth: 1))
+                                .offset(x: nameplateOffsetX, y: compact ? 13 : 14)
+                                .zIndex(20)
+                        }
+                    }
                     .onTapGesture {
-                        if isHero { onTapHero() }
+                        if isHero {
+                            onTapHero()
+                        } else if canManage {
+                            onTapOpponent()
+                        }
                     }
 
-                    if let statusTag = seatStatusTagText(seat.status) {
-                        Text(statusTag)
-                            .font(.system(size: 9, weight: .heavy))
-                            .foregroundStyle(PokerColors.gold)
+                    HStack(spacing: 4) {
+                        if !(isActing && turnSecs > 0), let statusTag = seatStatusTagText(seat.status) {
+                            Text(statusTag)
+                                .font(.system(size: 9, weight: .heavy))
+                                .foregroundStyle(PokerColors.gold)
+                        }
+                        if !isActing && isHero && showTimebankReserve && seat.timebankRemainingMs > 0 {
+                            Text("TB \(formatCountdownSeconds(seat.timebankRemainingMs))s")
+                                .font(.system(size: 8.5, weight: .bold, design: .monospaced))
+                                .foregroundStyle(Color(hex: 0xFBBF24))
+                        }
                     }
                 }
 
-                // Opponent hole cards rendered ON TOP of avatar
+                // Opponent hole cards rendered ON TOP of avatar (never shown if folded)
                 if hasOpponentCards {
                     let isMultiCard = seat.holeCards.count > 2 || seat.holeCardCount > 2
                     let cardSpacing: CGFloat = (compact || isMultiCard) ? 2 : 3
-                    let cardsOffsetX: CGFloat = hasRevealedOpponentCards
-                        ? (isLeftSide ? 12 : (isRightSide ? -12 : 0))
-                        : 0
+                    let cardsOffsetX: CGFloat = {
+                        if isLeftSide { return -4 }
+                        if isRightSide { return 4 }
+                        return 0
+                    }()
                     let cardsOffsetY: CGFloat = hasRevealedOpponentCards
-                        ? (compact ? -34 : -42)
-                        : (compact ? -22 : -26)
+                        ? (compact ? -32 : -40)
+                        : (compact ? -20 : -24)
 
                     HStack(spacing: cardSpacing) {
                         if hasRevealedOpponentCards {
-                            let cardW: CGFloat = isMultiCard ? (compact ? 28 : 34) : (compact ? 38 : 44)
-                            let cardH: CGFloat = isMultiCard ? (compact ? 40 : 48) : (compact ? 54 : 62)
+                            let cardW: CGFloat = isMultiCard ? (compact ? 26 : 34) : (compact ? 36 : 44)
+                            let cardH: CGFloat = isMultiCard ? (compact ? 37 : 48) : (compact ? 50 : 62)
                             let hasWinHighlight = wonAmount > 0 && !winningCards.isEmpty
 
                             ForEach(Array(seat.holeCards.enumerated()), id: \.offset) { _, card in
@@ -1529,9 +1746,10 @@ private struct SeatNodeView: View {
 
                 // Floating Overhead Pill (Reactions, Showdown Payout, & Live All-In Equity)
                 if reactionText != nil || wonAmount > 0 || seat.equityBps != nil {
+                    let pillOffsetX: CGFloat = (compact && (isLeftSide || isRightSide)) ? (isLeftSide ? 6 : -6) : 0
                     let pillOffsetY: CGFloat = {
-                        if hasRevealedOpponentCards { return compact ? -56 : -64 }
-                        if hasOpponentCards { return compact ? -40 : -46 }
+                        if hasRevealedOpponentCards { return compact ? -50 : -60 }
+                        if hasOpponentCards { return compact ? -38 : -44 }
                         return -18
                     }()
 
@@ -1557,7 +1775,7 @@ private struct SeatNodeView: View {
                             SeatEquityPillView(equityBps: equityBps)
                         }
                     }
-                    .offset(y: pillOffsetY - (avatarSize / 2))
+                    .offset(x: pillOffsetX, y: pillOffsetY)
                 }
             }
         }
@@ -2220,6 +2438,7 @@ private struct TableSettingsSheet: View {
     let onOpenTableLedger: () -> Void
     let onOpenHandHistory: () -> Void
     let onOpenFloorControls: () -> Void
+    let onOpenRealFeltGuide: () -> Void
     let onOpenGrievance: () -> Void
     let onLeaveTable: () -> Void
     let onDismiss: () -> Void
@@ -2294,7 +2513,7 @@ private struct TableSettingsSheet: View {
                     sectionHeader("CARDS & DISPLAY")
                     settingToggle(
                         title: "Hide Hole Cards (Peek)",
-                        subtitle: "Lift a corner to peek at your cards",
+                        subtitle: "Tap & hold anywhere on cards to peek",
                         isOn: displayPrefs.hideHoleCardsByDefault,
                         onChange: onToggleHideHoleCards
                     )
@@ -2344,6 +2563,7 @@ private struct TableSettingsSheet: View {
                         if canManageFloor {
                             actionLinkRow(title: "Floor Controls", icon: "shield.lefthalf.filled", tint: PokerColors.gold, action: onOpenFloorControls)
                         }
+                        actionLinkRow(title: "Real Felt Gesture Guide", icon: "questionmark.circle", tint: PokerColors.gold, action: onOpenRealFeltGuide)
                         actionLinkRow(title: "Table Ledger", icon: "list.bullet.rectangle", tint: PokerColors.textPrimary, action: onOpenTableLedger)
                         actionLinkRow(title: "Hand History", icon: "clock.arrow.circlepath", tint: PokerColors.textPrimary, action: onOpenHandHistory)
                         ShareLink(item: "Join my Club Poker table! Room code: \(roomCode)") {
@@ -2476,6 +2696,7 @@ private struct FloorControlsSheet: View {
     @State private var buyInReqId = ""
     @State private var buyInUserId = ""
     @State private var buyInAmount = ""
+    @State private var kickConfirmSeat: SeatView? = nil
 
     var body: some View {
         let seatedPlayers = state.seats.filter { $0.status != .empty && $0.userId > 0 }
@@ -2596,9 +2817,9 @@ private struct FloorControlsSheet: View {
                                     Spacer()
 
                                     Button {
-                                        onKickPlayer(seat.userId, seat.seat, false, "Removed by floor")
+                                        kickConfirmSeat = seat
                                     } label: {
-                                        Text("Kick")
+                                        Text("Kick (Allow Rejoin)")
                                             .font(.system(size: 11.5, weight: .bold))
                                             .foregroundStyle(Color.white)
                                             .padding(.horizontal, 10)
@@ -2710,6 +2931,147 @@ private struct FloorControlsSheet: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close", action: onDismiss)
                         .foregroundStyle(PokerColors.gold)
+                }
+            }
+            .alert(
+                "Kick \(kickConfirmSeat?.displayName ?? "Player")?",
+                isPresented: Binding(
+                    get: { kickConfirmSeat != nil },
+                    set: { if !$0 { kickConfirmSeat = nil } }
+                ),
+                presenting: kickConfirmSeat
+            ) { target in
+                Button("Cancel", role: .cancel) {
+                    kickConfirmSeat = nil
+                }
+                Button("Kick (Allow Rejoin)", role: .destructive) {
+                    onKickPlayer(target.userId, target.seat, false, "Removed by floor")
+                    kickConfirmSeat = nil
+                }
+            } message: { target in
+                Text("This removes \(target.displayName) from Seat \(target.seat + 1) and returns their remaining chips. They are NOT banned and may rejoin an open seat anytime.")
+            }
+        }
+    }
+}
+
+// MARK: - Direct Seat-Tap Manager Action Sheet
+
+private struct ManagerSeatActionSheet: View {
+    let seat: SeatView
+    let onKick: () -> Void
+    let onForceSitOut: () -> Void
+    let onAdjustStack: (_ delta: Int64, _ reason: String) -> Void
+    let onDismiss: () -> Void
+
+    @State private var showAdjustFields = false
+    @State private var deltaText = ""
+    @State private var reasonText = "Floor adjustment"
+
+    var body: some View {
+        let name = seat.displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? "Seat \(seat.seat + 1)"
+            : seat.displayName
+
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 12) {
+                    PokerAvatarBadge(
+                        avatarId: seat.avatarId,
+                        displayName: name,
+                        size: 42,
+                        borderColor: PokerColors.gold
+                    )
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(name)
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundStyle(PokerColors.textPrimary)
+                        Text("Seat \(seat.seat + 1) • Stack \(seat.stack) chips")
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(PokerColors.gold)
+                    }
+                    Spacer()
+                }
+                .padding(12)
+                .background(Color(hex: 0x0E1B16), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+                Button(action: onKick) {
+                    HStack {
+                        Label("Kick from Seat (Allow Rejoin)", systemImage: "person.fill.xmark")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(Color.white)
+                        Spacer()
+                    }
+                    .padding(14)
+                    .background(PokerColors.crimsonFold, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+
+                Button(action: onForceSitOut) {
+                    HStack {
+                        Label("Force Sit Out", systemImage: "pause.circle.fill")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(PokerColors.textPrimary)
+                        Spacer()
+                    }
+                    .padding(14)
+                    .background(PokerColors.surfaceElevated, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+
+                Button {
+                    showAdjustFields.toggle()
+                } label: {
+                    HStack {
+                        Label("Adjust Stack", systemImage: "slider.horizontal.3")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(PokerColors.gold)
+                        Spacer()
+                        Image(systemName: showAdjustFields ? "chevron.up" : "chevron.down")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(PokerColors.textMuted)
+                    }
+                    .padding(14)
+                    .background(PokerColors.surfaceElevated, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+
+                if showAdjustFields {
+                    VStack(spacing: 8) {
+                        HStack(spacing: 8) {
+                            TextField("Delta (e.g. 500 or -200)", text: $deltaText)
+                                .keyboardType(.numbersAndPunctuation)
+                                .padding(10)
+                                .background(PokerColors.deepBg, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                .foregroundStyle(PokerColors.textPrimary)
+
+                            Button {
+                                if let delta = Int64(deltaText.trimmingCharacters(in: .whitespacesAndNewlines)), delta != 0 {
+                                    onAdjustStack(delta, reasonText)
+                                }
+                            } label: {
+                                Text("Apply")
+                                    .font(.system(size: 13, weight: .bold))
+                                    .foregroundStyle(PokerColors.onGold)
+                                    .padding(.horizontal, 14)
+                                    .frame(height: 40)
+                                    .background(PokerColors.gold, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            }
+                        }
+                        TextField("Reason", text: $reasonText)
+                            .padding(10)
+                            .background(PokerColors.deepBg, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .foregroundStyle(PokerColors.textPrimary)
+                    }
+                }
+
+                Spacer(minLength: 0)
+            }
+            .padding(20)
+            .background(PokerColors.surfaceDark)
+            .navigationTitle("Manage Seat \(seat.seat + 1)")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel", action: onDismiss)
+                        .foregroundStyle(PokerColors.textMuted)
                 }
             }
         }

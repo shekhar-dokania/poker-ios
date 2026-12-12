@@ -157,6 +157,16 @@ public struct UserProfileResponse: Sendable, Equatable {
     }
 }
 
+public struct UserProfileUpdateResult: Sendable, Equatable {
+    public var displayName: String
+    public var avatarId: String?
+
+    public init(displayName: String, avatarId: String? = nil) {
+        self.displayName = displayName
+        self.avatarId = avatarId
+    }
+}
+
 // MARK: - Club DTOs
 
 public struct ClubSummary: Sendable, Equatable {
@@ -258,6 +268,136 @@ public struct ClubMembersResponse: Sendable, Equatable {
     }
 }
 
+// MARK: - Notifications & Push DTOs
+
+public struct NotificationItem: Sendable, Equatable, Identifiable {
+    public let notificationId: Int64
+    public let kind: String
+    public let clubId: Int64?
+    public let tableId: Int64?
+    public let title: String
+    public let body: String
+    public var isRead: Bool
+    public let createdAtSecs: Int64
+
+    public var id: Int64 { notificationId }
+
+    public init(
+        notificationId: Int64,
+        kind: String,
+        clubId: Int64? = nil,
+        tableId: Int64? = nil,
+        title: String,
+        body: String,
+        isRead: Bool = false,
+        createdAtSecs: Int64 = 0
+    ) {
+        self.notificationId = notificationId
+        self.kind = kind
+        self.clubId = clubId
+        self.tableId = tableId
+        self.title = title
+        self.body = body
+        self.isRead = isRead
+        self.createdAtSecs = createdAtSecs
+    }
+}
+
+public struct NotificationsResponse: Sendable, Equatable {
+    public var unreadCount: Int
+    public var notifications: [NotificationItem]
+
+    public init(unreadCount: Int = 0, notifications: [NotificationItem] = []) {
+        self.unreadCount = unreadCount
+        self.notifications = notifications
+    }
+}
+
+public struct NotificationPreferences: Sendable, Equatable {
+    public var clubTableStarted: Bool
+    public var clubJoinRequests: Bool
+    public var membershipUpdates: Bool
+    public var ledgerUpdates: Bool
+    public var tableAlerts: Bool
+    public var mutedClubIds: [Int64]
+
+    public init(
+        clubTableStarted: Bool = true,
+        clubJoinRequests: Bool = true,
+        membershipUpdates: Bool = true,
+        ledgerUpdates: Bool = true,
+        tableAlerts: Bool = true,
+        mutedClubIds: [Int64] = []
+    ) {
+        self.clubTableStarted = clubTableStarted
+        self.clubJoinRequests = clubJoinRequests
+        self.membershipUpdates = membershipUpdates
+        self.ledgerUpdates = ledgerUpdates
+        self.tableAlerts = tableAlerts
+        self.mutedClubIds = mutedClubIds
+    }
+}
+
+public struct PushTokenRequest: Sendable, Equatable {
+    public var platform: String
+    public var token: String
+    public var apnsEnvironment: String?
+
+    public init(platform: String, token: String, apnsEnvironment: String? = nil) {
+        self.platform = platform
+        self.token = token
+        self.apnsEnvironment = apnsEnvironment
+    }
+}
+
+public enum NotificationDeepLinkTarget: Sendable, Equatable {
+    case openTable(tableId: Int64)
+    case openClubMembers(clubId: Int64)
+    case openClubDetail(clubId: Int64)
+    case openClubLedger(clubId: Int64)
+    case openBilling
+    case openClubs
+    case openLobby
+}
+
+public func resolveNotificationDeepLink(
+    kind: String,
+    clubId: Int64?,
+    tableId: Int64?
+) -> NotificationDeepLinkTarget {
+    switch kind {
+    case "CLUB_TABLE_STARTED":
+        if let tableId, tableId > 0 {
+            return .openTable(tableId: tableId)
+        }
+        if let clubId, clubId > 0 {
+            return .openClubDetail(clubId: clubId)
+        }
+        return .openLobby
+    case "CLUB_JOIN_REQUEST":
+        if let clubId, clubId > 0 {
+            return .openClubMembers(clubId: clubId)
+        }
+        return .openClubs
+    case "CLUB_JOIN_DECISION", "CLUB_ROLE_CHANGED":
+        if let clubId, clubId > 0 {
+            return .openClubDetail(clubId: clubId)
+        }
+        return .openClubs
+    case "CLUB_LEDGER_CLOSED":
+        if let clubId, clubId > 0 {
+            return .openClubLedger(clubId: clubId)
+        }
+        return .openClubs
+    case "LOW_HOSTING_CREDITS":
+        return .openBilling
+    case "CLUB_MEMBER_REMOVED":
+        return .openClubs
+    default:
+        return .openLobby
+    }
+}
+
 // MARK: - Table DTOs
 
 public struct CreatedTable: Sendable, Equatable {
@@ -289,6 +429,8 @@ public struct CreateTableParams: Sendable, Equatable {
     public var minBuyin: Int64
     public var maxBuyin: Int64
     public var actionClockMs: Int64?
+    public var timebankInitialMs: Int64
+    public var timebankReplenishHands: Int
     public var disconnectGraceMs: Int64
     public var allowRunItTwice: Bool
     public var allowRabbitHunt: Bool
@@ -304,6 +446,8 @@ public struct CreateTableParams: Sendable, Equatable {
         minBuyin: Int64 = 400,
         maxBuyin: Int64 = 2000,
         actionClockMs: Int64? = 20_000,
+        timebankInitialMs: Int64 = 30_000,
+        timebankReplenishHands: Int = 10,
         disconnectGraceMs: Int64 = 60_000,
         allowRunItTwice: Bool = true,
         allowRabbitHunt: Bool = true,
@@ -318,6 +462,8 @@ public struct CreateTableParams: Sendable, Equatable {
         self.minBuyin = minBuyin
         self.maxBuyin = maxBuyin
         self.actionClockMs = actionClockMs
+        self.timebankInitialMs = timebankInitialMs
+        self.timebankReplenishHands = timebankReplenishHands
         self.disconnectGraceMs = disconnectGraceMs
         self.allowRunItTwice = allowRunItTwice
         self.allowRabbitHunt = allowRabbitHunt

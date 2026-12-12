@@ -13,6 +13,7 @@ struct ClubMembersSheet: View {
     @State private var errorMessage: String?
     @State private var busyUserId: Int64?
     @State private var removeTarget: ClubMemberView?
+    @State private var roleChangeTarget: ClubMemberView?
 
     var body: some View {
         NavigationStack {
@@ -98,6 +99,36 @@ struct ClubMembersSheet: View {
             } message: { target in
                 Text("Removing \(target.nickname) will revoke their access to \(club.name) and stand them up from any active club table.")
             }
+            .alert(
+                (roleChangeTarget?.role.caseInsensitiveCompare("Manager") == .orderedSame)
+                    ? "Revoke Manager Role?"
+                    : "Appoint \(roleChangeTarget?.nickname ?? "Member") as Manager?",
+                isPresented: Binding(
+                    get: { roleChangeTarget != nil },
+                    set: { presented in
+                        if !presented { roleChangeTarget = nil }
+                    }
+                ),
+                presenting: roleChangeTarget
+            ) { target in
+                let isCurrentlyManager = target.role.caseInsensitiveCompare("Manager") == .orderedSame
+                Button("Cancel", role: .cancel) {
+                    roleChangeTarget = nil
+                }
+                Button(
+                    isCurrentlyManager ? "Revoke Manager" : "Make Manager",
+                    role: isCurrentlyManager ? .destructive : nil
+                ) {
+                    toggleManagerRole(target, revoke: isCurrentlyManager)
+                }
+            } message: { target in
+                let isCurrentlyManager = target.role.caseInsensitiveCompare("Manager") == .orderedSame
+                Text(
+                    isCurrentlyManager
+                        ? "\(target.nickname) will become a regular club member and will no longer manage tables, members, or ledger exports in \(club.name)."
+                        : "Managers can launch and moderate tables (using owner credits), approve or remove regular members, and view the club ledger. They cannot delete the club, appoint other managers, fund hosting credits, or close ledger cycles."
+                )
+            }
         }
         .presentationDetents([.large])
     }
@@ -158,11 +189,14 @@ struct ClubMembersSheet: View {
     private func activeMemberRow(_ member: ClubMemberView) -> some View {
         let isTargetOwner = member.role.caseInsensitiveCompare("Owner") == .orderedSame
         let isTargetManager = member.role.caseInsensitiveCompare("Manager") == .orderedSame
+        let canChangeRole = club.isOwner &&
+            member.userId != session.userId &&
+            !isTargetOwner
         let canRemove = member.userId != session.userId &&
             !isTargetOwner &&
             (club.isOwner || (club.isManager && !isTargetManager))
 
-        return HStack(spacing: 10) {
+        return HStack(spacing: 8) {
             PokerAvatarBadge(
                 avatarId: member.avatarId,
                 displayName: member.nickname,
@@ -175,10 +209,16 @@ struct ClubMembersSheet: View {
                         .foregroundColor(PokerColors.textPrimary)
                     Text(member.role)
                         .font(.system(size: 11, weight: .bold))
-                        .foregroundColor(isTargetOwner ? PokerColors.gold : PokerColors.textMuted)
+                        .foregroundColor(
+                            isTargetOwner ? PokerColors.gold :
+                                (isTargetManager ? PokerColors.signalGood : PokerColors.textMuted)
+                        )
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
-                        .background(isTargetOwner ? PokerColors.goldSoft : PokerColors.surfaceDark)
+                        .background(
+                            isTargetOwner ? PokerColors.goldSoft :
+                                (isTargetManager ? Color(argb: 0x331D8A5E) : PokerColors.surfaceDark)
+                        )
                         .clipShape(RoundedRectangle(cornerRadius: 6))
                 }
                 Text("User #\(member.userId)")
@@ -186,6 +226,27 @@ struct ClubMembersSheet: View {
                     .foregroundColor(PokerColors.textMuted)
             }
             Spacer()
+            if canChangeRole {
+                Button {
+                    roleChangeTarget = member
+                } label: {
+                    Text(isTargetManager ? "Revoke Mgr" : "Make Mgr")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(isTargetManager ? PokerColors.textMuted : PokerColors.gold)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 5)
+                        .background(isTargetManager ? Color(hex: 0x1E2D26) : PokerColors.goldSoft)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8)
+                                .strokeBorder(
+                                    isTargetManager ? PokerColors.textMuted.opacity(0.35) : PokerColors.gold.opacity(0.65),
+                                    lineWidth: 1
+                                )
+                        )
+                }
+                .disabled(busyUserId != nil)
+            }
             if canRemove {
                 Button {
                     removeTarget = member
@@ -267,6 +328,33 @@ struct ClubMembersSheet: View {
                 clubId: club.clubId,
                 targetUserId: member.userId
             )
+            busyUserId = nil
+            switch res {
+            case .success:
+                await loadRosterAsync()
+            case let .failure(err):
+                errorMessage = err.localizedDescription
+            }
+        }
+    }
+
+    private func toggleManagerRole(_ member: ClubMemberView, revoke: Bool) {
+        Task {
+            roleChangeTarget = nil
+            busyUserId = member.userId
+            let res = revoke
+                ? await api.revokeClubManager(
+                    serverUrl: session.serverUrl,
+                    token: session.accessToken,
+                    clubId: club.clubId,
+                    targetUserId: member.userId
+                )
+                : await api.appointClubManager(
+                    serverUrl: session.serverUrl,
+                    token: session.accessToken,
+                    clubId: club.clubId,
+                    targetUserId: member.userId
+                )
             busyUserId = nil
             switch res {
             case .success:

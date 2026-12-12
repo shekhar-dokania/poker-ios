@@ -497,6 +497,35 @@ public final class PokerApiClient: @unchecked Sendable {
         }
     }
 
+    public func updateMyProfile(
+        baseUrl: String,
+        authJwt: String,
+        displayName: String,
+        avatarId: String?
+    ) async -> Result<UserProfileUpdateResult, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(baseUrl)
+            let avatarVal: MiniJsonValue = avatarId.map { .string($0) } ?? .null
+            let cleanName = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+            let payload = MiniJson.stringifyObject([
+                ("display_name", .string(cleanName)),
+                ("avatar_id", avatarVal),
+                ("update_avatar", .bool(true)),
+            ])
+            let data = try await performRequest(
+                urlString: "\(root)/v1/users/me/profile",
+                method: "PUT",
+                token: authJwt,
+                jsonBody: payload
+            )
+            let obj = try parseObjectResponse(data)
+            return UserProfileUpdateResult(
+                displayName: obj.optString("display_name") ?? cleanName,
+                avatarId: obj.optString("avatar_id")
+            )
+        }
+    }
+
     public func confirmAge18Plus(baseUrl: String, authJwt: String) async -> Result<Void, Error> {
         await catchResult {
             let root = try resolveBaseUrl(baseUrl)
@@ -935,6 +964,193 @@ public final class PokerApiClient: @unchecked Sendable {
         }
     }
 
+    public func appointClubManager(
+        serverUrl: String,
+        token: String,
+        clubId: Int64,
+        targetUserId: Int64
+    ) async -> Result<Void, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            _ = try await performRequest(
+                urlString: "\(root)/v1/clubs/\(clubId)/managers/\(targetUserId)",
+                method: "PUT",
+                token: token,
+                jsonBody: "{}"
+            )
+        }
+    }
+
+    public func revokeClubManager(
+        serverUrl: String,
+        token: String,
+        clubId: Int64,
+        targetUserId: Int64
+    ) async -> Result<Void, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            _ = try await performRequest(
+                urlString: "\(root)/v1/clubs/\(clubId)/managers/\(targetUserId)",
+                method: "DELETE",
+                token: token
+            )
+        }
+    }
+
+    // MARK: - Notifications & Device Push Tokens
+
+    public func listNotifications(
+        serverUrl: String,
+        token: String,
+        limit: Int = 40
+    ) async -> Result<NotificationsResponse, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let data = try await performRequest(
+                urlString: "\(root)/v1/notifications?limit=\(limit)",
+                method: "GET",
+                token: token
+            )
+            return try Self.parseNotificationsResponse(data)
+        }
+    }
+
+    public func markNotificationsRead(
+        serverUrl: String,
+        token: String,
+        notificationIds: [Int64] = [],
+        all: Bool = false
+    ) async -> Result<Int, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let idVals: [MiniJsonValue] = notificationIds.map { .int($0) }
+            let payload = MiniJson.stringifyObject([
+                ("notification_ids", .array(idVals)),
+                ("all", .bool(all)),
+            ])
+            let data = try await performRequest(
+                urlString: "\(root)/v1/notifications/read",
+                method: "POST",
+                token: token,
+                jsonBody: payload
+            )
+            let obj = try parseObjectResponse(data)
+            return obj.optInt("unread_count") ?? 0
+        }
+    }
+
+    public func getNotificationPreferences(
+        serverUrl: String,
+        token: String
+    ) async -> Result<NotificationPreferences, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let data = try await performRequest(
+                urlString: "\(root)/v1/notifications/preferences",
+                method: "GET",
+                token: token
+            )
+            return Self.parseNotificationPreferences(try parseObjectResponse(data))
+        }
+    }
+
+    public func updateNotificationPreferences(
+        serverUrl: String,
+        token: String,
+        prefs: NotificationPreferences
+    ) async -> Result<NotificationPreferences, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let mutedVals: [MiniJsonValue] = prefs.mutedClubIds.map { .int($0) }
+            let payload = MiniJson.stringifyObject([
+                ("club_table_started", .bool(prefs.clubTableStarted)),
+                ("club_join_requests", .bool(prefs.clubJoinRequests)),
+                ("membership_updates", .bool(prefs.membershipUpdates)),
+                ("ledger_updates", .bool(prefs.ledgerUpdates)),
+                ("table_alerts", .bool(prefs.tableAlerts)),
+                ("muted_club_ids", .array(mutedVals)),
+            ])
+            let data = try await performRequest(
+                urlString: "\(root)/v1/notifications/preferences",
+                method: "PUT",
+                token: token,
+                jsonBody: payload
+            )
+            return Self.parseNotificationPreferences(try parseObjectResponse(data))
+        }
+    }
+
+    public func registerPushToken(
+        serverUrl: String,
+        token: String,
+        req: PushTokenRequest
+    ) async -> Result<Void, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            var pairs: [(String, MiniJsonValue)] = [
+                ("platform", .string(req.platform)),
+                ("token", .string(req.token)),
+            ]
+            if let env = req.apnsEnvironment, !env.isEmpty {
+                pairs.append(("apns_environment", .string(env)))
+            }
+            _ = try await performRequest(
+                urlString: "\(root)/v1/devices/push-token",
+                method: "POST",
+                token: token,
+                jsonBody: MiniJson.stringifyObject(pairs)
+            )
+        }
+    }
+
+    public func unregisterPushToken(
+        serverUrl: String,
+        token: String,
+        pushToken: String
+    ) async -> Result<Void, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let payload = MiniJson.stringifyObject([("token", .string(pushToken))])
+            _ = try await performRequest(
+                urlString: "\(root)/v1/devices/push-token",
+                method: "DELETE",
+                token: token,
+                jsonBody: payload
+            )
+        }
+    }
+
+    public static func parseNotificationsResponse(_ data: Data) throws -> NotificationsResponse {
+        let text = String(data: data, encoding: .utf8) ?? "{}"
+        let obj = try MiniJson.parseObject(text)
+        let unread = obj.optInt("unread_count") ?? 0
+        let items: [NotificationItem] = try obj.optObjList("notifications").map { n in
+            NotificationItem(
+                notificationId: try n.reqInt64("notification_id"),
+                kind: n.optString("kind") ?? "GENERAL",
+                clubId: n.optInt64("club_id"),
+                tableId: n.optInt64("table_id"),
+                title: n.optString("title") ?? "Notification",
+                body: n.optString("body") ?? "",
+                isRead: n.optBool("is_read", default: false),
+                createdAtSecs: n.optInt64("created_at_secs") ?? 0
+            )
+        }
+        return NotificationsResponse(unreadCount: unread, notifications: items)
+    }
+
+    public static func parseNotificationPreferences(_ obj: [String: MiniJsonValue]) -> NotificationPreferences {
+        let muted = obj.optIntList("muted_club_ids").map { Int64($0) }
+        return NotificationPreferences(
+            clubTableStarted: obj.optBool("club_table_started", default: true),
+            clubJoinRequests: obj.optBool("club_join_requests", default: true),
+            membershipUpdates: obj.optBool("membership_updates", default: true),
+            ledgerUpdates: obj.optBool("ledger_updates", default: true),
+            tableAlerts: obj.optBool("table_alerts", default: true),
+            mutedClubIds: muted
+        )
+    }
+
     private func parseClubSummary(_ obj: [String: MiniJsonValue]) throws -> ClubSummary {
         ClubSummary(
             clubId: try obj.reqInt64("club_id"),
@@ -1085,6 +1301,8 @@ public final class PokerApiClient: @unchecked Sendable {
                 ("big_blind", .int(params.bigBlind)),
                 ("min_buyin", .int(params.minBuyin)),
                 ("max_buyin", .int(params.maxBuyin)),
+                ("timebank_initial_ms", .int(params.actionClockMs == nil ? 0 : min(120_000, max(0, params.timebankInitialMs)))),
+                ("timebank_replenish_hands", .int(Int64(max(1, params.timebankReplenishHands)))),
                 ("disconnect_grace_ms", .int(params.disconnectGraceMs)),
                 ("allow_run_it_twice", .bool(params.allowRunItTwice)),
                 ("allow_rabbit_hunt", .bool(params.allowRabbitHunt)),
@@ -1120,6 +1338,8 @@ public final class PokerApiClient: @unchecked Sendable {
         minBuyin: Int64 = 400,
         maxBuyin: Int64 = 2000,
         actionClockMs: Int64? = 20_000,
+        timebankInitialMs: Int64 = 30_000,
+        timebankReplenishHands: Int = 10,
         disconnectGraceMs: Int64 = 60_000,
         allowRunItTwice: Bool = true,
         allowRabbitHunt: Bool = true,
@@ -1139,6 +1359,8 @@ public final class PokerApiClient: @unchecked Sendable {
             minBuyin: minBuyin,
             maxBuyin: maxBuyin,
             actionClockMs: actionClockMs,
+            timebankInitialMs: timebankInitialMs,
+            timebankReplenishHands: timebankReplenishHands,
             disconnectGraceMs: disconnectGraceMs,
             allowRunItTwice: allowRunItTwice,
             allowRabbitHunt: allowRabbitHunt,
@@ -1160,6 +1382,8 @@ public final class PokerApiClient: @unchecked Sendable {
         minBuyin: Int64 = 400,
         maxBuyin: Int64 = 2000,
         actionClockMs: Int64? = 20_000,
+        timebankInitialMs: Int64 = 30_000,
+        timebankReplenishHands: Int = 10,
         disconnectGraceMs: Int64 = 60_000,
         allowRunItTwice: Bool = true,
         allowRabbitHunt: Bool = true,
@@ -1180,6 +1404,8 @@ public final class PokerApiClient: @unchecked Sendable {
                 ("big_blind", .int(bigBlind)),
                 ("min_buyin", .int(minBuyin)),
                 ("max_buyin", .int(maxBuyin)),
+                ("timebank_initial_ms", .int(actionClockMs == nil ? 0 : min(120_000, max(0, timebankInitialMs)))),
+                ("timebank_replenish_hands", .int(Int64(max(1, timebankReplenishHands)))),
                 ("disconnect_grace_ms", .int(disconnectGraceMs)),
                 ("allow_run_it_twice", .bool(allowRunItTwice)),
                 ("allow_rabbit_hunt", .bool(allowRabbitHunt)),

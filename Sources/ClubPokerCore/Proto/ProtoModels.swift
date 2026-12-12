@@ -199,6 +199,17 @@ public enum ClientPayload: Sendable, Equatable {
     case ping(Ping)
     case floorCmd(FloorCommand)
     case chat(ChatCommand)
+    case activateTimebank(ActivateTimebankCmd)
+}
+
+public struct ActivateTimebankCmd: Sendable, Equatable {
+    public var handId: UInt64
+    public var turnToken: UInt64
+
+    public init(handId: UInt64 = 0, turnToken: UInt64 = 0) {
+        self.handId = handId
+        self.turnToken = turnToken
+    }
 }
 
 public struct JoinOrResume: Sendable, Equatable {
@@ -431,6 +442,8 @@ public struct TableSnapshot: Sendable, Equatable {
     public var allowMississippiStraddle: Bool
     public var viewerStraddleOptIn: Bool
     public var isAllInRunout: Bool
+    public var postHandRemainingMs: Int
+    public var isTimebankActive: Bool
 
     public init(
         tableId: String = "",
@@ -462,7 +475,9 @@ public struct TableSnapshot: Sendable, Equatable {
         allowUtgStraddle: Bool = false,
         allowMississippiStraddle: Bool = false,
         viewerStraddleOptIn: Bool = false,
-        isAllInRunout: Bool = false
+        isAllInRunout: Bool = false,
+        postHandRemainingMs: Int = 0,
+        isTimebankActive: Bool = false
     ) {
         self.tableId = tableId
         self.tableName = tableName
@@ -494,6 +509,8 @@ public struct TableSnapshot: Sendable, Equatable {
         self.allowMississippiStraddle = allowMississippiStraddle
         self.viewerStraddleOptIn = viewerStraddleOptIn
         self.isAllInRunout = isAllInRunout
+        self.postHandRemainingMs = postHandRemainingMs
+        self.isTimebankActive = isTimebankActive
     }
 }
 
@@ -665,10 +682,16 @@ public struct RitOfferEvent: Sendable, Equatable {
 public struct DoubleBoardAwardEvent: Sendable, Equatable {
     public var awards: [BoardPotAward]
     public var revealedHands: [RevealedHand]
+    public var postHandTimeoutMs: Int
 
-    public init(awards: [BoardPotAward] = [], revealedHands: [RevealedHand] = []) {
+    public init(
+        awards: [BoardPotAward] = [],
+        revealedHands: [RevealedHand] = [],
+        postHandTimeoutMs: Int = 0
+    ) {
         self.awards = awards
         self.revealedHands = revealedHands
+        self.postHandTimeoutMs = postHandTimeoutMs
     }
 }
 

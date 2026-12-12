@@ -8,8 +8,10 @@ struct LobbyScreen: View {
     let userPrefs: UserPreferencesStore
     let recentCodes: [String]
     let recentTables: [RecentTableEntry]
-    let onAvatarUpdated: (String?) -> Void
-    let onSaveAvatar: (String?) async -> Result<String?, Error>
+    var unreadNotificationsCount: Int = 0
+    var onOpenNotifications: () -> Void = {}
+    let onProfileUpdated: (String, String?) -> Void
+    let onSaveProfile: (String, String?) async -> Result<UserProfileUpdateResult, Error>
     let onOpenTable: (_ tableIdOrCode: String, _ roomCode: String?, _ tableName: String?, _ numericTableId: Int64?) -> Void
     let onOpenClubs: () -> Void
     let onOpenBilling: () -> Void
@@ -76,8 +78,8 @@ struct LobbyScreen: View {
             PokerAvatarPickerSheet(
                 currentAvatarId: session.avatarId,
                 displayName: session.displayName,
-                onSave: { chosen in
-                    await onSaveAvatar(chosen)
+                onSave: { nextName, chosenAvatar in
+                    await onSaveProfile(nextName, chosenAvatar)
                 },
                 onDismiss: { showAvatarPicker = false }
             )
@@ -190,6 +192,11 @@ struct LobbyScreen: View {
                 showSwitchServerSheet = true
             }
             #endif
+
+            NotificationBellButtonView(
+                unreadCount: unreadNotificationsCount,
+                action: onOpenNotifications
+            )
 
             Button(action: onSignOut) {
                 Image(systemName: "rectangle.portrait.and.arrow.right")
@@ -690,17 +697,22 @@ struct LobbyScreen: View {
         statusError = nil
 
         async let walletTask = api.getWalletCentiCredits(baseUrl: session.serverUrl, authJwt: session.accessToken)
-        async let avatarTask = api.getMyAvatar(baseUrl: session.serverUrl, authJwt: session.accessToken)
+        async let profileTask = api.getMyProfile(baseUrl: session.serverUrl, authJwt: session.accessToken)
         async let activeTask = api.listActiveTables(baseUrl: session.serverUrl, authJwt: session.accessToken)
         async let termTask = api.listTerminatedTables(baseUrl: session.serverUrl, authJwt: session.accessToken)
 
-        let (walletRes, avatarRes, activeRes, termRes) = await (walletTask, avatarTask, activeTask, termTask)
+        let (walletRes, profileRes, activeRes, termRes) = await (walletTask, profileTask, activeTask, termTask)
 
         if case let .success(cents) = walletRes {
             walletCenti = cents
         }
-        if case let .success(fetched) = avatarRes, fetched != session.avatarId {
-            onAvatarUpdated(fetched)
+        if case let .success(profile) = profileRes {
+            let cleanName = profile.displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+            let nameChanged = !cleanName.isEmpty && cleanName != session.displayName
+            let avatarChanged = profile.avatarId != session.avatarId
+            if nameChanged || avatarChanged {
+                onProfileUpdated(cleanName.isEmpty ? session.displayName : cleanName, profile.avatarId)
+            }
         }
         switch activeRes {
         case let .success(list):
@@ -787,6 +799,7 @@ private struct CreateStandaloneTableSheet: View {
     @State private var minBuyinText: String
     @State private var maxBuyinText: String
     @State private var actionClockMs: Int64?
+    @State private var timebankInitialMs: Int64
     @State private var disconnectGraceMs: Int64
     @State private var allowRit: Bool
     @State private var allowRabbit: Bool
@@ -816,6 +829,7 @@ private struct CreateStandaloneTableSheet: View {
         _minBuyinText = State(initialValue: String(saved.minBuyin))
         _maxBuyinText = State(initialValue: String(saved.maxBuyin))
         _actionClockMs = State(initialValue: saved.actionClockMs)
+        _timebankInitialMs = State(initialValue: saved.timebankInitialMs)
         _disconnectGraceMs = State(initialValue: saved.disconnectGraceMs)
         _allowRit = State(initialValue: saved.allowRunItTwice)
         _allowRabbit = State(initialValue: saved.allowRabbitHunt)
@@ -922,6 +936,27 @@ private struct CreateStandaloneTableSheet: View {
                                     actionClockMs = ms
                                 }
                             }
+                        }
+                    }
+
+                    // Timebank presets (only when Action Timer is enabled)
+                    if actionClockMs != nil {
+                        VStack(alignment: .leading, spacing: 4) {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 8) {
+                                    Text("Timebank:")
+                                        .font(.system(size: 13, weight: .semibold))
+                                        .foregroundColor(PokerColors.textMuted)
+                                    ForEach([(Int64(0), "Off"), (Int64(15_000), "15s"), (Int64(30_000), "30s"), (Int64(60_000), "60s")], id: \.0) { ms, label in
+                                        chipButton(title: label, selected: timebankInitialMs == ms) {
+                                            timebankInitialMs = ms
+                                        }
+                                    }
+                                }
+                            }
+                            Text("Replenishes every 10 hands")
+                                .font(.system(size: 11))
+                                .foregroundColor(PokerColors.textMuted)
                         }
                     }
 
@@ -1068,6 +1103,8 @@ private struct CreateStandaloneTableSheet: View {
                 minBuyin: minBuyin,
                 maxBuyin: maxBuyin,
                 actionClockMs: actionClockMs,
+                timebankInitialMs: actionClockMs == nil ? 0 : timebankInitialMs,
+                timebankReplenishHands: 10,
                 disconnectGraceMs: disconnectGraceMs,
                 allowRunItTwice: allowRit,
                 allowRabbitHunt: allowRabbit,
@@ -1087,6 +1124,7 @@ private struct CreateStandaloneTableSheet: View {
                         minBuyin: minBuyin,
                         maxBuyin: maxBuyin,
                         actionClockMs: actionClockMs,
+                        timebankInitialMs: timebankInitialMs,
                         disconnectGraceMs: disconnectGraceMs,
                         allowRunItTwice: allowRit,
                         allowRabbitHunt: allowRabbit,

@@ -6,6 +6,7 @@ struct ClubDetailScreen: View {
     let session: UserSession
     let userPrefs: UserPreferencesStore
     let club: ClubSummary
+    var initialOpenMembers: Bool = false
     let onOpenTable: (_ tableId: Int64, _ tableName: String) -> Void
     let onOpenTableLedger: (_ tableIdOrCode: String, _ tableName: String) -> Void
     let onOpenHandHistory: (_ tableIdOrCode: String, _ tableName: String) -> Void
@@ -102,6 +103,11 @@ struct ClubDetailScreen: View {
         .background(PokerColors.deepBg.ignoresSafeArea())
         .task(id: "\(club.clubId)|\(session.accessToken)|\(session.serverUrl)") {
             await refreshClubTablesAsync()
+        }
+        .task(id: "\(club.clubId)|\(initialOpenMembers)") {
+            if initialOpenMembers && club.isAdminOrManager {
+                showMembersSheet = true
+            }
         }
         .sheet(isPresented: $showLaunchSheet) {
             LaunchClubTableSheet(

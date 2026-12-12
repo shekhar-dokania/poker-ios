@@ -48,6 +48,7 @@ struct FloatingChatOverlayView: View {
                 VStack(alignment: onLeft ? .leading : .trailing, spacing: 8) {
                     if quickReactExpanded {
                         QuickReactionBarView(
+                            maxWidth: max(200, geo.size.width - edgePadding * 2),
                             hapticsEnabled: hapticsEnabled,
                             onSelect: { reaction in
                                 onSendReaction(reaction)
@@ -61,10 +62,12 @@ struct FloatingChatOverlayView: View {
 
                     HStack(alignment: .center, spacing: 8) {
                         let showPreview = previewMessage != nil && !chatMuted && !chatOpen && !quickReactExpanded
+                        let maxPreviewW = max(120, geo.size.width - fabSize - edgePadding * 2 - 12)
 
                         if !onLeft, showPreview, let previewMessage {
                             ChatPreviewPillView(
                                 message: previewMessage,
+                                maxWidth: min(220, maxPreviewW),
                                 onTap: {
                                     onDismissPreview()
                                     onOpenChat()
@@ -79,6 +82,7 @@ struct FloatingChatOverlayView: View {
                         if onLeft, showPreview, let previewMessage {
                             ChatPreviewPillView(
                                 message: previewMessage,
+                                maxWidth: min(220, maxPreviewW),
                                 onTap: {
                                     onDismissPreview()
                                     onOpenChat()
@@ -197,6 +201,7 @@ struct FloatingChatOverlayView: View {
 }
 
 private struct QuickReactionBarView: View {
+    let maxWidth: CGFloat
     let hapticsEnabled: Bool
     let onSelect: (PresetReaction) -> Void
 
@@ -221,7 +226,7 @@ private struct QuickReactionBarView: View {
             .padding(.horizontal, 8)
             .padding(.vertical, 6)
         }
-        .frame(maxWidth: 328)
+        .frame(maxWidth: min(328, maxWidth))
         .background(Color(argb: 0xF20D211A), in: Capsule())
         .overlay(Capsule().strokeBorder(PokerColors.gold, lineWidth: 1.2))
         .shadow(color: .black.opacity(0.45), radius: 8, y: 4)
@@ -230,6 +235,7 @@ private struct QuickReactionBarView: View {
 
 private struct ChatPreviewPillView: View {
     let message: ChatMessageUi
+    let maxWidth: CGFloat
     let onTap: () -> Void
     let onDismiss: () -> Void
 
@@ -249,7 +255,7 @@ private struct ChatPreviewPillView: View {
             .truncationMode(.tail)
             .padding(.horizontal, 12)
             .padding(.vertical, 7)
-            .frame(maxWidth: 220, alignment: .leading)
+            .frame(maxWidth: maxWidth, alignment: .leading)
             .background(Color(argb: 0xEA0D211A), in: Capsule())
             .overlay(Capsule().strokeBorder(PokerColors.gold.opacity(0.85), lineWidth: 1))
             .shadow(color: .black.opacity(0.4), radius: 6, y: 3)

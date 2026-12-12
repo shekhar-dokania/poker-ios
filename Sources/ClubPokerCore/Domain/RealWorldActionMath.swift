@@ -2,8 +2,8 @@ import SwiftUI
 
 public let RADIAL_ARC_START_DEG: Float = 205
 public let RADIAL_ARC_SWEEP_DEG: Float = 130
-public let RADIAL_WEDGE_START_DEG: Float = 32
-public let RADIAL_WEDGE_SWEEP_DEG: Float = 116
+public let RADIAL_WEDGE_START_DEG: Float = 26
+public let RADIAL_WEDGE_SWEEP_DEG: Float = 128
 
 public func isChipTossCommitted(dragY: Float, thresholdPx: Float) -> Bool {
     thresholdPx > 0 && (-dragY) >= thresholdPx

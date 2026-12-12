@@ -11,6 +11,8 @@ struct ClubsScreen: View {
     let sessionStore: SessionStore
     let userPrefs: UserPreferencesStore
     let initialInviteCode: String?
+    let unreadNotificationsCount: Int
+    let onOpenNotifications: () -> Void
     let onConsumeInviteCode: () -> Void
     let onSelectClub: (ClubSummary) -> Void
     let onOpenClubTable: (_ tableId: Int64, _ tableName: String) -> Void
@@ -34,6 +36,8 @@ struct ClubsScreen: View {
         sessionStore: SessionStore,
         userPrefs: UserPreferencesStore,
         initialInviteCode: String? = nil,
+        unreadNotificationsCount: Int = 0,
+        onOpenNotifications: @escaping () -> Void = {},
         onConsumeInviteCode: @escaping () -> Void = {},
         onSelectClub: @escaping (ClubSummary) -> Void = { _ in },
         onOpenClubTable: @escaping (_ tableId: Int64, _ tableName: String) -> Void = { _, _ in },
@@ -45,6 +49,8 @@ struct ClubsScreen: View {
         self.sessionStore = sessionStore
         self.userPrefs = userPrefs
         self.initialInviteCode = initialInviteCode
+        self.unreadNotificationsCount = unreadNotificationsCount
+        self.onOpenNotifications = onOpenNotifications
         self.onConsumeInviteCode = onConsumeInviteCode
         self.onSelectClub = onSelectClub
         self.onOpenClubTable = onOpenClubTable
@@ -288,6 +294,10 @@ struct ClubsScreen: View {
                     .frame(width: 32, height: 32)
             }
             .disabled(loading)
+            NotificationBellButtonView(
+                unreadCount: unreadNotificationsCount,
+                action: onOpenNotifications
+            )
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
@@ -865,6 +875,7 @@ struct LaunchClubTableSheet: View {
     @State private var minBuyinInput: String
     @State private var maxBuyinInput: String
     @State private var actionClockMs: Int64?
+    @State private var timebankInitialMs: Int64
     @State private var disconnectGraceMs: Int64
     @State private var allowRit: Bool
     @State private var allowRabbit: Bool
@@ -898,6 +909,7 @@ struct LaunchClubTableSheet: View {
         _minBuyinInput = State(initialValue: String(saved.minBuyin))
         _maxBuyinInput = State(initialValue: String(saved.maxBuyin))
         _actionClockMs = State(initialValue: saved.actionClockMs)
+        _timebankInitialMs = State(initialValue: saved.timebankInitialMs)
         _disconnectGraceMs = State(initialValue: saved.disconnectGraceMs)
         _allowRit = State(initialValue: saved.allowRunItTwice)
         _allowRabbit = State(initialValue: saved.allowRabbitHunt)
@@ -989,6 +1001,26 @@ struct LaunchClubTableSheet: View {
                                     actionClockMs = ms
                                 }
                             }
+                        }
+                    }
+
+                    if actionClockMs != nil {
+                        VStack(alignment: .leading, spacing: 4) {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 8) {
+                                    Text("Timebank:")
+                                        .font(.system(size: 13, weight: .semibold))
+                                        .foregroundColor(PokerColors.textMuted)
+                                    ForEach([(Int64(0), "Off"), (Int64(15_000), "15s"), (Int64(30_000), "30s"), (Int64(60_000), "60s")], id: \.0) { ms, label in
+                                        chipButton(title: label, selected: timebankInitialMs == ms) {
+                                            timebankInitialMs = ms
+                                        }
+                                    }
+                                }
+                            }
+                            Text("Replenishes every 10 hands")
+                                .font(.system(size: 11))
+                                .foregroundColor(PokerColors.textMuted)
                         }
                     }
 
@@ -1132,6 +1164,8 @@ struct LaunchClubTableSheet: View {
                 minBuyin: minBuyin,
                 maxBuyin: maxBuyin,
                 actionClockMs: actionClockMs,
+                timebankInitialMs: actionClockMs == nil ? 0 : timebankInitialMs,
+                timebankReplenishHands: 10,
                 disconnectGraceMs: disconnectGraceMs,
                 allowRunItTwice: allowRit,
                 allowRabbitHunt: allowRabbit,
@@ -1151,6 +1185,7 @@ struct LaunchClubTableSheet: View {
                         minBuyin: minBuyin,
                         maxBuyin: maxBuyin,
                         actionClockMs: actionClockMs,
+                        timebankInitialMs: timebankInitialMs,
                         disconnectGraceMs: disconnectGraceMs,
                         allowRunItTwice: allowRit,
                         allowRabbitHunt: allowRabbit,
