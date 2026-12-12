@@ -26,6 +26,23 @@ if [[ -n "${MARKETING_VERSION:-}" ]]; then
   EXTRA_BUILD_SETTINGS+=("MARKETING_VERSION=${MARKETING_VERSION}")
 fi
 
+ASC_ENV_FILE="${HOME}/.appstoreconnect/clubpoker_asc.env"
+if [[ -f "${ASC_ENV_FILE}" ]]; then
+  set -a
+  # shellcheck source=/dev/null
+  source "${ASC_ENV_FILE}"
+  set +a
+fi
+
+AUTH_FLAGS=()
+if [[ -n "${ASC_KEY_PATH:-}" && -n "${ASC_KEY_ID:-}" && -n "${ASC_ISSUER_ID:-}" ]]; then
+  AUTH_FLAGS+=(
+    "-authenticationKeyPath" "${ASC_KEY_PATH}"
+    "-authenticationKeyID" "${ASC_KEY_ID}"
+    "-authenticationKeyIssuerID" "${ASC_ISSUER_ID}"
+  )
+fi
+
 echo "==> Archiving ClubPoker (Release, iphoneos, Team RNUYCRA6B6)..."
 xcodebuild \
   -project "${ROOT_DIR}/ClubPoker.xcodeproj" \
@@ -34,6 +51,7 @@ xcodebuild \
   -destination "generic/platform=iOS" \
   -archivePath "${ARCHIVE_PATH}" \
   -allowProvisioningUpdates \
+  ${AUTH_FLAGS[@]+"${AUTH_FLAGS[@]}"} \
   ${EXTRA_BUILD_SETTINGS[@]+"${EXTRA_BUILD_SETTINGS[@]}"} \
   archive
 
@@ -46,7 +64,8 @@ if [[ "${EXPORT_ONLY:-0}" == "1" ]]; then
     -archivePath "${ARCHIVE_PATH}" \
     -exportPath "${EXPORT_DIR}" \
     -exportOptionsPlist "${LOCAL_PLIST}" \
-    -allowProvisioningUpdates
+    -allowProvisioningUpdates \
+    ${AUTH_FLAGS[@]+"${AUTH_FLAGS[@]}"}
   echo "==> Export complete: ${EXPORT_DIR}"
 else
   echo "==> Uploading archive to App Store Connect / TestFlight..."
@@ -55,6 +74,7 @@ else
     -archivePath "${ARCHIVE_PATH}" \
     -exportPath "${EXPORT_DIR}" \
     -exportOptionsPlist "${EXPORT_OPTIONS}" \
-    -allowProvisioningUpdates
+    -allowProvisioningUpdates \
+    ${AUTH_FLAGS[@]+"${AUTH_FLAGS[@]}"}
   echo "==> Upload complete! Check App Store Connect -> TestFlight for Club Poker Private (Apple ID 6846320565)."
 fi
