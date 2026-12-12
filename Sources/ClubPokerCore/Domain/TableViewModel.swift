@@ -19,6 +19,7 @@ public final class TableViewModel: ObservableObject {
     private nonisolated(unsafe) var noticeTask: Task<Void, Never>?
     private nonisolated(unsafe) var pendingActionTimeoutTask: Task<Void, Never>?
     private nonisolated(unsafe) var metadataTask: Task<Void, Never>?
+    private nonisolated(unsafe) var chatPreviewTask: Task<Void, Never>?
     private nonisolated(unsafe) var reactionTasks: [Int: Task<Void, Never>] = [:]
 
     public init(
@@ -84,6 +85,7 @@ public final class TableViewModel: ObservableObject {
         noticeTask?.cancel()
         pendingActionTimeoutTask?.cancel()
         metadataTask?.cancel()
+        chatPreviewTask?.cancel()
         for task in reactionTasks.values {
             task.cancel()
         }
@@ -118,6 +120,7 @@ public final class TableViewModel: ObservableObject {
     private func handleServerEnvelope(_ env: ServerEnvelope) {
         let prevBanner = uiState.noticeBanner
         let prevNumericId = uiState.numericTableId
+        let prevPreviewId = uiState.latestChatPreview?.id
         uiState = TableStateReducer.reduce(uiState, env)
         let after = uiState
 
@@ -167,6 +170,17 @@ public final class TableViewModel: ObservableObject {
                 guard !Task.isCancelled, let self else { return }
                 self.uiState.seatReactions.removeValue(forKey: seat)
                 self.reactionTasks.removeValue(forKey: seat)
+            }
+        }
+
+        if let nextPreview = after.latestChatPreview, nextPreview.id != prevPreviewId {
+            chatPreviewTask?.cancel()
+            chatPreviewTask = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 3_500_000_000)
+                guard !Task.isCancelled, let self else { return }
+                if self.uiState.latestChatPreview?.id == nextPreview.id {
+                    self.uiState.latestChatPreview = nil
+                }
             }
         }
     }
@@ -480,6 +494,36 @@ public final class TableViewModel: ObservableObject {
 
     public func sendReaction(_ reaction: PresetReaction) {
         sendChatReaction(reaction)
+    }
+
+    public func setChatOpen(_ open: Bool) {
+        if open {
+            chatPreviewTask?.cancel()
+            chatPreviewTask = nil
+            uiState.chatOpen = true
+            uiState.unreadChatCount = 0
+            uiState.latestChatPreview = nil
+        } else {
+            uiState.chatOpen = false
+        }
+    }
+
+    public func setChatMuted(_ muted: Bool) {
+        if muted {
+            chatPreviewTask?.cancel()
+            chatPreviewTask = nil
+            uiState.chatMuted = true
+            uiState.unreadChatCount = 0
+            uiState.latestChatPreview = nil
+        } else {
+            uiState.chatMuted = false
+        }
+    }
+
+    public func dismissChatPreview() {
+        chatPreviewTask?.cancel()
+        chatPreviewTask = nil
+        uiState.latestChatPreview = nil
     }
 
     public func sendFloorCommand(_ command: FloorCommand) {

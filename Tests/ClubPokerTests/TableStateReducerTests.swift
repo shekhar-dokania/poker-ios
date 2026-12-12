@@ -550,4 +550,139 @@ final class TableStateReducerTests: XCTestCase {
         XCTAssertFalse(floorPaused.pausedZeroBalance)
         XCTAssertEqual("Paused by host", floorPaused.pauseReason)
     }
+
+    func testOneHandedChatUnreadBadgePreviewAndPrefsPersistence() {
+        let suiteName = "clubpoker.test.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let store = UserPreferencesStore(defaults: defaults)
+        let initialPrefs = store.loadDisplayPrefs()
+        XCTAssertFalse(initialPrefs.chatFabOnLeft)
+        XCTAssertFalse(initialPrefs.chatMuted)
+
+        store.setChatFabOnLeft(true)
+        store.setChatMuted(true)
+        let savedPrefs = store.loadDisplayPrefs()
+        XCTAssertTrue(savedPrefs.chatFabOnLeft)
+        XCTAssertTrue(savedPrefs.chatMuted)
+
+        let base = TableUiState(tableIdOrCode: "1", heroUserId: 10)
+
+        // 1. Incoming opponent text increments unread & populates preview when closed & unmuted
+        let afterOpponentText = TableStateReducer.reduce(
+            base,
+            ServerEnvelope(
+                serverSeq: 1,
+                serverTimeMs: 1_700_000_000_000,
+                payload: .delta(
+                    TableDelta(
+                        handId: 5,
+                        kind: .chat(
+                            ChatEvent(
+                                senderSeat: 1,
+                                senderUserId: 20,
+                                senderName: "Alice",
+                                content: .text("Run it twice?")
+                            )
+                        )
+                    )
+                )
+            )
+        )
+        XCTAssertEqual(1, afterOpponentText.unreadChatCount)
+        XCTAssertEqual(20, afterOpponentText.latestChatPreview?.senderUserId)
+        XCTAssertEqual(1_700_000_000_000, afterOpponentText.latestChatPreview?.timestampMs)
+        XCTAssertEqual("Run it twice?", afterOpponentText.latestChatPreview?.text)
+
+        // 2. Incoming opponent preset reaction increments unread & shows seat reaction, keeps text preview intact
+        let afterReaction = TableStateReducer.reduce(
+            afterOpponentText,
+            ServerEnvelope(
+                serverSeq: 2,
+                serverTimeMs: 1_700_000_002_000,
+                payload: .delta(
+                    TableDelta(
+                        handId: 5,
+                        kind: .chat(
+                            ChatEvent(
+                                senderSeat: 2,
+                                senderUserId: 30,
+                                senderName: "Bob",
+                                content: .presetReaction(PresetReaction.fire.id)
+                            )
+                        )
+                    )
+                )
+            )
+        )
+        XCTAssertEqual(2, afterReaction.unreadChatCount)
+        XCTAssertEqual("Run it twice?", afterReaction.latestChatPreview?.text)
+        XCTAssertEqual(PresetReaction.fire.label, afterReaction.seatReactions[2])
+
+        // 3. Hero's own message does not increment unread or populate preview
+        var clearedPreview = afterReaction
+        clearedPreview.latestChatPreview = nil
+        let afterHeroText = TableStateReducer.reduce(
+            clearedPreview,
+            ServerEnvelope(
+                serverSeq: 3,
+                serverTimeMs: 1_700_000_003_000,
+                payload: .delta(
+                    TableDelta(
+                        handId: 5,
+                        kind: .chat(
+                            ChatEvent(
+                                senderSeat: 0,
+                                senderUserId: 10,
+                                senderName: "Hero",
+                                content: .text("Sure")
+                            )
+                        )
+                    )
+                )
+            )
+        )
+        XCTAssertEqual(2, afterHeroText.unreadChatCount)
+        XCTAssertNil(afterHeroText.latestChatPreview)
+
+        // 4. Open or muted table suppresses unread and preview
+        var openState = base
+        openState.chatOpen = true
+        let whileOpen = TableStateReducer.reduce(
+            openState,
+            ServerEnvelope(
+                serverSeq: 4,
+                payload: .delta(
+                    TableDelta(
+                        handId: 5,
+                        kind: .chat(
+                            ChatEvent(senderSeat: 1, senderUserId: 20, senderName: "Alice", content: .text("Hello"))
+                        )
+                    )
+                )
+            )
+        )
+        XCTAssertEqual(0, whileOpen.unreadChatCount)
+        XCTAssertNil(whileOpen.latestChatPreview)
+
+        var mutedState = base
+        mutedState.chatMuted = true
+        let whileMuted = TableStateReducer.reduce(
+            mutedState,
+            ServerEnvelope(
+                serverSeq: 5,
+                payload: .delta(
+                    TableDelta(
+                        handId: 5,
+                        kind: .chat(
+                            ChatEvent(senderSeat: 1, senderUserId: 20, senderName: "Alice", content: .text("Muted"))
+                        )
+                    )
+                )
+            )
+        )
+        XCTAssertEqual(0, whileMuted.unreadChatCount)
+        XCTAssertNil(whileMuted.latestChatPreview)
+    }
 }

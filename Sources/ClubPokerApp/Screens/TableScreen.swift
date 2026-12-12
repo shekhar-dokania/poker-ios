@@ -130,9 +130,34 @@ public struct TableScreen: View {
                 }
             }
 
+            if !state.takenOverByOtherDevice && state.tableLoadError == nil {
+                FloatingChatOverlayView(
+                    bottomPadding: displayPrefs.controlMode == .realWorld ? 14 : 166,
+                    onLeft: displayPrefs.chatFabOnLeft,
+                    unreadCount: state.unreadChatCount,
+                    chatMuted: displayPrefs.chatMuted,
+                    previewMessage: state.latestChatPreview,
+                    chatOpen: chatOpen,
+                    hapticsEnabled: displayPrefs.hapticsEnabled,
+                    onSnapSide: { left in
+                        prefsStore.setChatFabOnLeft(left)
+                        displayPrefs.chatFabOnLeft = left
+                    },
+                    onOpenChat: { chatOpen = true },
+                    onDismissPreview: { viewModel.dismissChatPreview() },
+                    onSendReaction: { viewModel.sendChatReaction($0) }
+                )
+            }
+
             if state.takenOverByOtherDevice || state.tableLoadError != nil {
                 blockingOverlay
             }
+        }
+        .onAppear {
+            viewModel.setChatMuted(displayPrefs.chatMuted)
+        }
+        .onChange(of: chatOpen) { _, open in
+            viewModel.setChatOpen(open)
         }
         .onChange(of: HeroTurnCueKey(isHeroTurn: state.isHeroTurn, turnToken: state.turnToken)) { _, key in
             if key.isHeroTurn {
@@ -277,16 +302,25 @@ public struct TableScreen: View {
             }
         }
         .sheet(isPresented: $chatOpen) {
-            ChatSheet(
+            OneHandedChatSheetView(
                 messages: state.chatMessages,
-                onSendText: { viewModel.sendChatText($0) },
-                onSendReaction: {
-                    viewModel.sendChatReaction($0)
-                    chatOpen = false
+                heroUserId: state.heroUserId,
+                isHeroTurn: state.isHeroTurn,
+                chatMuted: displayPrefs.chatMuted,
+                hapticsEnabled: displayPrefs.hapticsEnabled,
+                onToggleMute: { muted in
+                    prefsStore.setChatMuted(muted)
+                    displayPrefs.chatMuted = muted
+                    viewModel.setChatMuted(muted)
                 },
-                onDismiss: { chatOpen = false }
+                onDismiss: { chatOpen = false },
+                onSendText: { viewModel.sendChatText($0) },
+                onSendReaction: { viewModel.sendChatReaction($0) }
             )
-            .presentationDetents([.medium, .large])
+            .presentationDetents([.fraction(0.48), .large])
+            .presentationDragIndicator(.visible)
+            .presentationBackground(PokerColors.surfaceDark)
+            .presentationBackgroundInteraction(.enabled(upThrough: .fraction(0.48)))
         }
         .sheet(isPresented: $settingsOpen) {
             let canManage = state.canTerminate || (state.ownerId != nil && state.ownerId == state.heroUserId)
@@ -541,16 +575,6 @@ public struct TableScreen: View {
                 }
                 .padding(.trailing, 2)
             }
-
-            Button {
-                chatOpen = true
-            } label: {
-                Image(systemName: "bubble.left.and.bubble.right.fill")
-                    .font(.system(size: 16))
-                    .foregroundStyle(PokerColors.gold)
-                    .frame(width: 34, height: 34)
-            }
-            .accessibilityLabel("Chat")
 
             Button {
                 let target = state.numericTableId.map(String.init) ?? state.tableIdOrCode
@@ -2170,100 +2194,6 @@ private struct TopUpSheet: View {
                         .fill(selected ? PokerColors.gold : PokerColors.surfaceElevated)
                 )
         }
-    }
-}
-
-// MARK: - Chat & Reactions Sheet
-
-private struct ChatSheet: View {
-    let messages: [ChatMessageUi]
-    let onSendText: (String) -> Void
-    let onSendReaction: (PresetReaction) -> Void
-    let onDismiss: () -> Void
-
-    @State private var draft = ""
-
-    var body: some View {
-        NavigationStack {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Quick Reactions & Chat")
-                    .font(PokerTypography.titleMedium)
-                    .foregroundStyle(PokerColors.textPrimary)
-
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(PresetReaction.allCases) { reaction in
-                            Button {
-                                onSendReaction(reaction)
-                            } label: {
-                                Text(reaction.label)
-                                    .font(.system(size: 12, weight: .semibold))
-                                    .foregroundStyle(PokerColors.textPrimary)
-                                    .padding(.horizontal, 12)
-                                    .frame(height: 32)
-                                    .background(PokerColors.surfaceElevated, in: Capsule())
-                                    .overlay(Capsule().strokeBorder(PokerColors.gold.opacity(0.35), lineWidth: 1))
-                            }
-                        }
-                    }
-                }
-
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 6) {
-                        if messages.isEmpty {
-                            Text("No messages yet. Say hi to the table!")
-                                .font(.system(size: 13))
-                                .foregroundStyle(PokerColors.textMuted)
-                                .padding(.top, 8)
-                        } else {
-                            ForEach(messages) { msg in
-                                Text("\(msg.senderName): \(msg.text)")
-                                    .font(.system(size: 13))
-                                    .foregroundStyle(msg.isReaction ? PokerColors.gold : PokerColors.textPrimary)
-                            }
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .frame(maxHeight: .infinity)
-
-                HStack(spacing: 8) {
-                    TextField("Message table...", text: $draft)
-                        .padding(10)
-                        .background(PokerColors.surfaceElevated, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        .foregroundStyle(PokerColors.textPrimary)
-                        .onChange(of: draft) { _, newVal in
-                            if newVal.count > 120 { draft = String(newVal.prefix(120)) }
-                        }
-                        .onSubmit {
-                            sendDraft()
-                        }
-
-                    Button(action: sendDraft) {
-                        Image(systemName: "paperplane.fill")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(PokerColors.gold)
-                            .frame(width: 40, height: 40)
-                    }
-                    .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
-            }
-            .padding(16)
-            .background(PokerColors.surfaceDark)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close", action: onDismiss)
-                        .foregroundStyle(PokerColors.textMuted)
-                }
-            }
-        }
-    }
-
-    private func sendDraft() {
-        let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        onSendText(trimmed)
-        draft = ""
     }
 }
 

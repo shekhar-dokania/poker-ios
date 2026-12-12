@@ -77,6 +77,8 @@ public struct GameplayDisplayPrefs: Sendable, Equatable {
     public var controlMode: TableControlMode
     public var radialWheelPosX: Float
     public var radialWheelPosY: Float
+    public var chatFabOnLeft: Bool
+    public var chatMuted: Bool
 
     public init(
         fourColorDeck: Bool = true,
@@ -86,7 +88,9 @@ public struct GameplayDisplayPrefs: Sendable, Equatable {
         hideHoleCardsByDefault: Bool = true,
         controlMode: TableControlMode = .realWorld,
         radialWheelPosX: Float = 0.04,
-        radialWheelPosY: Float = 0.08
+        radialWheelPosY: Float = 0.08,
+        chatFabOnLeft: Bool = false,
+        chatMuted: Bool = false
     ) {
         self.fourColorDeck = fourColorDeck
         self.displayInBigBlinds = displayInBigBlinds
@@ -96,6 +100,8 @@ public struct GameplayDisplayPrefs: Sendable, Equatable {
         self.controlMode = controlMode
         self.radialWheelPosX = radialWheelPosX
         self.radialWheelPosY = radialWheelPosY
+        self.chatFabOnLeft = chatFabOnLeft
+        self.chatMuted = chatMuted
     }
 }
 
@@ -109,6 +115,8 @@ public final class UserPreferencesStore {
         static let tableControlMode = "club_poker.prefs.table_control_mode"
         static let radialWheelX = "club_poker.prefs.radial_wheel_pos_x"
         static let radialWheelY = "club_poker.prefs.radial_wheel_pos_y"
+        static let chatFabOnLeft = "club_poker.prefs.chat_fab_on_left"
+        static let chatMuted = "club_poker.prefs.chat_muted"
         static let buyInPref = "club_poker.prefs.buyin_pref"
 
         static let tblVariant = "club_poker.prefs.tbl_variant"
@@ -155,7 +163,9 @@ public final class UserPreferencesStore {
             hideHoleCardsByDefault: boolOrDefault(Keys.hideHoleCards, defaultValue: true),
             controlMode: TableControlMode.fromKey(defaults.string(forKey: Keys.tableControlMode)),
             radialWheelPosX: min(1, max(0, floatOrDefault(Keys.radialWheelX, defaultValue: 0.04))),
-            radialWheelPosY: min(1, max(0, floatOrDefault(Keys.radialWheelY, defaultValue: 0.08)))
+            radialWheelPosY: min(1, max(0, floatOrDefault(Keys.radialWheelY, defaultValue: 0.08))),
+            chatFabOnLeft: boolOrDefault(Keys.chatFabOnLeft, defaultValue: false),
+            chatMuted: boolOrDefault(Keys.chatMuted, defaultValue: false)
         )
     }
 
@@ -186,6 +196,14 @@ public final class UserPreferencesStore {
     public func setRadialWheelPosition(normX: Float, normY: Float) {
         defaults.set(min(1, max(0, normX)), forKey: Keys.radialWheelX)
         defaults.set(min(1, max(0, normY)), forKey: Keys.radialWheelY)
+    }
+
+    public func setChatFabOnLeft(_ onLeft: Bool) {
+        defaults.set(onLeft, forKey: Keys.chatFabOnLeft)
+    }
+
+    public func setChatMuted(_ muted: Bool) {
+        defaults.set(muted, forKey: Keys.chatMuted)
     }
 
     public func loadBuyInPreference() -> BuyInPreference {

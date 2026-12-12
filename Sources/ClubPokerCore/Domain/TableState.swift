@@ -7,20 +7,30 @@ public struct ChatMessageUi: Sendable, Equatable, Identifiable {
     public let senderName: String
     public let text: String
     public let isReaction: Bool
+    public let senderUserId: Int64
+    public let timestampMs: Int64
 
     public init(
         id: UInt64,
         senderSeat: Int,
         senderName: String,
         text: String,
-        isReaction: Bool
+        isReaction: Bool,
+        senderUserId: Int64 = 0,
+        timestampMs: Int64 = 0
     ) {
         self.id = id
         self.senderSeat = senderSeat
         self.senderName = senderName
         self.text = text
         self.isReaction = isReaction
+        self.senderUserId = senderUserId
+        self.timestampMs = timestampMs
     }
+}
+
+public enum ChatQuickReplies {
+    public static let phrases: [String] = ["Run it twice?", "One sec", "WP!", "Unlucky"]
 }
 
 public typealias ChatFeedItem = ChatMessageUi
@@ -165,6 +175,10 @@ public struct TableUiState: Sendable, Equatable {
     public var lastServerSeq: UInt64
     public var heroUserId: Int64
     public var chatMessages: [ChatMessageUi]
+    public var chatOpen: Bool
+    public var chatMuted: Bool
+    public var unreadChatCount: Int
+    public var latestChatPreview: ChatMessageUi?
     public var seatReactions: [Int: SeatReactionUi]
     public var seatActionBadges: [Int: SeatActionBadge]
 
@@ -240,6 +254,10 @@ public struct TableUiState: Sendable, Equatable {
         lastServerSeq: UInt64 = 0,
         heroUserId: Int64 = 0,
         chatMessages: [ChatMessageUi] = [],
+        chatOpen: Bool = false,
+        chatMuted: Bool = false,
+        unreadChatCount: Int = 0,
+        latestChatPreview: ChatMessageUi? = nil,
         seatReactions: [Int: SeatReactionUi] = [:],
         seatActionBadges: [Int: SeatActionBadge] = [:]
     ) {
@@ -314,6 +332,10 @@ public struct TableUiState: Sendable, Equatable {
         self.lastServerSeq = lastServerSeq
         self.heroUserId = heroUserId
         self.chatMessages = chatMessages
+        self.chatOpen = chatOpen
+        self.chatMuted = chatMuted
+        self.unreadChatCount = unreadChatCount
+        self.latestChatPreview = latestChatPreview
         self.seatReactions = seatReactions
         self.seatActionBadges = seatActionBadges
     }
@@ -525,7 +547,12 @@ public enum TableStateReducer {
             }
             var seqUpdated = state
             seqUpdated.lastServerSeq = nextSeq
-            reduced = reduceDelta(seqUpdated, handId: delta.handId, kind: delta.kind)
+            reduced = reduceDelta(
+                seqUpdated,
+                handId: delta.handId,
+                kind: delta.kind,
+                serverTimeMs: Int64(env.serverTimeMs)
+            )
 
         case let .ack(ack):
             let matchesPending = state.pendingActionMsgId == nil || ack.clientMsgId == state.pendingActionMsgId
@@ -652,7 +679,12 @@ public enum TableStateReducer {
         return next
     }
 
-    private static func reduceDelta(_ state: TableUiState, handId: UInt64, kind: TableDeltaKind?) -> TableUiState {
+    private static func reduceDelta(
+        _ state: TableUiState,
+        handId: UInt64,
+        kind: TableDeltaKind?,
+        serverTimeMs: Int64 = 0
+    ) -> TableUiState {
         guard let kind else { return state }
         switch kind {
         case let .deal(d):
@@ -882,17 +914,32 @@ public enum TableStateReducer {
             }
             let rawName = c.senderName.trimmingCharacters(in: .whitespacesAndNewlines)
             let senderName = rawName.isEmpty ? "Seat \(c.senderSeat + 1)" : c.senderName
+            let ts = serverTimeMs > 0 ? serverTimeMs : Int64(Date().timeIntervalSince1970 * 1000.0)
             let item = ChatMessageUi(
                 id: nextChatId(),
                 senderSeat: c.senderSeat,
                 senderName: senderName,
                 text: text,
-                isReaction: isReaction
+                isReaction: isReaction,
+                senderUserId: c.senderUserId,
+                timestampMs: ts
             )
             var next = state
             next.chatMessages = Array((state.chatMessages + [item]).suffix(50))
             if isReaction {
                 next.seatReactions[c.senderSeat] = text
+            }
+            let isFromOther: Bool
+            if state.heroUserId != 0 {
+                isFromOther = c.senderUserId != state.heroUserId
+            } else {
+                isFromOther = c.senderSeat != state.heroSeat?.seat
+            }
+            if isFromOther && !state.chatOpen && !state.chatMuted {
+                next.unreadChatCount = min(99, state.unreadChatCount + 1)
+                if !isReaction {
+                    next.latestChatPreview = item
+                }
             }
             return next
         }

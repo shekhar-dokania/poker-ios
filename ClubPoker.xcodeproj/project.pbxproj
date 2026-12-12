@@ -68,6 +68,7 @@
 		D2DDC4E7E3E74106BAB10C59 /* ServerEnvironment.swift in Sources */ = {isa = PBXBuildFile; fileRef = 219F0868B15638CD60680C88 /* ServerEnvironment.swift */; };
 		D3007BC5D447509D9C9B3900 /* PokerAvatarTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E3ECC861CC72AF11ECBC055 /* PokerAvatarTests.swift */; };
 		D6A0AB10023960CFA82B422D /* StoreKitBillingServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28C36D1B9B7C7EE58CE794C7 /* StoreKitBillingServiceTests.swift */; };
+		F10A71C04A700001AA000001 /* FloatingChatOverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10A71C04A700001AA000002 /* FloatingChatOverlayView.swift */; };
 		DEAE9029F0301525A6A9243C /* ClubsScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D63BEA8FD8D2AA9475F840D /* ClubsScreen.swift */; };
 		DF74EC2950888E96699C9C0C /* ProtoCodec.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE166A8B12CF50D2B5E47412 /* ProtoCodec.swift */; };
 		E36F8DED1B3AE3131AC47A07 /* ClubGovernanceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7BD0A2C5D02723D052643DE6 /* ClubGovernanceTests.swift */; };
@@ -188,6 +189,7 @@
 		E5CDD0BF36C63BEECE6C1A82 /* BillingUiLogicTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = BillingUiLogicTests.swift; sourceTree = "<group>"; };
 		E6ADCA4C433A9C0AAC21C09F /* PokerFeedbackEngine.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PokerFeedbackEngine.swift; sourceTree = "<group>"; };
 		EAF2196920863CF9F3786A42 /* HandHistoryScreen.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HandHistoryScreen.swift; sourceTree = "<group>"; };
+		F10A71C04A700001AA000002 /* FloatingChatOverlayView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = FloatingChatOverlayView.swift; sourceTree = "<group>"; };
 		ECE3CE165B07B330ACC478B5 /* ClubPokerApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ClubPokerApp.swift; sourceTree = "<group>"; };
 		F691FD105A960C8CE76C8BF3 /* TableStateReducerTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TableStateReducerTests.swift; sourceTree = "<group>"; };
 		FDB2D31698B6C7DD6E4373DA /* PokerFeedbackEngineTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PokerFeedbackEngineTests.swift; sourceTree = "<group>"; };
@@ -226,6 +228,7 @@
 		160503BF81EBB1E6441D6966 /* Components */ = {
 			isa = PBXGroup;
 			children = (
+				F10A71C04A700001AA000002 /* FloatingChatOverlayView.swift */,
 				33D3A1018CC3344DB79FDDF5 /* PeekableHoleCardTrayView.swift */,
 				46C08DE2BDFA454DFDB8D8D8 /* PlayingCardView.swift */,
 				A6672C870D61CE065B65A1BB /* PokerAvatarView.swift */,
@@ -603,6 +606,7 @@
 				39EF463806FC03B8616096D7 /* PlayingCardView.swift in Sources */,
 				78AE564679F549EBD7035AF0 /* PokerAvatarView.swift in Sources */,
 				A08CB3976B40660700F58699 /* RealWorldActionTrayView.swift in Sources */,
+				F10A71C04A700001AA000001 /* FloatingChatOverlayView.swift in Sources */,
 				2C98CD042C4E1A122769F40A /* ServerEnvironmentPickerView.swift in Sources */,
 				8AD16445185548BC0DA168FF /* TableActionEffectsOverlay.swift in Sources */,
 				6A37F16153D670C6305DEB5D /* MainNavigationView.swift in Sources */,
@@ -673,7 +677,7 @@
 			buildSettings = {
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 4;
 				DEFINES_MODULE = YES;
 				DEVELOPMENT_TEAM = RNUYCRA6B6;
 				DYLIB_COMPATIBILITY_VERSION = 1;
@@ -771,7 +775,7 @@
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 4;
 				DEVELOPMENT_TEAM = RNUYCRA6B6;
 				ENABLE_TESTING_SEARCH_PATHS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -794,7 +798,7 @@
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 4;
 				DEVELOPMENT_TEAM = RNUYCRA6B6;
 				ENABLE_TESTING_SEARCH_PATHS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -815,7 +819,7 @@
 			buildSettings = {
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 4;
 				DEFINES_MODULE = YES;
 				DEVELOPMENT_TEAM = RNUYCRA6B6;
 				DYLIB_COMPATIBILITY_VERSION = 1;
@@ -848,7 +852,7 @@
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_ENTITLEMENTS = Sources/ClubPokerApp/ClubPoker.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 4;
 				DEVELOPMENT_TEAM = RNUYCRA6B6;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Sources/ClubPokerApp/Info.plist;
@@ -932,7 +936,7 @@
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_ENTITLEMENTS = Sources/ClubPokerApp/ClubPoker.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 4;
 				DEVELOPMENT_TEAM = RNUYCRA6B6;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Sources/ClubPokerApp/Info.plist;
