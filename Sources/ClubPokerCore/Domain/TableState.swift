@@ -1,0 +1,902 @@
+import Foundation
+import os
+
+public struct ChatMessageUi: Sendable, Equatable, Identifiable {
+    public let id: UInt64
+    public let senderSeat: Int
+    public let senderName: String
+    public let text: String
+    public let isReaction: Bool
+
+    public init(
+        id: UInt64,
+        senderSeat: Int,
+        senderName: String,
+        text: String,
+        isReaction: Bool
+    ) {
+        self.id = id
+        self.senderSeat = senderSeat
+        self.senderName = senderName
+        self.text = text
+        self.isReaction = isReaction
+    }
+}
+
+public typealias ChatFeedItem = ChatMessageUi
+public typealias SeatReactionUi = String
+
+public enum PresetReaction: Int, CaseIterable, Sendable, Equatable, Identifiable {
+    case niceHand = 1
+    case gg = 2
+    case fire = 3
+    case sweat = 4
+    case cool = 5
+    case shipIt = 6
+
+    public var id: Int { rawValue }
+
+    public var label: String {
+        switch self {
+        case .niceHand: return "Nice hand!"
+        case .gg: return "GG"
+        case .fire: return "🔥"
+        case .sweat: return "😅"
+        case .cool: return "😎"
+        case .shipIt: return "Ship it!"
+        }
+    }
+
+    public static func labelFor(_ id: Int) -> String {
+        PresetReaction(rawValue: id)?.label ?? "👏"
+    }
+}
+
+public struct SeatActionBadge: Sendable, Equatable {
+    public let label: String
+    public let kind: ActionKind
+    public let seq: UInt64
+
+    public init(label: String, kind: ActionKind, seq: UInt64) {
+        self.label = label
+        self.kind = kind
+        self.seq = seq
+    }
+}
+
+public struct LowCreditsAlert: Sendable, Equatable {
+    public let remainingMinutes: Int
+    public let balanceCentiCredits: Int64
+    public var dismissed: Bool
+
+    public init(
+        remainingMinutes: Int,
+        balanceCentiCredits: Int64,
+        dismissed: Bool = false
+    ) {
+        self.remainingMinutes = remainingMinutes
+        self.balanceCentiCredits = balanceCentiCredits
+        self.dismissed = dismissed
+    }
+}
+
+public enum PausedTableCardAction: Sendable, Equatable {
+    case resumeFloor
+    case refillAndResume
+    case waitingForHostRefill
+}
+
+public func resolvePausedTableCardAction(_ state: TableUiState) -> PausedTableCardAction {
+    if !state.pausedZeroBalance {
+        return .resumeFloor
+    }
+    return state.isFundingOwner ? .refillAndResume : .waitingForHostRefill
+}
+
+public struct TableUiState: Sendable, Equatable {
+    public var serverUrl: String
+    public var tableIdOrCode: String
+    public var numericTableId: Int64?
+    public var roomCode: String?
+    public var tableName: String
+    public var ownerId: Int64?
+    public var clubId: Int64?
+    public var canTerminate: Bool
+    public var isTerminating: Bool
+    public var tableTerminated: Bool
+    public var minBuyin: Int64
+    public var maxBuyin: Int64
+    public var variant: GameVariant
+    public var maxSeats: Int
+    public var smallBlind: Int64
+    public var bigBlind: Int64
+    public var ante: Int64
+    public var handId: UInt64
+    public var street: Street
+    public var dealerSeat: Int
+    public var actingSeat: Int?
+    public var turnToken: UInt64
+    public var turnRemainingMs: Int
+    public var turnTotalMs: Int
+    public var isDisconnectGrace: Bool
+    public var isPaused: Bool
+    public var pauseReason: String?
+    public var pausedZeroBalance: Bool
+    public var lowCreditsAlert: LowCreditsAlert?
+    public var refillSheetOpen: Bool
+    public var refillCatalog: CreditCatalogResponse?
+    public var refillWalletCenti: Int64?
+    public var refillLoading: Bool
+    public var refillSubmitting: Bool
+    public var refillError: String?
+    public var isDoubleBoard: Bool
+    public var boardA: [PokerCard]
+    public var boardB: [PokerCard]
+    public var pots: [PotView]
+    public var potTotalOverride: Int64?
+    public var seats: [SeatView]
+    public var currentBet: Int64
+    public var minRaiseTo: Int64
+    public var ritOffered: Bool
+    public var ritRemainingMs: Int
+    public var ritEligibleSeats: [Int]
+    public var ritResolvedAccepted: Bool?
+    public var rabbitHuntAvailable: Bool
+    public var rabbitHuntCards: [PokerCard]
+    public var rabbitHuntNotDealt: Bool
+    public var rabbitHuntRequestedBySeat: Int?
+    public var allowUtgStraddle: Bool
+    public var allowMississippiStraddle: Bool
+    public var heroStraddleOptIn: Bool
+    public var lastAwards: [BoardPotAward]
+    public var showdownRevealedSeats: Set<Int>
+    public var revealedHandsBySeat: [Int: [PokerCard]]
+    public var showMuckChoice: ShowMask?
+    public var showMuckCustomMask: Int
+    public var showMuckDecidedHandId: UInt64?
+    public var lastActionBanner: String?
+    public var noticeBanner: String?
+    public var tableLoadError: String?
+    public var takenOverByOtherDevice: Bool
+    public var pendingActionMsgId: UInt64?
+    public var connectionState: WsConnectionState
+    public var rttMs: Int
+    public var lastServerSeq: UInt64
+    public var heroUserId: Int64
+    public var chatMessages: [ChatMessageUi]
+    public var seatReactions: [Int: SeatReactionUi]
+    public var seatActionBadges: [Int: SeatActionBadge]
+
+    public init(
+        serverUrl: String = "",
+        tableIdOrCode: String = "",
+        numericTableId: Int64? = nil,
+        roomCode: String? = nil,
+        tableName: String = "Private Table",
+        ownerId: Int64? = nil,
+        clubId: Int64? = nil,
+        canTerminate: Bool = false,
+        isTerminating: Bool = false,
+        tableTerminated: Bool = false,
+        minBuyin: Int64 = 400,
+        maxBuyin: Int64 = 2000,
+        variant: GameVariant = .nlh,
+        maxSeats: Int = 6,
+        smallBlind: Int64 = 10,
+        bigBlind: Int64 = 20,
+        ante: Int64 = 0,
+        handId: UInt64 = 0,
+        street: Street = .waiting,
+        dealerSeat: Int = 0,
+        actingSeat: Int? = nil,
+        turnToken: UInt64 = 0,
+        turnRemainingMs: Int = 0,
+        turnTotalMs: Int = 20_000,
+        isDisconnectGrace: Bool = false,
+        isPaused: Bool = false,
+        pauseReason: String? = nil,
+        pausedZeroBalance: Bool = false,
+        lowCreditsAlert: LowCreditsAlert? = nil,
+        refillSheetOpen: Bool = false,
+        refillCatalog: CreditCatalogResponse? = nil,
+        refillWalletCenti: Int64? = nil,
+        refillLoading: Bool = false,
+        refillSubmitting: Bool = false,
+        refillError: String? = nil,
+        isDoubleBoard: Bool = false,
+        boardA: [PokerCard] = [],
+        boardB: [PokerCard] = [],
+        pots: [PotView] = [],
+        potTotalOverride: Int64? = nil,
+        seats: [SeatView] = [],
+        currentBet: Int64 = 0,
+        minRaiseTo: Int64 = 0,
+        ritOffered: Bool = false,
+        ritRemainingMs: Int = 0,
+        ritEligibleSeats: [Int] = [],
+        ritResolvedAccepted: Bool? = nil,
+        rabbitHuntAvailable: Bool = false,
+        rabbitHuntCards: [PokerCard] = [],
+        rabbitHuntNotDealt: Bool = false,
+        rabbitHuntRequestedBySeat: Int? = nil,
+        allowUtgStraddle: Bool = false,
+        allowMississippiStraddle: Bool = false,
+        heroStraddleOptIn: Bool = false,
+        lastAwards: [BoardPotAward] = [],
+        showdownRevealedSeats: Set<Int> = [],
+        revealedHandsBySeat: [Int: [PokerCard]] = [:],
+        showMuckChoice: ShowMask? = nil,
+        showMuckCustomMask: Int = 0,
+        showMuckDecidedHandId: UInt64? = nil,
+        lastActionBanner: String? = nil,
+        noticeBanner: String? = nil,
+        tableLoadError: String? = nil,
+        takenOverByOtherDevice: Bool = false,
+        pendingActionMsgId: UInt64? = nil,
+        connectionState: WsConnectionState = .disconnected,
+        rttMs: Int = 0,
+        lastServerSeq: UInt64 = 0,
+        heroUserId: Int64 = 0,
+        chatMessages: [ChatMessageUi] = [],
+        seatReactions: [Int: SeatReactionUi] = [:],
+        seatActionBadges: [Int: SeatActionBadge] = [:]
+    ) {
+        self.serverUrl = serverUrl
+        self.tableIdOrCode = tableIdOrCode
+        self.numericTableId = numericTableId
+        self.roomCode = roomCode
+        self.tableName = tableName
+        self.ownerId = ownerId
+        self.clubId = clubId
+        self.canTerminate = canTerminate
+        self.isTerminating = isTerminating
+        self.tableTerminated = tableTerminated
+        self.minBuyin = minBuyin
+        self.maxBuyin = maxBuyin
+        self.variant = variant
+        self.maxSeats = maxSeats
+        self.smallBlind = smallBlind
+        self.bigBlind = bigBlind
+        self.ante = ante
+        self.handId = handId
+        self.street = street
+        self.dealerSeat = dealerSeat
+        self.actingSeat = actingSeat
+        self.turnToken = turnToken
+        self.turnRemainingMs = turnRemainingMs
+        self.turnTotalMs = turnTotalMs
+        self.isDisconnectGrace = isDisconnectGrace
+        self.isPaused = isPaused
+        self.pauseReason = pauseReason
+        self.pausedZeroBalance = pausedZeroBalance
+        self.lowCreditsAlert = lowCreditsAlert
+        self.refillSheetOpen = refillSheetOpen
+        self.refillCatalog = refillCatalog
+        self.refillWalletCenti = refillWalletCenti
+        self.refillLoading = refillLoading
+        self.refillSubmitting = refillSubmitting
+        self.refillError = refillError
+        self.isDoubleBoard = isDoubleBoard
+        self.boardA = boardA
+        self.boardB = boardB
+        self.pots = pots
+        self.potTotalOverride = potTotalOverride
+        self.seats = seats
+        self.currentBet = currentBet
+        self.minRaiseTo = minRaiseTo
+        self.ritOffered = ritOffered
+        self.ritRemainingMs = ritRemainingMs
+        self.ritEligibleSeats = ritEligibleSeats
+        self.ritResolvedAccepted = ritResolvedAccepted
+        self.rabbitHuntAvailable = rabbitHuntAvailable
+        self.rabbitHuntCards = rabbitHuntCards
+        self.rabbitHuntNotDealt = rabbitHuntNotDealt
+        self.rabbitHuntRequestedBySeat = rabbitHuntRequestedBySeat
+        self.allowUtgStraddle = allowUtgStraddle
+        self.allowMississippiStraddle = allowMississippiStraddle
+        self.heroStraddleOptIn = heroStraddleOptIn
+        self.lastAwards = lastAwards
+        self.showdownRevealedSeats = showdownRevealedSeats
+        self.revealedHandsBySeat = revealedHandsBySeat
+        self.showMuckChoice = showMuckChoice
+        self.showMuckCustomMask = showMuckCustomMask
+        self.showMuckDecidedHandId = showMuckDecidedHandId
+        self.lastActionBanner = lastActionBanner
+        self.noticeBanner = noticeBanner
+        self.tableLoadError = tableLoadError
+        self.takenOverByOtherDevice = takenOverByOtherDevice
+        self.pendingActionMsgId = pendingActionMsgId
+        self.connectionState = connectionState
+        self.rttMs = rttMs
+        self.lastServerSeq = lastServerSeq
+        self.heroUserId = heroUserId
+        self.chatMessages = chatMessages
+        self.seatReactions = seatReactions
+        self.seatActionBadges = seatActionBadges
+    }
+
+    public var statusBanner: String? { noticeBanner }
+    public var chatFeed: [ChatMessageUi] { chatMessages }
+
+    public var potTotal: Int64 {
+        potTotalOverride ?? (pots.reduce(0) { $0 + $1.amount } + seats.reduce(0) { $0 + $1.streetBet })
+    }
+
+    public var heroSeat: SeatView? {
+        seats.first { $0.userId == heroUserId && $0.status != .empty }
+    }
+
+    public var isHeroTurn: Bool {
+        heroSeat != nil && actingSeat == heroSeat?.seat && !isPaused
+    }
+
+    public var seatedCount: Int {
+        seats.filter { $0.status != .empty && $0.userId > 0 }.count
+    }
+
+    public var canDealNextHand: Bool {
+        handId == 0 &&
+            seatedCount >= 2 &&
+            street == .waiting &&
+            !isPaused &&
+            !isTerminating &&
+            !tableTerminated
+    }
+
+    public var isShowdownWithAwards: Bool {
+        street == .showdown && !lastAwards.isEmpty
+    }
+
+    public var straddleEnabled: Bool {
+        allowUtgStraddle || allowMississippiStraddle
+    }
+
+    public var isFundingOwner: Bool {
+        ownerId != nil && ownerId == heroUserId
+    }
+
+    public var showLowCreditsAlertPill: Bool {
+        isFundingOwner &&
+            (lowCreditsAlert.map { !$0.dismissed } ?? false) &&
+            !tableTerminated &&
+            !(isPaused && pausedZeroBalance)
+    }
+
+    public var winningCardsBoardA: Set<Int> {
+        guard isShowdownWithAwards else { return [] }
+        return Set(lastAwards.filter { $0.boardIndex == 0 }.flatMap(\.winningCards).map(\.raw))
+    }
+
+    public var winningCardsBoardB: Set<Int> {
+        guard isShowdownWithAwards else { return [] }
+        return Set(lastAwards.filter { $0.boardIndex == 1 }.flatMap(\.winningCards).map(\.raw))
+    }
+
+    public var winningCardsAll: Set<Int> {
+        winningCardsBoardA.union(winningCardsBoardB)
+    }
+
+    public var winningSeatIndices: Set<Int> {
+        guard isShowdownWithAwards else { return [] }
+        return Set(lastAwards.flatMap(\.winnerSeats))
+    }
+
+    public var winningHandSummary: String? {
+        guard isShowdownWithAwards else { return nil }
+        let descA = lastAwards.first {
+            $0.boardIndex == 0 && !$0.handDescription.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }?.handDescription
+        let descB = lastAwards.first {
+            $0.boardIndex == 1 && !$0.handDescription.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }?.handDescription
+        switch (descA, descB) {
+        case let (a?, b?):
+            return "R1: \(a) • R2: \(b)"
+        case let (a?, nil):
+            return a
+        case let (nil, b?):
+            return b
+        case (nil, nil):
+            return nil
+        }
+    }
+
+    public var signalQuality: SignalQuality {
+        if connectionState != .connected { return .poor }
+        if rttMs > 300 { return .poor }
+        if rttMs >= 120 { return .fair }
+        return .good
+    }
+}
+
+public enum TableStateReducer {
+    private static let chatIdLock = OSAllocatedUnfairLock<UInt64>(initialState: 1)
+
+    private static func nextChatId() -> UInt64 {
+        chatIdLock.withLock { seed in
+            seed &+= 1
+            return seed
+        }
+    }
+
+    public static func isTerminatedNotice(_ notice: SessionNotice) -> Bool {
+        if case let .tablePaused(reason, _) = notice {
+            return reason.localizedCaseInsensitiveContains("terminated")
+        }
+        return false
+    }
+
+    public static func isClosingNotice(_ notice: SessionNotice) -> Bool {
+        if case let .moderation(message) = notice {
+            return message.localizedCaseInsensitiveContains("closing after this hand")
+        }
+        return false
+    }
+
+    public static func reduce(_ state: TableUiState, _ env: ServerEnvelope) -> TableUiState {
+        let nextSeq = max(state.lastServerSeq, env.serverSeq)
+        guard let payload = env.payload else {
+            var copy = state
+            copy.lastServerSeq = nextSeq
+            return copy
+        }
+
+        let reduced: TableUiState
+        switch payload {
+        case let .snapshot(s):
+            let seatCount = max(2, s.maxSeats)
+            let fullSeats: [SeatView] = (0..<seatCount).map { idx in
+                s.seats.first { $0.seat == idx } ?? SeatView(seat: idx, status: .empty)
+            }
+            let clearStaleShowdown = s.handId != state.handId || (s.street != .waiting && s.street != .showdown)
+            let turnChanged = s.actingSeat != state.actingSeat ||
+                s.turnToken != state.turnToken ||
+                s.isDisconnectGrace != state.isDisconnectGrace
+            let nextTurnTotal: Int
+            if s.turnRemainingMs <= 0 {
+                nextTurnTotal = state.turnTotalMs
+            } else if turnChanged {
+                nextTurnTotal = max(1_000, s.turnRemainingMs)
+            } else {
+                nextTurnTotal = max(state.turnTotalMs, s.turnRemainingMs)
+            }
+
+            var next = state
+            next.numericTableId = Int64(s.tableId.trimmingCharacters(in: .whitespacesAndNewlines)) ?? state.numericTableId
+            let cleanName = s.tableName.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !cleanName.isEmpty {
+                next.tableName = s.tableName
+            }
+            next.variant = s.variant
+            next.maxSeats = seatCount
+            next.smallBlind = s.smallBlind
+            next.bigBlind = s.bigBlind
+            next.ante = s.ante
+            next.handId = s.handId
+            next.street = s.street
+            next.dealerSeat = s.dealerSeat
+            next.actingSeat = s.actingSeat
+            next.turnToken = s.turnToken
+            next.turnRemainingMs = s.turnRemainingMs
+            next.turnTotalMs = nextTurnTotal
+            next.isDisconnectGrace = s.isDisconnectGrace
+            next.isPaused = s.isPaused
+            next.pauseReason = s.isPaused ? state.pauseReason : nil
+            next.pausedZeroBalance = s.isPaused ? state.pausedZeroBalance : false
+            next.isDoubleBoard = s.isDoubleBoard
+            next.boardA = s.boardA
+            next.boardB = s.boardB
+            next.pots = s.pots
+            next.potTotalOverride = nil
+            next.seats = fullSeats
+            next.currentBet = s.currentBet
+            next.minRaiseTo = s.minRaiseTo
+            next.ritOffered = s.ritOffered
+            next.ritRemainingMs = s.ritRemainingMs
+            next.ritEligibleSeats = s.ritOffered ? state.ritEligibleSeats : []
+            if !s.ritOffered {
+                next.ritResolvedAccepted = nil
+            }
+            next.rabbitHuntAvailable = s.rabbitHuntAvailable
+            next.allowUtgStraddle = s.allowUtgStraddle
+            next.allowMississippiStraddle = s.allowMississippiStraddle
+            next.heroStraddleOptIn = s.viewerStraddleOptIn
+            if clearStaleShowdown {
+                next.lastAwards = []
+                next.revealedHandsBySeat = [:]
+                next.rabbitHuntCards = []
+                next.rabbitHuntNotDealt = false
+                next.rabbitHuntRequestedBySeat = nil
+            }
+            next.pendingActionMsgId = nil
+            next.lastServerSeq = env.serverSeq
+            reduced = next
+
+        case let .delta(delta):
+            if env.serverSeq > 0 && state.lastServerSeq > 0 && env.serverSeq <= state.lastServerSeq {
+                return state
+            }
+            if delta.handId != 0 && state.handId != 0 && delta.handId < state.handId {
+                return state
+            }
+            var seqUpdated = state
+            seqUpdated.lastServerSeq = nextSeq
+            reduced = reduceDelta(seqUpdated, handId: delta.handId, kind: delta.kind)
+
+        case let .ack(ack):
+            let matchesPending = state.pendingActionMsgId == nil || ack.clientMsgId == state.pendingActionMsgId
+            var next = state
+            next.lastServerSeq = nextSeq
+            if matchesPending {
+                next.pendingActionMsgId = nil
+                if !ack.accepted {
+                    next.noticeBanner = "Action rejected: \(ack.reason.label)"
+                }
+            }
+            reduced = next
+
+        case .pong:
+            var next = state
+            next.lastServerSeq = nextSeq
+            reduced = next
+
+        case let .signalUpdate(update):
+            var sigMap: [Int: SeatSignal] = [:]
+            for entry in update.entries {
+                sigMap[entry.seat] = entry
+            }
+            var next = state
+            next.seats = state.seats.map { seat in
+                guard let sig = sigMap[seat.seat] else { return seat }
+                var copy = seat
+                copy.signal = sig.quality
+                return copy
+            }
+            next.lastServerSeq = nextSeq
+            reduced = next
+
+        case let .notice(notice):
+            let terminated = isTerminatedNotice(notice)
+            let closing = isClosingNotice(notice)
+            var next = state
+            next.lastServerSeq = nextSeq
+
+            switch notice {
+            case let .lowCredits(remainingMinutes, balanceCentiCredits):
+                next.noticeBanner = "Low hosting credits: ~\(remainingMinutes)m remaining"
+                next.lowCreditsAlert = LowCreditsAlert(
+                    remainingMinutes: remainingMinutes,
+                    balanceCentiCredits: balanceCentiCredits,
+                    dismissed: false
+                )
+            case .takenOverByNewDevice:
+                next.takenOverByOtherDevice = true
+                next.noticeBanner = "Session taken over by another device"
+            case .needsSnapshotResync:
+                next.noticeBanner = "Resyncing table state..."
+            case let .tablePaused(reason, zeroBalance):
+                next.isPaused = true
+                next.pauseReason = reason
+                next.pausedZeroBalance = zeroBalance
+                next.noticeBanner = terminated ? reason : "Table paused: \(reason)"
+                if terminated {
+                    next.isTerminating = true
+                    next.tableTerminated = true
+                    next.tableLoadError = "This table has been closed by the floor. All final stacks have been settled to the table ledger."
+                    next.lastActionBanner = nil
+                }
+            case let .moderation(message):
+                next.noticeBanner = message
+                if closing {
+                    next.isTerminating = true
+                    next.lastActionBanner = "Table closing after this hand"
+                }
+            }
+            reduced = next
+        }
+
+        return clearFinishedHandIfPausedOrTerminated(reduced)
+    }
+
+    public static func clearFinishedHandIfPausedOrTerminated(_ state: TableUiState) -> TableUiState {
+        let stopped = state.isPaused || state.tableTerminated
+        let handFinished = state.street == .waiting || state.street == .showdown
+        guard stopped && handFinished else { return state }
+
+        var next = state
+        next.seats = state.seats.map { seat in
+            var copy = seat
+            if copy.status == .folded || copy.status == .allIn {
+                copy.status = .active
+            }
+            copy.streetBet = 0
+            copy.holeCards = []
+            copy.holeCardCount = 0
+            copy.isStraddling = false
+            return copy
+        }
+        next.street = .waiting
+        next.actingSeat = nil
+        next.turnRemainingMs = 0
+        next.isDisconnectGrace = false
+        next.isDoubleBoard = false
+        next.boardA = []
+        next.boardB = []
+        next.pots = []
+        next.potTotalOverride = 0
+        next.currentBet = 0
+        next.minRaiseTo = 0
+        next.ritOffered = false
+        next.ritRemainingMs = 0
+        next.ritEligibleSeats = []
+        next.ritResolvedAccepted = nil
+        next.rabbitHuntAvailable = false
+        next.rabbitHuntCards = []
+        next.rabbitHuntNotDealt = false
+        next.rabbitHuntRequestedBySeat = nil
+        next.lastAwards = []
+        next.showdownRevealedSeats = []
+        next.revealedHandsBySeat = [:]
+        next.showMuckChoice = nil
+        next.showMuckCustomMask = 0
+        next.showMuckDecidedHandId = nil
+        next.lastActionBanner = nil
+        next.seatActionBadges = [:]
+        next.seatReactions = [:]
+        return next
+    }
+
+    private static func reduceDelta(_ state: TableUiState, handId: UInt64, kind: TableDeltaKind?) -> TableUiState {
+        guard let kind else { return state }
+        switch kind {
+        case let .deal(d):
+            let isNewHand = handId != state.handId || d.street == .preflop
+            let streetChanged = isNewHand || d.street != state.street
+            let updatedSeats: [SeatView] = state.seats.map { seat in
+                var copy = seat
+                if streetChanged {
+                    copy.streetBet = 0
+                }
+                if seat.userId == state.heroUserId && !d.viewerHoleCards.isEmpty {
+                    copy.holeCards = d.viewerHoleCards
+                } else if isNewHand {
+                    copy.holeCards = []
+                }
+                if isNewHand && seat.status != .empty && seat.status != .sittingOut {
+                    copy.holeCardCount = (state.variant == .plo4) ? 4 : 2
+                }
+                if isNewHand && copy.status == .folded {
+                    copy.status = .active
+                }
+                return copy
+            }
+
+            let newBoardA = isNewHand ? d.boardACards : mergeUniqueCards(state.boardA, d.boardACards)
+            let newBoardB = isNewHand ? d.boardBCards : mergeUniqueCards(state.boardB, d.boardBCards)
+
+            var next = state
+            next.handId = handId
+            next.street = d.street
+            next.dealerSeat = d.dealerSeat
+            next.actingSeat = d.nextActorSeat
+            if d.turnToken != 0 {
+                next.turnToken = d.turnToken
+            }
+            next.turnRemainingMs = d.turnRemainingMs
+            if d.turnRemainingMs > 0 {
+                next.turnTotalMs = d.turnRemainingMs
+            }
+            next.isDisconnectGrace = false
+            next.isDoubleBoard = d.isDoubleBoard
+            next.boardA = newBoardA
+            next.boardB = newBoardB
+            next.potTotalOverride = d.potTotal
+            next.currentBet = (d.street == .preflop) ? state.bigBlind : 0
+            next.minRaiseTo = (d.street == .preflop) ? state.bigBlind * 2 : state.bigBlind
+            next.seats = updatedSeats
+            if streetChanged {
+                next.seatActionBadges = [:]
+            }
+            if isNewHand {
+                next.lastAwards = []
+                next.showdownRevealedSeats = []
+                next.revealedHandsBySeat = [:]
+                next.rabbitHuntCards = []
+                next.rabbitHuntAvailable = false
+                next.rabbitHuntNotDealt = false
+                next.rabbitHuntRequestedBySeat = nil
+                next.showMuckChoice = nil
+                next.showMuckCustomMask = 0
+                next.showMuckDecidedHandId = nil
+            }
+            next.ritOffered = false
+            next.ritEligibleSeats = []
+            next.ritResolvedAccepted = nil
+            next.lastActionBanner = d.isBombPot ? "Bomb Pot!" : "\(d.street.label) dealt"
+            return next
+
+        case let .action(a):
+            let updatedSeats: [SeatView] = state.seats.map { seat in
+                guard seat.seat == a.seat else { return seat }
+                var copy = seat
+                switch a.actionKind {
+                case .fold:
+                    copy.status = .folded
+                case .allIn:
+                    copy.status = .allIn
+                default:
+                    break
+                }
+                switch a.actionKind {
+                case .fold, .check:
+                    break
+                case .raiseTo, .bet:
+                    copy.streetBet = a.amount
+                case .call, .allIn, .postStraddle:
+                    copy.streetBet = seat.streetBet + a.amount
+                }
+                copy.stack = a.newStack
+                return copy
+            }
+
+            let actingSeatObj = updatedSeats.first { $0.seat == a.seat }
+            let newCurrentBet = max(state.currentBet, actingSeatObj?.streetBet ?? 0)
+            let rawName = state.seats.first { $0.seat == a.seat }?.displayName ?? ""
+            let actorName = rawName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                ? "Seat \(a.seat + 1)"
+                : rawName
+
+            let verb: String
+            let badgeLabel: String
+            switch a.actionKind {
+            case .fold:
+                verb = "folded"
+                badgeLabel = a.isAutoAction ? "AUTO FOLD" : "FOLD"
+            case .check:
+                verb = "checked"
+                badgeLabel = a.isAutoAction ? "AUTO CHECK" : "CHECK"
+            case .call:
+                verb = "called \(a.amount)"
+                badgeLabel = "CALL \(a.amount)"
+            case .bet:
+                verb = "bet \(a.amount)"
+                badgeLabel = "BET \(a.amount)"
+            case .raiseTo:
+                verb = "raised to \(a.amount)"
+                badgeLabel = "RAISE \(a.amount)"
+            case .allIn:
+                verb = "went ALL-IN (\(a.amount))"
+                badgeLabel = "ALL-IN"
+            case .postStraddle:
+                verb = "straddled \(a.amount)"
+                badgeLabel = "STRADDLE"
+            }
+
+            let badge = SeatActionBadge(label: badgeLabel, kind: a.actionKind, seq: state.lastServerSeq)
+            let nextMinRaiseTo: Int64
+            if newCurrentBet > state.currentBet {
+                let raiseIncrement = max(state.bigBlind, newCurrentBet - state.currentBet)
+                nextMinRaiseTo = max(state.minRaiseTo, newCurrentBet + raiseIncrement)
+            } else {
+                nextMinRaiseTo = max(state.minRaiseTo, newCurrentBet + state.bigBlind)
+            }
+
+            var next = state
+            next.seats = updatedSeats
+            next.potTotalOverride = a.potTotal
+            next.currentBet = newCurrentBet
+            next.minRaiseTo = nextMinRaiseTo
+            next.actingSeat = a.nextActorSeat
+            next.turnToken = state.turnToken &+ 1
+            next.turnRemainingMs = a.turnRemainingMs
+            if a.turnRemainingMs > 0 {
+                next.turnTotalMs = a.turnRemainingMs
+            }
+            next.isDisconnectGrace = false
+            next.pendingActionMsgId = nil
+            next.lastActionBanner = "\(actorName) \(verb)"
+            next.seatActionBadges[a.seat] = badge
+            return next
+
+        case let .ritOffer(r):
+            var next = state
+            next.ritOffered = !r.isResolved
+            next.ritRemainingMs = r.timeoutMs
+            if r.isResolved {
+                next.ritEligibleSeats = []
+                next.ritResolvedAccepted = r.accepted
+                next.lastActionBanner = r.accepted ? "Run It Twice accepted!" : "Running it once"
+            } else {
+                next.ritEligibleSeats = r.eligibleSeats
+                next.ritResolvedAccepted = nil
+                next.lastActionBanner = "Run It Twice offered"
+            }
+            return next
+
+        case let .award(ev):
+            var revealedMap: [Int: [PokerCard]] = state.revealedHandsBySeat
+            for hand in ev.revealedHands {
+                revealedMap[hand.seat] = hand.cards
+            }
+            let updatedSeats: [SeatView] = state.seats.map { seat in
+                guard let cards = revealedMap[seat.seat] else { return seat }
+                var copy = seat
+                copy.holeCards = cards
+                return copy
+            }
+            func seatNames(_ seats: [Int]) -> String {
+                seats.map { idx in
+                    let raw = state.seats.first { $0.seat == idx }?.displayName ?? ""
+                    return raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Seat \(idx + 1)" : raw
+                }.joined(separator: ", ")
+            }
+            let topAward = ev.awards.first
+            let boardBAward = ev.awards.first { $0.boardIndex == 1 }
+            let winnerText: String?
+            if let topAward, let boardBAward {
+                winnerText = "R1: \(seatNames(topAward.winnerSeats)) won \(topAward.amountEach) • R2: \(seatNames(boardBAward.winnerSeats)) won \(boardBAward.amountEach)"
+            } else if let topAward {
+                winnerText = "\(seatNames(topAward.winnerSeats)) won \(topAward.amountEach)"
+            } else {
+                winnerText = nil
+            }
+
+            var next = state
+            next.street = .showdown
+            next.actingSeat = nil
+            next.seats = updatedSeats
+            next.lastAwards = ev.awards
+            next.revealedHandsBySeat = revealedMap
+            next.showdownRevealedSeats.formUnion(ev.revealedHands.map(\.seat))
+            next.lastActionBanner = winnerText ?? "Hand complete"
+            return next
+
+        case let .rabbitHunt(rh):
+            var next = state
+            next.rabbitHuntCards = rh.cards
+            next.rabbitHuntNotDealt = rh.notDealt
+            next.rabbitHuntRequestedBySeat = rh.requestedBySeat
+            next.rabbitHuntAvailable = false
+            next.lastActionBanner = "Rabbit Hunt revealed"
+            return next
+
+        case let .chat(c):
+            guard let content = c.content else { return state }
+            let text: String
+            let isReaction: Bool
+            switch content {
+            case let .text(t):
+                text = t
+                isReaction = false
+            case let .presetReaction(reactionId):
+                text = PresetReaction.labelFor(reactionId)
+                isReaction = true
+            }
+            let rawName = c.senderName.trimmingCharacters(in: .whitespacesAndNewlines)
+            let senderName = rawName.isEmpty ? "Seat \(c.senderSeat + 1)" : c.senderName
+            let item = ChatMessageUi(
+                id: nextChatId(),
+                senderSeat: c.senderSeat,
+                senderName: senderName,
+                text: text,
+                isReaction: isReaction
+            )
+            var next = state
+            next.chatMessages = Array((state.chatMessages + [item]).suffix(50))
+            if isReaction {
+                next.seatReactions[c.senderSeat] = text
+            }
+            return next
+        }
+    }
+
+    private static func mergeUniqueCards(_ existing: [PokerCard], _ incoming: [PokerCard]) -> [PokerCard] {
+        var result = existing
+        var seen = Set(existing.map(\.raw))
+        for card in incoming where !seen.contains(card.raw) {
+            seen.insert(card.raw)
+            result.append(card)
+        }
+        return result
+    }
+}

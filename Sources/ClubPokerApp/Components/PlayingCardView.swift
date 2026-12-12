@@ -1,0 +1,340 @@
+import ClubPokerCore
+import SwiftUI
+
+// MARK: - Vector Suit Shapes (♣ ♦ ♥ ♠)
+
+struct ClubSuitShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let w = rect.width
+        let h = rect.height
+        let r = w * 0.22
+        var path = Path()
+        path.addEllipse(in: CGRect(x: w * 0.50 - r, y: h * 0.29 - r, width: r * 2, height: r * 2))
+        path.addEllipse(in: CGRect(x: w * 0.27 - r, y: h * 0.56 - r, width: r * 2, height: r * 2))
+        path.addEllipse(in: CGRect(x: w * 0.73 - r, y: h * 0.56 - r, width: r * 2, height: r * 2))
+        let centerR = w * 0.14
+        path.addEllipse(in: CGRect(x: w * 0.50 - centerR, y: h * 0.50 - centerR, width: centerR * 2, height: centerR * 2))
+        path.move(to: CGPoint(x: w * 0.44, y: h * 0.58))
+        path.addLine(to: CGPoint(x: w * 0.56, y: h * 0.58))
+        path.addLine(to: CGPoint(x: w * 0.65, y: h * 0.94))
+        path.addLine(to: CGPoint(x: w * 0.35, y: h * 0.94))
+        path.closeSubpath()
+        return path
+    }
+}
+
+struct DiamondSuitShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let w = rect.width
+        let h = rect.height
+        var path = Path()
+        path.move(to: CGPoint(x: w * 0.50, y: h * 0.05))
+        path.addLine(to: CGPoint(x: w * 0.88, y: h * 0.50))
+        path.addLine(to: CGPoint(x: w * 0.50, y: h * 0.95))
+        path.addLine(to: CGPoint(x: w * 0.12, y: h * 0.50))
+        path.closeSubpath()
+        return path
+    }
+}
+
+struct HeartSuitShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let w = rect.width
+        let h = rect.height
+        var path = Path()
+        path.move(to: CGPoint(x: w * 0.50, y: h * 0.92))
+        path.addCurve(
+            to: CGPoint(x: w * 0.06, y: h * 0.30),
+            control1: CGPoint(x: w * 0.16, y: h * 0.68),
+            control2: CGPoint(x: w * 0.04, y: h * 0.46)
+        )
+        path.addCurve(
+            to: CGPoint(x: w * 0.42, y: h * 0.16),
+            control1: CGPoint(x: w * 0.08, y: h * 0.11),
+            control2: CGPoint(x: w * 0.28, y: h * 0.05)
+        )
+        path.addCurve(
+            to: CGPoint(x: w * 0.50, y: h * 0.29),
+            control1: CGPoint(x: w * 0.46, y: h * 0.20),
+            control2: CGPoint(x: w * 0.49, y: h * 0.25)
+        )
+        path.addCurve(
+            to: CGPoint(x: w * 0.58, y: h * 0.16),
+            control1: CGPoint(x: w * 0.51, y: h * 0.25),
+            control2: CGPoint(x: w * 0.54, y: h * 0.20)
+        )
+        path.addCurve(
+            to: CGPoint(x: w * 0.94, y: h * 0.30),
+            control1: CGPoint(x: w * 0.72, y: h * 0.05),
+            control2: CGPoint(x: w * 0.92, y: h * 0.11)
+        )
+        path.addCurve(
+            to: CGPoint(x: w * 0.50, y: h * 0.92),
+            control1: CGPoint(x: w * 0.96, y: h * 0.46),
+            control2: CGPoint(x: w * 0.84, y: h * 0.68)
+        )
+        path.closeSubpath()
+        return path
+    }
+}
+
+struct SpadeSuitShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let w = rect.width
+        let h = rect.height
+        var path = Path()
+        path.move(to: CGPoint(x: w * 0.50, y: h * 0.06))
+        path.addCurve(
+            to: CGPoint(x: w * 0.92, y: h * 0.64),
+            control1: CGPoint(x: w * 0.84, y: h * 0.30),
+            control2: CGPoint(x: w * 0.95, y: h * 0.48)
+        )
+        path.addCurve(
+            to: CGPoint(x: w * 0.56, y: h * 0.71),
+            control1: CGPoint(x: w * 0.89, y: h * 0.79),
+            control2: CGPoint(x: w * 0.70, y: h * 0.83)
+        )
+        path.addLine(to: CGPoint(x: w * 0.53, y: h * 0.68))
+        path.addLine(to: CGPoint(x: w * 0.65, y: h * 0.94))
+        path.addLine(to: CGPoint(x: w * 0.35, y: h * 0.94))
+        path.addLine(to: CGPoint(x: w * 0.47, y: h * 0.68))
+        path.addLine(to: CGPoint(x: w * 0.44, y: h * 0.71))
+        path.addCurve(
+            to: CGPoint(x: w * 0.08, y: h * 0.64),
+            control1: CGPoint(x: w * 0.30, y: h * 0.83),
+            control2: CGPoint(x: w * 0.11, y: h * 0.79)
+        )
+        path.addCurve(
+            to: CGPoint(x: w * 0.50, y: h * 0.06),
+            control1: CGPoint(x: w * 0.05, y: h * 0.48),
+            control2: CGPoint(x: w * 0.16, y: h * 0.30)
+        )
+        path.closeSubpath()
+        return path
+    }
+}
+
+/// Vector-drawn poker suit symbol so suit color ALWAYS matches the rank color exactly
+/// (never overridden by system color emoji glyphs).
+/// `suitIndex`: `0 = Clubs`, `1 = Diamonds`, `2 = Hearts`, `3 = Spades`.
+struct SuitIconView: View {
+    let suitIndex: Int
+    let color: Color
+    let size: CGFloat
+
+    var body: some View {
+        Group {
+            switch suitIndex {
+            case 0:
+                ClubSuitShape().fill(color)
+            case 1:
+                DiamondSuitShape().fill(color)
+            case 2:
+                HeartSuitShape().fill(color)
+            default:
+                SpadeSuitShape().fill(color)
+            }
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+}
+
+// MARK: - Royal Navy & Champagne Gold Card Back
+
+struct RoyalNavyCardBack: View {
+    var cornerRadius: CGFloat = 8
+    var compact: Bool = false
+
+    var body: some View {
+        GeometryReader { proxy in
+            let w = proxy.size.width
+            let h = proxy.size.height
+            let margin = compact ? 1.8 : 3.0
+            let inset = margin + (compact ? 1.8 : 3.0)
+
+            ZStack {
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .fill(Color(hex: 0xF5F0E4))
+
+                RoundedRectangle(cornerRadius: max(2, cornerRadius - 2), style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: [Color(hex: 0x1F3E7A), Color(hex: 0x142A57), Color(hex: 0x0C1A3A)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+                    .padding(margin)
+
+                if w > inset * 2.2 && h > inset * 2.2 {
+                    RoundedRectangle(cornerRadius: max(1.5, cornerRadius - 4), style: .continuous)
+                        .strokeBorder(PokerColors.gold.opacity(0.75), lineWidth: compact ? 0.8 : 1.1)
+                        .padding(inset)
+                }
+
+                let r = min(w, h) * 0.20
+                ZStack {
+                    DiamondOutlineShape()
+                        .stroke(PokerColors.gold.opacity(0.85), lineWidth: compact ? 1.0 : 1.4)
+                        .frame(width: r * 1.56, height: r * 2.0)
+
+                    DiamondOutlineShape()
+                        .fill(PokerColors.gold.opacity(0.78))
+                        .frame(width: r * 0.88, height: r * 1.12)
+                }
+
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .strokeBorder(PokerColors.gold.opacity(0.65), lineWidth: 1.0)
+            }
+        }
+    }
+}
+
+private struct DiamondOutlineShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: rect.midX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
+        path.addLine(to: CGPoint(x: rect.midX, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.midY))
+        path.closeSubpath()
+        return path
+    }
+}
+
+// MARK: - PlayingCardView & AnimatedPlayingCardView
+
+func cardForegroundColor(for card: PokerCard, fourColorDeck: Bool) -> Color {
+    if fourColorDeck {
+        switch card.suitIndex {
+        case 0: return PokerColors.fourColorClubs
+        case 1: return PokerColors.fourColorDiamonds
+        case 2: return PokerColors.cardRed
+        default: return PokerColors.cardBlack
+        }
+    } else {
+        return card.isRed ? PokerColors.cardRed : PokerColors.cardBlack
+    }
+}
+
+struct AnimatedPlayingCardView: View {
+    let card: PokerCard?
+    let animKey: String
+    var width: CGFloat = 46
+    var height: CGFloat = 66
+    var dimmed: Bool = false
+    var fourColorDeck: Bool = true
+    var isWinningHighlight: Bool = false
+    var delayMs: Int = 0
+    var rotationDeg: Double = 0
+
+    @State private var appeared = false
+
+    var body: some View {
+        PlayingCardView(
+            card: card,
+            width: width,
+            height: height,
+            dimmed: dimmed,
+            fourColorDeck: fourColorDeck,
+            isWinningHighlight: isWinningHighlight
+        )
+        .scaleEffect(appeared ? 1.0 : 0.78)
+        .opacity(appeared ? 1.0 : 0.0)
+        .offset(y: appeared ? 0 : -14)
+        .rotationEffect(.degrees(appeared ? rotationDeg : 0))
+        .onAppear {
+            guard !appeared else { return }
+            let delay = Double(max(0, delayMs)) / 1000.0
+            withAnimation(.spring(response: 0.34, dampingFraction: 0.72).delay(delay)) {
+                appeared = true
+            }
+        }
+        .onChange(of: animKey) { _, _ in
+            appeared = false
+            let delay = Double(max(0, delayMs)) / 1000.0
+            withAnimation(.spring(response: 0.34, dampingFraction: 0.72).delay(delay)) {
+                appeared = true
+            }
+        }
+    }
+}
+
+struct PlayingCardView: View {
+    let card: PokerCard?
+    var width: CGFloat = 46
+    var height: CGFloat = 66
+    var dimmed: Bool = false
+    var fourColorDeck: Bool = true
+    var isWinningHighlight: Bool = false
+
+    var body: some View {
+        let cornerRadius: CGFloat = width >= 34 ? 8 : 6
+
+        if let card {
+            let fg = cardForegroundColor(for: card, fourColorDeck: fourColorDeck)
+            let bgColors: [Color] = dimmed
+                ? [Color(hex: 0xDCDCDC), Color(hex: 0xC8C8C8)]
+                : [Color.white, Color(hex: 0xF2F3F5)]
+
+            let rankFontSize: CGFloat = {
+                if width >= 52 { return 18 }
+                if width >= 34 { return 14 }
+                if width >= 25 { return 11 }
+                return 10
+            }()
+            let suitSize: CGFloat = {
+                if width >= 52 { return 20 }
+                if width >= 34 { return 15 }
+                if width >= 25 { return 11 }
+                return 9
+            }()
+            let padH: CGFloat = width >= 34 ? 4 : 1.5
+            let padV: CGFloat = width >= 34 ? 3 : 1.5
+
+            ZStack {
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: bgColors,
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+
+                VStack(spacing: 2) {
+                    Text(card.rankText)
+                        .font(.system(size: rankFontSize, weight: .heavy))
+                        .foregroundStyle(fg)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                    SuitIconView(suitIndex: card.suitIndex, color: fg, size: suitSize)
+                }
+                .padding(.horizontal, padH)
+                .padding(.vertical, padV)
+            }
+            .frame(width: width, height: height)
+            .overlay(
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .strokeBorder(
+                        isWinningHighlight
+                            ? PokerColors.gold
+                            : Color.black.opacity(dimmed ? 0.20 : 0.16),
+                        lineWidth: isWinningHighlight ? 2.0 : 1.0
+                    )
+            )
+            .shadow(
+                color: isWinningHighlight ? PokerColors.gold.opacity(0.60) : Color.black.opacity(dimmed ? 0.18 : 0.35),
+                radius: isWinningHighlight ? 6 : (dimmed ? 2 : 4),
+                x: 0,
+                y: 2
+            )
+            .opacity(dimmed ? 0.45 : 1.0)
+        } else {
+            RoyalNavyCardBack(cornerRadius: cornerRadius, compact: width < 34)
+                .frame(width: width, height: height)
+                .shadow(color: Color.black.opacity(0.35), radius: 3, x: 0, y: 2)
+        }
+    }
+}

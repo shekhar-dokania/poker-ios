@@ -1,0 +1,1591 @@
+import Foundation
+
+public enum PokerApiError: Error, LocalizedError, Equatable, Sendable {
+    case invalidUrl(ServerUrlError)
+    case http(statusCode: Int, message: String)
+    case invalidResponse(String)
+    case transport(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case let .invalidUrl(err): return err.errorDescription
+        case let .http(_, message): return message
+        case let .invalidResponse(msg): return msg
+        case let .transport(msg): return msg
+        }
+    }
+}
+
+public final class PokerApiClient: @unchecked Sendable {
+    public let session: URLSession
+    private let coordinatorLock = NSLock()
+    private var _sessionCoordinator: AuthSessionCoordinator?
+
+    public var sessionCoordinator: AuthSessionCoordinator? {
+        coordinatorLock.lock()
+        defer { coordinatorLock.unlock() }
+        return _sessionCoordinator
+    }
+
+    public init(session: URLSession? = nil) {
+        if let session {
+            self.session = session
+        } else {
+            let config = URLSessionConfiguration.default
+            config.timeoutIntervalForRequest = 15.0
+            config.timeoutIntervalForResource = 30.0
+            config.waitsForConnectivity = false
+            self.session = URLSession(configuration: config)
+        }
+    }
+
+    public func attachSessionCoordinator(_ coordinator: AuthSessionCoordinator?) {
+        coordinatorLock.lock()
+        _sessionCoordinator = coordinator
+        coordinatorLock.unlock()
+    }
+
+    public func normalizeAndValidateServerUrl(_ raw: String) -> Result<String, ServerUrlError> {
+        ServerEnvironment.normalizeAndValidateServerUrl(raw)
+    }
+
+    private func resolveBaseUrl(_ raw: String) throws -> String {
+        switch normalizeAndValidateServerUrl(raw) {
+        case let .success(url): return url
+        case let .failure(err): throw PokerApiError.invalidUrl(err)
+        }
+    }
+
+    private func baseUrlFromRequestUrl(_ urlString: String) -> String {
+        guard let comps = URLComponents(string: urlString),
+              let scheme = comps.scheme,
+              let host = comps.host
+        else {
+            return urlString
+        }
+        if let port = comps.port {
+            return "\(scheme)://\(host):\(port)"
+        }
+        return "\(scheme)://\(host)"
+    }
+
+    private func encodeSegment(_ segment: String) -> String {
+        let trimmed = segment.trimmingCharacters(in: .whitespacesAndNewlines)
+        var allowed = CharacterSet.urlPathAllowed
+        allowed.remove(charactersIn: "/?#")
+        return trimmed.addingPercentEncoding(withAllowedCharacters: allowed) ?? trimmed
+    }
+
+    private func parseError(statusCode: Int, data: Data) -> PokerApiError {
+        let body = String(data: data, encoding: .utf8) ?? ""
+        let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let obj = try? MiniJson.parseObject(trimmed) {
+            let message = obj.optString("message")?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let errCode = obj.optString("error")?.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let message, !message.isEmpty {
+                if let errCode, !errCode.isEmpty {
+                    return .http(statusCode: statusCode, message: "HTTP \(statusCode) (\(errCode)): \(message)")
+                }
+                return .http(statusCode: statusCode, message: "HTTP \(statusCode): \(message)")
+            }
+            if let errCode, !errCode.isEmpty {
+                return .http(statusCode: statusCode, message: "HTTP \(statusCode): \(errCode)")
+            }
+        }
+        if !trimmed.isEmpty {
+            return .http(statusCode: statusCode, message: "HTTP \(statusCode): \(trimmed)")
+        }
+        return .http(statusCode: statusCode, message: "HTTP \(statusCode)")
+    }
+
+    private func executeHttpRequest(
+        url: URL,
+        method: String,
+        token: String?,
+        jsonBody: String?
+    ) async throws -> (Data, HTTPURLResponse) {
+        var request = URLRequest(url: url)
+        request.httpMethod = method
+        request.timeoutInterval = 15.0
+        if let token {
+            let cleanToken = token.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !cleanToken.isEmpty {
+                request.setValue("Bearer \(cleanToken)", forHTTPHeaderField: "Authorization")
+            }
+        }
+        if let jsonBody {
+            request.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
+            request.httpBody = Data(jsonBody.utf8)
+        }
+
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: request)
+        } catch {
+            throw PokerApiError.transport(error.localizedDescription)
+        }
+
+        guard let httpResp = response as? HTTPURLResponse else {
+            throw PokerApiError.invalidResponse("Non-HTTP response")
+        }
+        return (data, httpResp)
+    }
+
+    private func performRequest(
+        urlString: String,
+        method: String,
+        token: String? = nil,
+        jsonBody: String? = nil,
+        allowAuthRefresh: Bool = true
+    ) async throws -> Data {
+        guard let url = URL(string: urlString) else {
+            throw PokerApiError.invalidUrl(.invalidUrl)
+        }
+
+        let coordinator = allowAuthRefresh && token != nil ? sessionCoordinator : nil
+        let requestBaseUrl = coordinator != nil ? baseUrlFromRequestUrl(urlString) : ""
+
+        var effectiveToken = token
+        var canAttemptSessionRefresh = false
+        if let coordinator, let passedToken = token {
+            if let latest = await coordinator.currentAccessToken(for: requestBaseUrl), !latest.isEmpty {
+                effectiveToken = latest
+                canAttemptSessionRefresh = true
+            } else {
+                effectiveToken = passedToken
+                canAttemptSessionRefresh = false
+            }
+        }
+
+        let (data, httpResp) = try await executeHttpRequest(
+            url: url,
+            method: method,
+            token: effectiveToken,
+            jsonBody: jsonBody
+        )
+
+        if httpResp.statusCode == 401, canAttemptSessionRefresh, let coordinator {
+            let refreshed = try await coordinator.refreshAfter401(
+                baseUrl: requestBaseUrl,
+                failedAccessToken: effectiveToken
+            )
+            let (retryData, retryResp) = try await executeHttpRequest(
+                url: url,
+                method: method,
+                token: refreshed.accessToken,
+                jsonBody: jsonBody
+            )
+            guard (200...299).contains(retryResp.statusCode) else {
+                throw parseError(statusCode: retryResp.statusCode, data: retryData)
+            }
+            return retryData
+        }
+
+        guard (200...299).contains(httpResp.statusCode) else {
+            throw parseError(statusCode: httpResp.statusCode, data: data)
+        }
+        return data
+    }
+
+    private func parseObjectResponse(_ data: Data) throws -> [String: MiniJsonValue] {
+        guard let text = String(data: data, encoding: .utf8) else {
+            throw PokerApiError.invalidResponse("Invalid UTF-8 response body")
+        }
+        return try MiniJson.parseObject(text)
+    }
+
+    // MARK: - Auth & Profile
+
+    public func getAuthProviders(baseUrl: String) async -> Result<AuthProvidersResponse, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(baseUrl)
+            let data = try await performRequest(
+                urlString: "\(root)/v1/auth/providers",
+                method: "GET",
+                allowAuthRefresh: false
+            )
+            let obj = try parseObjectResponse(data)
+            let gObj = obj["google"]?.objectValue ?? [:]
+            let aObj = obj["apple"]?.objectValue ?? [:]
+            let fObj = obj["facebook"]?.objectValue ?? [:]
+
+            let googleScopes = gObj.optStringList("scopes")
+            let appleScopes = aObj.optStringList("scopes")
+            let facebookScopes = fObj.optStringList("scopes")
+
+            return AuthProvidersResponse(
+                devLoginEnabled: obj.optBool("dev_login_enabled", default: true),
+                google: GoogleProviderConfig(
+                    enabled: gObj.optBool("enabled", default: false),
+                    clientId: gObj.optString("client_id"),
+                    iosClientId: gObj.optString("ios_client_id"),
+                    androidClientId: gObj.optString("android_client_id"),
+                    redirectUri: gObj.optString("redirect_uri"),
+                    scopes: googleScopes.isEmpty ? ["openid", "email", "profile"] : googleScopes
+                ),
+                apple: AppleProviderConfig(
+                    enabled: aObj.optBool("enabled", default: false),
+                    serviceId: aObj.optString("service_id"),
+                    bundleId: aObj.optString("bundle_id"),
+                    redirectUri: aObj.optString("redirect_uri"),
+                    scopes: appleScopes.isEmpty ? ["name", "email"] : appleScopes
+                ),
+                facebook: FacebookProviderConfig(
+                    enabled: fObj.optBool("enabled", default: false),
+                    appId: fObj.optString("app_id"),
+                    redirectUri: fObj.optString("redirect_uri"),
+                    oauthSupported: fObj.optBool("oauth_supported", default: false),
+                    limitedLoginSupported: fObj.optBool("limited_login_supported", default: false),
+                    scopes: facebookScopes.isEmpty ? ["public_profile", "email"] : facebookScopes
+                )
+            )
+        }
+    }
+
+    public func googleSignIn(
+        baseUrl: String,
+        idToken: String? = nil,
+        code: String? = nil,
+        codeVerifier: String? = nil,
+        redirectUri: String? = nil,
+        clientId: String? = nil,
+        nonce: String? = nil,
+        displayName: String? = nil
+    ) async -> Result<AuthResponse, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(baseUrl)
+            var pairs: [(String, MiniJsonValue)] = []
+            if let idToken, !idToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                pairs.append(("id_token", .string(idToken.trimmingCharacters(in: .whitespacesAndNewlines))))
+            }
+            if let code, !code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                pairs.append(("code", .string(code.trimmingCharacters(in: .whitespacesAndNewlines))))
+            }
+            if let codeVerifier, !codeVerifier.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                pairs.append(("code_verifier", .string(codeVerifier.trimmingCharacters(in: .whitespacesAndNewlines))))
+            }
+            if let redirectUri, !redirectUri.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                pairs.append(("redirect_uri", .string(redirectUri.trimmingCharacters(in: .whitespacesAndNewlines))))
+            }
+            if let clientId, !clientId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                pairs.append(("client_id", .string(clientId.trimmingCharacters(in: .whitespacesAndNewlines))))
+            }
+            if let nonce, !nonce.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                pairs.append(("nonce", .string(nonce.trimmingCharacters(in: .whitespacesAndNewlines))))
+            }
+            if let displayName, !displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                pairs.append(("display_name", .string(displayName.trimmingCharacters(in: .whitespacesAndNewlines))))
+            }
+            let data = try await performRequest(
+                urlString: "\(root)/v1/auth/google",
+                method: "POST",
+                jsonBody: MiniJson.stringifyObject(pairs),
+                allowAuthRefresh: false
+            )
+            return try parseAuthResponse(try parseObjectResponse(data))
+        }
+    }
+
+    public func appleSignIn(
+        baseUrl: String,
+        idToken: String? = nil,
+        authorizationCode: String? = nil,
+        codeVerifier: String? = nil,
+        redirectUri: String? = nil,
+        clientId: String? = nil,
+        nonce: String? = nil,
+        fullName: String? = nil,
+        displayName: String? = nil
+    ) async -> Result<AuthResponse, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(baseUrl)
+            var pairs: [(String, MiniJsonValue)] = []
+            if let idToken, !idToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                pairs.append(("id_token", .string(idToken.trimmingCharacters(in: .whitespacesAndNewlines))))
+            }
+            if let authorizationCode, !authorizationCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                pairs.append(("authorization_code", .string(authorizationCode.trimmingCharacters(in: .whitespacesAndNewlines))))
+            }
+            if let codeVerifier, !codeVerifier.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                pairs.append(("code_verifier", .string(codeVerifier.trimmingCharacters(in: .whitespacesAndNewlines))))
+            }
+            if let redirectUri, !redirectUri.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                pairs.append(("redirect_uri", .string(redirectUri.trimmingCharacters(in: .whitespacesAndNewlines))))
+            }
+            if let clientId, !clientId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                pairs.append(("client_id", .string(clientId.trimmingCharacters(in: .whitespacesAndNewlines))))
+            }
+            if let nonce, !nonce.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                pairs.append(("nonce", .string(nonce.trimmingCharacters(in: .whitespacesAndNewlines))))
+            }
+            if let fullName, !fullName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                pairs.append(("full_name", .string(fullName.trimmingCharacters(in: .whitespacesAndNewlines))))
+            }
+            if let displayName, !displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                pairs.append(("display_name", .string(displayName.trimmingCharacters(in: .whitespacesAndNewlines))))
+            }
+            let data = try await performRequest(
+                urlString: "\(root)/v1/auth/apple",
+                method: "POST",
+                jsonBody: MiniJson.stringifyObject(pairs),
+                allowAuthRefresh: false
+            )
+            return try parseAuthResponse(try parseObjectResponse(data))
+        }
+    }
+
+    public func facebookSignIn(
+        baseUrl: String,
+        idToken: String? = nil,
+        accessToken: String? = nil,
+        code: String? = nil,
+        codeVerifier: String? = nil,
+        redirectUri: String? = nil,
+        nonce: String? = nil,
+        displayName: String? = nil
+    ) async -> Result<AuthResponse, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(baseUrl)
+            var pairs: [(String, MiniJsonValue)] = []
+            if let idToken, !idToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                pairs.append(("id_token", .string(idToken.trimmingCharacters(in: .whitespacesAndNewlines))))
+            }
+            if let accessToken, !accessToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                pairs.append(("access_token", .string(accessToken.trimmingCharacters(in: .whitespacesAndNewlines))))
+            }
+            if let code, !code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                pairs.append(("code", .string(code.trimmingCharacters(in: .whitespacesAndNewlines))))
+            }
+            if let codeVerifier, !codeVerifier.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                pairs.append(("code_verifier", .string(codeVerifier.trimmingCharacters(in: .whitespacesAndNewlines))))
+            }
+            if let redirectUri, !redirectUri.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                pairs.append(("redirect_uri", .string(redirectUri.trimmingCharacters(in: .whitespacesAndNewlines))))
+            }
+            if let nonce, !nonce.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                pairs.append(("nonce", .string(nonce.trimmingCharacters(in: .whitespacesAndNewlines))))
+            }
+            if let displayName, !displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                pairs.append(("display_name", .string(displayName.trimmingCharacters(in: .whitespacesAndNewlines))))
+            }
+            let data = try await performRequest(
+                urlString: "\(root)/v1/auth/facebook",
+                method: "POST",
+                jsonBody: MiniJson.stringifyObject(pairs),
+                allowAuthRefresh: false
+            )
+            return try parseAuthResponse(try parseObjectResponse(data))
+        }
+    }
+
+    public func refreshSession(baseUrl: String, refreshToken: String) async -> Result<AuthResponse, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(baseUrl)
+            let payload = MiniJson.stringifyObject([
+                ("refresh_token", .string(refreshToken.trimmingCharacters(in: .whitespacesAndNewlines)))
+            ])
+            let data = try await performRequest(
+                urlString: "\(root)/v1/auth/refresh",
+                method: "POST",
+                jsonBody: payload,
+                allowAuthRefresh: false
+            )
+            return try parseAuthResponse(try parseObjectResponse(data))
+        }
+    }
+
+    public func logout(
+        baseUrl: String,
+        authJwt: String? = nil,
+        refreshToken: String? = nil,
+        allSessions: Bool = false
+    ) async -> Result<LogoutResponse, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(baseUrl)
+            var pairs: [(String, MiniJsonValue)] = [
+                ("all_sessions", .bool(allSessions)),
+            ]
+            if let refreshToken, !refreshToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                pairs.append(("refresh_token", .string(refreshToken.trimmingCharacters(in: .whitespacesAndNewlines))))
+            }
+            let data = try await performRequest(
+                urlString: "\(root)/v1/auth/logout",
+                method: "POST",
+                token: authJwt,
+                jsonBody: MiniJson.stringifyObject(pairs),
+                allowAuthRefresh: false
+            )
+            let obj = try parseObjectResponse(data)
+            return LogoutResponse(
+                loggedOut: obj.optBool("logged_out", default: true),
+                revokedSessions: obj.optInt64("revoked_sessions") ?? 0
+            )
+        }
+    }
+
+    public func devSignIn(baseUrl: String, displayName: String) async -> Result<AuthResponse, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(baseUrl)
+            let payload = MiniJson.stringifyObject([
+                ("display_name", .string(displayName.trimmingCharacters(in: .whitespacesAndNewlines)))
+            ])
+            let data = try await performRequest(
+                urlString: "\(root)/v1/auth/dev",
+                method: "POST",
+                jsonBody: payload,
+                allowAuthRefresh: false
+            )
+            return try parseAuthResponse(try parseObjectResponse(data))
+        }
+    }
+
+    private func parseAuthResponse(_ obj: [String: MiniJsonValue]) throws -> AuthResponse {
+        AuthResponse(
+            accessToken: try obj.reqString("access_token"),
+            userId: try obj.reqInt64("user_id"),
+            displayName: obj.optString("display_name") ?? "Player",
+            ageVerified: obj.optBool("age_verified_18_plus", default: false),
+            isNewUser: obj.optBool("is_new_user", default: false),
+            avatarId: obj.optString("avatar_id"),
+            expiresAtSecs: obj.optInt64("expires_at_secs"),
+            refreshToken: obj.optString("refresh_token"),
+            refreshExpiresAtSecs: obj.optInt64("refresh_expires_at_secs"),
+            sessionId: obj.optString("session_id"),
+            provider: obj.optString("provider")
+        )
+    }
+
+    public func getMyProfile(baseUrl: String, authJwt: String) async -> Result<UserProfileResponse, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(baseUrl)
+            let data = try await performRequest(urlString: "\(root)/v1/users/me", method: "GET", token: authJwt)
+            let obj = try parseObjectResponse(data)
+            return UserProfileResponse(
+                userId: try obj.reqInt64("user_id"),
+                displayName: obj.optString("display_name") ?? "Player",
+                ageVerified: obj.optBool("age_verified_18_plus", default: false),
+                avatarId: obj.optString("avatar_id")
+            )
+        }
+    }
+
+    public func getMyAvatar(baseUrl: String, authJwt: String) async -> Result<String?, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(baseUrl)
+            let data = try await performRequest(urlString: "\(root)/v1/users/me", method: "GET", token: authJwt)
+            return try parseObjectResponse(data).optString("avatar_id")
+        }
+    }
+
+    public func updateMyAvatar(
+        baseUrl: String,
+        authJwt: String,
+        avatarId: String?
+    ) async -> Result<String?, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(baseUrl)
+            let val: MiniJsonValue = avatarId.map { .string($0) } ?? .null
+            let payload = MiniJson.stringifyObject([("avatar_id", val)])
+            let data = try await performRequest(
+                urlString: "\(root)/v1/users/me/avatar",
+                method: "PUT",
+                token: authJwt,
+                jsonBody: payload
+            )
+            return try parseObjectResponse(data).optString("avatar_id")
+        }
+    }
+
+    public func confirmAge18Plus(baseUrl: String, authJwt: String) async -> Result<Void, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(baseUrl)
+            let payload = MiniJson.stringifyObject([("confirmed_18_plus", .bool(true))])
+            _ = try await performRequest(
+                urlString: "\(root)/v1/auth/age/confirm",
+                method: "POST",
+                token: authJwt,
+                jsonBody: payload
+            )
+        }
+    }
+
+    public func submitGrievance(
+        serverUrl: String,
+        token: String,
+        category: String,
+        subject: String,
+        description: String
+    ) async -> Result<GrievanceReceipt, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let payload = MiniJson.stringifyObject([
+                ("category", .string(category.trimmingCharacters(in: .whitespacesAndNewlines))),
+                ("subject", .string(subject.trimmingCharacters(in: .whitespacesAndNewlines))),
+                ("description", .string(description.trimmingCharacters(in: .whitespacesAndNewlines))),
+            ])
+            let data = try await performRequest(
+                urlString: "\(root)/v1/compliance/grievances",
+                method: "POST",
+                token: token,
+                jsonBody: payload
+            )
+            let obj = try parseObjectResponse(data)
+            return GrievanceReceipt(ticketId: try obj.reqInt64("ticket_id"))
+        }
+    }
+
+    // MARK: - Hosting Credits & Billing
+
+    public func getWalletCentiCredits(baseUrl: String, authJwt: String) async -> Result<Int64, Error> {
+        await getWallet(serverUrl: baseUrl, token: authJwt).map { $0.balanceCentiCredits }
+    }
+
+    public func getWallet(serverUrl: String, token: String) async -> Result<WalletSnapshot, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let data = try await performRequest(urlString: "\(root)/v1/billing/wallet", method: "GET", token: token)
+            let obj = try parseObjectResponse(data)
+            return WalletSnapshot(
+                ownerId: obj.optInt64("owner_id") ?? 0,
+                balanceCentiCredits: obj.optInt64("balance_centi_credits") ?? 0,
+                starterGrantClaimed: obj.optBool("starter_grant_claimed", default: false),
+                activeTables: obj.optStringList("active_tables")
+            )
+        }
+    }
+
+    public func getRunway(serverUrl: String, token: String) async -> Result<RunwayEstimate, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let data = try await performRequest(urlString: "\(root)/v1/billing/runway", method: "GET", token: token)
+            let obj = try parseObjectResponse(data)
+            return RunwayEstimate(
+                ownerId: obj.optInt64("owner_id") ?? 0,
+                balanceCentiCredits: obj.optInt64("balance_centi_credits") ?? 0,
+                totalHourlyBurn: obj.optInt64("total_hourly_burn") ?? 0,
+                remainingSeconds: obj.optInt64("remaining_seconds"),
+                remainingMinutes: obj.optInt64("remaining_minutes"),
+                warning: obj.optString("warning") ?? "None"
+            )
+        }
+    }
+
+    public func getBillingCatalog(serverUrl: String, token: String) async -> Result<CreditCatalogResponse, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let data = try await performRequest(urlString: "\(root)/v1/billing/catalog", method: "GET", token: token)
+            let obj = try parseObjectResponse(data)
+            let packs = try obj.optObjList("packs").map { p in
+                let sku = try p.reqString("sku")
+                let centiCredits = p.optInt64("centi_credits") ?? 0
+                return CreditPackItem(
+                    sku: sku,
+                    title: p.optString("title") ?? sku,
+                    subtitle: p.optString("subtitle") ?? "",
+                    centiCredits: centiCredits,
+                    credits: p.optInt64("credits") ?? (centiCredits / 100),
+                    estimatedHours: p.optInt64("estimated_hours") ?? 0,
+                    displayPrice: p.optString("display_price") ?? "",
+                    currency: p.optString("currency") ?? "USD",
+                    badge: p.optString("badge")
+                )
+            }
+            return CreditCatalogResponse(
+                hourlyRateCentiCredits: obj.optInt64("hourly_rate_centi_credits") ?? 100,
+                tickCostCentiCredits: obj.optInt64("tick_cost_centi_credits") ?? 25,
+                tickDurationSecs: obj.optInt64("tick_duration_secs") ?? 900,
+                starterGrantCentiCredits: obj.optInt64("starter_grant_centi_credits") ?? 400,
+                preflightMinCentiCredits: obj.optInt64("preflight_min_centi_credits") ?? 100,
+                betaPurchaseEnabled: obj.optBool("beta_purchase_enabled", default: false),
+                packs: packs
+            )
+        }
+    }
+
+    public func redeemPromoCode(
+        serverUrl: String,
+        token: String,
+        code: String
+    ) async -> Result<PromoRedeemResponse, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let normalizedCode = code.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            let payload = MiniJson.stringifyObject([("code", .string(normalizedCode))])
+            let data = try await performRequest(
+                urlString: "\(root)/v1/billing/redeem",
+                method: "POST",
+                token: token,
+                jsonBody: payload
+            )
+            let obj = try parseObjectResponse(data)
+            return PromoRedeemResponse(
+                ownerId: obj.optInt64("owner_id") ?? 0,
+                code: obj.optString("code") ?? normalizedCode,
+                creditedCentiCredits: obj.optInt64("credited_centi_credits") ?? 0,
+                newBalanceCentiCredits: obj.optInt64("new_balance_centi_credits") ?? 0
+            )
+        }
+    }
+
+    public func purchaseCreditPack(
+        serverUrl: String,
+        token: String,
+        productSku: String,
+        idempotencyKey: String
+    ) async -> Result<PurchaseCreditsResponse, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let payload = MiniJson.stringifyObject([
+                ("product_sku", .string(productSku.trimmingCharacters(in: .whitespacesAndNewlines))),
+                ("idempotency_key", .string(idempotencyKey.trimmingCharacters(in: .whitespacesAndNewlines))),
+                ("provider", .string("beta_sandbox")),
+            ])
+            let data = try await performRequest(
+                urlString: "\(root)/v1/billing/purchase",
+                method: "POST",
+                token: token,
+                jsonBody: payload
+            )
+            return parsePurchaseCreditsResponse(try parseObjectResponse(data))
+        }
+    }
+
+    public func submitIapReceipt(
+        serverUrl: String,
+        token: String,
+        provider: String,
+        externalTxId: String,
+        productSku: String,
+        payloadToken: String
+    ) async -> Result<PurchaseCreditsResponse, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let issuedAtSecs = Int64(Date().timeIntervalSince1970)
+            let payload = MiniJson.stringifyObject([
+                ("provider", .string(provider.trimmingCharacters(in: .whitespacesAndNewlines))),
+                ("external_tx_id", .string(externalTxId.trimmingCharacters(in: .whitespacesAndNewlines))),
+                ("product_sku", .string(productSku.trimmingCharacters(in: .whitespacesAndNewlines))),
+                ("payload_token", .string(payloadToken)),
+                ("issued_at_secs", .int(issuedAtSecs)),
+            ])
+            let data = try await performRequest(
+                urlString: "\(root)/v1/billing/receipts",
+                method: "POST",
+                token: token,
+                jsonBody: payload
+            )
+            return parsePurchaseCreditsResponse(try parseObjectResponse(data))
+        }
+    }
+
+    public func getBillingHistory(
+        serverUrl: String,
+        token: String,
+        limit: Int = 30,
+        beforeEntryId: Int64? = nil,
+        kind: String? = nil
+    ) async -> Result<CreditHistoryResponse, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            guard var comps = URLComponents(string: "\(root)/v1/billing/history") else {
+                throw PokerApiError.invalidUrl(.invalidUrl)
+            }
+            let clampedLimit = min(100, max(1, limit))
+            var queryItems = [URLQueryItem(name: "limit", value: String(clampedLimit))]
+            if let beforeEntryId {
+                queryItems.append(URLQueryItem(name: "before_entry_id", value: String(beforeEntryId)))
+            }
+            if let kind, !kind.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                queryItems.append(URLQueryItem(name: "kind", value: kind.trimmingCharacters(in: .whitespacesAndNewlines)))
+            }
+            comps.queryItems = queryItems
+            guard let urlString = comps.string else { throw PokerApiError.invalidUrl(.invalidUrl) }
+            let data = try await performRequest(urlString: urlString, method: "GET", token: token)
+            let obj = try parseObjectResponse(data)
+            let entries = try obj.optObjList("entries").map { e in
+                CreditLedgerEntryItem(
+                    entryId: try e.reqInt64("entry_id"),
+                    deltaCentiCredits: e.optInt64("delta_centi_credits") ?? 0,
+                    balanceAfterCentiCredits: e.optInt64("balance_after_centi_credits") ?? 0,
+                    kind: e.optString("kind") ?? "other",
+                    reason: e.optString("reason") ?? "",
+                    tableId: e.optString("table_id"),
+                    createdAtSecs: e.optInt64("created_at_secs") ?? 0
+                )
+            }
+            return CreditHistoryResponse(
+                ownerId: obj.optInt64("owner_id") ?? 0,
+                balanceCentiCredits: obj.optInt64("balance_centi_credits") ?? 0,
+                entries: entries,
+                nextCursor: obj.optInt64("next_cursor"),
+                hasMore: obj.optBool("has_more", default: false)
+            )
+        }
+    }
+
+    private func parsePurchaseCreditsResponse(_ obj: [String: MiniJsonValue]) -> PurchaseCreditsResponse {
+        PurchaseCreditsResponse(
+            ownerId: obj.optInt64("owner_id") ?? 0,
+            provider: obj.optString("provider") ?? "",
+            productSku: obj.optString("product_sku") ?? "",
+            externalTxId: obj.optString("external_tx_id") ?? "",
+            creditedCentiCredits: obj.optInt64("credited_centi_credits") ?? 0,
+            newBalanceCentiCredits: obj.optInt64("new_balance_centi_credits") ?? 0,
+            alreadyProcessed: obj.optBool("already_processed", default: false)
+        )
+    }
+
+    // MARK: - Clubs & Governance
+
+    public func createClub(
+        serverUrl: String,
+        token: String,
+        clubId: Int64,
+        name: String,
+        ownerNickname: String
+    ) async -> Result<CreatedClub, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            let payload = MiniJson.stringifyObject([
+                ("club_id", .int(clubId)),
+                ("name", .string(trimmedName)),
+                ("owner_nickname", .string(ownerNickname.trimmingCharacters(in: .whitespacesAndNewlines))),
+            ])
+            let data = try await performRequest(
+                urlString: "\(root)/v1/clubs",
+                method: "POST",
+                token: token,
+                jsonBody: payload
+            )
+            let obj = try parseObjectResponse(data)
+            return CreatedClub(
+                clubId: try obj.reqInt64("club_id"),
+                name: obj.optString("name") ?? trimmedName
+            )
+        }
+    }
+
+    public func listClubs(serverUrl: String, token: String) async -> Result<[ClubSummary], Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let data = try await performRequest(urlString: "\(root)/v1/clubs", method: "GET", token: token)
+            let obj = try parseObjectResponse(data)
+            return try obj.optObjList("clubs").map { try parseClubSummary($0) }
+        }
+    }
+
+    public func joinClub(
+        serverUrl: String,
+        token: String,
+        clubId: Int64,
+        nickname: String? = nil
+    ) async -> Result<ClubSummary, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            var pairs: [(String, MiniJsonValue)] = []
+            if let nickname, !nickname.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                pairs.append(("nickname", .string(nickname.trimmingCharacters(in: .whitespacesAndNewlines))))
+            }
+            let data = try await performRequest(
+                urlString: "\(root)/v1/clubs/\(clubId)/join",
+                method: "POST",
+                token: token,
+                jsonBody: MiniJson.stringifyObject(pairs)
+            )
+            return try parseClubSummary(try parseObjectResponse(data))
+        }
+    }
+
+    public func joinClubByCode(
+        serverUrl: String,
+        token: String,
+        code: String,
+        nickname: String? = nil
+    ) async -> Result<ClubSummary, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            var pairs: [(String, MiniJsonValue)] = [
+                ("code", .string(code.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()))
+            ]
+            if let nickname, !nickname.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                pairs.append(("nickname", .string(nickname.trimmingCharacters(in: .whitespacesAndNewlines))))
+            }
+            let data = try await performRequest(
+                urlString: "\(root)/v1/clubs/join-by-code",
+                method: "POST",
+                token: token,
+                jsonBody: MiniJson.stringifyObject(pairs)
+            )
+            return try parseClubSummary(try parseObjectResponse(data))
+        }
+    }
+
+    public func deleteClub(serverUrl: String, token: String, clubId: Int64) async -> Result<Void, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            _ = try await performRequest(urlString: "\(root)/v1/clubs/\(clubId)", method: "DELETE", token: token)
+        }
+    }
+
+    public func createClubInvite(
+        serverUrl: String,
+        token: String,
+        clubId: Int64
+    ) async -> Result<ClubInviteResponse, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let data = try await performRequest(
+                urlString: "\(root)/v1/clubs/\(clubId)/invites",
+                method: "POST",
+                token: token,
+                jsonBody: "{}"
+            )
+            let obj = try parseObjectResponse(data)
+            return ClubInviteResponse(
+                inviteId: obj.optInt64("invite_id") ?? 0,
+                clubId: obj.optInt64("club_id") ?? clubId,
+                clubCode: obj.optString("club_code") ?? "",
+                inviteUrl: obj.optString("invite_url") ?? "",
+                deepLink: obj.optString("deep_link") ?? "",
+                usesCount: obj.optInt("uses_count") ?? 0
+            )
+        }
+    }
+
+    public func listClubMembers(
+        serverUrl: String,
+        token: String,
+        clubId: Int64
+    ) async -> Result<ClubMembersResponse, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let data = try await performRequest(
+                urlString: "\(root)/v1/clubs/\(clubId)/members",
+                method: "GET",
+                token: token
+            )
+            let obj = try parseObjectResponse(data)
+            func parseMember(_ m: [String: MiniJsonValue]) throws -> ClubMemberView {
+                ClubMemberView(
+                    userId: try m.reqInt64("user_id"),
+                    nickname: m.optString("nickname") ?? "Player",
+                    role: m.optString("role") ?? "Member",
+                    status: m.optString("status") ?? "Active",
+                    joinedAtSecs: m.optInt64("joined_at_secs") ?? 0,
+                    avatarId: m.optString("avatar_id")
+                )
+            }
+            return ClubMembersResponse(
+                clubId: obj.optInt64("club_id") ?? clubId,
+                members: try obj.optObjList("members").map(parseMember),
+                pendingRequests: try obj.optObjList("pending_requests").map(parseMember)
+            )
+        }
+    }
+
+    public func approveClubRequest(
+        serverUrl: String,
+        token: String,
+        clubId: Int64,
+        targetUserId: Int64
+    ) async -> Result<Void, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            _ = try await performRequest(
+                urlString: "\(root)/v1/clubs/\(clubId)/requests/\(targetUserId)/approve",
+                method: "POST",
+                token: token,
+                jsonBody: "{}"
+            )
+        }
+    }
+
+    public func rejectClubRequest(
+        serverUrl: String,
+        token: String,
+        clubId: Int64,
+        targetUserId: Int64
+    ) async -> Result<Void, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            _ = try await performRequest(
+                urlString: "\(root)/v1/clubs/\(clubId)/requests/\(targetUserId)/reject",
+                method: "POST",
+                token: token,
+                jsonBody: "{}"
+            )
+        }
+    }
+
+    public func removeClubMember(
+        serverUrl: String,
+        token: String,
+        clubId: Int64,
+        targetUserId: Int64
+    ) async -> Result<Void, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            _ = try await performRequest(
+                urlString: "\(root)/v1/clubs/\(clubId)/members/\(targetUserId)",
+                method: "DELETE",
+                token: token
+            )
+        }
+    }
+
+    private func parseClubSummary(_ obj: [String: MiniJsonValue]) throws -> ClubSummary {
+        ClubSummary(
+            clubId: try obj.reqInt64("club_id"),
+            name: obj.optString("name") ?? "Club",
+            ownerId: obj.optInt64("owner_id") ?? 0,
+            role: obj.optString("role") ?? "Member",
+            nickname: obj.optString("nickname") ?? "",
+            status: obj.optString("status") ?? "Active"
+        )
+    }
+
+    // MARK: - Club Ledger & Cycles
+
+    public func getClubLedgerCsv(
+        serverUrl: String,
+        token: String,
+        clubId: Int64,
+        periodId: Int64? = nil
+    ) async -> Result<String, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let suffix = periodId.map { "?period_id=\($0)" } ?? ""
+            let data = try await performRequest(
+                urlString: "\(root)/clubs/\(clubId)/ledger.csv\(suffix)",
+                method: "GET",
+                token: token
+            )
+            return String(data: data, encoding: .utf8) ?? ""
+        }
+    }
+
+    public func getClubLedgerPng(
+        serverUrl: String,
+        token: String,
+        clubId: Int64,
+        periodId: Int64? = nil
+    ) async -> Result<Data, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let suffix = periodId.map { "?period_id=\($0)" } ?? ""
+            return try await performRequest(
+                urlString: "\(root)/clubs/\(clubId)/ledger.png\(suffix)",
+                method: "GET",
+                token: token
+            )
+        }
+    }
+
+    public func listClubLedgerCycles(
+        serverUrl: String,
+        token: String,
+        clubId: Int64
+    ) async -> Result<ClubLedgerCyclesResponse, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let data = try await performRequest(
+                urlString: "\(root)/v1/clubs/\(clubId)/ledger/cycles",
+                method: "GET",
+                token: token
+            )
+            let obj = try parseObjectResponse(data)
+            let cycles = try obj.optObjList("cycles").map { c in
+                ClubLedgerCycleItem(
+                    periodId: try c.reqInt64("period_id"),
+                    status: c.optString("status") ?? "Active",
+                    openedAtMs: c.optInt64("opened_at_ms") ?? 0,
+                    closedAtMs: c.optInt64("closed_at_ms"),
+                    sessionCount: c.optInt("session_count") ?? 0
+                )
+            }
+            return ClubLedgerCyclesResponse(
+                clubId: obj.optInt64("club_id") ?? clubId,
+                canCloseCycle: obj.optBool("can_close_cycle", default: false),
+                runningClubTables: obj.optInt("running_club_tables") ?? 0,
+                cycles: cycles
+            )
+        }
+    }
+
+    public func closeClubLedgerCycle(
+        serverUrl: String,
+        token: String,
+        clubId: Int64
+    ) async -> Result<CloseClubCycleResponse, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let data = try await performRequest(
+                urlString: "\(root)/v1/clubs/\(clubId)/ledger/cycles/close",
+                method: "POST",
+                token: token,
+                jsonBody: "{}"
+            )
+            let obj = try parseObjectResponse(data)
+            return CloseClubCycleResponse(
+                clubId: obj.optInt64("club_id") ?? clubId,
+                archivedPeriodId: obj.optInt64("archived_period_id") ?? 0,
+                newPeriodId: obj.optInt64("new_period_id") ?? 0
+            )
+        }
+    }
+
+    public func listClubCycleTables(
+        serverUrl: String,
+        token: String,
+        clubId: Int64,
+        periodId: Int64? = nil
+    ) async -> Result<[ClubCycleTableItem], Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let suffix = periodId.map { "?period_id=\($0)" } ?? ""
+            let data = try await performRequest(
+                urlString: "\(root)/v1/clubs/\(clubId)/ledger/tables\(suffix)",
+                method: "GET",
+                token: token
+            )
+            let obj = try parseObjectResponse(data)
+            return try obj.optObjList("tables").map { t in
+                let tableId = try t.reqInt64("table_id")
+                return ClubCycleTableItem(
+                    tableId: tableId,
+                    tableName: t.optString("table_name") ?? "Table #\(tableId)",
+                    status: t.optString("status") ?? "Terminated",
+                    playerCount: t.optInt("player_count") ?? 0,
+                    sessionCount: t.optInt("session_count") ?? 0,
+                    totalBuyIn: t.optInt64("total_buy_in") ?? 0,
+                    totalCashOut: t.optInt64("total_cash_out") ?? 0,
+                    lastActivityMs: t.optInt64("last_activity_ms") ?? 0
+                )
+            }
+        }
+    }
+
+    // MARK: - Tables & Gameplay REST Actions
+
+    public func createStandaloneTable(
+        baseUrl: String,
+        authJwt: String,
+        params: CreateTableParams
+    ) async -> Result<CreatedTable, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(baseUrl)
+            let trimmedName = params.tableName.trimmingCharacters(in: .whitespacesAndNewlines)
+            var pairs: [(String, MiniJsonValue)] = [
+                ("table_name", .string(trimmedName.isEmpty ? "Private Table" : trimmedName)),
+                ("variant", .string(params.variant == .plo4 ? "plo4" : "nlh")),
+                ("max_seats", .int(Int64(params.maxSeats))),
+                ("small_blind", .int(params.smallBlind)),
+                ("big_blind", .int(params.bigBlind)),
+                ("min_buyin", .int(params.minBuyin)),
+                ("max_buyin", .int(params.maxBuyin)),
+                ("disconnect_grace_ms", .int(params.disconnectGraceMs)),
+                ("allow_run_it_twice", .bool(params.allowRunItTwice)),
+                ("allow_rabbit_hunt", .bool(params.allowRabbitHunt)),
+                ("allow_utg_straddle", .bool(params.allowUtgStraddle)),
+                ("allow_mississippi_straddle", .bool(params.allowMississippiStraddle)),
+            ]
+            if let actionClockMs = params.actionClockMs {
+                pairs.append(("action_clock_ms", .int(actionClockMs)))
+            }
+            let data = try await performRequest(
+                urlString: "\(root)/v1/tables/standalone",
+                method: "POST",
+                token: authJwt,
+                jsonBody: MiniJson.stringifyObject(pairs)
+            )
+            let obj = try parseObjectResponse(data)
+            return CreatedTable(
+                tableId: try obj.reqInt64("table_id"),
+                roomCode: obj.optString("room_code") ?? ""
+            )
+        }
+    }
+
+    public func createClubTable(
+        serverUrl: String,
+        token: String,
+        clubId: Int64,
+        tableName: String,
+        variant: GameVariant = .nlh,
+        maxSeats: Int = 6,
+        smallBlind: Int64 = 10,
+        bigBlind: Int64 = 20,
+        minBuyin: Int64 = 400,
+        maxBuyin: Int64 = 2000,
+        actionClockMs: Int64? = 20_000,
+        disconnectGraceMs: Int64 = 60_000,
+        allowRunItTwice: Bool = true,
+        allowRabbitHunt: Bool = true,
+        allowUtgStraddle: Bool = false,
+        allowMississippiStraddle: Bool = false,
+        proTier: Bool = false
+    ) async -> Result<CreatedClubTable, Error> {
+        await createClubTable(
+            serverUrl: serverUrl,
+            token: token,
+            clubId: clubId,
+            tableName: tableName,
+            variant: variant == .plo4 ? "plo4" : "nlh",
+            maxSeats: maxSeats,
+            smallBlind: smallBlind,
+            bigBlind: bigBlind,
+            minBuyin: minBuyin,
+            maxBuyin: maxBuyin,
+            actionClockMs: actionClockMs,
+            disconnectGraceMs: disconnectGraceMs,
+            allowRunItTwice: allowRunItTwice,
+            allowRabbitHunt: allowRabbitHunt,
+            allowUtgStraddle: allowUtgStraddle,
+            allowMississippiStraddle: allowMississippiStraddle,
+            proTier: proTier
+        )
+    }
+
+    public func createClubTable(
+        serverUrl: String,
+        token: String,
+        clubId: Int64,
+        tableName: String,
+        variant: String,
+        maxSeats: Int = 6,
+        smallBlind: Int64 = 10,
+        bigBlind: Int64 = 20,
+        minBuyin: Int64 = 400,
+        maxBuyin: Int64 = 2000,
+        actionClockMs: Int64? = 20_000,
+        disconnectGraceMs: Int64 = 60_000,
+        allowRunItTwice: Bool = true,
+        allowRabbitHunt: Bool = true,
+        allowUtgStraddle: Bool = false,
+        allowMississippiStraddle: Bool = false,
+        proTier: Bool = false
+    ) async -> Result<CreatedClubTable, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let trimmedName = tableName.trimmingCharacters(in: .whitespacesAndNewlines)
+            let normalizedVariant = variant.caseInsensitiveCompare("plo4") == .orderedSame ? "plo4" : "nlh"
+            var pairs: [(String, MiniJsonValue)] = [
+                ("club_id", .int(clubId)),
+                ("table_name", .string(trimmedName.isEmpty ? "Club Table" : trimmedName)),
+                ("variant", .string(normalizedVariant)),
+                ("max_seats", .int(Int64(maxSeats))),
+                ("small_blind", .int(smallBlind)),
+                ("big_blind", .int(bigBlind)),
+                ("min_buyin", .int(minBuyin)),
+                ("max_buyin", .int(maxBuyin)),
+                ("disconnect_grace_ms", .int(disconnectGraceMs)),
+                ("allow_run_it_twice", .bool(allowRunItTwice)),
+                ("allow_rabbit_hunt", .bool(allowRabbitHunt)),
+                ("allow_utg_straddle", .bool(allowUtgStraddle)),
+                ("allow_mississippi_straddle", .bool(allowMississippiStraddle)),
+                ("pro_tier", .bool(proTier)),
+            ]
+            if let actionClockMs {
+                pairs.append(("action_clock_ms", .int(actionClockMs)))
+            }
+            let data = try await performRequest(
+                urlString: "\(root)/v1/tables/club",
+                method: "POST",
+                token: token,
+                jsonBody: MiniJson.stringifyObject(pairs)
+            )
+            let obj = try parseObjectResponse(data)
+            return CreatedClubTable(
+                tableId: try obj.reqInt64("table_id"),
+                clubId: obj.optInt64("club_id") ?? clubId
+            )
+        }
+    }
+
+    public func listActiveTables(baseUrl: String, authJwt: String) async -> Result<[ActiveTableView], Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(baseUrl)
+            let data = try await performRequest(urlString: "\(root)/v1/tables/active", method: "GET", token: authJwt)
+            let obj = try parseObjectResponse(data)
+            return try obj.optObjList("tables").map { t in
+                ActiveTableView(
+                    tableId: try t.reqInt64("table_id"),
+                    roomCode: t.optString("room_code"),
+                    tableName: t.optString("table_name") ?? "Table",
+                    variant: t.optString("variant") ?? "Nlh",
+                    smallBlind: t.optInt64("small_blind") ?? 10,
+                    bigBlind: t.optInt64("big_blind") ?? 20,
+                    minBuyin: t.optInt64("min_buyin") ?? 400,
+                    maxBuyin: t.optInt64("max_buyin") ?? 2000,
+                    maxSeats: t.optInt("max_seats") ?? 6,
+                    seatedPlayers: t.optInt("seated_players") ?? 0,
+                    clubId: t.optInt64("club_id"),
+                    canTerminate: t.optBool("can_terminate", default: false),
+                    terminating: t.optBool("terminating", default: false)
+                )
+            }
+        }
+    }
+
+    public func listTerminatedTables(baseUrl: String, authJwt: String) async -> Result<[TerminatedTableView], Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(baseUrl)
+            let data = try await performRequest(urlString: "\(root)/v1/tables/terminated", method: "GET", token: authJwt)
+            let obj = try parseObjectResponse(data)
+            return try obj.optObjList("tables").map { t in
+                TerminatedTableView(
+                    tableId: try t.reqInt64("table_id"),
+                    tableName: t.optString("table_name") ?? "Table",
+                    clubId: t.optInt64("club_id"),
+                    roomCode: t.optString("room_code"),
+                    variant: t.optString("variant") ?? "Nlh",
+                    smallBlind: t.optInt64("small_blind") ?? 10,
+                    bigBlind: t.optInt64("big_blind") ?? 20,
+                    maxSeats: t.optInt("max_seats") ?? 6,
+                    createdAtMs: t.optInt64("created_at_ms") ?? 0,
+                    terminatedAtMs: t.optInt64("terminated_at_ms")
+                )
+            }
+        }
+    }
+
+    public func getTableView(
+        serverUrl: String,
+        token: String,
+        tableIdOrCode: String
+    ) async -> Result<TableDetailView, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let data = try await performRequest(
+                urlString: "\(root)/v1/tables/\(encodeSegment(tableIdOrCode))",
+                method: "GET",
+                token: token
+            )
+            let obj = try parseObjectResponse(data)
+            return TableDetailView(
+                tableId: try obj.reqInt64("table_id"),
+                clubId: obj.optInt64("club_id"),
+                ownerId: obj.optInt64("owner_id") ?? 0,
+                roomCode: obj.optString("room_code"),
+                tableName: obj.optString("table_name") ?? "Table",
+                variant: obj.optString("variant") ?? "Nlh",
+                maxSeats: obj.optInt("max_seats") ?? 6,
+                smallBlind: obj.optInt64("small_blind") ?? 10,
+                bigBlind: obj.optInt64("big_blind") ?? 20,
+                minBuyin: obj.optInt64("min_buyin") ?? 400,
+                maxBuyin: obj.optInt64("max_buyin") ?? 2000,
+                phase: obj.optString("phase") ?? "Waiting",
+                handId: obj.optInt64("hand_id"),
+                street: obj.optString("street") ?? "Waiting",
+                potTotal: obj.optInt64("pot_total") ?? 0,
+                seatedPlayers: obj.optInt("seated_players") ?? 0,
+                canTerminate: obj.optBool("can_terminate", default: false)
+            )
+        }
+    }
+
+    public func terminateTable(
+        serverUrl: String,
+        token: String,
+        tableIdOrCode: String
+    ) async -> Result<TerminateTableResponse, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let data = try await performRequest(
+                urlString: "\(root)/v1/tables/\(encodeSegment(tableIdOrCode))",
+                method: "DELETE",
+                token: token
+            )
+            let obj = try parseObjectResponse(data)
+            return TerminateTableResponse(
+                tableId: obj.optInt64("table_id") ?? 0,
+                terminated: obj.optBool("terminated", default: false),
+                status: obj.optString("status") ?? "terminated"
+            )
+        }
+    }
+
+    public func getTableLedger(
+        serverUrl: String,
+        token: String,
+        tableIdOrCode: String
+    ) async -> Result<TableLedgerResponse, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let data = try await performRequest(
+                urlString: "\(root)/v1/tables/\(encodeSegment(tableIdOrCode))/ledger",
+                method: "GET",
+                token: token
+            )
+            let obj = try parseObjectResponse(data)
+            let rows = try obj.optObjList("rows").map { r in
+                let uid = try r.reqInt64("user_id")
+                return TableLedgerPlayerRow(
+                    userId: uid,
+                    displayName: r.optString("display_name") ?? "Player #\(uid)",
+                    chipsIn: r.optInt64("chips_in") ?? 0,
+                    chipsOut: r.optInt64("chips_out") ?? 0,
+                    netDelta: r.optInt64("net_delta") ?? 0,
+                    handsPlayed: r.optInt("hands_played") ?? 0,
+                    sessionsCount: r.optInt("sessions_count") ?? 1,
+                    isSeated: r.optBool("is_seated", default: false)
+                )
+            }
+            return TableLedgerResponse(
+                tableId: try obj.reqInt64("table_id"),
+                tableName: obj.optString("table_name") ?? "Table",
+                clubId: obj.optInt64("club_id"),
+                roomCode: obj.optString("room_code"),
+                status: obj.optString("status") ?? "Running",
+                variant: obj.optString("variant") ?? "Nlh",
+                smallBlind: obj.optInt64("small_blind") ?? 10,
+                bigBlind: obj.optInt64("big_blind") ?? 20,
+                createdAtMs: obj.optInt64("created_at_ms") ?? 0,
+                terminatedAtMs: obj.optInt64("terminated_at_ms"),
+                totalBuyIn: obj.optInt64("total_buy_in") ?? 0,
+                totalChipsOut: obj.optInt64("total_chips_out") ?? 0,
+                netCheck: obj.optInt64("net_check") ?? 0,
+                rows: rows
+            )
+        }
+    }
+
+    public func seatPlayer(
+        baseUrl: String,
+        authJwt: String,
+        tableIdOrCode: String,
+        seat: Int,
+        buyin: Int64,
+        displayName: String
+    ) async -> Result<Void, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(baseUrl)
+            let payload = MiniJson.stringifyObject([
+                ("seat", .int(Int64(seat))),
+                ("buyin", .int(buyin)),
+                ("display_name", .string(displayName)),
+            ])
+            _ = try await performRequest(
+                urlString: "\(root)/v1/tables/\(encodeSegment(tableIdOrCode))/seat",
+                method: "POST",
+                token: authJwt,
+                jsonBody: payload
+            )
+        }
+    }
+
+    public func standUp(
+        baseUrl: String,
+        authJwt: String,
+        tableIdOrCode: String
+    ) async -> Result<Void, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(baseUrl)
+            _ = try await performRequest(
+                urlString: "\(root)/v1/tables/\(encodeSegment(tableIdOrCode))/stand",
+                method: "POST",
+                token: authJwt,
+                jsonBody: "{}"
+            )
+        }
+    }
+
+    public func topUpAtTable(
+        baseUrl: String,
+        authJwt: String,
+        tableIdOrCode: String,
+        amount: Int64,
+        grantId: Int64 = Int64(Date().timeIntervalSince1970 * 1000)
+    ) async -> Result<TopUpResult, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(baseUrl)
+            let payload = MiniJson.stringifyObject([
+                ("amount", .int(amount)),
+                ("grant_id", .int(grantId)),
+            ])
+            let data = try await performRequest(
+                urlString: "\(root)/v1/tables/\(encodeSegment(tableIdOrCode))/topup",
+                method: "POST",
+                token: authJwt,
+                jsonBody: payload
+            )
+            let obj = try parseObjectResponse(data)
+            return TopUpResult(
+                tableId: obj.optInt64("table_id") ?? 0,
+                amount: obj.optInt64("amount") ?? amount,
+                pending: obj.optBool("pending", default: false),
+                stack: obj.optInt64("stack") ?? 0,
+                pendingTopup: obj.optInt64("pending_topup") ?? 0
+            )
+        }
+    }
+
+    public func setSitOut(
+        baseUrl: String,
+        authJwt: String,
+        tableIdOrCode: String,
+        sittingOut: Bool
+    ) async -> Result<Void, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(baseUrl)
+            let payload = MiniJson.stringifyObject([("sitting_out", .bool(sittingOut))])
+            _ = try await performRequest(
+                urlString: "\(root)/v1/tables/\(encodeSegment(tableIdOrCode))/sit-out",
+                method: "POST",
+                token: authJwt,
+                jsonBody: payload
+            )
+        }
+    }
+
+    public func startHand(
+        baseUrl: String,
+        authJwt: String,
+        tableIdOrCode: String
+    ) async -> Result<Void, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(baseUrl)
+            _ = try await performRequest(
+                urlString: "\(root)/v1/tables/\(encodeSegment(tableIdOrCode))/start-hand",
+                method: "POST",
+                token: authJwt,
+                jsonBody: "{}"
+            )
+        }
+    }
+
+    // MARK: - Hand History & Replay
+
+    public func listTableHands(
+        serverUrl: String,
+        token: String,
+        tableIdOrCode: String,
+        cursor: Int64? = nil
+    ) async -> Result<[HandHistorySummary], Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let suffix = cursor.map { "?cursor=\($0)" } ?? ""
+            let data = try await performRequest(
+                urlString: "\(root)/v1/tables/\(encodeSegment(tableIdOrCode))/hands\(suffix)",
+                method: "GET",
+                token: token
+            )
+            let obj = try parseObjectResponse(data)
+            return try obj.optObjList("hands").map { h in
+                HandHistorySummary(
+                    handId: try h.reqInt64("hand_id"),
+                    timestampMs: h.optInt64("timestamp_ms") ?? 0,
+                    totalPot: h.optInt64("total_pot") ?? 0,
+                    viewerNetDelta: h.optInt64("viewer_net_delta"),
+                    wentToShowdown: h.optBool("went_to_showdown", default: false),
+                    hasRabbitHunt: h.optBool("has_rabbit_hunt", default: false),
+                    bookmarked: h.optBool("bookmarked", default: false)
+                )
+            }
+        }
+    }
+
+    public func getHandReplay(
+        serverUrl: String,
+        token: String,
+        handId: Int64
+    ) async -> Result<HandReplayView, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let data = try await performRequest(
+                urlString: "\(root)/v1/hands/\(handId)/replay",
+                method: "GET",
+                token: token
+            )
+            let obj = try parseObjectResponse(data)
+            let participants = obj.optObjList("participants").map { p in
+                ReplayParticipant(
+                    seat: p.optInt("seat") ?? 0,
+                    userId: p.optInt64("user_id"),
+                    displayName: p.optString("display_name") ?? "Player",
+                    avatarId: p.optString("avatar_id"),
+                    startingStack: p.optInt64("starting_stack") ?? 0,
+                    endingStack: p.optInt64("ending_stack") ?? 0,
+                    netDelta: p.optInt64("net_delta") ?? 0,
+                    holeCards: p.optNullableIntList("hole_cards"),
+                    revealedMask: p.optInt("revealed_mask") ?? 0
+                )
+            }
+            let timeline = obj.optObjList("timeline").map { ev in
+                ReplayTimelineEvent(
+                    street: ev.optString("street") ?? "Preflop",
+                    kind: ev.optString("kind") ?? "",
+                    seat: ev.optInt("seat"),
+                    amount: ev.optInt64("amount") ?? 0,
+                    boardIndex: ev.optInt("board_index") ?? 0,
+                    cards: ev.optIntList("cards"),
+                    category: ev.optString("category"),
+                    label: ev.optString("label") ?? ""
+                )
+            }
+            return HandReplayView(
+                handId: try obj.reqInt64("hand_id"),
+                tableId: obj.optInt64("table_id") ?? 0,
+                variant: obj.optString("variant") ?? "Nlh",
+                smallBlind: obj.optInt64("small_blind") ?? 0,
+                bigBlind: obj.optInt64("big_blind") ?? 0,
+                dealerSeat: obj.optInt("dealer_seat") ?? 0,
+                totalPot: obj.optInt64("total_pot") ?? 0,
+                winnerNames: obj.optStringList("winner_names"),
+                boardAWinnerNames: obj.optStringList("board_a_winner_names"),
+                boardBWinnerNames: obj.optStringList("board_b_winner_names"),
+                winningHand: obj.optString("winning_hand") ?? "",
+                winningCards: obj.optIntList("winning_cards"),
+                winningHandB: obj.optString("winning_hand_b"),
+                winningCardsB: obj.optIntList("winning_cards_b"),
+                boardA: obj.optIntList("board_a"),
+                boardB: obj.optNullableIntListOrNull("board_b"),
+                rabbitHuntCards: obj.optIntList("rabbit_hunt_cards"),
+                participants: participants,
+                timeline: timeline,
+                anonymized: obj.optBool("anonymized", default: false),
+                textSummary: obj.optString("text_summary") ?? ""
+            )
+        }
+    }
+
+    public func shareHand(
+        serverUrl: String,
+        token: String,
+        handId: Int64,
+        anonymizeNames: Bool = false,
+        showSharerHoleCards: Bool = true
+    ) async -> Result<ShareLinkResponse, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let payload = MiniJson.stringifyObject([
+                ("anonymize_names", .bool(anonymizeNames)),
+                ("show_sharer_hole_cards", .bool(showSharerHoleCards)),
+            ])
+            let data = try await performRequest(
+                urlString: "\(root)/v1/hands/\(handId)/share",
+                method: "POST",
+                token: token,
+                jsonBody: payload
+            )
+            let obj = try parseObjectResponse(data)
+            let slug = try obj.reqString("slug")
+            return ShareLinkResponse(
+                slug: slug,
+                path: obj.optString("path") ?? "/h/\(slug)"
+            )
+        }
+    }
+
+    // MARK: - Helpers
+
+    private func catchResult<T>(_ block: () async throws -> T) async -> Result<T, Error> {
+        do {
+            return .success(try await block())
+        } catch {
+            return .failure(error)
+        }
+    }
+}

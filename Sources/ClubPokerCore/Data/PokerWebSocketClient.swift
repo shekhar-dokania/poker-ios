@@ -1,0 +1,578 @@
+import Combine
+import Foundation
+
+public enum WsConnectionState: String, Sendable, Equatable {
+    case disconnected
+    case connecting
+    case connected
+    case reconnecting
+}
+
+public typealias WebSocketConnectionState = WsConnectionState
+
+private final class WsDelegateProxy: NSObject, URLSessionWebSocketDelegate, @unchecked Sendable {
+    private let onOpen: @Sendable (URLSessionWebSocketTask) -> Void
+    private let onClose: @Sendable (URLSessionWebSocketTask, URLSessionWebSocketTask.CloseCode) -> Void
+    private let onError: @Sendable (URLSessionTask, Error?) -> Void
+
+    init(
+        onOpen: @escaping @Sendable (URLSessionWebSocketTask) -> Void,
+        onClose: @escaping @Sendable (URLSessionWebSocketTask, URLSessionWebSocketTask.CloseCode) -> Void,
+        onError: @escaping @Sendable (URLSessionTask, Error?) -> Void
+    ) {
+        self.onOpen = onOpen
+        self.onClose = onClose
+        self.onError = onError
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        webSocketTask: URLSessionWebSocketTask,
+        didOpenWithProtocol protocol: String?
+    ) {
+        onOpen(webSocketTask)
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        webSocketTask: URLSessionWebSocketTask,
+        didCloseWith closeCode: URLSessionWebSocketTask.CloseCode,
+        reason: Data?
+    ) {
+        onClose(webSocketTask, closeCode)
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        onError(task, error)
+    }
+}
+
+@MainActor
+public final class PokerWebSocketClient: ObservableObject {
+    @Published public private(set) var connectionState: WsConnectionState = .disconnected
+    @Published public private(set) var rttMs: Int = 0
+    @Published public private(set) var disconnectReason: String?
+
+    public let envelopesPublisher = PassthroughSubject<ServerEnvelope, Never>()
+
+    private var streamContinuations: [UUID: AsyncStream<ServerEnvelope>.Continuation] = [:]
+
+    private var urlSession: URLSession?
+    private var delegateProxy: WsDelegateProxy?
+    private var activeTask: URLSessionWebSocketTask?
+    private var isSocketOpen = false
+
+    private var receiveTask: Task<Void, Never>?
+    private var heartbeatTask: Task<Void, Never>?
+    private var reconnectTask: Task<Void, Never>?
+    private var tokenResolveTask: Task<Void, Never>?
+    private var resyncTask: Task<Void, Never>?
+
+    private var msgIdCounter: UInt64 = 1
+    private var closedByUser = false
+    private var lastSeenSeq: UInt64 = 0
+    private var reconnectAttempts = 0
+    private var receivedFrameSinceOpen = false
+    private var lastDropWasUnacknowledged = false
+    private var targetBaseUrl = ""
+    private var targetTableId = ""
+    private var targetJwt = ""
+    private var tokenProvider: (@Sendable (_ failedJwt: String?) async -> String?)?
+
+    public init() {}
+
+    deinit {
+        receiveTask?.cancel()
+        heartbeatTask?.cancel()
+        reconnectTask?.cancel()
+        tokenResolveTask?.cancel()
+        resyncTask?.cancel()
+        activeTask?.cancel(with: .goingAway, reason: nil)
+        urlSession?.invalidateAndCancel()
+    }
+
+    public func makeEnvelopeStream() -> AsyncStream<ServerEnvelope> {
+        let id = UUID()
+        return AsyncStream { continuation in
+            streamContinuations[id] = continuation
+            continuation.onTermination = { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.streamContinuations.removeValue(forKey: id)
+                }
+            }
+        }
+    }
+
+    public func connect(baseUrl: String, tableIdOrCode: String, authJwt: String) {
+        connect(baseUrl: baseUrl, tableIdOrCode: tableIdOrCode, authJwt: authJwt, tokenProvider: nil)
+    }
+
+    public func connect(
+        baseUrl: String,
+        tableIdOrCode: String,
+        authJwt: String,
+        tokenProvider: (@Sendable (_ failedJwt: String?) async -> String?)?
+    ) {
+        closedByUser = false
+        disconnectReason = nil
+        var cleanBase = baseUrl.trimmingCharacters(in: .whitespacesAndNewlines)
+        while cleanBase.hasSuffix("/") { cleanBase.removeLast() }
+        targetBaseUrl = cleanBase
+        targetTableId = tableIdOrCode.trimmingCharacters(in: .whitespacesAndNewlines)
+        targetJwt = authJwt.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.tokenProvider = tokenProvider
+        lastSeenSeq = 0
+        reconnectAttempts = 0
+        receivedFrameSinceOpen = false
+        lastDropWasUnacknowledged = false
+        openSocket(isReconnect: false)
+    }
+
+    public func disconnect() {
+        closedByUser = true
+        teardownSocket(reason: "User left table")
+        connectionState = .disconnected
+    }
+
+    private func teardownSocket(reason: String) {
+        reconnectTask?.cancel()
+        reconnectTask = nil
+        tokenResolveTask?.cancel()
+        tokenResolveTask = nil
+        resyncTask?.cancel()
+        resyncTask = nil
+        heartbeatTask?.cancel()
+        heartbeatTask = nil
+        receiveTask?.cancel()
+        receiveTask = nil
+        isSocketOpen = false
+
+        let oldTask = activeTask
+        activeTask = nil
+        oldTask?.cancel(with: .normalClosure, reason: Data(reason.utf8))
+
+        let oldSession = urlSession
+        urlSession = nil
+        delegateProxy = nil
+        oldSession?.invalidateAndCancel()
+    }
+
+    private func openSocket(isReconnect: Bool) {
+        teardownSocket(reason: "Reopening")
+        guard !closedByUser else { return }
+
+        connectionState = isReconnect ? .reconnecting : .connecting
+
+        let shouldResolveToken = (isReconnect || JwtExpirationHelper.isExpiringOrExpired(jwt: targetJwt)) && tokenProvider != nil
+        if shouldResolveToken, let provider = tokenProvider {
+            let failedJwt: String? = (isReconnect && lastDropWasUnacknowledged) ? targetJwt : nil
+            tokenResolveTask = Task { @MainActor [weak self] in
+                let resolved = await provider(failedJwt)
+                guard let self, !Task.isCancelled, !self.closedByUser else { return }
+                guard let resolved else {
+                    self.connectionState = .disconnected
+                    return
+                }
+                let clean = resolved.trimmingCharacters(in: .whitespacesAndNewlines)
+                if clean.isEmpty {
+                    self.connectionState = .disconnected
+                    return
+                }
+                self.targetJwt = clean
+                self.startWebSocketConnection()
+            }
+            return
+        }
+
+        startWebSocketConnection()
+    }
+
+    private func startWebSocketConnection() {
+        guard !closedByUser else { return }
+
+        let wsUrlString = Self.toWebSocketUrl(baseUrl: targetBaseUrl, tableIdOrCode: targetTableId)
+        guard let wsUrl = URL(string: wsUrlString) else {
+            connectionState = .disconnected
+            return
+        }
+
+        let proxy = WsDelegateProxy(
+            onOpen: { [weak self] task in
+                Task { @MainActor [weak self] in
+                    self?.handleSocketOpen(task)
+                }
+            },
+            onClose: { [weak self] task, _ in
+                Task { @MainActor [weak self] in
+                    self?.handleSocketClosed(task)
+                }
+            },
+            onError: { [weak self] task, error in
+                Task { @MainActor [weak self] in
+                    if let error {
+                        self?.handleSocketError(task, error: error)
+                    }
+                }
+            }
+        )
+
+        let config = URLSessionConfiguration.default
+        config.timeoutIntervalForRequest = 10.0
+        config.waitsForConnectivity = false
+        let session = URLSession(configuration: config, delegate: proxy, delegateQueue: nil)
+        let task = session.webSocketTask(with: wsUrl)
+
+        self.delegateProxy = proxy
+        self.urlSession = session
+        self.activeTask = task
+        task.resume()
+    }
+
+    private func isCurrentTask(_ task: URLSessionTask) -> Bool {
+        activeTask === task
+    }
+
+    private func handleSocketOpen(_ task: URLSessionWebSocketTask) {
+        guard isCurrentTask(task), !closedByUser else { return }
+        reconnectAttempts = 0
+        receivedFrameSinceOpen = false
+        isSocketOpen = true
+        connectionState = .connected
+
+        let joinFrame = ProtoCodec.encodeJoinOrResume(
+            clientMsgId: nextMsgId(),
+            tableId: targetTableId,
+            authJwt: targetJwt,
+            lastSeenServerSeq: lastSeenSeq,
+            takeOver: true,
+            protocolVersion: 1
+        )
+        sendBinary(joinFrame, on: task)
+        startHeartbeat(on: task)
+        startReceiveLoop(on: task)
+    }
+
+    private func handleSocketClosed(_ task: URLSessionWebSocketTask) {
+        guard isCurrentTask(task) else { return }
+        cleanupAfterDrop()
+    }
+
+    private func handleSocketError(_ task: URLSessionTask, error: Error) {
+        guard isCurrentTask(task) else { return }
+        _ = error
+        cleanupAfterDrop()
+    }
+
+    private func cleanupAfterDrop() {
+        lastDropWasUnacknowledged = !receivedFrameSinceOpen
+        heartbeatTask?.cancel()
+        heartbeatTask = nil
+        receiveTask?.cancel()
+        receiveTask = nil
+        resyncTask?.cancel()
+        resyncTask = nil
+        isSocketOpen = false
+        activeTask = nil
+        urlSession?.invalidateAndCancel()
+        urlSession = nil
+        delegateProxy = nil
+
+        if closedByUser {
+            connectionState = .disconnected
+        } else {
+            scheduleReconnect()
+        }
+    }
+
+    private func startReceiveLoop(on task: URLSessionWebSocketTask) {
+        receiveTask?.cancel()
+        receiveTask = Task { [weak self] in
+            while !Task.isCancelled {
+                do {
+                    let message = try await task.receive()
+                    guard let self, !Task.isCancelled else { break }
+                    guard self.isCurrentTask(task) else { break }
+                    switch message {
+                    case let .data(data):
+                        self.handleBinaryFrame(data, on: task)
+                    case .string:
+                        break
+                    @unknown default:
+                        break
+                    }
+                } catch {
+                    guard let self, !Task.isCancelled else { break }
+                    if self.isCurrentTask(task) {
+                        self.cleanupAfterDrop()
+                    }
+                    break
+                }
+            }
+        }
+    }
+
+    private func handleBinaryFrame(_ data: Data, on task: URLSessionWebSocketTask) {
+        guard let env = try? ProtoCodec.decodeServerEnvelope(data) else {
+            return
+        }
+        receivedFrameSinceOpen = true
+
+        if case let .notice(notice) = env.payload {
+            switch notice {
+            case .needsSnapshotResync:
+                lastSeenSeq = 0
+                if let provider = tokenProvider {
+                    let currentJwt = targetJwt
+                    resyncTask?.cancel()
+                    resyncTask = Task { @MainActor [weak self] in
+                        let resolved = await provider(nil)
+                        guard let self, !Task.isCancelled, self.isCurrentTask(task), self.isSocketOpen, !self.closedByUser else {
+                            return
+                        }
+                        if let resolved {
+                            let clean = resolved.trimmingCharacters(in: .whitespacesAndNewlines)
+                            if !clean.isEmpty {
+                                self.targetJwt = clean
+                            }
+                        } else {
+                            self.targetJwt = currentJwt
+                        }
+                        let resyncFrame = ProtoCodec.encodeJoinOrResume(
+                            clientMsgId: self.nextMsgId(),
+                            tableId: self.targetTableId,
+                            authJwt: self.targetJwt,
+                            lastSeenServerSeq: 0,
+                            takeOver: true,
+                            protocolVersion: 1
+                        )
+                        self.sendBinary(resyncFrame, on: task)
+                    }
+                } else {
+                    let resyncFrame = ProtoCodec.encodeJoinOrResume(
+                        clientMsgId: nextMsgId(),
+                        tableId: targetTableId,
+                        authJwt: targetJwt,
+                        lastSeenServerSeq: 0,
+                        takeOver: true,
+                        protocolVersion: 1
+                    )
+                    sendBinary(resyncFrame, on: task)
+                }
+                emit(env)
+                return
+
+            case let .takenOverByNewDevice(message):
+                closedByUser = true
+                disconnectReason = message
+                teardownSocket(reason: "Taken over by another device")
+                connectionState = .disconnected
+                emit(env)
+                return
+
+            case .lowCredits, .tablePaused, .moderation:
+                break
+            }
+        }
+
+        if case .snapshot = env.payload {
+            if env.serverSeq > 0 {
+                lastSeenSeq = env.serverSeq
+                let ack = ProtoCodec.encodeAckSeq(clientMsgId: nextMsgId(), lastReceivedServerSeq: lastSeenSeq)
+                sendBinary(ack, on: task)
+            } else if lastSeenSeq > 0 {
+                let ack = ProtoCodec.encodeAckSeq(clientMsgId: nextMsgId(), lastReceivedServerSeq: lastSeenSeq)
+                sendBinary(ack, on: task)
+            }
+        } else if env.serverSeq > lastSeenSeq {
+            lastSeenSeq = env.serverSeq
+            let ack = ProtoCodec.encodeAckSeq(clientMsgId: nextMsgId(), lastReceivedServerSeq: lastSeenSeq)
+            sendBinary(ack, on: task)
+        }
+
+        if case let .pong(pong) = env.payload {
+            let nowMs = Self.currentTimeMs()
+            let rtt = nowMs >= pong.clientTsMs ? min(9999, Int(nowMs - pong.clientTsMs)) : 0
+            rttMs = rtt
+        }
+
+        emit(env)
+    }
+
+    private func emit(_ env: ServerEnvelope) {
+        envelopesPublisher.send(env)
+        for cont in streamContinuations.values {
+            cont.yield(env)
+        }
+    }
+
+    private func startHeartbeat(on task: URLSessionWebSocketTask) {
+        heartbeatTask?.cancel()
+        heartbeatTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self, self.isCurrentTask(task), self.isSocketOpen, !self.closedByUser else { break }
+                let ping = ProtoCodec.encodePing(clientMsgId: self.nextMsgId(), clientTsMs: Self.currentTimeMs())
+                self.sendBinary(ping, on: task)
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+            }
+        }
+    }
+
+    private func scheduleReconnect() {
+        connectionState = .reconnecting
+        reconnectTask?.cancel()
+        let attempt = reconnectAttempts
+        reconnectAttempts += 1
+        let backoffSec = min(8.0, 1.0 * pow(2.0, Double(min(attempt, 3))))
+        let nanos = UInt64(backoffSec * 1_000_000_000)
+        reconnectTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: nanos)
+            guard let self, !Task.isCancelled, !self.closedByUser else { return }
+            self.openSocket(isReconnect: true)
+        }
+    }
+
+    private func nextMsgId() -> UInt64 {
+        let id = msgIdCounter
+        msgIdCounter &+= 1
+        return id
+    }
+
+    private static func currentTimeMs() -> UInt64 {
+        UInt64(Date().timeIntervalSince1970 * 1000.0)
+    }
+
+    @discardableResult
+    private func sendBinary(_ data: Data, on task: URLSessionWebSocketTask) -> Bool {
+        guard isSocketOpen, activeTask === task else { return false }
+        task.send(.data(data)) { _ in }
+        return true
+    }
+
+    @discardableResult
+    public func sendEnvelope(_ data: Data) -> Bool {
+        guard let task = activeTask, isSocketOpen else { return false }
+        return sendBinary(data, on: task)
+    }
+
+    @discardableResult
+    public func sendPlayerAction(
+        handId: UInt64,
+        turnToken: UInt64,
+        kind: ActionKind,
+        amount: Int64 = 0
+    ) -> UInt64? {
+        guard let task = activeTask, isSocketOpen else { return nil }
+        let msgId = nextMsgId()
+        let frame = ProtoCodec.encodePlayerAction(
+            clientMsgId: msgId,
+            handId: handId,
+            turnToken: turnToken,
+            actionKind: kind,
+            amount: amount
+        )
+        return sendBinary(frame, on: task) ? msgId : nil
+    }
+
+    @discardableResult
+    public func sendAction(
+        handId: UInt64,
+        turnToken: UInt64,
+        kind: ActionKind,
+        amount: Int64 = 0
+    ) -> Bool {
+        sendPlayerAction(handId: handId, turnToken: turnToken, kind: kind, amount: amount) != nil
+    }
+
+    @discardableResult
+    public func sendRitResponse(handId: UInt64, accept: Bool) -> Bool {
+        guard let task = activeTask, isSocketOpen else { return false }
+        let frame = ProtoCodec.encodeRitResponse(clientMsgId: nextMsgId(), handId: handId, accept: accept)
+        return sendBinary(frame, on: task)
+    }
+
+    @discardableResult
+    public func sendShowCards(handId: UInt64, mask: ShowMask, customMask: UInt32 = 0) -> Bool {
+        guard let task = activeTask, isSocketOpen else { return false }
+        let frame = ProtoCodec.encodeShowCards(
+            clientMsgId: nextMsgId(),
+            handId: handId,
+            mask: mask,
+            customMask: customMask
+        )
+        return sendBinary(frame, on: task)
+    }
+
+    @discardableResult
+    public func sendRabbitHunt(handId: UInt64) -> Bool {
+        guard let task = activeTask, isSocketOpen else { return false }
+        let frame = ProtoCodec.encodeRabbitHunt(clientMsgId: nextMsgId(), handId: handId)
+        return sendBinary(frame, on: task)
+    }
+
+    @discardableResult
+    public func sendChatText(_ text: String, targetSeat: Int? = nil) -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let task = activeTask, isSocketOpen else { return false }
+        let frame = ProtoCodec.encodeChatText(clientMsgId: nextMsgId(), text: trimmed, targetSeat: targetSeat)
+        return sendBinary(frame, on: task)
+    }
+
+    @discardableResult
+    public func sendChatReaction(reactionId: Int, targetSeat: Int? = nil) -> Bool {
+        guard let task = activeTask, isSocketOpen else { return false }
+        let frame = ProtoCodec.encodeChatReaction(
+            clientMsgId: nextMsgId(),
+            reactionId: reactionId,
+            targetSeat: targetSeat
+        )
+        return sendBinary(frame, on: task)
+    }
+
+    @discardableResult
+    public func sendFloorPause(paused: Bool, reason: String) -> Bool {
+        guard let task = activeTask, isSocketOpen else { return false }
+        let frame = ProtoCodec.encodeFloorPause(clientMsgId: nextMsgId(), paused: paused, reason: reason)
+        return sendBinary(frame, on: task)
+    }
+
+    @discardableResult
+    public func sendFloorBombPot(ante: Int64, doubleBoard: Bool) -> Bool {
+        guard let task = activeTask, isSocketOpen else { return false }
+        let frame = ProtoCodec.encodeFloorBombPot(clientMsgId: nextMsgId(), ante: ante, doubleBoard: doubleBoard)
+        return sendBinary(frame, on: task)
+    }
+
+    @discardableResult
+    public func sendFloorCommand(_ command: FloorCommand) -> Bool {
+        guard let task = activeTask, isSocketOpen else { return false }
+        let frame = ProtoCodec.encodeFloorCommand(clientMsgId: nextMsgId(), command: command)
+        return sendBinary(frame, on: task)
+    }
+
+    public nonisolated static func toWebSocketUrl(baseUrl: String, tableIdOrCode: String) -> String {
+        var trimmed = baseUrl.trimmingCharacters(in: .whitespacesAndNewlines)
+        while trimmed.hasSuffix("/") { trimmed.removeLast() }
+        let lower = trimmed.lowercased()
+        let wsBase: String
+        if lower.hasPrefix("https://") {
+            wsBase = "wss://" + String(trimmed.dropFirst(8))
+        } else if lower.hasPrefix("http://") {
+            wsBase = "ws://" + String(trimmed.dropFirst(7))
+        } else if lower.hasPrefix("wss://") {
+            wsBase = "wss://" + String(trimmed.dropFirst(6))
+        } else if lower.hasPrefix("ws://") {
+            wsBase = "ws://" + String(trimmed.dropFirst(5))
+        } else {
+            wsBase = "wss://\(trimmed)"
+        }
+        let cleanTableId = tableIdOrCode.trimmingCharacters(in: .whitespacesAndNewlines)
+        var allowed = CharacterSet.urlQueryAllowed
+        allowed.remove(charactersIn: "&=+")
+        let encoded = cleanTableId.addingPercentEncoding(withAllowedCharacters: allowed) ?? cleanTableId
+        return "\(wsBase)/ws?table_id=\(encoded)"
+    }
+
+    public nonisolated static func buildWebSocketUrl(baseUrl: String, tableId: String) -> String {
+        toWebSocketUrl(baseUrl: baseUrl, tableIdOrCode: tableId)
+    }
+}

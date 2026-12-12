@@ -1,0 +1,296 @@
+import XCTest
+@testable import ClubPokerCore
+
+final class UiLogicAndValidationTests: XCTestCase {
+
+    @MainActor
+    func testFormatFriendlyErrorMapsBackendEngineVariants() {
+        XCTAssertEqual(
+            "Need at least 2 players to deal.",
+            TableViewModel.formatFriendlyError("HTTP 400 (NotEnoughPlayers): NotEnoughPlayers")
+        )
+        XCTAssertEqual(
+            "Need at least 2 players to deal.",
+            TableViewModel.formatFriendlyError("InsufficientPlayers")
+        )
+        XCTAssertEqual(
+            "Buy-in is outside the table limits.",
+            TableViewModel.formatFriendlyError("HTTP 400 (InvalidBuyin): InvalidBuyin")
+        )
+        XCTAssertEqual(
+            "Buy-in is outside the table limits.",
+            TableViewModel.formatFriendlyError("InvalidBuyIn")
+        )
+        XCTAssertEqual(
+            "You are already seated at this table.",
+            TableViewModel.formatFriendlyError("HTTP 409 (PlayerAlreadySeated): PlayerAlreadySeated")
+        )
+        XCTAssertEqual(
+            "You are already seated at this table.",
+            TableViewModel.formatFriendlyError("AlreadySeated")
+        )
+        XCTAssertEqual(
+            "That seat is already taken.",
+            TableViewModel.formatFriendlyError("SeatOccupied")
+        )
+        XCTAssertEqual(
+            "A hand is already in progress.",
+            TableViewModel.formatFriendlyError("HandInProgress")
+        )
+        XCTAssertEqual(
+            "Unexpected server error",
+            TableViewModel.formatFriendlyError("Unexpected server error")
+        )
+    }
+
+    func testLobbyValidatorAcceptsRoomCodesAnd13PlusDigitTableIdsUpTo20Chars() throws {
+        XCTAssertEqual("DZ5VHJ", try LobbyInputValidator.validateRoomOrTableId("dz5vhj").get())
+        XCTAssertEqual("1796931133615", try LobbyInputValidator.validateRoomOrTableId("1796931133615").get())
+        XCTAssertEqual(
+            "12345678901234567890",
+            try LobbyInputValidator.validateRoomOrTableId("12345678901234567890").get()
+        )
+
+        XCTAssertThrowsError(try LobbyInputValidator.validateRoomOrTableId("").get())
+        XCTAssertThrowsError(try LobbyInputValidator.validateRoomOrTableId("   ").get())
+        XCTAssertThrowsError(try LobbyInputValidator.validateRoomOrTableId("ABC-123").get())
+        XCTAssertThrowsError(try LobbyInputValidator.validateRoomOrTableId("123456789012345678901").get())
+
+        XCTAssertEqual("1796931133615", LobbyInputValidator.sanitizeRoomOrTableId(" 179693-1133615 "))
+        XCTAssertEqual(20, LobbyInputValidator.sanitizeRoomOrTableId(String(repeating: "a", count: 30)).count)
+    }
+
+    func testAuthFlowReducerHandles18PlusAgeGateAndCancelTransitions() {
+        let unverifiedAuth = AuthResponse(
+            accessToken: "jwt-age",
+            userId: 99,
+            displayName: "Alex",
+            ageVerified: false,
+            isNewUser: true
+        )
+        let outcome = AuthFlowReducer.handleAuthResponse(
+            normalizedServerUrl: ServerEnvironment.localUrl,
+            auth: unverifiedAuth
+        )
+        guard case let .requireAgeGate(gateState) = outcome else {
+            return XCTFail("Expected requireAgeGate")
+        }
+        XCTAssertNotNil(gateState.pendingAgeSession)
+        XCTAssertEqual(false, gateState.pendingAgeSession?.ageVerified)
+        XCTAssertNil(gateState.ageDialogError)
+
+        let confirming = AuthFlowReducer.startAgeConfirm(gateState)
+        XCTAssertTrue(confirming.loading)
+
+        let failed = AuthFlowReducer.failAgeConfirm(confirming, message: "HTTP 500: temporary failure")
+        XCTAssertFalse(failed.loading)
+        XCTAssertEqual("HTTP 500: temporary failure", failed.ageDialogError)
+        XCTAssertNotNil(failed.pendingAgeSession)
+
+        let (completedState, verifiedSession) = AuthFlowReducer.completeAgeConfirm(failed)
+        XCTAssertFalse(completedState.loading)
+        XCTAssertNil(completedState.pendingAgeSession)
+        XCTAssertNil(completedState.ageDialogError)
+        XCTAssertNotNil(verifiedSession)
+        XCTAssertEqual(true, verifiedSession?.ageVerified)
+        XCTAssertEqual(99, verifiedSession?.userId)
+
+        let cancelled = AuthFlowReducer.cancelAgeGate(failed)
+        XCTAssertFalse(cancelled.loading)
+        XCTAssertNil(cancelled.pendingAgeSession)
+        XCTAssertNil(cancelled.ageDialogError)
+
+        var verifiedAuth = unverifiedAuth
+        verifiedAuth.ageVerified = true
+        let directOutcome = AuthFlowReducer.handleAuthResponse(
+            normalizedServerUrl: "https://example.com",
+            auth: verifiedAuth
+        )
+        guard case let .authenticated(session) = directOutcome else {
+            return XCTFail("Expected authenticated")
+        }
+        XCTAssertEqual("https://example.com", session.serverUrl)
+    }
+
+    func testServerEnvironmentMatchesPresetsAndFormatsShortLabels() {
+        XCTAssertEqual(.local, ServerEnvironment.presetFor("http://127.0.0.1:8443/"))
+        XCTAssertEqual(.local, ServerEnvironment.presetFor("http://localhost:8443"))
+        XCTAssertEqual(.lan, ServerEnvironment.presetFor(ServerEnvironment.macLanUrl))
+        XCTAssertEqual(.custom, ServerEnvironment.presetFor("https://poker.example.com:9443"))
+
+        XCTAssertEqual("Local :8443", ServerEnvironment.shortLabel("http://127.0.0.1:8443"))
+        XCTAssertEqual("LAN :8443", ServerEnvironment.shortLabel(ServerEnvironment.macLanUrl))
+        XCTAssertEqual("poker.example.com:9443", ServerEnvironment.shortLabel("https://poker.example.com:9443"))
+    }
+
+    func testTableStateReducerPopulatesNumericTableIdAndCompactTopBarCodeFormatsLongIds() {
+        let initial = TableUiState(tableIdOrCode: "UCTWSR", heroUserId: 1)
+        XCTAssertNil(initial.numericTableId)
+
+        let afterSnap = TableStateReducer.reduce(
+            initial,
+            ServerEnvelope(
+                serverSeq: 1,
+                payload: .snapshot(TableSnapshot(tableId: "1796931133605", tableName: "Audit Table"))
+            )
+        )
+        XCTAssertEqual(1796931133605, afterSnap.numericTableId)
+
+        XCTAssertEqual("UCTWSR", formatCompactTableCode(roomCode: "UCTWSR", tableIdOrCode: "1796931133605"))
+        XCTAssertEqual("ID …3615", formatCompactTableCode(roomCode: nil, tableIdOrCode: "1796931133615"))
+        XCTAssertEqual("42", formatCompactTableCode(roomCode: nil, tableIdOrCode: "42"))
+    }
+
+    func testHandHistoryPaginationOnlyShowsLoadMoreOnFullPages() {
+        XCTAssertFalse(hasMoreHandHistoryPages(returnedCount: 0))
+        XCTAssertFalse(hasMoreHandHistoryPages(returnedCount: 3))
+        XCTAssertFalse(hasMoreHandHistoryPages(returnedCount: HAND_HISTORY_PAGE_SIZE - 1))
+        XCTAssertTrue(hasMoreHandHistoryPages(returnedCount: HAND_HISTORY_PAGE_SIZE))
+        XCTAssertTrue(hasMoreHandHistoryPages(returnedCount: HAND_HISTORY_PAGE_SIZE + 5))
+    }
+
+    func testNineMaxSeatRingGeometryFitsInsideViewportWithoutHorizontalOrVerticalOverlap() {
+        let viewports: [(Float, Float)] = [
+            (411, 340),
+            (411, 560),
+        ]
+        for (w, h) in viewports {
+            let geom = computeSeatRingGeometry(widthDp: w, heightDp: h, totalSeats: 9)
+            XCTAssertTrue(geom.compact)
+            XCTAssertEqual(9, geom.seats.count)
+
+            for seat in geom.seats {
+                XCTAssertGreaterThanOrEqual(seat.left, 0, "Seat \(seat.visualSlot) left < 0 on \(w)x\(h)")
+                XCTAssertLessThanOrEqual(seat.right, w, "Seat \(seat.visualSlot) right > \(w) on \(w)x\(h)")
+                XCTAssertGreaterThanOrEqual(seat.top, 0, "Seat \(seat.visualSlot) top < 0 on \(w)x\(h)")
+                XCTAssertLessThanOrEqual(seat.bottom, h, "Seat \(seat.visualSlot) bottom > \(h) on \(w)x\(h)")
+            }
+
+            for i in 0..<geom.seats.count {
+                for j in (i + 1)..<geom.seats.count {
+                    let a = geom.seats[i]
+                    let b = geom.seats[j]
+                    let xOverlap = a.left < b.right && a.right > b.left
+                    let yOverlap = a.top < b.bottom && a.bottom > b.top
+                    XCTAssertFalse(xOverlap && yOverlap, "Seats \(i) and \(j) overlap on \(w)x\(h)")
+                }
+            }
+        }
+
+        for (w, h) in [(Float(380), Float(500)), (411, 340), (426, 580)] {
+            for seatCount in [2, 6] {
+                let geom = computeSeatRingGeometry(widthDp: w, heightDp: h, totalSeats: seatCount)
+                XCTAssertFalse(geom.compact)
+                for seat in geom.seats {
+                    XCTAssertTrue(seat.left >= 0 && seat.right <= w)
+                    XCTAssertTrue(seat.top >= 0 && seat.bottom <= h)
+                }
+                for i in 0..<geom.seats.count {
+                    for j in (i + 1)..<geom.seats.count {
+                        let a = geom.seats[i]
+                        let b = geom.seats[j]
+                        let xOverlap = a.left < b.right && a.right > b.left
+                        let yOverlap = a.top < b.bottom && a.bottom > b.top
+                        XCTAssertFalse(xOverlap && yOverlap, "\(seatCount)-max seats \(i) and \(j) overlap on \(w)x\(h)")
+                    }
+                }
+            }
+        }
+
+        let sixMax = computeSeatRingGeometry(widthDp: 380, heightDp: 500, totalSeats: 6)
+        let boardTop: Float = 500 * 0.43
+        let boardBottom: Float = 500 * 0.57
+        for seat in sixMax.seats {
+            let hitsBoardBand = seat.bottom > boardTop && seat.top < boardBottom
+            XCTAssertFalse(hitsBoardBand, "Seat \(seat.visualSlot) intrudes into center community board band")
+        }
+
+        for seatCount in [2, 6, 9] {
+            let geom = computeSeatRingGeometry(widthDp: 384, heightDp: 490, totalSeats: seatCount)
+            let keepOutTop = geom.cy - 70
+            let keepOutBottom = geom.cy + 56
+            let keepOutLeft = geom.cx - 122
+            let keepOutRight = geom.cx + 122
+            for seat in geom.seats {
+                let (bx, by) = computeBetChipCenter(pos: seat, geom: geom)
+                let hitsX = (bx + 39) > keepOutLeft && (bx - 39) < keepOutRight
+                let hitsY = (by + 13) > keepOutTop && (by - 13) < keepOutBottom
+                XCTAssertFalse(hitsX && hitsY, "\(seatCount)-max seat \(seat.visualSlot) wager overlaps keep-out zone")
+            }
+
+            let dualKeepOutBottom = geom.cy + 92
+            for seat in geom.seats {
+                let (bx, by) = computeBetChipCenter(pos: seat, geom: geom, hasDualBoard: true)
+                let hitsX = (bx + 39) > keepOutLeft && (bx - 39) < keepOutRight
+                let hitsY = (by + 13) > keepOutTop && (by - 13) < dualKeepOutBottom
+                XCTAssertFalse(hitsX && hitsY, "\(seatCount)-max seat \(seat.visualSlot) wager overlaps dual-board keep-out zone")
+            }
+        }
+    }
+
+    func testLobbyWalletLabelFormatsDecimalCreditsAccurately() {
+        XCTAssertEqual("4.00 Credits • Runway ›", formatLobbyWalletLabel(400))
+        XCTAssertEqual("3.75 Credits • Runway ›", formatLobbyWalletLabel(375))
+        XCTAssertEqual("0.25 Credits • Runway ›", formatLobbyWalletLabel(25))
+        XCTAssertEqual("0.00 Credits • Runway ›", formatLobbyWalletLabel(0))
+        XCTAssertEqual("Hosting Credits ›", formatLobbyWalletLabel(nil))
+    }
+
+    func testFundingOwnerGuardControlsLowCreditsAlertAndZeroBalancePausedCard() {
+        let alert = LowCreditsAlert(remainingMinutes: 10, balanceCentiCredits: 25)
+
+        let ownerState = TableUiState(
+            ownerId: 42,
+            lowCreditsAlert: alert,
+            heroUserId: 42
+        )
+        XCTAssertTrue(ownerState.isFundingOwner)
+        XCTAssertTrue(ownerState.showLowCreditsAlertPill)
+
+        var dismissedOwner = ownerState
+        dismissedOwner.lowCreditsAlert?.dismissed = true
+        XCTAssertFalse(dismissedOwner.showLowCreditsAlertPill)
+
+        var terminatedOwner = ownerState
+        terminatedOwner.tableTerminated = true
+        XCTAssertFalse(terminatedOwner.showLowCreditsAlertPill)
+
+        var ownerZeroPaused = ownerState
+        ownerZeroPaused.isPaused = true
+        ownerZeroPaused.pausedZeroBalance = true
+        XCTAssertEqual(.refillAndResume, resolvePausedTableCardAction(ownerZeroPaused))
+        XCTAssertFalse(ownerZeroPaused.showLowCreditsAlertPill)
+
+        let nonOwnerState = TableUiState(
+            ownerId: 42,
+            canTerminate: true,
+            lowCreditsAlert: alert,
+            heroUserId: 99
+        )
+        XCTAssertFalse(nonOwnerState.isFundingOwner)
+        XCTAssertFalse(nonOwnerState.showLowCreditsAlertPill)
+
+        var nonOwnerZeroPaused = nonOwnerState
+        nonOwnerZeroPaused.isPaused = true
+        nonOwnerZeroPaused.pausedZeroBalance = true
+        XCTAssertEqual(.waitingForHostRefill, resolvePausedTableCardAction(nonOwnerZeroPaused))
+
+        let unknownOwnerState = TableUiState(
+            ownerId: nil,
+            lowCreditsAlert: alert,
+            heroUserId: 42
+        )
+        XCTAssertFalse(unknownOwnerState.isFundingOwner)
+        XCTAssertFalse(unknownOwnerState.showLowCreditsAlertPill)
+
+        var unknownZeroPaused = unknownOwnerState
+        unknownZeroPaused.isPaused = true
+        unknownZeroPaused.pausedZeroBalance = true
+        XCTAssertEqual(.waitingForHostRefill, resolvePausedTableCardAction(unknownZeroPaused))
+
+        var floorPaused = nonOwnerState
+        floorPaused.isPaused = true
+        floorPaused.pausedZeroBalance = false
+        XCTAssertEqual(.resumeFloor, resolvePausedTableCardAction(floorPaused))
+    }
+}

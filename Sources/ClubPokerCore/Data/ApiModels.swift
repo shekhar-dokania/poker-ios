@@ -1,0 +1,1218 @@
+import Foundation
+
+// MARK: - Auth & Profile DTOs
+
+public struct GoogleProviderConfig: Sendable, Equatable {
+    public var enabled: Bool
+    public var clientId: String?
+    public var iosClientId: String?
+    public var androidClientId: String?
+    public var redirectUri: String?
+    public var scopes: [String]
+
+    public init(
+        enabled: Bool = false,
+        clientId: String? = nil,
+        iosClientId: String? = nil,
+        androidClientId: String? = nil,
+        redirectUri: String? = nil,
+        scopes: [String] = ["openid", "email", "profile"]
+    ) {
+        self.enabled = enabled
+        self.clientId = clientId
+        self.iosClientId = iosClientId
+        self.androidClientId = androidClientId
+        self.redirectUri = redirectUri
+        self.scopes = scopes
+    }
+}
+
+public struct AppleProviderConfig: Sendable, Equatable {
+    public var enabled: Bool
+    public var serviceId: String?
+    public var bundleId: String?
+    public var redirectUri: String?
+    public var scopes: [String]
+
+    public init(
+        enabled: Bool = false,
+        serviceId: String? = nil,
+        bundleId: String? = nil,
+        redirectUri: String? = nil,
+        scopes: [String] = ["name", "email"]
+    ) {
+        self.enabled = enabled
+        self.serviceId = serviceId
+        self.bundleId = bundleId
+        self.redirectUri = redirectUri
+        self.scopes = scopes
+    }
+}
+
+public struct FacebookProviderConfig: Sendable, Equatable {
+    public var enabled: Bool
+    public var appId: String?
+    public var redirectUri: String?
+    public var oauthSupported: Bool
+    public var limitedLoginSupported: Bool
+    public var scopes: [String]
+
+    public init(
+        enabled: Bool = false,
+        appId: String? = nil,
+        redirectUri: String? = nil,
+        oauthSupported: Bool = false,
+        limitedLoginSupported: Bool = false,
+        scopes: [String] = ["public_profile", "email"]
+    ) {
+        self.enabled = enabled
+        self.appId = appId
+        self.redirectUri = redirectUri
+        self.oauthSupported = oauthSupported
+        self.limitedLoginSupported = limitedLoginSupported
+        self.scopes = scopes
+    }
+}
+
+public struct AuthProvidersResponse: Sendable, Equatable {
+    public var devLoginEnabled: Bool
+    public var google: GoogleProviderConfig
+    public var apple: AppleProviderConfig
+    public var facebook: FacebookProviderConfig
+
+    public init(
+        devLoginEnabled: Bool = true,
+        google: GoogleProviderConfig = GoogleProviderConfig(),
+        apple: AppleProviderConfig = AppleProviderConfig(),
+        facebook: FacebookProviderConfig = FacebookProviderConfig()
+    ) {
+        self.devLoginEnabled = devLoginEnabled
+        self.google = google
+        self.apple = apple
+        self.facebook = facebook
+    }
+}
+
+public struct LogoutResponse: Sendable, Equatable {
+    public var loggedOut: Bool
+    public var revokedSessions: Int64
+
+    public init(loggedOut: Bool = true, revokedSessions: Int64 = 0) {
+        self.loggedOut = loggedOut
+        self.revokedSessions = revokedSessions
+    }
+}
+
+public struct AuthResponse: Sendable, Equatable {
+    public var accessToken: String
+    public var userId: Int64
+    public var displayName: String
+    public var ageVerified: Bool
+    public var isNewUser: Bool
+    public var avatarId: String?
+    public var expiresAtSecs: Int64?
+    public var refreshToken: String?
+    public var refreshExpiresAtSecs: Int64?
+    public var sessionId: String?
+    public var provider: String?
+
+    public init(
+        accessToken: String,
+        userId: Int64,
+        displayName: String,
+        ageVerified: Bool,
+        isNewUser: Bool,
+        avatarId: String? = nil,
+        expiresAtSecs: Int64? = nil,
+        refreshToken: String? = nil,
+        refreshExpiresAtSecs: Int64? = nil,
+        sessionId: String? = nil,
+        provider: String? = nil
+    ) {
+        self.accessToken = accessToken
+        self.userId = userId
+        self.displayName = displayName
+        self.ageVerified = ageVerified
+        self.isNewUser = isNewUser
+        self.avatarId = avatarId
+        self.expiresAtSecs = expiresAtSecs
+        self.refreshToken = refreshToken
+        self.refreshExpiresAtSecs = refreshExpiresAtSecs
+        self.sessionId = sessionId
+        self.provider = provider
+    }
+}
+
+public struct UserProfileResponse: Sendable, Equatable {
+    public var userId: Int64
+    public var displayName: String
+    public var ageVerified: Bool
+    public var avatarId: String?
+
+    public init(userId: Int64, displayName: String, ageVerified: Bool, avatarId: String? = nil) {
+        self.userId = userId
+        self.displayName = displayName
+        self.ageVerified = ageVerified
+        self.avatarId = avatarId
+    }
+}
+
+// MARK: - Club DTOs
+
+public struct ClubSummary: Sendable, Equatable {
+    public var clubId: Int64
+    public var name: String
+    public var ownerId: Int64
+    public var role: String
+    public var nickname: String
+    public var status: String
+
+    public init(
+        clubId: Int64,
+        name: String,
+        ownerId: Int64 = 0,
+        role: String = "Member",
+        nickname: String = "",
+        status: String = "Active"
+    ) {
+        self.clubId = clubId
+        self.name = name
+        self.ownerId = ownerId
+        self.role = role
+        self.nickname = nickname
+        self.status = status
+    }
+}
+
+public struct CreatedClub: Sendable, Equatable {
+    public var clubId: Int64
+    public var name: String
+
+    public init(clubId: Int64, name: String) {
+        self.clubId = clubId
+        self.name = name
+    }
+}
+
+public struct ClubInviteResponse: Sendable, Equatable {
+    public var inviteId: Int64
+    public var clubId: Int64
+    public var clubCode: String
+    public var inviteUrl: String
+    public var deepLink: String
+    public var usesCount: Int
+
+    public init(
+        inviteId: Int64,
+        clubId: Int64,
+        clubCode: String,
+        inviteUrl: String,
+        deepLink: String,
+        usesCount: Int = 0
+    ) {
+        self.inviteId = inviteId
+        self.clubId = clubId
+        self.clubCode = clubCode
+        self.inviteUrl = inviteUrl
+        self.deepLink = deepLink
+        self.usesCount = usesCount
+    }
+}
+
+public struct ClubMemberView: Sendable, Equatable {
+    public var userId: Int64
+    public var nickname: String
+    public var role: String
+    public var status: String
+    public var joinedAtSecs: Int64
+    public var avatarId: String?
+
+    public init(
+        userId: Int64,
+        nickname: String,
+        role: String,
+        status: String,
+        joinedAtSecs: Int64 = 0,
+        avatarId: String? = nil
+    ) {
+        self.userId = userId
+        self.nickname = nickname
+        self.role = role
+        self.status = status
+        self.joinedAtSecs = joinedAtSecs
+        self.avatarId = avatarId
+    }
+}
+
+public typealias ClubMemberItem = ClubMemberView
+
+public struct ClubMembersResponse: Sendable, Equatable {
+    public var clubId: Int64
+    public var members: [ClubMemberView]
+    public var pendingRequests: [ClubMemberView]
+
+    public init(clubId: Int64, members: [ClubMemberView], pendingRequests: [ClubMemberView]) {
+        self.clubId = clubId
+        self.members = members
+        self.pendingRequests = pendingRequests
+    }
+}
+
+// MARK: - Table DTOs
+
+public struct CreatedTable: Sendable, Equatable {
+    public var tableId: Int64
+    public var roomCode: String
+
+    public init(tableId: Int64, roomCode: String) {
+        self.tableId = tableId
+        self.roomCode = roomCode
+    }
+}
+
+public struct CreatedClubTable: Sendable, Equatable {
+    public var tableId: Int64
+    public var clubId: Int64
+
+    public init(tableId: Int64, clubId: Int64) {
+        self.tableId = tableId
+        self.clubId = clubId
+    }
+}
+
+public struct CreateTableParams: Sendable, Equatable {
+    public var tableName: String
+    public var variant: GameVariant
+    public var maxSeats: Int
+    public var smallBlind: Int64
+    public var bigBlind: Int64
+    public var minBuyin: Int64
+    public var maxBuyin: Int64
+    public var actionClockMs: Int64?
+    public var disconnectGraceMs: Int64
+    public var allowRunItTwice: Bool
+    public var allowRabbitHunt: Bool
+    public var allowUtgStraddle: Bool
+    public var allowMississippiStraddle: Bool
+
+    public init(
+        tableName: String,
+        variant: GameVariant = .nlh,
+        maxSeats: Int = 6,
+        smallBlind: Int64 = 10,
+        bigBlind: Int64 = 20,
+        minBuyin: Int64 = 400,
+        maxBuyin: Int64 = 2000,
+        actionClockMs: Int64? = 20_000,
+        disconnectGraceMs: Int64 = 60_000,
+        allowRunItTwice: Bool = true,
+        allowRabbitHunt: Bool = true,
+        allowUtgStraddle: Bool = false,
+        allowMississippiStraddle: Bool = false
+    ) {
+        self.tableName = tableName
+        self.variant = variant
+        self.maxSeats = maxSeats
+        self.smallBlind = smallBlind
+        self.bigBlind = bigBlind
+        self.minBuyin = minBuyin
+        self.maxBuyin = maxBuyin
+        self.actionClockMs = actionClockMs
+        self.disconnectGraceMs = disconnectGraceMs
+        self.allowRunItTwice = allowRunItTwice
+        self.allowRabbitHunt = allowRabbitHunt
+        self.allowUtgStraddle = allowUtgStraddle
+        self.allowMississippiStraddle = allowMississippiStraddle
+    }
+}
+
+public struct ActiveTableView: Sendable, Equatable {
+    public var tableId: Int64
+    public var roomCode: String?
+    public var tableName: String
+    public var variant: String
+    public var smallBlind: Int64
+    public var bigBlind: Int64
+    public var minBuyin: Int64
+    public var maxBuyin: Int64
+    public var maxSeats: Int
+    public var seatedPlayers: Int
+    public var clubId: Int64?
+    public var canTerminate: Bool
+    public var terminating: Bool
+
+    public init(
+        tableId: Int64,
+        roomCode: String?,
+        tableName: String,
+        variant: String,
+        smallBlind: Int64,
+        bigBlind: Int64,
+        minBuyin: Int64,
+        maxBuyin: Int64,
+        maxSeats: Int,
+        seatedPlayers: Int,
+        clubId: Int64? = nil,
+        canTerminate: Bool = false,
+        terminating: Bool = false
+    ) {
+        self.tableId = tableId
+        self.roomCode = roomCode
+        self.tableName = tableName
+        self.variant = variant
+        self.smallBlind = smallBlind
+        self.bigBlind = bigBlind
+        self.minBuyin = minBuyin
+        self.maxBuyin = maxBuyin
+        self.maxSeats = maxSeats
+        self.seatedPlayers = seatedPlayers
+        self.clubId = clubId
+        self.canTerminate = canTerminate
+        self.terminating = terminating
+    }
+}
+
+public typealias ActiveTableSummary = ActiveTableView
+
+public struct TerminatedTableView: Sendable, Equatable {
+    public var tableId: Int64
+    public var tableName: String
+    public var clubId: Int64?
+    public var roomCode: String?
+    public var variant: String
+    public var smallBlind: Int64
+    public var bigBlind: Int64
+    public var maxSeats: Int
+    public var createdAtMs: Int64
+    public var terminatedAtMs: Int64?
+
+    public init(
+        tableId: Int64,
+        tableName: String,
+        clubId: Int64? = nil,
+        roomCode: String? = nil,
+        variant: String,
+        smallBlind: Int64,
+        bigBlind: Int64,
+        maxSeats: Int,
+        createdAtMs: Int64,
+        terminatedAtMs: Int64? = nil
+    ) {
+        self.tableId = tableId
+        self.tableName = tableName
+        self.clubId = clubId
+        self.roomCode = roomCode
+        self.variant = variant
+        self.smallBlind = smallBlind
+        self.bigBlind = bigBlind
+        self.maxSeats = maxSeats
+        self.createdAtMs = createdAtMs
+        self.terminatedAtMs = terminatedAtMs
+    }
+}
+
+public typealias TerminatedTableSummary = TerminatedTableView
+
+public struct TableDetailView: Sendable, Equatable {
+    public var tableId: Int64
+    public var clubId: Int64?
+    public var ownerId: Int64
+    public var roomCode: String?
+    public var tableName: String
+    public var variant: String
+    public var maxSeats: Int
+    public var smallBlind: Int64
+    public var bigBlind: Int64
+    public var minBuyin: Int64
+    public var maxBuyin: Int64
+    public var phase: String
+    public var handId: Int64?
+    public var street: String
+    public var potTotal: Int64
+    public var seatedPlayers: Int
+    public var canTerminate: Bool
+
+    public init(
+        tableId: Int64,
+        clubId: Int64?,
+        ownerId: Int64,
+        roomCode: String?,
+        tableName: String,
+        variant: String,
+        maxSeats: Int,
+        smallBlind: Int64,
+        bigBlind: Int64,
+        minBuyin: Int64,
+        maxBuyin: Int64,
+        phase: String,
+        handId: Int64?,
+        street: String,
+        potTotal: Int64,
+        seatedPlayers: Int,
+        canTerminate: Bool = false
+    ) {
+        self.tableId = tableId
+        self.clubId = clubId
+        self.ownerId = ownerId
+        self.roomCode = roomCode
+        self.tableName = tableName
+        self.variant = variant
+        self.maxSeats = maxSeats
+        self.smallBlind = smallBlind
+        self.bigBlind = bigBlind
+        self.minBuyin = minBuyin
+        self.maxBuyin = maxBuyin
+        self.phase = phase
+        self.handId = handId
+        self.street = street
+        self.potTotal = potTotal
+        self.seatedPlayers = seatedPlayers
+        self.canTerminate = canTerminate
+    }
+}
+
+public struct TerminateTableResponse: Sendable, Equatable {
+    public var tableId: Int64
+    public var terminated: Bool
+    public var status: String
+
+    public init(tableId: Int64, terminated: Bool, status: String) {
+        self.tableId = tableId
+        self.terminated = terminated
+        self.status = status
+    }
+}
+
+public struct TopUpResult: Sendable, Equatable {
+    public var tableId: Int64
+    public var amount: Int64
+    public var pending: Bool
+    public var stack: Int64
+    public var pendingTopup: Int64
+
+    public init(tableId: Int64, amount: Int64, pending: Bool, stack: Int64, pendingTopup: Int64) {
+        self.tableId = tableId
+        self.amount = amount
+        self.pending = pending
+        self.stack = stack
+        self.pendingTopup = pendingTopup
+    }
+}
+
+public struct TableLedgerPlayerRow: Sendable, Equatable {
+    public var userId: Int64
+    public var displayName: String
+    public var chipsIn: Int64
+    public var chipsOut: Int64
+    public var netDelta: Int64
+    public var handsPlayed: Int
+    public var sessionsCount: Int
+    public var isSeated: Bool
+
+    public init(
+        userId: Int64,
+        displayName: String,
+        chipsIn: Int64,
+        chipsOut: Int64,
+        netDelta: Int64,
+        handsPlayed: Int,
+        sessionsCount: Int,
+        isSeated: Bool
+    ) {
+        self.userId = userId
+        self.displayName = displayName
+        self.chipsIn = chipsIn
+        self.chipsOut = chipsOut
+        self.netDelta = netDelta
+        self.handsPlayed = handsPlayed
+        self.sessionsCount = sessionsCount
+        self.isSeated = isSeated
+    }
+}
+
+public struct TableLedgerResponse: Sendable, Equatable {
+    public var tableId: Int64
+    public var tableName: String
+    public var clubId: Int64?
+    public var roomCode: String?
+    public var status: String
+    public var variant: String
+    public var smallBlind: Int64
+    public var bigBlind: Int64
+    public var createdAtMs: Int64
+    public var terminatedAtMs: Int64?
+    public var totalBuyIn: Int64
+    public var totalChipsOut: Int64
+    public var netCheck: Int64
+    public var rows: [TableLedgerPlayerRow]
+
+    public init(
+        tableId: Int64,
+        tableName: String,
+        clubId: Int64?,
+        roomCode: String?,
+        status: String,
+        variant: String,
+        smallBlind: Int64,
+        bigBlind: Int64,
+        createdAtMs: Int64,
+        terminatedAtMs: Int64?,
+        totalBuyIn: Int64,
+        totalChipsOut: Int64,
+        netCheck: Int64,
+        rows: [TableLedgerPlayerRow]
+    ) {
+        self.tableId = tableId
+        self.tableName = tableName
+        self.clubId = clubId
+        self.roomCode = roomCode
+        self.status = status
+        self.variant = variant
+        self.smallBlind = smallBlind
+        self.bigBlind = bigBlind
+        self.createdAtMs = createdAtMs
+        self.terminatedAtMs = terminatedAtMs
+        self.totalBuyIn = totalBuyIn
+        self.totalChipsOut = totalChipsOut
+        self.netCheck = netCheck
+        self.rows = rows
+    }
+}
+
+// MARK: - Hand History & Replay DTOs
+
+public struct HandHistorySummary: Sendable, Equatable {
+    public var handId: Int64
+    public var timestampMs: Int64
+    public var totalPot: Int64
+    public var viewerNetDelta: Int64?
+    public var wentToShowdown: Bool
+    public var hasRabbitHunt: Bool
+    public var bookmarked: Bool
+
+    public init(
+        handId: Int64,
+        timestampMs: Int64,
+        totalPot: Int64,
+        viewerNetDelta: Int64?,
+        wentToShowdown: Bool,
+        hasRabbitHunt: Bool,
+        bookmarked: Bool
+    ) {
+        self.handId = handId
+        self.timestampMs = timestampMs
+        self.totalPot = totalPot
+        self.viewerNetDelta = viewerNetDelta
+        self.wentToShowdown = wentToShowdown
+        self.hasRabbitHunt = hasRabbitHunt
+        self.bookmarked = bookmarked
+    }
+}
+
+public typealias HandSummaryItem = HandHistorySummary
+
+public struct ReplayParticipant: Sendable, Equatable {
+    public var seat: Int
+    public var userId: Int64?
+    public var displayName: String
+    public var avatarId: String?
+    public var startingStack: Int64
+    public var endingStack: Int64
+    public var netDelta: Int64
+    public var holeCards: [Int?]
+    public var revealedMask: Int
+
+    public init(
+        seat: Int,
+        userId: Int64?,
+        displayName: String,
+        avatarId: String? = nil,
+        startingStack: Int64,
+        endingStack: Int64,
+        netDelta: Int64,
+        holeCards: [Int?],
+        revealedMask: Int
+    ) {
+        self.seat = seat
+        self.userId = userId
+        self.displayName = displayName
+        self.avatarId = avatarId
+        self.startingStack = startingStack
+        self.endingStack = endingStack
+        self.netDelta = netDelta
+        self.holeCards = holeCards
+        self.revealedMask = revealedMask
+    }
+}
+
+public struct ReplayTimelineEvent: Sendable, Equatable {
+    public var street: String
+    public var kind: String
+    public var seat: Int?
+    public var amount: Int64
+    public var boardIndex: Int
+    public var cards: [Int]
+    public var category: String?
+    public var label: String
+
+    public init(
+        street: String,
+        kind: String,
+        seat: Int? = nil,
+        amount: Int64 = 0,
+        boardIndex: Int = 0,
+        cards: [Int] = [],
+        category: String? = nil,
+        label: String = ""
+    ) {
+        self.street = street
+        self.kind = kind
+        self.seat = seat
+        self.amount = amount
+        self.boardIndex = boardIndex
+        self.cards = cards
+        self.category = category
+        self.label = label
+    }
+}
+
+public struct HandReplayView: Sendable, Equatable {
+    public var handId: Int64
+    public var tableId: Int64
+    public var variant: String
+    public var smallBlind: Int64
+    public var bigBlind: Int64
+    public var dealerSeat: Int
+    public var totalPot: Int64
+    public var winnerNames: [String]
+    public var boardAWinnerNames: [String]
+    public var boardBWinnerNames: [String]
+    public var winningHand: String
+    public var winningCards: [Int]
+    public var winningHandB: String?
+    public var winningCardsB: [Int]
+    public var boardA: [Int]
+    public var boardB: [Int]?
+    public var rabbitHuntCards: [Int]
+    public var participants: [ReplayParticipant]
+    public var timeline: [ReplayTimelineEvent]
+    public var anonymized: Bool
+    public var textSummary: String
+
+    public init(
+        handId: Int64,
+        tableId: Int64,
+        variant: String,
+        smallBlind: Int64,
+        bigBlind: Int64,
+        dealerSeat: Int = 0,
+        totalPot: Int64,
+        winnerNames: [String] = [],
+        boardAWinnerNames: [String] = [],
+        boardBWinnerNames: [String] = [],
+        winningHand: String = "",
+        winningCards: [Int] = [],
+        winningHandB: String? = nil,
+        winningCardsB: [Int] = [],
+        boardA: [Int],
+        boardB: [Int]?,
+        rabbitHuntCards: [Int],
+        participants: [ReplayParticipant],
+        timeline: [ReplayTimelineEvent] = [],
+        anonymized: Bool,
+        textSummary: String
+    ) {
+        self.handId = handId
+        self.tableId = tableId
+        self.variant = variant
+        self.smallBlind = smallBlind
+        self.bigBlind = bigBlind
+        self.dealerSeat = dealerSeat
+        self.totalPot = totalPot
+        self.winnerNames = winnerNames
+        self.boardAWinnerNames = boardAWinnerNames
+        self.boardBWinnerNames = boardBWinnerNames
+        self.winningHand = winningHand
+        self.winningCards = winningCards
+        self.winningHandB = winningHandB
+        self.winningCardsB = winningCardsB
+        self.boardA = boardA
+        self.boardB = boardB
+        self.rabbitHuntCards = rabbitHuntCards
+        self.participants = participants
+        self.timeline = timeline
+        self.anonymized = anonymized
+        self.textSummary = textSummary
+    }
+}
+
+public struct ShareLinkResponse: Sendable, Equatable {
+    public var slug: String
+    public var path: String
+
+    public init(slug: String, path: String) {
+        self.slug = slug
+        self.path = path
+    }
+}
+
+// MARK: - Billing & Compliance DTOs
+
+public struct WalletSnapshot: Sendable, Equatable {
+    public var ownerId: Int64
+    public var balanceCentiCredits: Int64
+    public var starterGrantClaimed: Bool
+    public var activeTables: [String]
+
+    public init(ownerId: Int64, balanceCentiCredits: Int64, starterGrantClaimed: Bool, activeTables: [String]) {
+        self.ownerId = ownerId
+        self.balanceCentiCredits = balanceCentiCredits
+        self.starterGrantClaimed = starterGrantClaimed
+        self.activeTables = activeTables
+    }
+}
+
+public struct RunwayEstimate: Sendable, Equatable {
+    public var ownerId: Int64
+    public var balanceCentiCredits: Int64
+    public var totalHourlyBurn: Int64
+    public var remainingSeconds: Int64?
+    public var remainingMinutes: Int64?
+    public var warning: String
+
+    public init(
+        ownerId: Int64,
+        balanceCentiCredits: Int64,
+        totalHourlyBurn: Int64,
+        remainingSeconds: Int64?,
+        remainingMinutes: Int64?,
+        warning: String
+    ) {
+        self.ownerId = ownerId
+        self.balanceCentiCredits = balanceCentiCredits
+        self.totalHourlyBurn = totalHourlyBurn
+        self.remainingSeconds = remainingSeconds
+        self.remainingMinutes = remainingMinutes
+        self.warning = warning
+    }
+}
+
+public struct CreditPackItem: Sendable, Equatable {
+    public var sku: String
+    public var title: String
+    public var subtitle: String
+    public var centiCredits: Int64
+    public var credits: Int64
+    public var estimatedHours: Int64
+    public var displayPrice: String
+    public var currency: String
+    public var badge: String?
+
+    public init(
+        sku: String,
+        title: String,
+        subtitle: String,
+        centiCredits: Int64,
+        credits: Int64,
+        estimatedHours: Int64,
+        displayPrice: String,
+        currency: String,
+        badge: String? = nil
+    ) {
+        self.sku = sku
+        self.title = title
+        self.subtitle = subtitle
+        self.centiCredits = centiCredits
+        self.credits = credits
+        self.estimatedHours = estimatedHours
+        self.displayPrice = displayPrice
+        self.currency = currency
+        self.badge = badge
+    }
+}
+
+public struct CreditCatalogResponse: Sendable, Equatable {
+    public var hourlyRateCentiCredits: Int64
+    public var tickCostCentiCredits: Int64
+    public var tickDurationSecs: Int64
+    public var starterGrantCentiCredits: Int64
+    public var preflightMinCentiCredits: Int64
+    public var betaPurchaseEnabled: Bool
+    public var packs: [CreditPackItem]
+
+    public init(
+        hourlyRateCentiCredits: Int64,
+        tickCostCentiCredits: Int64,
+        tickDurationSecs: Int64,
+        starterGrantCentiCredits: Int64,
+        preflightMinCentiCredits: Int64,
+        betaPurchaseEnabled: Bool,
+        packs: [CreditPackItem]
+    ) {
+        self.hourlyRateCentiCredits = hourlyRateCentiCredits
+        self.tickCostCentiCredits = tickCostCentiCredits
+        self.tickDurationSecs = tickDurationSecs
+        self.starterGrantCentiCredits = starterGrantCentiCredits
+        self.preflightMinCentiCredits = preflightMinCentiCredits
+        self.betaPurchaseEnabled = betaPurchaseEnabled
+        self.packs = packs
+    }
+}
+
+public struct PromoRedeemResponse: Sendable, Equatable {
+    public var ownerId: Int64
+    public var code: String
+    public var creditedCentiCredits: Int64
+    public var newBalanceCentiCredits: Int64
+
+    public init(ownerId: Int64, code: String, creditedCentiCredits: Int64, newBalanceCentiCredits: Int64) {
+        self.ownerId = ownerId
+        self.code = code
+        self.creditedCentiCredits = creditedCentiCredits
+        self.newBalanceCentiCredits = newBalanceCentiCredits
+    }
+}
+
+public struct PurchaseCreditsResponse: Sendable, Equatable {
+    public var ownerId: Int64
+    public var provider: String
+    public var productSku: String
+    public var externalTxId: String
+    public var creditedCentiCredits: Int64
+    public var newBalanceCentiCredits: Int64
+    public var alreadyProcessed: Bool
+
+    public init(
+        ownerId: Int64,
+        provider: String,
+        productSku: String,
+        externalTxId: String,
+        creditedCentiCredits: Int64,
+        newBalanceCentiCredits: Int64,
+        alreadyProcessed: Bool
+    ) {
+        self.ownerId = ownerId
+        self.provider = provider
+        self.productSku = productSku
+        self.externalTxId = externalTxId
+        self.creditedCentiCredits = creditedCentiCredits
+        self.newBalanceCentiCredits = newBalanceCentiCredits
+        self.alreadyProcessed = alreadyProcessed
+    }
+}
+
+public struct CreditLedgerEntryItem: Sendable, Equatable {
+    public var entryId: Int64
+    public var deltaCentiCredits: Int64
+    public var balanceAfterCentiCredits: Int64
+    public var kind: String
+    public var reason: String
+    public var tableId: String?
+    public var createdAtSecs: Int64
+
+    public init(
+        entryId: Int64,
+        deltaCentiCredits: Int64,
+        balanceAfterCentiCredits: Int64,
+        kind: String,
+        reason: String,
+        tableId: String? = nil,
+        createdAtSecs: Int64
+    ) {
+        self.entryId = entryId
+        self.deltaCentiCredits = deltaCentiCredits
+        self.balanceAfterCentiCredits = balanceAfterCentiCredits
+        self.kind = kind
+        self.reason = reason
+        self.tableId = tableId
+        self.createdAtSecs = createdAtSecs
+    }
+}
+
+public struct CreditHistoryResponse: Sendable, Equatable {
+    public var ownerId: Int64
+    public var balanceCentiCredits: Int64
+    public var entries: [CreditLedgerEntryItem]
+    public var nextCursor: Int64?
+    public var hasMore: Bool
+
+    public init(
+        ownerId: Int64,
+        balanceCentiCredits: Int64,
+        entries: [CreditLedgerEntryItem],
+        nextCursor: Int64? = nil,
+        hasMore: Bool = false
+    ) {
+        self.ownerId = ownerId
+        self.balanceCentiCredits = balanceCentiCredits
+        self.entries = entries
+        self.nextCursor = nextCursor
+        self.hasMore = hasMore
+    }
+}
+
+public struct GrievanceReceipt: Sendable, Equatable {
+    public var ticketId: Int64
+
+    public init(ticketId: Int64) {
+        self.ticketId = ticketId
+    }
+}
+
+// MARK: - Club Ledger & Settlement Cycles
+
+public struct ClubLedgerRow: Sendable, Equatable {
+    public var recordType: String
+    public var clubId: Int64
+    public var periodId: Int64
+    public var periodStatus: String
+    public var userId: Int64
+    public var sessionsAttended: Int
+    public var handsPlayed: Int64
+    public var chipsIn: Int64
+    public var chipsOut: Int64
+    public var manualAdjustments: Int64
+    public var netDelta: Int64
+
+    public init(
+        recordType: String,
+        clubId: Int64,
+        periodId: Int64,
+        periodStatus: String,
+        userId: Int64,
+        sessionsAttended: Int,
+        handsPlayed: Int64,
+        chipsIn: Int64,
+        chipsOut: Int64,
+        manualAdjustments: Int64,
+        netDelta: Int64
+    ) {
+        self.recordType = recordType
+        self.clubId = clubId
+        self.periodId = periodId
+        self.periodStatus = periodStatus
+        self.userId = userId
+        self.sessionsAttended = sessionsAttended
+        self.handsPlayed = handsPlayed
+        self.chipsIn = chipsIn
+        self.chipsOut = chipsOut
+        self.manualAdjustments = manualAdjustments
+        self.netDelta = netDelta
+    }
+}
+
+public struct ClubLedgerData: Sendable, Equatable {
+    public var clubId: Int64?
+    public var periodId: Int64?
+    public var periodStatus: String?
+    public var rows: [ClubLedgerRow]
+    public var rawCsv: String
+
+    public init(clubId: Int64?, periodId: Int64?, periodStatus: String?, rows: [ClubLedgerRow], rawCsv: String) {
+        self.clubId = clubId
+        self.periodId = periodId
+        self.periodStatus = periodStatus
+        self.rows = rows
+        self.rawCsv = rawCsv
+    }
+}
+
+public struct ClubLedgerCycleItem: Sendable, Equatable {
+    public var periodId: Int64
+    public var status: String
+    public var openedAtMs: Int64
+    public var closedAtMs: Int64?
+    public var sessionCount: Int
+
+    public var isActive: Bool {
+        status.caseInsensitiveCompare("Active") == .orderedSame
+    }
+
+    public init(periodId: Int64, status: String, openedAtMs: Int64, closedAtMs: Int64?, sessionCount: Int) {
+        self.periodId = periodId
+        self.status = status
+        self.openedAtMs = openedAtMs
+        self.closedAtMs = closedAtMs
+        self.sessionCount = sessionCount
+    }
+}
+
+public struct ClubLedgerCyclesResponse: Sendable, Equatable {
+    public var clubId: Int64
+    public var canCloseCycle: Bool
+    public var runningClubTables: Int
+    public var cycles: [ClubLedgerCycleItem]
+
+    public init(clubId: Int64, canCloseCycle: Bool, runningClubTables: Int, cycles: [ClubLedgerCycleItem]) {
+        self.clubId = clubId
+        self.canCloseCycle = canCloseCycle
+        self.runningClubTables = runningClubTables
+        self.cycles = cycles
+    }
+}
+
+public struct CloseClubCycleResponse: Sendable, Equatable {
+    public var clubId: Int64
+    public var archivedPeriodId: Int64
+    public var newPeriodId: Int64
+
+    public init(clubId: Int64, archivedPeriodId: Int64, newPeriodId: Int64) {
+        self.clubId = clubId
+        self.archivedPeriodId = archivedPeriodId
+        self.newPeriodId = newPeriodId
+    }
+}
+
+public struct ClubCycleTableItem: Sendable, Equatable {
+    public var tableId: Int64
+    public var tableName: String
+    public var status: String
+    public var playerCount: Int
+    public var sessionCount: Int
+    public var totalBuyIn: Int64
+    public var totalCashOut: Int64
+    public var lastActivityMs: Int64
+
+    public init(
+        tableId: Int64,
+        tableName: String,
+        status: String,
+        playerCount: Int,
+        sessionCount: Int,
+        totalBuyIn: Int64,
+        totalCashOut: Int64,
+        lastActivityMs: Int64
+    ) {
+        self.tableId = tableId
+        self.tableName = tableName
+        self.status = status
+        self.playerCount = playerCount
+        self.sessionCount = sessionCount
+        self.totalBuyIn = totalBuyIn
+        self.totalCashOut = totalCashOut
+        self.lastActivityMs = lastActivityMs
+    }
+}
+
+public struct RecentTableEntry: Sendable, Equatable {
+    public var tableIdOrCode: String
+    public var label: String
+    public var tableId: Int64?
+
+    public init(tableIdOrCode: String, label: String, tableId: Int64? = nil) {
+        self.tableIdOrCode = tableIdOrCode
+        self.label = label
+        self.tableId = tableId
+    }
+}
+
+// MARK: - CSV Ledger Parser
+
+public func parseClubLedgerCsv(_ csv: String) -> ClubLedgerData {
+    let normalized = csv
+        .replacingOccurrences(of: "\r\n", with: "\n")
+        .replacingOccurrences(of: "\r", with: "\n")
+    let lines = normalized
+        .split(separator: "\n", omittingEmptySubsequences: false)
+        .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        .filter { !$0.isEmpty }
+
+    if lines.isEmpty {
+        return ClubLedgerData(clubId: nil, periodId: nil, periodStatus: nil, rows: [], rawCsv: csv)
+    }
+
+    var rows: [ClubLedgerRow] = []
+    for (index, line) in lines.enumerated() {
+        let cols = parseCsvLine(line)
+        guard !cols.isEmpty else { continue }
+        if index == 0 && cols[0].caseInsensitiveCompare("Record Type") == .orderedSame {
+            continue
+        }
+        guard cols.count >= 11 else { continue }
+
+        guard
+            let clubId = parseSignedInt64(cols[1]),
+            let periodId = parseSignedInt64(cols[2]),
+            let userId = parseSignedInt64(cols[4]),
+            let sessionsLong = parseSignedInt64(cols[5]),
+            let sessionsAttended = Int(exactly: sessionsLong),
+            let handsPlayed = parseSignedInt64(cols[6]),
+            let chipsIn = parseSignedInt64(cols[7]),
+            let chipsOut = parseSignedInt64(cols[8]),
+            let manualAdjustments = parseSignedInt64(cols[9]),
+            let netDelta = parseSignedInt64(cols[10])
+        else {
+            continue
+        }
+
+        rows.append(
+            ClubLedgerRow(
+                recordType: cols[0],
+                clubId: clubId,
+                periodId: periodId,
+                periodStatus: cols[3],
+                userId: userId,
+                sessionsAttended: sessionsAttended,
+                handsPlayed: handsPlayed,
+                chipsIn: chipsIn,
+                chipsOut: chipsOut,
+                manualAdjustments: manualAdjustments,
+                netDelta: netDelta
+            )
+        )
+    }
+
+    let first = rows.first
+    return ClubLedgerData(
+        clubId: first?.clubId,
+        periodId: first?.periodId,
+        periodStatus: first?.periodStatus,
+        rows: rows,
+        rawCsv: csv
+    )
+}
+
+private func parseSignedInt64(_ raw: String) -> Int64? {
+    var clean = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    if clean.hasPrefix("+") {
+        clean.removeFirst()
+    }
+    return Int64(clean)
+}
+
+private func parseCsvLine(_ line: String) -> [String] {
+    var fields: [String] = []
+    var current = ""
+    var inQuotes = false
+    let chars = Array(line)
+    var i = 0
+    while i < chars.count {
+        let ch = chars[i]
+        if inQuotes {
+            if ch == "\"" {
+                if i + 1 < chars.count && chars[i + 1] == "\"" {
+                    current.append("\"")
+                    i += 2
+                    continue
+                } else {
+                    inQuotes = false
+                }
+            } else {
+                current.append(ch)
+            }
+        } else {
+            switch ch {
+            case ",":
+                fields.append(current.trimmingCharacters(in: .whitespacesAndNewlines))
+                current = ""
+            case "\"":
+                inQuotes = true
+            default:
+                current.append(ch)
+            }
+        }
+        i += 1
+    }
+    fields.append(current.trimmingCharacters(in: .whitespacesAndNewlines))
+    return fields
+}

@@ -1,0 +1,516 @@
+import ClubPokerCore
+import SwiftUI
+
+struct ClubDetailScreen: View {
+    let api: PokerApiClient
+    let session: UserSession
+    let userPrefs: UserPreferencesStore
+    let club: ClubSummary
+    let onOpenTable: (_ tableId: Int64, _ tableName: String) -> Void
+    let onOpenTableLedger: (_ tableIdOrCode: String, _ tableName: String) -> Void
+    let onOpenHandHistory: (_ tableIdOrCode: String, _ tableName: String) -> Void
+    let onOpenClubLedger: (_ clubId: Int64, _ clubName: String) -> Void
+    let onClubDeleted: () -> Void
+    let onBack: () -> Void
+
+    @State private var runningTables: [ActiveTableView] = []
+    @State private var terminatedTables: [TerminatedTableView] = []
+    @State private var showTerminatedTab: Bool = false
+    @State private var refreshing: Bool = false
+    @State private var statusNotice: String?
+    @State private var errorMessage: String?
+
+    @State private var showLaunchSheet: Bool = false
+    @State private var showMembersSheet: Bool = false
+    @State private var showDeleteClubDialog: Bool = false
+    @State private var inviteData: ClubInviteResponse?
+    @State private var terminateTarget: ActiveTableView?
+    @State private var terminating: Bool = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            topHeaderBar
+            Divider().overlay(PokerColors.surfaceElevated)
+
+            ScrollView {
+                LazyVStack(spacing: 12) {
+                    if club.isAdminOrManager && club.isActive {
+                        adminControlsSection
+                    }
+
+                    if let statusNotice {
+                        HStack {
+                            Text(statusNotice)
+                                .font(.system(size: 13))
+                                .foregroundColor(PokerColors.signalGood)
+                            Spacer()
+                            Button("OK") { self.statusNotice = nil }
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundColor(PokerColors.gold)
+                        }
+                        .padding(12)
+                        .background(PokerColors.emeraldAction.opacity(0.2))
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                    }
+
+                    if let errorMessage {
+                        HStack {
+                            Text(errorMessage)
+                                .font(.system(size: 13))
+                                .foregroundColor(PokerColors.errorTint)
+                            Spacer()
+                            Button("Retry") {
+                                Task { await refreshClubTablesAsync() }
+                            }
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundColor(PokerColors.gold)
+                        }
+                        .padding(12)
+                        .background(PokerColors.crimsonFold.opacity(0.2))
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                    }
+
+                    // Running / Terminated tabs
+                    HStack {
+                        HStack(spacing: 8) {
+                            tabChip(title: "Running (\(runningTables.count))", selected: !showTerminatedTab) {
+                                showTerminatedTab = false
+                            }
+                            tabChip(title: "Terminated (\(terminatedTables.count))", selected: showTerminatedTab) {
+                                showTerminatedTab = true
+                            }
+                        }
+                        Spacer()
+                        if refreshing {
+                            Text("Syncing…")
+                                .font(.system(size: 11))
+                                .foregroundColor(PokerColors.textMuted)
+                        }
+                    }
+
+                    tablesSection
+
+                    Spacer().frame(height: 16)
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
+            }
+            .refreshable {
+                await refreshClubTablesAsync()
+            }
+        }
+        .background(PokerColors.deepBg.ignoresSafeArea())
+        .task(id: "\(club.clubId)|\(session.accessToken)|\(session.serverUrl)") {
+            await refreshClubTablesAsync()
+        }
+        .sheet(isPresented: $showLaunchSheet) {
+            LaunchClubTableSheet(
+                api: api,
+                session: session,
+                userPrefs: userPrefs,
+                club: club,
+                onDismiss: { showLaunchSheet = false },
+                onCreated: { tableId, tableName in
+                    showLaunchSheet = false
+                    onOpenTable(tableId, tableName)
+                }
+            )
+        }
+        .sheet(isPresented: $showMembersSheet) {
+            ClubMembersSheet(
+                api: api,
+                session: session,
+                club: club,
+                onDismiss: { showMembersSheet = false }
+            )
+        }
+        .sheet(
+            isPresented: Binding(
+                get: { inviteData != nil },
+                set: { presented in
+                    if !presented { inviteData = nil }
+                }
+            )
+        ) {
+            if let inv = inviteData {
+                ClubInviteSheet(
+                    clubName: club.name,
+                    invite: inv,
+                    onCopied: { msg in
+                        statusNotice = msg
+                        inviteData = nil
+                    },
+                    onDismiss: { inviteData = nil }
+                )
+            }
+        }
+        .alert("Delete \(club.name)?", isPresented: $showDeleteClubDialog) {
+            Button("Cancel", role: .cancel) {}
+            Button("Delete", role: .destructive) {
+                deleteClub()
+            }
+        } message: {
+            Text("This will permanently delete the club, close any active club tables, and remove all memberships and ledger history.")
+        }
+        .alert(
+            "Terminate Table?",
+            isPresented: Binding(
+                get: { terminateTarget != nil },
+                set: { presented in
+                    if !presented && !terminating { terminateTarget = nil }
+                }
+            ),
+            presenting: terminateTarget
+        ) { target in
+            Button("Cancel", role: .cancel) {
+                terminateTarget = nil
+            }
+            Button(terminating ? "Terminating…" : "Terminate", role: .destructive) {
+                terminateTable(target)
+            }
+            .disabled(terminating)
+        } message: { target in
+            Text("If a hand is currently in progress, \"\(target.tableName)\" will finish the hand first and then close and settle all stacks to the ledger. Otherwise it will close immediately.")
+        }
+    }
+
+    private var topHeaderBar: some View {
+        HStack(spacing: 10) {
+            Button(action: onBack) {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundColor(PokerColors.textPrimary)
+                    .frame(width: 34, height: 34)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(club.name)
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundColor(PokerColors.textPrimary)
+                    .lineLimit(1)
+                Text("Club #\(club.clubId) • \(club.role.isEmpty ? "Member" : club.role)")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(PokerColors.gold)
+            }
+            Spacer()
+            Button {
+                Task { await refreshClubTablesAsync() }
+            } label: {
+                Image(systemName: "arrow.clockwise")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundColor(PokerColors.gold)
+                    .frame(width: 32, height: 32)
+            }
+            .disabled(refreshing)
+
+            if club.isOwner && club.isActive {
+                Menu {
+                    Button(role: .destructive) {
+                        showDeleteClubDialog = true
+                    } label: {
+                        Label("Delete Club", systemImage: "trash")
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                        .font(.system(size: 17))
+                        .foregroundColor(PokerColors.textPrimary)
+                        .frame(width: 32, height: 32)
+                }
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(PokerColors.surfaceDark)
+    }
+
+    private var adminControlsSection: some View {
+        VStack(spacing: 8) {
+            Button {
+                showLaunchSheet = true
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "play.fill")
+                    Text("Launch Club Table")
+                        .fontWeight(.bold)
+                }
+                .font(.system(size: 15))
+                .foregroundColor(.white)
+                .frame(maxWidth: .infinity)
+                .frame(height: 46)
+                .background(PokerColors.emeraldAction)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+            }
+
+            HStack(spacing: 8) {
+                adminActionButton(icon: "person.badge.shield.checkmark", title: "Members") {
+                    showMembersSheet = true
+                }
+                adminActionButton(icon: "square.and.arrow.up", title: "Invite") {
+                    Task {
+                        errorMessage = nil
+                        let res = await api.createClubInvite(
+                            serverUrl: session.serverUrl,
+                            token: session.accessToken,
+                            clubId: club.clubId
+                        )
+                        switch res {
+                        case let .success(inv):
+                            inviteData = inv
+                        case let .failure(err):
+                            errorMessage = err.localizedDescription
+                        }
+                    }
+                }
+                adminActionButton(icon: "list.bullet.rectangle", title: "Ledger") {
+                    onOpenClubLedger(club.clubId, club.name)
+                }
+            }
+        }
+    }
+
+    private func adminActionButton(icon: String, title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Image(systemName: icon)
+                    .font(.system(size: 12))
+                    .foregroundColor(PokerColors.gold)
+                Text(title)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(PokerColors.textPrimary)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 38)
+            .background(PokerColors.surfaceDark)
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10)
+                    .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
+            )
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func tabChip(title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundColor(selected ? PokerColors.onGold : PokerColors.textPrimary)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .background(selected ? PokerColors.gold : PokerColors.surfaceDark)
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10)
+                        .strokeBorder(selected ? PokerColors.gold : PokerColors.surfaceElevated, lineWidth: 1)
+                )
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    private var tablesSection: some View {
+        if showTerminatedTab {
+            if terminatedTables.isEmpty {
+                emptyCard("No terminated tables in this club yet.")
+            } else {
+                ForEach(terminatedTables, id: \.tableId) { table in
+                    HStack(spacing: 8) {
+                        Button {
+                            onOpenTableLedger(String(table.tableId), table.tableName)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(table.tableName)
+                                    .font(.system(size: 16, weight: .semibold))
+                                    .foregroundColor(PokerColors.textPrimary)
+                                    .lineLimit(1)
+                                Text("\(table.variant.uppercased()) • \(table.smallBlind)/\(table.bigBlind) • Terminated")
+                                    .font(.system(size: 12))
+                                    .foregroundColor(PokerColors.textMuted)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .buttonStyle(.plain)
+
+                        HStack(spacing: 6) {
+                            Button {
+                                onOpenHandHistory(String(table.tableId), table.tableName)
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "clock.arrow.circlepath")
+                                        .font(.system(size: 11))
+                                    Text("Hands")
+                                        .font(.system(size: 12, weight: .semibold))
+                                }
+                                .foregroundColor(PokerColors.textPrimary)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 10)
+                                        .strokeBorder(Color.white.opacity(0.25), lineWidth: 1)
+                                )
+                            }
+
+                            Button {
+                                onOpenTableLedger(String(table.tableId), table.tableName)
+                            } label: {
+                                Text("Ledger")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundColor(PokerColors.gold)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 10)
+                                            .strokeBorder(PokerColors.gold.opacity(0.65), lineWidth: 1)
+                                    )
+                            }
+                        }
+                    }
+                    .padding(14)
+                    .background(PokerColors.surfaceDark)
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                }
+            }
+        } else if runningTables.isEmpty {
+            emptyCard(
+                club.isAdminOrManager
+                    ? "No running tables in this club. Tap 'Launch Club Table' above to start a game."
+                    : "No running tables in this club right now. Pull or tap refresh when the host launches a table."
+            )
+        } else {
+            ForEach(runningTables, id: \.tableId) { table in
+                HStack(spacing: 8) {
+                    Button {
+                        onOpenTable(table.tableId, table.tableName)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 6) {
+                                Text(table.tableName)
+                                    .font(.system(size: 16, weight: .semibold))
+                                    .foregroundColor(PokerColors.textPrimary)
+                                    .lineLimit(1)
+                                if table.terminating {
+                                    Text("Closing")
+                                        .font(.system(size: 10, weight: .bold))
+                                        .foregroundColor(PokerColors.signalPoor)
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2)
+                                        .background(PokerColors.crimsonFold.opacity(0.22))
+                                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                                }
+                            }
+                            Text("\(table.variant.uppercased()) • \(table.smallBlind)/\(table.bigBlind) • Buy-in \(table.minBuyin)-\(table.maxBuyin)")
+                                .font(.system(size: 12))
+                                .foregroundColor(PokerColors.textMuted)
+                                .lineLimit(1)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .buttonStyle(.plain)
+
+                    HStack(spacing: 6) {
+                        HStack(spacing: 3) {
+                            Image(systemName: "person.2.fill")
+                                .font(.system(size: 11))
+                                .foregroundColor(PokerColors.textMuted)
+                            Text("\(table.seatedPlayers)/\(table.maxSeats)")
+                                .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                                .foregroundColor(PokerColors.textPrimary)
+                        }
+
+                        Button {
+                            onOpenTableLedger(String(table.tableId), table.tableName)
+                        } label: {
+                            Text("Ledger")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundColor(PokerColors.gold)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 10)
+                                        .strokeBorder(PokerColors.gold.opacity(0.65), lineWidth: 1)
+                                )
+                        }
+
+                        if table.canTerminate && !table.terminating {
+                            Button {
+                                terminateTarget = table
+                            } label: {
+                                Image(systemName: "trash.fill")
+                                    .font(.system(size: 14))
+                                    .foregroundColor(PokerColors.crimsonFold)
+                                    .frame(width: 28, height: 28)
+                            }
+                        }
+                    }
+                }
+                .padding(14)
+                .background(PokerColors.surfaceDark)
+                .clipShape(RoundedRectangle(cornerRadius: 14))
+            }
+        }
+    }
+
+    private func emptyCard(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 13))
+            .foregroundColor(PokerColors.textMuted)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(16)
+            .background(PokerColors.surfaceDark)
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+    }
+
+    private func refreshClubTablesAsync() async {
+        refreshing = true
+        errorMessage = nil
+        async let activeTask = api.listActiveTables(baseUrl: session.serverUrl, authJwt: session.accessToken)
+        async let termTask = api.listTerminatedTables(baseUrl: session.serverUrl, authJwt: session.accessToken)
+        let (activeRes, termRes) = await (activeTask, termTask)
+        switch activeRes {
+        case let .success(all):
+            runningTables = all.filter { $0.clubId == club.clubId }
+        case let .failure(err):
+            errorMessage = err.localizedDescription.isEmpty ? "Failed to load club tables" : err.localizedDescription
+        }
+        if case let .success(allTerm) = termRes {
+            terminatedTables = allTerm.filter { $0.clubId == club.clubId }
+        }
+        refreshing = false
+    }
+
+    private func deleteClub() {
+        Task {
+            let res = await api.deleteClub(serverUrl: session.serverUrl, token: session.accessToken, clubId: club.clubId)
+            switch res {
+            case .success:
+                onClubDeleted()
+            case let .failure(err):
+                errorMessage = err.localizedDescription.isEmpty ? "Failed to delete club" : err.localizedDescription
+            }
+        }
+    }
+
+    private func terminateTable(_ target: ActiveTableView) {
+        Task {
+            terminating = true
+            let res = await api.terminateTable(
+                serverUrl: session.serverUrl,
+                token: session.accessToken,
+                tableIdOrCode: String(target.tableId)
+            )
+            terminating = false
+            terminateTarget = nil
+            switch res {
+            case let .success(resp):
+                if resp.terminated {
+                    statusNotice = "\"\(target.tableName)\" terminated."
+                } else {
+                    statusNotice = "\"\(target.tableName)\" will terminate once the current hand finishes."
+                }
+                await refreshClubTablesAsync()
+            case let .failure(err):
+                errorMessage = err.localizedDescription.isEmpty ? "Failed to terminate table" : err.localizedDescription
+            }
+        }
+    }
+}

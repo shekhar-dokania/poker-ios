@@ -1,0 +1,651 @@
+import AuthenticationServices
+import ClubPokerCore
+import SwiftUI
+
+struct AuthScreen: View {
+    let api: PokerApiClient
+    let initialServerUrl: String
+    let onServerUrlChanged: (String) -> Void
+    let onAuthenticated: (UserSession) -> Void
+
+    @State private var serverUrl: String
+    @State private var serverUrlError: String?
+    @State private var displayName: String = "Shekhar"
+    @State private var displayNameError: String?
+    @State private var gateState = AuthGateState()
+    @State private var showServerPicker = false
+    @State private var providers = AuthProvidersResponse()
+    @State private var providersLoaded = false
+    @State private var providerFetchTask: Task<Void, Never>?
+    @State private var socialService: SocialAuthService
+
+    init(
+        api: PokerApiClient,
+        initialServerUrl: String,
+        onServerUrlChanged: @escaping (String) -> Void = { _ in },
+        onAuthenticated: @escaping (UserSession) -> Void
+    ) {
+        self.api = api
+        self.initialServerUrl = initialServerUrl
+        self.onServerUrlChanged = onServerUrlChanged
+        self.onAuthenticated = onAuthenticated
+        _serverUrl = State(initialValue: initialServerUrl)
+        _socialService = State(initialValue: SocialAuthService(api: api))
+    }
+
+    private var activePreset: ServerPreset {
+        ServerEnvironment.presetFor(serverUrl)
+    }
+
+    private var activeLabel: String {
+        ServerEnvironment.shortLabel(serverUrl)
+    }
+
+    var body: some View {
+        ZStack {
+            LinearGradient(
+                colors: [PokerColors.feltEdge, PokerColors.deepBg, Color(hex: 0x040A08)],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .ignoresSafeArea()
+
+            ScrollView {
+                VStack(spacing: 18) {
+                    Spacer().frame(height: 18)
+
+                    // Brand emblem
+                    ZStack {
+                        Circle()
+                            .fill(PokerColors.feltCenter)
+                            .frame(width: 78, height: 78)
+                            .overlay(
+                                Circle()
+                                    .strokeBorder(PokerColors.gold, lineWidth: 2)
+                            )
+                        Text("♠♥")
+                            .font(.system(size: 28, weight: .bold))
+                            .foregroundColor(PokerColors.gold)
+                    }
+
+                    VStack(spacing: 4) {
+                        Text("Club Poker")
+                            .font(.system(size: 32, weight: .heavy))
+                            .foregroundColor(PokerColors.textPrimary)
+                        Text("Private home games • Low-latency NLH & PLO4")
+                            .font(.system(size: 14))
+                            .foregroundColor(PokerColors.textMuted)
+                            .multilineTextAlignment(.center)
+                    }
+
+                    // Server Environment card (Local, LAN, Custom ONLY)
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack {
+                            HStack(spacing: 6) {
+                                Image(systemName: "server.rack")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundColor(PokerColors.gold)
+                                Text("Server Environment")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundColor(PokerColors.textPrimary)
+                            }
+                            Spacer()
+                            Button {
+                                showServerPicker = true
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Text("Active: \(activeLabel)")
+                                        .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                        .foregroundColor(PokerColors.gold)
+                                    Image(systemName: "chevron.right")
+                                        .font(.system(size: 9, weight: .bold))
+                                        .foregroundColor(PokerColors.gold)
+                                }
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 4)
+                                .background(PokerColors.goldSoft)
+                                .clipShape(Capsule())
+                                .overlay(
+                                    Capsule()
+                                        .strokeBorder(PokerColors.gold.opacity(0.6), lineWidth: 1)
+                                )
+                            }
+                            .disabled(gateState.loading)
+                        }
+
+                        HStack(spacing: 8) {
+                            ForEach(ServerPreset.allCases, id: \.self) { preset in
+                                let selected = activePreset == preset
+                                Button {
+                                    if let url = preset.url {
+                                        selectPreset(url)
+                                    } else {
+                                        showServerPicker = true
+                                    }
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        if selected {
+                                            Image(systemName: "checkmark")
+                                                .font(.system(size: 11, weight: .bold))
+                                                .foregroundColor(PokerColors.gold)
+                                        }
+                                        Text(preset.label)
+                                            .font(.system(size: 12, weight: selected ? .bold : .medium))
+                                            .foregroundColor(selected ? PokerColors.gold : PokerColors.textPrimary)
+                                            .lineLimit(1)
+                                    }
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 9)
+                                    .padding(.horizontal, 6)
+                                    .background(selected ? PokerColors.goldSoft : Color.clear)
+                                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 10)
+                                            .strokeBorder(
+                                                selected ? PokerColors.gold : PokerColors.surfaceElevated,
+                                                lineWidth: selected ? 1.5 : 1
+                                            )
+                                    )
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(gateState.loading)
+                            }
+                        }
+
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Server URL")
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundColor(PokerColors.textMuted)
+                            TextField("http://127.0.0.1:8443", text: $serverUrl)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .keyboardType(.URL)
+                                .font(.system(size: 14, design: .monospaced))
+                                .foregroundColor(PokerColors.textPrimary)
+                                .padding(11)
+                                .background(PokerColors.deepBg)
+                                .clipShape(RoundedRectangle(cornerRadius: 10))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 10)
+                                        .strokeBorder(
+                                            serverUrlError != nil ? PokerColors.crimsonFold : PokerColors.surfaceElevated,
+                                            lineWidth: 1
+                                        )
+                                )
+                                .onChange(of: serverUrl) { _, newVal in
+                                    if serverUrlError != nil {
+                                        if case let .failure(err) = api.normalizeAndValidateServerUrl(newVal) {
+                                            serverUrlError = err.localizedDescription
+                                        } else {
+                                            serverUrlError = nil
+                                        }
+                                    }
+                                    scheduleProviderDiscovery(debounceMs: 350)
+                                }
+                            if let serverUrlError {
+                                Text(serverUrlError)
+                                    .font(.system(size: 11))
+                                    .foregroundColor(PokerColors.errorTint)
+                            }
+                        }
+                    }
+                    .padding(14)
+                    .background(PokerColors.surfaceDark)
+                    .clipShape(RoundedRectangle(cornerRadius: 16))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 16)
+                            .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
+                    )
+
+                    if let errMsg = gateState.errorMessage {
+                        Text(errMsg)
+                            .font(.system(size: 13))
+                            .foregroundColor(PokerColors.errorTint)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(12)
+                            .background(PokerColors.crimsonFold.opacity(0.2))
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                    }
+
+                    // Social Sign-In Card (when server advertises any social provider)
+                    if providers.apple.enabled || providers.google.enabled || providers.facebook.enabled {
+                        VStack(alignment: .leading, spacing: 12) {
+                            HStack {
+                                Text("Sign In")
+                                    .font(.system(size: 15, weight: .bold))
+                                    .foregroundColor(PokerColors.gold)
+                                Spacer()
+                                Text(activeLabel)
+                                    .font(.system(size: 11, design: .monospaced))
+                                    .foregroundColor(PokerColors.textMuted)
+                            }
+
+                            if providers.apple.enabled {
+                                Button {
+                                    submitSocialSignIn { normalizedUrl in
+                                        try await socialService.signInWithApple(baseUrl: normalizedUrl, config: providers.apple)
+                                    }
+                                } label: {
+                                    HStack(spacing: 10) {
+                                        Image(systemName: "apple.logo")
+                                            .font(.system(size: 18, weight: .semibold))
+                                        Text("Continue with Apple")
+                                            .font(.system(size: 15, weight: .semibold))
+                                    }
+                                    .foregroundColor(.black)
+                                    .frame(maxWidth: .infinity)
+                                    .frame(height: 50)
+                                    .background(Color.white)
+                                    .clipShape(RoundedRectangle(cornerRadius: 13))
+                                }
+                                .disabled(gateState.loading)
+                            }
+
+                            if providers.google.enabled {
+                                Button {
+                                    submitSocialSignIn { normalizedUrl in
+                                        try await socialService.signInWithGoogle(baseUrl: normalizedUrl, config: providers.google)
+                                    }
+                                } label: {
+                                    HStack(spacing: 10) {
+                                        Text("G")
+                                            .font(.system(size: 16, weight: .black))
+                                            .foregroundColor(Color(hex: 0x4285F4))
+                                            .frame(width: 24, height: 24)
+                                            .background(Color(hex: 0xF1F5F9))
+                                            .clipShape(Circle())
+                                        Text("Continue with Google")
+                                            .font(.system(size: 15, weight: .semibold))
+                                            .foregroundColor(PokerColors.textPrimary)
+                                    }
+                                    .frame(maxWidth: .infinity)
+                                    .frame(height: 50)
+                                    .background(PokerColors.surfaceElevated)
+                                    .clipShape(RoundedRectangle(cornerRadius: 13))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 13)
+                                            .strokeBorder(PokerColors.textMuted.opacity(0.35), lineWidth: 1)
+                                    )
+                                }
+                                .disabled(gateState.loading)
+                            }
+
+                            if providers.facebook.enabled {
+                                Button {
+                                    submitSocialSignIn { normalizedUrl in
+                                        try await socialService.signInWithFacebook(baseUrl: normalizedUrl, config: providers.facebook)
+                                    }
+                                } label: {
+                                    HStack(spacing: 10) {
+                                        Text("f")
+                                            .font(.system(size: 18, weight: .black))
+                                            .foregroundColor(.white)
+                                            .frame(width: 24, height: 24)
+                                        Text("Continue with Facebook")
+                                            .font(.system(size: 15, weight: .semibold))
+                                            .foregroundColor(.white)
+                                    }
+                                    .frame(maxWidth: .infinity)
+                                    .frame(height: 50)
+                                    .background(Color(hex: 0x1877F2))
+                                    .clipShape(RoundedRectangle(cornerRadius: 13))
+                                }
+                                .disabled(gateState.loading)
+                            }
+                        }
+                        .padding(16)
+                        .background(PokerColors.surfaceDark)
+                        .clipShape(RoundedRectangle(cornerRadius: 16))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 16)
+                                .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
+                        )
+                    }
+
+                    // Dev Sign-In Card
+                    if !providersLoaded || providers.devLoginEnabled {
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack {
+                            Text("Dev Sign-In")
+                                .font(.system(size: 15, weight: .bold))
+                                .foregroundColor(PokerColors.gold)
+                            Spacer()
+                            Text(activeLabel)
+                                .font(.system(size: 11, design: .monospaced))
+                                .foregroundColor(PokerColors.textMuted)
+                        }
+
+                        Text("Sign in with any nickname (1–32 chars) on \(activeLabel).")
+                            .font(.system(size: 13))
+                            .foregroundColor(PokerColors.textMuted)
+
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Player Nickname")
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundColor(PokerColors.textMuted)
+                            TextField("Enter nickname", text: $displayName)
+                                .textInputAutocapitalization(.words)
+                                .autocorrectionDisabled()
+                                .font(.system(size: 15))
+                                .foregroundColor(PokerColors.textPrimary)
+                                .padding(12)
+                                .background(PokerColors.deepBg)
+                                .clipShape(RoundedRectangle(cornerRadius: 10))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 10)
+                                        .strokeBorder(
+                                            displayNameError != nil ? PokerColors.crimsonFold : PokerColors.surfaceElevated,
+                                            lineWidth: 1
+                                        )
+                                )
+                                .onChange(of: displayName) { _, _ in
+                                    if displayNameError != nil {
+                                        _ = validateDisplayName()
+                                    }
+                                }
+                            if let displayNameError {
+                                Text(displayNameError)
+                                    .font(.system(size: 11))
+                                    .foregroundColor(PokerColors.errorTint)
+                            }
+                        }
+
+                        let trimmedPreview = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+                        Button {
+                            submitDevSignIn()
+                        } label: {
+                            HStack(spacing: 8) {
+                                if gateState.loading {
+                                    ProgressView()
+                                        .tint(PokerColors.onGold)
+                                } else {
+                                    Image(systemName: "person.badge.key.fill")
+                                    Text("Enter Club as \(trimmedPreview.isEmpty ? "Player" : trimmedPreview)")
+                                        .font(.system(size: 16, weight: .bold))
+                                }
+                            }
+                            .foregroundColor(PokerColors.onGold)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 52)
+                            .background(PokerColors.gold)
+                            .clipShape(RoundedRectangle(cornerRadius: 14))
+                        }
+                        .disabled(gateState.loading)
+                    }
+                    .padding(16)
+                    .background(PokerColors.surfaceDark)
+                    .clipShape(RoundedRectangle(cornerRadius: 16))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 16)
+                            .strokeBorder(PokerColors.goldSoft, lineWidth: 1)
+                    )
+                    } else if !providers.apple.enabled && !providers.google.enabled && !providers.facebook.enabled {
+                        Text("No sign-in methods are enabled on this server.")
+                            .font(.system(size: 13))
+                            .foregroundColor(PokerColors.textMuted)
+                            .padding(14)
+                            .frame(maxWidth: .infinity)
+                            .background(PokerColors.surfaceDark)
+                            .clipShape(RoundedRectangle(cornerRadius: 14))
+                    }
+                }
+                .padding(.horizontal, 24)
+                .padding(.vertical, 24)
+            }
+            .scrollDismissesKeyboard(.interactively)
+        }
+        .onAppear {
+            scheduleProviderDiscovery(debounceMs: 0)
+        }
+        .onDisappear {
+            providerFetchTask?.cancel()
+        }
+        .sheet(isPresented: $showServerPicker) {
+            ServerEnvironmentPickerView(
+                title: "Select Server",
+                subtitle: "Choose Localhost, Mac LAN Wi-Fi, or enter a custom server URL.",
+                confirmLabel: "Use Server",
+                initialServerUrl: serverUrl,
+                onConfirm: { normalized in
+                    selectPreset(normalized)
+                    showServerPicker = false
+                },
+                onDismiss: { showServerPicker = false }
+            )
+        }
+        .sheet(
+            isPresented: Binding(
+                get: { gateState.pendingAgeSession != nil },
+                set: { presented in
+                    if !presented && !gateState.loading {
+                        gateState = AuthFlowReducer.cancelAgeGate(gateState)
+                    }
+                }
+            )
+        ) {
+            if let pendingSession = gateState.pendingAgeSession {
+                AgeVerificationSheet(
+                    gateState: gateState,
+                    onConfirm: {
+                        Task {
+                            gateState = AuthFlowReducer.startAgeConfirm(gateState)
+                            let res = await api.confirmAge18Plus(
+                                baseUrl: pendingSession.serverUrl,
+                                authJwt: pendingSession.accessToken
+                            )
+                            switch res {
+                            case .success:
+                                if let rt = pendingSession.refreshToken?.trimmingCharacters(in: .whitespacesAndNewlines),
+                                   !rt.isEmpty
+                                {
+                                    let refreshRes = await api.refreshSession(
+                                        baseUrl: pendingSession.serverUrl,
+                                        refreshToken: rt
+                                    )
+                                    switch refreshRes {
+                                    case let .success(refreshedAuth):
+                                        var upgraded = AuthFlowReducer.applyRefreshedAuth(pendingSession, auth: refreshedAuth)
+                                        upgraded.ageVerified = true
+                                        gateState = AuthGateState()
+                                        onAuthenticated(upgraded)
+                                    case let .failure(err):
+                                        gateState = AuthFlowReducer.failAgeConfirm(gateState, message: err.localizedDescription)
+                                    }
+                                } else {
+                                    let outcome = AuthFlowReducer.completeAgeConfirm(gateState)
+                                    gateState = outcome.state
+                                    if let verified = outcome.session {
+                                        onAuthenticated(verified)
+                                    }
+                                }
+                            case let .failure(err):
+                                gateState = AuthFlowReducer.failAgeConfirm(gateState, message: err.localizedDescription)
+                            }
+                        }
+                    },
+                    onCancel: {
+                        gateState = AuthFlowReducer.cancelAgeGate(gateState)
+                    }
+                )
+            }
+        }
+    }
+
+    private func selectPreset(_ targetUrl: String) {
+        serverUrl = targetUrl
+        serverUrlError = nil
+        onServerUrlChanged(targetUrl)
+        scheduleProviderDiscovery(debounceMs: 0)
+    }
+
+    private func scheduleProviderDiscovery(debounceMs: UInt64) {
+        providerFetchTask?.cancel()
+        let rawUrl = serverUrl
+        providerFetchTask = Task {
+            if debounceMs > 0 {
+                try? await Task.sleep(nanoseconds: debounceMs * 1_000_000)
+                guard !Task.isCancelled else { return }
+            }
+            guard case let .success(normalized) = api.normalizeAndValidateServerUrl(rawUrl) else {
+                return
+            }
+            let res = await api.getAuthProviders(baseUrl: normalized)
+            guard !Task.isCancelled else { return }
+            if case let .success(fetched) = res {
+                providers = fetched
+                providersLoaded = true
+            }
+        }
+    }
+
+    private func submitSocialSignIn(_ action: @escaping (_ normalizedUrl: String) async throws -> AuthResponse) {
+        guard let normalizedUrl = validateServerUrl() else { return }
+        Task {
+            gateState = AuthGateState(loading: true, errorMessage: nil)
+            do {
+                let auth = try await action(normalizedUrl)
+                switch AuthFlowReducer.handleAuthResponse(normalizedServerUrl: normalizedUrl, auth: auth) {
+                case let .authenticated(session):
+                    gateState = AuthGateState()
+                    onAuthenticated(session)
+                case let .requireAgeGate(nextGate):
+                    gateState = nextGate
+                }
+            } catch SocialAuthError.cancelled {
+                gateState = AuthGateState(loading: false, errorMessage: nil)
+            } catch {
+                let msg = error.localizedDescription.trimmingCharacters(in: .whitespacesAndNewlines)
+                gateState = AuthGateState(
+                    loading: false,
+                    errorMessage: msg.isEmpty ? "Sign-in failed. Please try again." : msg
+                )
+            }
+        }
+    }
+
+    private func validateServerUrl() -> String? {
+        switch api.normalizeAndValidateServerUrl(serverUrl) {
+        case let .success(normalized):
+            serverUrl = normalized
+            serverUrlError = nil
+            onServerUrlChanged(normalized)
+            return normalized
+        case let .failure(err):
+            serverUrlError = err.localizedDescription
+            return nil
+        }
+    }
+
+    private func validateDisplayName() -> String? {
+        let trimmed = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            displayNameError = "Nickname must be 1–32 characters"
+            return nil
+        }
+        if trimmed.count > 32 {
+            displayNameError = "Nickname must be at most 32 characters"
+            return nil
+        }
+        displayNameError = nil
+        return trimmed
+    }
+
+    private func submitDevSignIn() {
+        guard let validName = validateDisplayName() else { return }
+        guard let normalizedUrl = validateServerUrl() else { return }
+
+        Task {
+            gateState = AuthGateState(loading: true, errorMessage: nil)
+            let res = await api.devSignIn(baseUrl: normalizedUrl, displayName: validName)
+            switch res {
+            case let .success(auth):
+                switch AuthFlowReducer.handleAuthResponse(normalizedServerUrl: normalizedUrl, auth: auth) {
+                case let .authenticated(session):
+                    gateState = AuthGateState()
+                    onAuthenticated(session)
+                case let .requireAgeGate(nextGate):
+                    gateState = nextGate
+                }
+            case let .failure(err):
+                gateState = AuthGateState(
+                    loading: false,
+                    errorMessage: err.localizedDescription.isEmpty ? "Dev sign-in failed" : err.localizedDescription
+                )
+            }
+        }
+    }
+}
+
+private struct AgeVerificationSheet: View {
+    let gateState: AuthGateState
+    let onConfirm: () -> Void
+    let onCancel: () -> Void
+
+    var body: some View {
+        VStack(spacing: 18) {
+            Spacer().frame(height: 8)
+
+            ZStack {
+                Circle()
+                    .fill(PokerColors.goldSoft)
+                    .frame(width: 60, height: 60)
+                Image(systemName: "checkmark.shield.fill")
+                    .font(.system(size: 28))
+                    .foregroundColor(PokerColors.gold)
+            }
+
+            Text("18+ Age Confirmation")
+                .font(.system(size: 20, weight: .bold))
+                .foregroundColor(PokerColors.textPrimary)
+
+            Text("Club Poker hosts private play-chip poker games. Please confirm that you are at least 18 years old to continue.")
+                .font(.system(size: 14))
+                .foregroundColor(PokerColors.textMuted)
+                .multilineTextAlignment(.center)
+
+            if let err = gateState.ageDialogError {
+                Text(err)
+                    .font(.system(size: 13))
+                    .foregroundColor(PokerColors.errorTint)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(10)
+                    .background(PokerColors.crimsonFold.opacity(0.2))
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+            }
+
+            Spacer()
+
+            VStack(spacing: 10) {
+                Button(action: onConfirm) {
+                    HStack {
+                        if gateState.loading {
+                            ProgressView()
+                                .tint(PokerColors.onGold)
+                            Text("Confirming...")
+                                .font(.system(size: 15, weight: .bold))
+                        } else {
+                            Text("I am 18 or older")
+                                .font(.system(size: 15, weight: .bold))
+                        }
+                    }
+                    .foregroundColor(PokerColors.onGold)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 48)
+                    .background(PokerColors.gold)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                }
+                .disabled(gateState.loading)
+
+                Button("Cancel", action: onCancel)
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundColor(PokerColors.textMuted)
+                    .frame(height: 40)
+                    .disabled(gateState.loading)
+            }
+        }
+        .padding(24)
+        .background(PokerColors.surfaceDark.ignoresSafeArea())
+        .presentationDetents([.medium])
+        .interactiveDismissDisabled(gateState.loading)
+    }
+}

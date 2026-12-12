@@ -1,0 +1,1099 @@
+import ClubPokerCore
+import SwiftUI
+import UIKit
+
+struct LobbyScreen: View {
+    let api: PokerApiClient
+    let session: UserSession
+    let userPrefs: UserPreferencesStore
+    let recentCodes: [String]
+    let recentTables: [RecentTableEntry]
+    let onAvatarUpdated: (String?) -> Void
+    let onSaveAvatar: (String?) async -> Result<String?, Error>
+    let onOpenTable: (_ tableIdOrCode: String, _ roomCode: String?, _ tableName: String?, _ numericTableId: Int64?) -> Void
+    let onOpenClubs: () -> Void
+    let onOpenBilling: () -> Void
+    let onOpenGrievance: () -> Void
+    let onOpenHandHistory: (_ tableIdOrCode: String, _ tableName: String) -> Void
+    let onOpenTableLedger: (_ tableIdOrCode: String, _ tableName: String) -> Void
+    let onSwitchServer: (_ targetServerUrl: String) -> Void
+    let onSignOut: () -> Void
+
+    @State private var walletCenti: Int64?
+    @State private var activeTables: [ActiveTableView] = []
+    @State private var terminatedTables: [TerminatedTableView] = []
+    @State private var showTerminatedTab: Bool = false
+    @State private var joinCode: String = ""
+    @State private var joinError: String?
+    @State private var joining: Bool = false
+    @State private var showCreateSheet: Bool = false
+    @State private var showJoinSheet: Bool = false
+    @State private var showSwitchServerSheet: Bool = false
+    @State private var showAvatarPicker: Bool = false
+    @State private var statusError: String?
+    @State private var refreshing: Bool = false
+    @State private var terminateTarget: ActiveTableView?
+    @State private var terminating: Bool = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            topHeaderBar
+            Divider().overlay(PokerColors.surfaceElevated)
+
+            ScrollView {
+                LazyVStack(spacing: 12) {
+                    quickNavRow
+                    primaryActionRow
+                    recentTablesSection
+
+                    if let statusError {
+                        Text(statusError)
+                            .font(.system(size: 12))
+                            .foregroundColor(PokerColors.errorTint)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(10)
+                            .background(PokerColors.crimsonFold.opacity(0.2))
+                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                    }
+
+                    tableTabsHeader
+                    tablesListSection
+
+                    Spacer().frame(height: 16)
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
+            }
+            .refreshable {
+                await refreshLobbyAsync()
+            }
+        }
+        .background(PokerColors.deepBg.ignoresSafeArea())
+        .task(id: "\(session.accessToken)|\(session.serverUrl)") {
+            await refreshLobbyAsync()
+        }
+        .sheet(isPresented: $showAvatarPicker) {
+            PokerAvatarPickerSheet(
+                currentAvatarId: session.avatarId,
+                displayName: session.displayName,
+                onSave: { chosen in
+                    await onSaveAvatar(chosen)
+                },
+                onDismiss: { showAvatarPicker = false }
+            )
+        }
+        .sheet(isPresented: $showCreateSheet) {
+            CreateStandaloneTableSheet(
+                api: api,
+                session: session,
+                userPrefs: userPrefs,
+                onDismiss: { showCreateSheet = false },
+                onCreated: { created, name in
+                    showCreateSheet = false
+                    let idOrCode = created.roomCode.isEmpty ? String(created.tableId) : created.roomCode
+                    let rc = created.roomCode.isEmpty ? nil : created.roomCode
+                    onOpenTable(idOrCode, rc, name, created.tableId)
+                }
+            )
+        }
+        .sheet(isPresented: $showJoinSheet) {
+            joinByCodeSheet
+        }
+        .sheet(isPresented: $showSwitchServerSheet) {
+            ServerEnvironmentPickerView(
+                title: "Switch Server",
+                subtitle: "Switching servers signs you out so you can re-authenticate on the selected server.",
+                confirmLabel: "Switch & Sign Out",
+                initialServerUrl: session.serverUrl,
+                onConfirm: { targetUrl in
+                    showSwitchServerSheet = false
+                    onSwitchServer(targetUrl)
+                },
+                onDismiss: { showSwitchServerSheet = false }
+            )
+        }
+        .alert(
+            "Terminate Table?",
+            isPresented: Binding(
+                get: { terminateTarget != nil },
+                set: { presented in
+                    if !presented && !terminating {
+                        terminateTarget = nil
+                    }
+                }
+            ),
+            presenting: terminateTarget
+        ) { target in
+            Button("Cancel", role: .cancel) {
+                terminateTarget = nil
+            }
+            Button(terminating ? "Terminating…" : "Terminate", role: .destructive) {
+                terminateTable(target)
+            }
+            .disabled(terminating)
+        } message: { target in
+            Text("If a hand is currently in progress, \"\(target.tableName)\" will finish the hand first and then close and settle all stacks to the ledger. Otherwise it will close immediately.")
+        }
+    }
+
+    private var topHeaderBar: some View {
+        HStack(spacing: 10) {
+            Button {
+                showAvatarPicker = true
+            } label: {
+                ZStack(alignment: .bottomTrailing) {
+                    PokerAvatarBadge(
+                        avatarId: session.avatarId,
+                        displayName: session.displayName,
+                        size: 38,
+                        borderColor: PokerColors.gold,
+                        borderWidth: 1.5,
+                        bgFallback: PokerColors.feltCenter,
+                        initialColor: PokerColors.gold
+                    )
+                    ZStack {
+                        Circle()
+                            .fill(PokerColors.gold)
+                            .frame(width: 15, height: 15)
+                            .overlay(
+                                Circle()
+                                    .strokeBorder(PokerColors.surfaceDark, lineWidth: 1)
+                            )
+                        Image(systemName: "pencil")
+                            .font(.system(size: 8, weight: .bold))
+                            .foregroundColor(PokerColors.onGold)
+                    }
+                }
+            }
+            .buttonStyle(.plain)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(session.displayName)
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundColor(PokerColors.textPrimary)
+                    .lineLimit(1)
+                Button(action: onOpenBilling) {
+                    Text(formatLobbyWalletLabel(walletCenti))
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(PokerColors.gold)
+                        .lineLimit(1)
+                }
+                .buttonStyle(.plain)
+            }
+
+            Spacer(minLength: 6)
+
+            ActiveServerPill(serverUrl: session.serverUrl) {
+                showSwitchServerSheet = true
+            }
+
+            Button(action: onSignOut) {
+                Image(systemName: "rectangle.portrait.and.arrow.right")
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundColor(PokerColors.textMuted)
+                    .frame(width: 32, height: 32)
+            }
+            .accessibilityLabel("Sign Out")
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(PokerColors.surfaceDark)
+    }
+
+    private var quickNavRow: some View {
+        HStack(spacing: 8) {
+            quickNavButton(icon: "person.3.fill", title: "Clubs", action: onOpenClubs)
+            quickNavButton(icon: "wallet.pass.fill", title: "Wallet", action: onOpenBilling)
+            quickNavButton(icon: "lifepreserver.fill", title: "Support", action: onOpenGrievance)
+        }
+    }
+
+    private func quickNavButton(icon: String, title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Image(systemName: icon)
+                    .font(.system(size: 13))
+                    .foregroundColor(PokerColors.gold)
+                Text(title)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(PokerColors.textPrimary)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 38)
+            .background(PokerColors.surfaceDark)
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12)
+                    .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
+            )
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var primaryActionRow: some View {
+        HStack(spacing: 10) {
+            Button {
+                showCreateSheet = true
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "plus")
+                        .font(.system(size: 15, weight: .bold))
+                    Text("Host Table")
+                        .font(.system(size: 15, weight: .bold))
+                }
+                .foregroundColor(PokerColors.onGold)
+                .frame(maxWidth: .infinity)
+                .frame(height: 48)
+                .background(PokerColors.gold)
+                .clipShape(RoundedRectangle(cornerRadius: 14))
+            }
+
+            Button {
+                joinError = nil
+                let clip = (UIPasteboard.general.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                if joinCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                   (5...8).contains(clip.count),
+                   clip.allSatisfy({ $0.isLetter || $0.isNumber })
+                {
+                    joinCode = clip.uppercased()
+                }
+                showJoinSheet = true
+            } label: {
+                Text("Join Code")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundColor(PokerColors.signalGood)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 48)
+                    .background(PokerColors.deepBg)
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14)
+                            .strokeBorder(PokerColors.emeraldAction, lineWidth: 1.5)
+                    )
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var recentTablesSection: some View {
+        let visibleRecent = recentTables.filter { entry in
+            isTableLive(entry) || entry.tableId != nil
+        }
+        if !visibleRecent.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Recent Tables")
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundColor(PokerColors.textPrimary)
+
+                ForEach(Array(visibleRecent.prefix(5)), id: \.tableIdOrCode) { entry in
+                    let live = isTableLive(entry)
+                    HStack(spacing: 10) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(entry.label)
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundColor(PokerColors.textPrimary)
+                                .lineLimit(1)
+                            Text(live ? "Live • \(entry.tableIdOrCode)" : "Ended • History only")
+                                .font(.system(size: 11, design: .monospaced))
+                                .foregroundColor(live ? PokerColors.signalGood : PokerColors.textMuted)
+                        }
+                        Spacer()
+                        Button {
+                            let target = entry.tableId.map(String.init) ?? entry.tableIdOrCode
+                            onOpenHandHistory(target, entry.label)
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "clock.arrow.circlepath")
+                                    .font(.system(size: 12))
+                                Text("Hands")
+                                    .font(.system(size: 12, weight: .semibold))
+                            }
+                            .foregroundColor(PokerColors.gold)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                        }
+                        if live {
+                            Button {
+                                let isRoomCode = entry.tableIdOrCode.count == 6 &&
+                                    entry.tableIdOrCode.allSatisfy { $0.isLetter || $0.isNumber }
+                                onOpenTable(
+                                    entry.tableIdOrCode,
+                                    isRoomCode ? entry.tableIdOrCode : nil,
+                                    entry.label,
+                                    entry.tableId
+                                )
+                            } label: {
+                                Text("Rejoin")
+                                    .font(.system(size: 12, weight: .bold))
+                                    .foregroundColor(.white)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 7)
+                                    .background(PokerColors.emeraldAction)
+                                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(PokerColors.surfaceDark)
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                }
+            }
+        }
+    }
+
+    private var tableTabsHeader: some View {
+        HStack {
+            HStack(spacing: 8) {
+                tabChip(
+                    title: "Running (\(activeTables.count))",
+                    selected: !showTerminatedTab,
+                    action: { showTerminatedTab = false }
+                )
+                tabChip(
+                    title: "Terminated (\(terminatedTables.count))",
+                    selected: showTerminatedTab,
+                    action: { showTerminatedTab = true }
+                )
+            }
+            Spacer()
+            if refreshing {
+                Text("Syncing...")
+                    .font(.system(size: 11))
+                    .foregroundColor(PokerColors.textMuted)
+            }
+        }
+    }
+
+    private func tabChip(title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundColor(selected ? PokerColors.onGold : PokerColors.textPrimary)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .background(selected ? PokerColors.gold : PokerColors.surfaceDark)
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10)
+                        .strokeBorder(selected ? PokerColors.gold : PokerColors.surfaceElevated, lineWidth: 1)
+                )
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    private var tablesListSection: some View {
+        if showTerminatedTab {
+            if terminatedTables.isEmpty {
+                emptyCard("No terminated tables yet.")
+            } else {
+                ForEach(terminatedTables, id: \.tableId) { table in
+                    terminatedTableRow(table)
+                }
+            }
+        } else if activeTables.isEmpty {
+            emptyCard("No active tables yet. Tap 'Host Table' above to start a game.")
+        } else {
+            ForEach(activeTables, id: \.tableId) { table in
+                activeTableRow(table)
+            }
+        }
+    }
+
+    private func emptyCard(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 13))
+            .foregroundColor(PokerColors.textMuted)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(16)
+            .background(PokerColors.surfaceDark)
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+    }
+
+    private func activeTableRow(_ table: ActiveTableView) -> some View {
+        HStack(spacing: 8) {
+            Button {
+                onOpenTable(
+                    table.roomCode ?? String(table.tableId),
+                    table.roomCode,
+                    table.tableName,
+                    table.tableId
+                )
+            } label: {
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 6) {
+                            Text(table.tableName)
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundColor(PokerColors.textPrimary)
+                                .lineLimit(1)
+                            if let clubId = table.clubId {
+                                Text("Club #\(clubId)")
+                                    .font(.system(size: 10, weight: .bold))
+                                    .foregroundColor(PokerColors.gold)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(PokerColors.goldSoft)
+                                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                            }
+                            if table.terminating {
+                                Text("Closing")
+                                    .font(.system(size: 10, weight: .bold))
+                                    .foregroundColor(PokerColors.signalPoor)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(PokerColors.crimsonFold.opacity(0.22))
+                                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                            }
+                        }
+                        Text("\(table.variant.uppercased()) • \(table.smallBlind)/\(table.bigBlind) • Buy-in \(table.minBuyin)-\(table.maxBuyin)")
+                            .font(.system(size: 12))
+                            .foregroundColor(PokerColors.textMuted)
+                            .lineLimit(1)
+                    }
+
+                    Spacer(minLength: 4)
+
+                    VStack(alignment: .trailing, spacing: 4) {
+                        if let rc = table.roomCode, !rc.isEmpty {
+                            Text(rc)
+                                .font(.system(size: 13, weight: .bold, design: .monospaced))
+                                .foregroundColor(PokerColors.gold)
+                        }
+                        HStack(spacing: 4) {
+                            Image(systemName: "person.2.fill")
+                                .font(.system(size: 11))
+                                .foregroundColor(PokerColors.textMuted)
+                            Text("\(table.seatedPlayers)/\(table.maxSeats)")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundColor(PokerColors.textPrimary)
+                        }
+                    }
+                }
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                onOpenTableLedger(String(table.tableId), table.tableName)
+            } label: {
+                Text("Ledger")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(PokerColors.gold)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10)
+                            .strokeBorder(PokerColors.gold.opacity(0.65), lineWidth: 1)
+                    )
+            }
+
+            if table.canTerminate && !table.terminating {
+                Button {
+                    terminateTarget = table
+                } label: {
+                    Image(systemName: "trash.fill")
+                        .font(.system(size: 14))
+                        .foregroundColor(PokerColors.crimsonFold)
+                        .frame(width: 30, height: 30)
+                }
+                .accessibilityLabel("Terminate Table")
+            }
+        }
+        .padding(14)
+        .background(PokerColors.surfaceDark)
+        .clipShape(RoundedRectangle(cornerRadius: 14))
+    }
+
+    private func terminatedTableRow(_ table: TerminatedTableView) -> some View {
+        HStack(spacing: 8) {
+            Button {
+                onOpenTableLedger(String(table.tableId), table.tableName)
+            } label: {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        Text(table.tableName)
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundColor(PokerColors.textPrimary)
+                            .lineLimit(1)
+                        if let clubId = table.clubId {
+                            Text("Club #\(clubId)")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundColor(PokerColors.gold)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(PokerColors.goldSoft)
+                                .clipShape(RoundedRectangle(cornerRadius: 6))
+                        }
+                    }
+                    Text("\(table.variant.uppercased()) • \(table.smallBlind)/\(table.bigBlind) • Terminated")
+                        .font(.system(size: 12))
+                        .foregroundColor(PokerColors.textMuted)
+                }
+            }
+            .buttonStyle(.plain)
+
+            Spacer(minLength: 4)
+
+            HStack(spacing: 6) {
+                Button {
+                    onOpenHandHistory(String(table.tableId), table.tableName)
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "clock.arrow.circlepath")
+                            .font(.system(size: 11))
+                        Text("Hands")
+                            .font(.system(size: 12, weight: .semibold))
+                    }
+                    .foregroundColor(PokerColors.textPrimary)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10)
+                            .strokeBorder(Color.white.opacity(0.25), lineWidth: 1)
+                    )
+                }
+
+                Button {
+                    onOpenTableLedger(String(table.tableId), table.tableName)
+                } label: {
+                    Text("Ledger")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(PokerColors.gold)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10)
+                                .strokeBorder(PokerColors.gold.opacity(0.65), lineWidth: 1)
+                        )
+                }
+            }
+        }
+        .padding(14)
+        .background(PokerColors.surfaceDark)
+        .clipShape(RoundedRectangle(cornerRadius: 14))
+    }
+
+    private var joinByCodeSheet: some View {
+        let liveRecentCodes = recentCodes.filter { code in
+            activeTables.anySatisfy { ($0.roomCode ?? "").caseInsensitiveCompare(code) == .orderedSame }
+        }
+        return NavigationStack {
+            VStack(alignment: .leading, spacing: 14) {
+                TextField("6-char code or table ID", text: $joinCode)
+                    .textInputAutocapitalization(.characters)
+                    .autocorrectionDisabled()
+                    .font(.system(size: 16, design: .monospaced))
+                    .foregroundColor(PokerColors.textPrimary)
+                    .padding(12)
+                    .background(PokerColors.deepBg)
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10)
+                            .strokeBorder(
+                                joinError != nil ? PokerColors.crimsonFold : PokerColors.surfaceElevated,
+                                lineWidth: 1
+                            )
+                    )
+                    .onChange(of: joinCode) { _, newValue in
+                        let sanitized = LobbyInputValidator.sanitizeRoomOrTableId(newValue)
+                        if sanitized != newValue {
+                            joinCode = sanitized
+                        }
+                        joinError = nil
+                    }
+
+                if let joinError {
+                    Text(joinError)
+                        .font(.system(size: 12))
+                        .foregroundColor(PokerColors.errorTint)
+                }
+
+                if !liveRecentCodes.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(Array(liveRecentCodes.prefix(4)), id: \.self) { code in
+                                Button {
+                                    joinCode = code
+                                    tryJoinRoomCode(code)
+                                } label: {
+                                    Text(code)
+                                        .font(.system(size: 13, weight: .bold, design: .monospaced))
+                                        .foregroundColor(PokerColors.gold)
+                                        .padding(.horizontal, 12)
+                                        .padding(.vertical, 7)
+                                        .background(PokerColors.surfaceElevated)
+                                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Spacer()
+
+                Button {
+                    tryJoinRoomCode(joinCode)
+                } label: {
+                    HStack {
+                        if joining {
+                            ProgressView().tint(.white)
+                        } else {
+                            Text("Join Table")
+                                .font(.system(size: 15, weight: .bold))
+                        }
+                    }
+                    .foregroundColor(.white)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 48)
+                    .background(
+                        joinCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            ? PokerColors.emeraldAction.opacity(0.4)
+                            : PokerColors.emeraldAction
+                    )
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                }
+                .disabled(joinCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || joining)
+            }
+            .padding(20)
+            .background(PokerColors.surfaceDark.ignoresSafeArea())
+            .navigationTitle("Join by Room Code")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") {
+                        if !joining { showJoinSheet = false }
+                    }
+                    .foregroundColor(PokerColors.textMuted)
+                }
+            }
+        }
+        .presentationDetents([.height(280), .medium])
+        .interactiveDismissDisabled(joining)
+    }
+
+    private func isTableLive(_ entry: RecentTableEntry) -> Bool {
+        activeTables.contains { table in
+            (entry.tableId != nil && table.tableId == entry.tableId) ||
+                (table.roomCode?.caseInsensitiveCompare(entry.tableIdOrCode) == .orderedSame) ||
+                String(table.tableId) == entry.tableIdOrCode
+        }
+    }
+
+    private func refreshLobbyAsync() async {
+        refreshing = true
+        statusError = nil
+
+        async let walletTask = api.getWalletCentiCredits(baseUrl: session.serverUrl, authJwt: session.accessToken)
+        async let avatarTask = api.getMyAvatar(baseUrl: session.serverUrl, authJwt: session.accessToken)
+        async let activeTask = api.listActiveTables(baseUrl: session.serverUrl, authJwt: session.accessToken)
+        async let termTask = api.listTerminatedTables(baseUrl: session.serverUrl, authJwt: session.accessToken)
+
+        let (walletRes, avatarRes, activeRes, termRes) = await (walletTask, avatarTask, activeTask, termTask)
+
+        if case let .success(cents) = walletRes {
+            walletCenti = cents
+        }
+        if case let .success(fetched) = avatarRes, fetched != session.avatarId {
+            onAvatarUpdated(fetched)
+        }
+        switch activeRes {
+        case let .success(list):
+            activeTables = list
+        case let .failure(err):
+            statusError = err.localizedDescription
+        }
+        if case let .success(termList) = termRes {
+            terminatedTables = termList
+        }
+        refreshing = false
+    }
+
+    private func tryJoinRoomCode(_ rawCode: String) {
+        switch LobbyInputValidator.validateRoomOrTableId(rawCode) {
+        case let .failure(err):
+            joinError = err.localizedDescription
+        case let .success(code):
+            Task {
+                joining = true
+                joinError = nil
+                let res = await api.getTableView(serverUrl: session.serverUrl, token: session.accessToken, tableIdOrCode: code)
+                joining = false
+                switch res {
+                case let .success(detail):
+                    showJoinSheet = false
+                    let idOrCode = (detail.roomCode?.isEmpty == false) ? detail.roomCode! : String(detail.tableId)
+                    onOpenTable(idOrCode, detail.roomCode, detail.tableName, detail.tableId)
+                case let .failure(err):
+                    let msg = err.localizedDescription
+                    if msg.contains("404") || msg.localizedCaseInsensitiveContains("not_found") {
+                        joinError = "Table '\(code)' was not found or has closed."
+                    } else if msg.contains("403") || msg.localizedCaseInsensitiveContains("forbidden") {
+                        joinError = "You do not have access to table '\(code)'."
+                    } else {
+                        joinError = msg.isEmpty ? "Unable to join '\(code)'" : msg
+                    }
+                }
+            }
+        }
+    }
+
+    private func terminateTable(_ target: ActiveTableView) {
+        Task {
+            terminating = true
+            let res = await api.terminateTable(
+                serverUrl: session.serverUrl,
+                token: session.accessToken,
+                tableIdOrCode: String(target.tableId)
+            )
+            terminating = false
+            terminateTarget = nil
+            switch res {
+            case let .success(resp):
+                if !resp.terminated {
+                    statusError = "\"\(target.tableName)\" will terminate once the current hand finishes."
+                }
+                await refreshLobbyAsync()
+            case let .failure(err):
+                statusError = err.localizedDescription.isEmpty ? "Failed to terminate table" : err.localizedDescription
+            }
+        }
+    }
+}
+
+private extension Array {
+    func anySatisfy(_ predicate: (Element) -> Bool) -> Bool {
+        contains(where: predicate)
+    }
+}
+
+private struct CreateStandaloneTableSheet: View {
+    let api: PokerApiClient
+    let session: UserSession
+    let userPrefs: UserPreferencesStore
+    let onDismiss: () -> Void
+    let onCreated: (CreatedTable, String) -> Void
+
+    @State private var tableName: String
+    @State private var variant: GameVariant
+    @State private var maxSeats: Int
+    @State private var smallBlind: Int64
+    @State private var bigBlind: Int64
+    @State private var minBuyinText: String
+    @State private var maxBuyinText: String
+    @State private var actionClockMs: Int64?
+    @State private var disconnectGraceMs: Int64
+    @State private var allowRit: Bool
+    @State private var allowRabbit: Bool
+    @State private var allowUtgStraddle: Bool
+    @State private var allowMissStraddle: Bool
+    @State private var creating: Bool = false
+    @State private var errorMessage: String?
+
+    init(
+        api: PokerApiClient,
+        session: UserSession,
+        userPrefs: UserPreferencesStore,
+        onDismiss: @escaping () -> Void,
+        onCreated: @escaping (CreatedTable, String) -> Void
+    ) {
+        self.api = api
+        self.session = session
+        self.userPrefs = userPrefs
+        self.onDismiss = onDismiss
+        self.onCreated = onCreated
+        let saved = userPrefs.loadTableCreationDefaults()
+        _tableName = State(initialValue: "\(session.displayName)'s Table")
+        _variant = State(initialValue: saved.variant)
+        _maxSeats = State(initialValue: saved.maxSeats)
+        _smallBlind = State(initialValue: saved.smallBlind)
+        _bigBlind = State(initialValue: saved.bigBlind)
+        _minBuyinText = State(initialValue: String(saved.minBuyin))
+        _maxBuyinText = State(initialValue: String(saved.maxBuyin))
+        _actionClockMs = State(initialValue: saved.actionClockMs)
+        _disconnectGraceMs = State(initialValue: saved.disconnectGraceMs)
+        _allowRit = State(initialValue: saved.allowRunItTwice)
+        _allowRabbit = State(initialValue: saved.allowRabbitHunt)
+        _allowUtgStraddle = State(initialValue: saved.allowUtgStraddle)
+        _allowMissStraddle = State(initialValue: saved.allowMississippiStraddle)
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Table Name")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundColor(PokerColors.textMuted)
+                        TextField("Table Name", text: $tableName)
+                            .font(.system(size: 15))
+                            .foregroundColor(PokerColors.textPrimary)
+                            .padding(12)
+                            .background(PokerColors.deepBg)
+                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 10)
+                                    .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
+                            )
+                            .onChange(of: tableName) { _, newValue in
+                                if newValue.count > 64 { tableName = String(newValue.prefix(64)) }
+                                errorMessage = nil
+                            }
+                    }
+
+                    // Variant selector
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(GameVariant.allCases, id: \.self) { v in
+                                let selected = variant == v
+                                chipButton(
+                                    title: v == .nlh ? "Texas Hold'em (NLH)" : "Omaha (PLO4)",
+                                    selected: selected
+                                ) {
+                                    variant = v
+                                }
+                            }
+                        }
+                    }
+
+                    // Seats selector (2-9 max)
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 8) {
+                            Text("Seats:")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundColor(PokerColors.textMuted)
+                            ForEach([2, 6, 9], id: \.self) { seats in
+                                chipButton(title: "\(seats)-Max", selected: maxSeats == seats) {
+                                    maxSeats = seats
+                                }
+                            }
+                            Spacer()
+                            Stepper("", value: $maxSeats, in: 2...9)
+                                .labelsHidden()
+                        }
+                        if ![2, 6, 9].contains(maxSeats) {
+                            Text("Selected: \(maxSeats)-Max")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundColor(PokerColors.gold)
+                        }
+                    }
+
+                    // Blinds presets
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            Text("Blinds:")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundColor(PokerColors.textMuted)
+                            ForEach([(Int64(10), Int64(20)), (25, 50), (50, 100)], id: \.1) { sb, bb in
+                                chipButton(
+                                    title: "\(sb)/\(bb)",
+                                    selected: smallBlind == sb && bigBlind == bb
+                                ) {
+                                    smallBlind = sb
+                                    bigBlind = bb
+                                    minBuyinText = String(bb * 20)
+                                    maxBuyinText = String(bb * 100)
+                                    errorMessage = nil
+                                }
+                            }
+                        }
+                    }
+
+                    // Buy-in bounds
+                    HStack(spacing: 10) {
+                        numericField(title: "Min Buy-in", text: $minBuyinText)
+                        numericField(title: "Max Buy-in", text: $maxBuyinText)
+                    }
+
+                    // Action Timer presets
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            Text("Timer:")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundColor(PokerColors.textMuted)
+                            ForEach([(Int64(15_000), "15s"), (20_000, "20s"), (30_000, "30s"), (nil as Int64?, "Off")], id: \.1) { ms, label in
+                                chipButton(title: label, selected: actionClockMs == ms) {
+                                    actionClockMs = ms
+                                }
+                            }
+                        }
+                    }
+
+                    // Disconnect Grace presets
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            Text("Grace:")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundColor(PokerColors.textMuted)
+                            ForEach([(Int64(30_000), "30s"), (60_000, "60s"), (90_000, "90s")], id: \.0) { ms, label in
+                                chipButton(title: label, selected: disconnectGraceMs == ms) {
+                                    disconnectGraceMs = ms
+                                }
+                            }
+                        }
+                    }
+
+                    VStack(spacing: 8) {
+                        Toggle("Allow Run It Twice", isOn: $allowRit)
+                        Toggle("Allow Rabbit Hunt", isOn: $allowRabbit)
+                        Toggle("UTG Straddle (2×BB)", isOn: $allowUtgStraddle)
+                        Toggle("Button Straddle (2×BB)", isOn: $allowMissStraddle)
+                    }
+                    .tint(PokerColors.gold)
+                    .font(.system(size: 14))
+                    .foregroundColor(PokerColors.textPrimary)
+
+                    if let errorMessage {
+                        Text(errorMessage)
+                            .font(.system(size: 12))
+                            .foregroundColor(PokerColors.errorTint)
+                    }
+
+                    Button {
+                        launchTable()
+                    } label: {
+                        HStack {
+                            if creating {
+                                ProgressView().tint(PokerColors.onGold)
+                            }
+                            Text(creating ? "Launching..." : "Launch Table")
+                                .font(.system(size: 15, weight: .bold))
+                        }
+                        .foregroundColor(PokerColors.onGold)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 50)
+                        .background(PokerColors.gold)
+                        .clipShape(RoundedRectangle(cornerRadius: 14))
+                    }
+                    .disabled(creating)
+                }
+                .padding(20)
+            }
+            .background(PokerColors.surfaceDark.ignoresSafeArea())
+            .navigationTitle("Create Private Table")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") {
+                        if !creating { onDismiss() }
+                    }
+                    .foregroundColor(PokerColors.textMuted)
+                }
+            }
+        }
+        .interactiveDismissDisabled(creating)
+    }
+
+    private func chipButton(title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 12, weight: selected ? .bold : .medium))
+                .foregroundColor(selected ? PokerColors.onGold : PokerColors.textPrimary)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .background(selected ? PokerColors.gold : PokerColors.surfaceElevated)
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func numericField(title: String, text: Binding<String>) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundColor(PokerColors.textMuted)
+            TextField(title, text: text)
+                .keyboardType(.numberPad)
+                .font(.system(size: 14, design: .monospaced))
+                .foregroundColor(PokerColors.textPrimary)
+                .padding(11)
+                .background(PokerColors.deepBg)
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10)
+                        .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
+                )
+                .onChange(of: text.wrappedValue) { _, newValue in
+                    let digits = newValue.filter(\.isNumber)
+                    if digits != newValue {
+                        text.wrappedValue = digits
+                    }
+                    errorMessage = nil
+                }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func launchTable() {
+        let trimmedName = tableName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let minBuyin = Int64(minBuyinText)
+        let maxBuyin = Int64(maxBuyinText)
+
+        if trimmedName.isEmpty {
+            errorMessage = "Table name cannot be empty"
+            return
+        }
+        if smallBlind <= 0 || smallBlind >= bigBlind {
+            errorMessage = "Small blind must be positive and less than big blind"
+            return
+        }
+        guard let minBuyin, let maxBuyin, minBuyin > 0 else {
+            errorMessage = "Enter valid positive min and max buy-in values"
+            return
+        }
+        if minBuyin < bigBlind {
+            errorMessage = "Min buy-in must be at least 1 big blind (\(bigBlind))"
+            return
+        }
+        if minBuyin > maxBuyin {
+            errorMessage = "Min buy-in (\(minBuyin)) cannot exceed max buy-in (\(maxBuyin))"
+            return
+        }
+
+        Task {
+            creating = true
+            errorMessage = nil
+            let params = CreateTableParams(
+                tableName: trimmedName,
+                variant: variant,
+                maxSeats: maxSeats,
+                smallBlind: smallBlind,
+                bigBlind: bigBlind,
+                minBuyin: minBuyin,
+                maxBuyin: maxBuyin,
+                actionClockMs: actionClockMs,
+                disconnectGraceMs: disconnectGraceMs,
+                allowRunItTwice: allowRit,
+                allowRabbitHunt: allowRabbit,
+                allowUtgStraddle: allowUtgStraddle,
+                allowMississippiStraddle: allowMissStraddle
+            )
+            let res = await api.createStandaloneTable(baseUrl: session.serverUrl, authJwt: session.accessToken, params: params)
+            creating = false
+            switch res {
+            case let .success(created):
+                userPrefs.saveTableCreationDefaults(
+                    TableCreationDefaults(
+                        variant: variant,
+                        maxSeats: maxSeats,
+                        smallBlind: smallBlind,
+                        bigBlind: bigBlind,
+                        minBuyin: minBuyin,
+                        maxBuyin: maxBuyin,
+                        actionClockMs: actionClockMs,
+                        disconnectGraceMs: disconnectGraceMs,
+                        allowRunItTwice: allowRit,
+                        allowRabbitHunt: allowRabbit,
+                        allowUtgStraddle: allowUtgStraddle,
+                        allowMississippiStraddle: allowMissStraddle
+                    )
+                )
+                onCreated(created, trimmedName)
+            case let .failure(err):
+                errorMessage = err.localizedDescription
+            }
+        }
+    }
+}

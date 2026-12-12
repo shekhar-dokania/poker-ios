@@ -1,0 +1,553 @@
+import XCTest
+@testable import ClubPokerCore
+
+final class TableStateReducerTests: XCTestCase {
+
+    func testTableStateReducerHydratesSnapshotAndAppliesDeltas() {
+        let initial = TableUiState(tableIdOrCode: "ROOM01", heroUserId: 1)
+        let snap = TableSnapshot(
+            tableId: "1",
+            tableName: "Friday Night",
+            maxSeats: 6,
+            smallBlind: 10,
+            bigBlind: 20,
+            seats: [
+                SeatView(seat: 0, userId: 1, displayName: "Alice", stack: 1000, status: .active),
+                SeatView(seat: 1, userId: 2, displayName: "Bob", stack: 1000, status: .active),
+            ]
+        )
+        let afterSnap = TableStateReducer.reduce(
+            initial,
+            ServerEnvelope(serverSeq: 1, payload: .snapshot(snap))
+        )
+        XCTAssertEqual("Friday Night", afterSnap.tableName)
+        XCTAssertEqual(2, afterSnap.seatedCount)
+        XCTAssertTrue(afterSnap.canDealNextHand)
+
+        var ended = afterSnap
+        ended.handId = 1
+        ended.street = .showdown
+        XCTAssertFalse(ended.canDealNextHand)
+
+        var showdownWithCombo = afterSnap
+        showdownWithCombo.handId = 1
+        showdownWithCombo.street = .showdown
+        showdownWithCombo.lastAwards = [
+            BoardPotAward(
+                boardIndex: 0,
+                potIndex: 0,
+                winnerSeats: [0],
+                amountEach: 400,
+                handDescription: "Full House, Aces full of Kings",
+                winningCards: [12, 25, 38, 11, 24].map { PokerCard($0) }
+            )
+        ]
+        XCTAssertEqual(Set([12, 25, 38, 11, 24]), showdownWithCombo.winningCardsBoardA)
+        XCTAssertEqual("Full House, Aces full of Kings", showdownWithCombo.winningHandSummary)
+        XCTAssertEqual(Set([0]), showdownWithCombo.winningSeatIndices)
+
+        let deal = DealEvent(
+            street: .preflop,
+            viewerHoleCards: [PokerCard(51), PokerCard(38)],
+            dealerSeat: 0,
+            nextActorSeat: 0,
+            turnRemainingMs: 20_000,
+            turnToken: 5,
+            potTotal: 30
+        )
+        let afterDeal = TableStateReducer.reduce(
+            afterSnap,
+            ServerEnvelope(serverSeq: 2, payload: .delta(TableDelta(handId: 10, kind: .deal(deal))))
+        )
+        XCTAssertEqual(.preflop, afterDeal.street)
+        XCTAssertTrue(afterDeal.isHeroTurn)
+        XCTAssertEqual(2, afterDeal.heroSeat?.holeCards.count)
+        XCTAssertEqual(30, afterDeal.potTotal)
+
+        let action = ActionApplied(
+            seat: 0,
+            actionKind: .raiseTo,
+            amount: 60,
+            newStack: 940,
+            potTotal: 80,
+            nextActorSeat: 1,
+            turnRemainingMs: 20_000
+        )
+        let afterAct = TableStateReducer.reduce(
+            afterDeal,
+            ServerEnvelope(serverSeq: 3, payload: .delta(TableDelta(handId: 10, kind: .action(action))))
+        )
+        XCTAssertFalse(afterAct.isHeroTurn)
+        XCTAssertEqual(1, afterAct.actingSeat)
+        XCTAssertEqual(940, afterAct.heroSeat?.stack)
+        XCTAssertEqual(80, afterAct.potTotal)
+        XCTAssertEqual(60, afterAct.heroSeat?.streetBet)
+        XCTAssertEqual(afterDeal.turnToken + 1, afterAct.turnToken)
+    }
+
+    func testRitOfferPopulatesAndClearsEligibleSeatsAcrossDealAndSnapshot() {
+        let base = TableUiState(
+            tableIdOrCode: "ROOM01",
+            handId: 10,
+            street: .flop,
+            seats: [
+                SeatView(seat: 0, userId: 1, displayName: "Alice", stack: 1000, status: .allIn),
+                SeatView(seat: 1, userId: 2, displayName: "Bob", stack: 1000, status: .allIn),
+                SeatView(seat: 2, userId: 3, displayName: "Carol", stack: 500, status: .folded),
+            ],
+            heroUserId: 1
+        )
+
+        let afterOffer = TableStateReducer.reduce(
+            base,
+            ServerEnvelope(
+                serverSeq: 4,
+                payload: .delta(
+                    TableDelta(
+                        handId: 10,
+                        kind: .ritOffer(
+                            RitOfferEvent(
+                                timeoutMs: 8_000,
+                                eligibleSeats: [0, 1],
+                                isResolved: false,
+                                accepted: false
+                            )
+                        )
+                    )
+                )
+            )
+        )
+        XCTAssertTrue(afterOffer.ritOffered)
+        XCTAssertEqual(8_000, afterOffer.ritRemainingMs)
+        XCTAssertEqual([0, 1], afterOffer.ritEligibleSeats)
+
+        let afterSnapNoRit = TableStateReducer.reduce(
+            afterOffer,
+            ServerEnvelope(
+                serverSeq: 5,
+                payload: .snapshot(
+                    TableSnapshot(handId: 10, street: .turn, seats: base.seats, ritOffered: false)
+                )
+            )
+        )
+        XCTAssertFalse(afterSnapNoRit.ritOffered)
+        XCTAssertTrue(afterSnapNoRit.ritEligibleSeats.isEmpty)
+
+        let afterDeal = TableStateReducer.reduce(
+            afterOffer,
+            ServerEnvelope(
+                serverSeq: 6,
+                payload: .delta(
+                    TableDelta(
+                        handId: 10,
+                        kind: .deal(DealEvent(street: .turn))
+                    )
+                )
+            )
+        )
+        XCTAssertFalse(afterDeal.ritOffered)
+        XCTAssertTrue(afterDeal.ritEligibleSeats.isEmpty)
+    }
+
+    func testDoubleBoardAwardRabbitHuntAndSnapshotStaleAwardClearing() {
+        let base = TableUiState(
+            tableIdOrCode: "1",
+            handId: 10,
+            street: .river,
+            seats: [
+                SeatView(seat: 0, userId: 1, displayName: "Alice", stack: 1000, status: .active),
+                SeatView(seat: 1, userId: 2, displayName: "Bob", stack: 1000, status: .active),
+            ],
+            rabbitHuntAvailable: true,
+            heroUserId: 1
+        )
+
+        let awardEvent = DoubleBoardAwardEvent(
+            awards: [
+                BoardPotAward(
+                    boardIndex: 0,
+                    potIndex: 0,
+                    winnerSeats: [0],
+                    amountEach: 500,
+                    handDescription: "Flush, Ace high"
+                ),
+                BoardPotAward(
+                    boardIndex: 1,
+                    potIndex: 0,
+                    winnerSeats: [1],
+                    amountEach: 500,
+                    handDescription: "Two Pair"
+                ),
+            ],
+            revealedHands: [
+                RevealedHand(seat: 1, cards: [PokerCard(12), PokerCard(25)])
+            ]
+        )
+
+        let afterAward = TableStateReducer.reduce(
+            base,
+            ServerEnvelope(
+                serverSeq: 7,
+                payload: .delta(TableDelta(handId: 10, kind: .award(awardEvent)))
+            )
+        )
+        XCTAssertEqual(.showdown, afterAward.street)
+        XCTAssertNil(afterAward.actingSeat)
+        XCTAssertEqual(2, afterAward.lastAwards.count)
+        XCTAssertEqual([PokerCard(12), PokerCard(25)], afterAward.seats.first { $0.seat == 1 }?.holeCards)
+        XCTAssertEqual([PokerCard(12), PokerCard(25)], afterAward.revealedHandsBySeat[1])
+        XCTAssertTrue((afterAward.lastActionBanner ?? "").contains("Alice won 500"))
+
+        let afterRabbit = TableStateReducer.reduce(
+            afterAward,
+            ServerEnvelope(
+                serverSeq: 8,
+                payload: .delta(
+                    TableDelta(
+                        handId: 10,
+                        kind: .rabbitHunt(
+                            RabbitHuntEvent(
+                                fromStreet: .turn,
+                                cards: [PokerCard(40), PokerCard(41)],
+                                notDealt: false,
+                                requestedBySeat: 0
+                            )
+                        )
+                    )
+                )
+            )
+        )
+        XCTAssertEqual([PokerCard(40), PokerCard(41)], afterRabbit.rabbitHuntCards)
+        XCTAssertFalse(afterRabbit.rabbitHuntAvailable)
+
+        let sameHandSnap = TableStateReducer.reduce(
+            afterRabbit,
+            ServerEnvelope(
+                serverSeq: 9,
+                payload: .snapshot(
+                    TableSnapshot(handId: 10, street: .showdown, seats: afterRabbit.seats)
+                )
+            )
+        )
+        XCTAssertEqual(2, sameHandSnap.lastAwards.count)
+        XCTAssertEqual(2, sameHandSnap.rabbitHuntCards.count)
+
+        let newHandSnap = TableStateReducer.reduce(
+            afterRabbit,
+            ServerEnvelope(
+                serverSeq: 10,
+                payload: .snapshot(
+                    TableSnapshot(handId: 11, street: .preflop, seats: afterRabbit.seats)
+                )
+            )
+        )
+        XCTAssertTrue(newHandSnap.lastAwards.isEmpty)
+        XCTAssertTrue(newHandSnap.rabbitHuntCards.isEmpty)
+        XCTAssertTrue(newHandSnap.revealedHandsBySeat.isEmpty)
+    }
+
+    func testChatTextAndPresetReactionUpdateFeedAndSeatReactions() {
+        let base = TableUiState(tableIdOrCode: "1", heroUserId: 1)
+
+        let afterText = TableStateReducer.reduce(
+            base,
+            ServerEnvelope(
+                serverSeq: 1,
+                payload: .delta(
+                    TableDelta(
+                        handId: 10,
+                        kind: .chat(
+                            ChatEvent(
+                                senderSeat: 2,
+                                senderUserId: 3,
+                                senderName: "Carol",
+                                content: .text("Nice call!")
+                            )
+                        )
+                    )
+                )
+            )
+        )
+        XCTAssertEqual(1, afterText.chatMessages.count)
+        XCTAssertFalse(afterText.chatMessages[0].isReaction)
+        XCTAssertEqual("Nice call!", afterText.chatMessages[0].text)
+        XCTAssertTrue(afterText.seatReactions.isEmpty)
+
+        let afterReaction = TableStateReducer.reduce(
+            afterText,
+            ServerEnvelope(
+                serverSeq: 2,
+                payload: .delta(
+                    TableDelta(
+                        handId: 10,
+                        kind: .chat(
+                            ChatEvent(
+                                senderSeat: 1,
+                                senderUserId: 2,
+                                senderName: "Bob",
+                                content: .presetReaction(PresetReaction.fire.id)
+                            )
+                        )
+                    )
+                )
+            )
+        )
+        XCTAssertEqual(2, afterReaction.chatMessages.count)
+        XCTAssertTrue(afterReaction.chatMessages[1].isReaction)
+        XCTAssertEqual(PresetReaction.fire.label, afterReaction.seatReactions[1])
+    }
+
+    func testActionAckRejectionAndSessionNoticesUpdateStateProperly() throws {
+        let base = TableUiState(tableIdOrCode: "1", pendingActionMsgId: 99, heroUserId: 1)
+
+        let afterReject = TableStateReducer.reduce(
+            base,
+            ServerEnvelope(
+                serverSeq: 1,
+                payload: .ack(
+                    ActionAck(
+                        clientMsgId: 99,
+                        handId: 10,
+                        turnToken: 3,
+                        accepted: false,
+                        reason: .staleTurn
+                    )
+                )
+            )
+        )
+        XCTAssertNil(afterReject.pendingActionMsgId)
+        XCTAssertEqual("Action rejected: Turn expired", afterReject.noticeBanner)
+
+        let afterPaused = TableStateReducer.reduce(
+            afterReject,
+            ServerEnvelope(
+                serverSeq: 2,
+                payload: .notice(.tablePaused(reason: "Out of hosting credits", zeroBalance: true))
+            )
+        )
+        XCTAssertTrue(afterPaused.isPaused)
+        XCTAssertEqual("Table paused: Out of hosting credits", afterPaused.noticeBanner)
+
+        let afterResync = TableStateReducer.reduce(
+            afterPaused,
+            ServerEnvelope(
+                serverSeq: 3,
+                payload: .notice(.needsSnapshotResync(expectedSeq: 1))
+            )
+        )
+        XCTAssertEqual("Resyncing table state...", afterResync.noticeBanner)
+
+        let msg = Array("Replaced by new login".utf8)
+        var takeOverBody: [UInt8] = [0x0A, UInt8(msg.count)] + msg
+        let noticeBody: [UInt8] = [0x12, UInt8(takeOverBody.count)] + takeOverBody
+        let wireEnv = Data([0x08, 0x04, 0x42, UInt8(noticeBody.count)] + noticeBody)
+        takeOverBody.removeAll()
+        let decodedTakeOver = try ProtoCodec.decodeServerEnvelope(wireEnv)
+        XCTAssertNotNil(decodedTakeOver.payload)
+
+        let afterTakeOver = TableStateReducer.reduce(afterResync, decodedTakeOver)
+        XCTAssertTrue(afterTakeOver.takenOverByOtherDevice)
+        XCTAssertEqual("Session taken over by another device", afterTakeOver.noticeBanner)
+        XCTAssertEqual("Session taken over by another device", afterTakeOver.statusBanner)
+    }
+
+    func testProtoCodecBoundaryValuesPlo4UnknownFieldsAndActionAckRejections() throws {
+        var seatBytes = Data()
+        seatBytes.append(contentsOf: [0x98, 0x06, 0x7B]) // unknown varint field 99
+        seatBytes.append(contentsOf: [0x10, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x7F]) // user_id = Int64.max
+        seatBytes.append(contentsOf: [0x1A, 0x00]) // display_name = ""
+        seatBytes.append(contentsOf: [0x3A, 0x04, 0x00, 0x0D, 0x1A, 0x33]) // 4 PLO4 cards
+        seatBytes.append(contentsOf: [0x40, 0x04]) // hole_card_count = 4
+
+        var snapBytes = Data()
+        snapBytes.append(contentsOf: [0x89, 0x06, 1, 2, 3, 4, 5, 6, 7, 8]) // unknown 64-bit
+        snapBytes.append(contentsOf: [0x8D, 0x06, 1, 2, 3, 4]) // unknown 32-bit
+        snapBytes.append(contentsOf: [0x0A, 0x00]) // table_id = ""
+        snapBytes.append(contentsOf: [0x18, 0x01]) // variant = PLO4
+        snapBytes.append(contentsOf: [0x20, 0x09]) // max_seats = 9
+        snapBytes.append(contentsOf: [0x40, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x01]) // hand_id = u64::MAX
+        snapBytes.append(contentsOf: [0xA2, 0x01, UInt8(seatBytes.count)])
+        snapBytes.append(seatBytes)
+
+        var envBytes = Data()
+        envBytes.append(contentsOf: [0x9A, 0x06, 0x03, 0x41, 0x42, 0x43]) // unknown len-delimited
+        envBytes.append(contentsOf: [0x08, 0x2A]) // server_seq = 42
+        envBytes.append(contentsOf: [0x1A, UInt8(snapBytes.count)])
+        envBytes.append(snapBytes)
+
+        let decoded = try ProtoCodec.decodeServerEnvelope(envBytes)
+        XCTAssertEqual(42, decoded.serverSeq)
+        guard case let .snapshot(snap) = decoded.payload else {
+            return XCTFail("Expected snapshot payload")
+        }
+        XCTAssertEqual("", snap.tableId)
+        XCTAssertEqual(.plo4, snap.variant)
+        XCTAssertEqual(9, snap.maxSeats)
+        XCTAssertEqual(UInt64.max, snap.handId)
+        XCTAssertEqual(1, snap.seats.count)
+        XCTAssertEqual(Int64.max, snap.seats[0].userId)
+        XCTAssertEqual("", snap.seats[0].displayName)
+        XCTAssertEqual(4, snap.seats[0].holeCardCount)
+        XCTAssertEqual([PokerCard(0), PokerCard(13), PokerCard(26), PokerCard(51)], snap.seats[0].holeCards)
+
+        let ackBody = Data([0x08, 0x07, 0x30, 0x05])
+        var ackEnvBytes = Data([0x08, 0x2B, 0x2A, UInt8(ackBody.count)])
+        ackEnvBytes.append(ackBody)
+        let ackEnv = try ProtoCodec.decodeServerEnvelope(ackEnvBytes)
+        guard case let .ack(ack) = ackEnv.payload else {
+            return XCTFail("Expected ack payload")
+        }
+        XCTAssertEqual(7, ack.clientMsgId)
+        XCTAssertFalse(ack.accepted)
+        XCTAssertEqual(.tablePaused, ack.reason)
+    }
+
+    func testDecodeRabbitHuntRespectsProto3DefaultFalseAndWaiting() throws {
+        let rhBody = Data([
+            0x12, 0x01, 0x0A,
+            0x20, 0x01,
+        ])
+        var deltaRh = Data([0x08, 0x0C, 0x32, UInt8(rhBody.count)])
+        deltaRh.append(rhBody)
+        var envBytes = Data([0x08, 0x02, 0x22, UInt8(deltaRh.count)])
+        envBytes.append(deltaRh)
+
+        let envRh = try ProtoCodec.decodeServerEnvelope(envBytes)
+        guard case let .delta(delta) = envRh.payload,
+              case let .rabbitHunt(rh) = delta.kind
+        else {
+            return XCTFail("Expected rabbit hunt delta")
+        }
+        XCTAssertEqual(.waiting, rh.fromStreet)
+        XCTAssertFalse(rh.notDealt)
+        XCTAssertEqual([PokerCard(10)], rh.cards)
+    }
+
+    func testTableStateReducerIgnoresStaleOutOfOrderDeltaAndMismatchedActionAck() {
+        let current = TableUiState(
+            tableIdOrCode: "1",
+            handId: 20,
+            street: .turn,
+            actingSeat: 1,
+            potTotalOverride: 500,
+            seats: [
+                SeatView(seat: 0, userId: 1, displayName: "Alice", stack: 750, status: .active),
+                SeatView(seat: 1, userId: 2, displayName: "Bob", stack: 750, status: .active),
+            ],
+            pendingActionMsgId: 100,
+            lastServerSeq: 10,
+            heroUserId: 1
+        )
+
+        let afterMismatchedAck = TableStateReducer.reduce(
+            current,
+            ServerEnvelope(
+                serverSeq: 10,
+                payload: .ack(ActionAck(clientMsgId: 99, handId: 20, turnToken: 1, accepted: true))
+            )
+        )
+        XCTAssertEqual(100, afterMismatchedAck.pendingActionMsgId)
+
+        let afterStaleDelta = TableStateReducer.reduce(
+            current,
+            ServerEnvelope(
+                serverSeq: 5,
+                payload: .delta(
+                    TableDelta(
+                        handId: 19,
+                        kind: .deal(DealEvent(street: .preflop, nextActorSeat: 0, potTotal: 30))
+                    )
+                )
+            )
+        )
+        XCTAssertEqual(20, afterStaleDelta.handId)
+        XCTAssertEqual(.turn, afterStaleDelta.street)
+        XCTAssertEqual(500, afterStaleDelta.potTotal)
+        XCTAssertEqual(1, afterStaleDelta.actingSeat)
+    }
+
+    func testLowCreditsAndZeroBalancePauseNoticesUpdateAndClearOnResumeSnapshot() {
+        let initial = TableUiState(
+            tableIdOrCode: "ROOM01",
+            ownerId: 10,
+            heroUserId: 10
+        )
+
+        let afterLowCredits = TableStateReducer.reduce(
+            initial,
+            ServerEnvelope(
+                serverSeq: 1,
+                payload: .notice(.lowCredits(remainingMinutes: 15, balanceCentiCredits: 25))
+            )
+        )
+        XCTAssertEqual(
+            LowCreditsAlert(remainingMinutes: 15, balanceCentiCredits: 25, dismissed: false),
+            afterLowCredits.lowCreditsAlert
+        )
+        XCTAssertEqual("Low hosting credits: ~15m remaining", afterLowCredits.noticeBanner)
+        XCTAssertTrue(afterLowCredits.showLowCreditsAlertPill)
+
+        var dismissedState = afterLowCredits
+        dismissedState.lowCreditsAlert?.dismissed = true
+        XCTAssertFalse(dismissedState.showLowCreditsAlertPill)
+
+        let afterFiveMinWarning = TableStateReducer.reduce(
+            dismissedState,
+            ServerEnvelope(
+                serverSeq: 2,
+                payload: .notice(.lowCredits(remainingMinutes: 5, balanceCentiCredits: 5))
+            )
+        )
+        XCTAssertEqual(
+            LowCreditsAlert(remainingMinutes: 5, balanceCentiCredits: 5, dismissed: false),
+            afterFiveMinWarning.lowCreditsAlert
+        )
+        XCTAssertEqual("Low hosting credits: ~5m remaining", afterFiveMinWarning.noticeBanner)
+
+        let afterZeroPaused = TableStateReducer.reduce(
+            afterFiveMinWarning,
+            ServerEnvelope(
+                serverSeq: 3,
+                payload: .notice(.tablePaused(reason: "Hosting credits depleted", zeroBalance: true))
+            )
+        )
+        XCTAssertTrue(afterZeroPaused.isPaused)
+        XCTAssertTrue(afterZeroPaused.pausedZeroBalance)
+        XCTAssertEqual("Hosting credits depleted", afterZeroPaused.pauseReason)
+
+        let pausedSnap = TableStateReducer.reduce(
+            afterZeroPaused,
+            ServerEnvelope(
+                serverSeq: 4,
+                payload: .snapshot(TableSnapshot(tableId: "100", isPaused: true))
+            )
+        )
+        XCTAssertTrue(pausedSnap.isPaused)
+        XCTAssertTrue(pausedSnap.pausedZeroBalance)
+        XCTAssertEqual("Hosting credits depleted", pausedSnap.pauseReason)
+
+        let resumedSnap = TableStateReducer.reduce(
+            pausedSnap,
+            ServerEnvelope(
+                serverSeq: 5,
+                payload: .snapshot(TableSnapshot(tableId: "100", isPaused: false))
+            )
+        )
+        XCTAssertFalse(resumedSnap.isPaused)
+        XCTAssertFalse(resumedSnap.pausedZeroBalance)
+        XCTAssertNil(resumedSnap.pauseReason)
+        // Snapshot with isPaused = false must NOT clear lowCreditsAlert
+        XCTAssertNotNil(resumedSnap.lowCreditsAlert)
+
+        let floorPaused = TableStateReducer.reduce(
+            resumedSnap,
+            ServerEnvelope(
+                serverSeq: 6,
+                payload: .notice(.tablePaused(reason: "Paused by host", zeroBalance: false))
+            )
+        )
+        XCTAssertTrue(floorPaused.isPaused)
+        XCTAssertFalse(floorPaused.pausedZeroBalance)
+        XCTAssertEqual("Paused by host", floorPaused.pauseReason)
+    }
+}

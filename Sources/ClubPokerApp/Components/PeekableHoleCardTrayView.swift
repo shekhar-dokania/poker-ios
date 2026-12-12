@@ -1,0 +1,692 @@
+import ClubPokerCore
+import SwiftUI
+
+struct PeekableHoleCardTrayView: View {
+    let cards: [PokerCard]
+    let handId: UInt64
+    let hideByDefault: Bool
+    let dimmed: Bool
+    let fourColorDeck: Bool
+    let hapticsEnabled: Bool
+    var soundEnabled: Bool = true
+    var feedback: PokerFeedbackEngine = .shared
+    var canDragToFold: Bool = false
+    var onFoldByMuck: () -> Void = {}
+    var canDoubleTapCheck: Bool = false
+    var onDoubleTapCheck: () -> Void = {}
+    var allowQuickTapToggle: Bool = false
+    var highlightedCards: Set<Int> = []
+    var forcedRevealedIndices: Set<Int> = []
+    var cardWidth: CGFloat? = nil
+    var cardHeight: CGFloat? = nil
+    var cardSpacing: CGFloat? = nil
+    var fanAngleDeg: Double? = nil
+    var showPeekHint: Bool = true
+
+    @State private var peekProgress: CGFloat = 0
+    @State private var tapToggledOpen: Bool = false
+    @State private var muckOffsetY: CGFloat = 0
+    @State private var muckAlpha: CGFloat = 1
+    @State private var checkKnockScale: CGFloat = 1
+    @State private var peelCorner: PeelCorner = .bottomRight
+    @State private var hasPeekedThisHand: Bool = false
+    @State private var muckDragging: Bool = false
+    @State private var muckCommitted: Bool = false
+    @State private var lastQuickTapReleaseMs: Int64 = 0
+
+    // Gesture tracking state
+    @State private var gestureActive: Bool = false
+    @State private var downDate: Date = Date()
+    @State private var maxTravelPx: CGFloat = 0
+    @State private var dragging: Bool = false
+    @State private var holdPeekActive: Bool = false
+    @State private var hapticFired: Bool = false
+    @State private var muckHapticFired: Bool = false
+    @State private var holdTask: Task<Void, Never>? = nil
+    @State private var rowWidth: CGFloat = 180
+
+    private let maxPeelRangePx: CGFloat = 118
+    private let quickTapSlopPx: CGFloat = 14
+    private let dragSlopPx: CGFloat = 12
+    private let muckEngagePx: CGFloat = 28
+    private let muckCommitPx: CGFloat = 88
+    private let muckFlickVelPxPerSec: CGFloat = 480
+    private let muckFlickMinDistPx: CGFloat = 26
+    private let muckFlyPx: CGFloat = 210
+
+    var body: some View {
+        if cards.isEmpty {
+            EmptyView()
+        } else {
+            let isTwoCard = cards.count == 2
+            let resolvedW = cardWidth ?? (isTwoCard ? 66 : 48)
+            let resolvedH = cardHeight ?? (isTwoCard ? 94 : 68)
+            let resolvedSpacing = cardSpacing ?? (isTwoCard ? 8 : 5)
+            let baseFan = fanAngleDeg ?? (isTwoCard ? 3.5 : 0)
+            let midIdx = Double(cards.count - 1) / 2.0
+
+            ZStack(alignment: .bottom) {
+                VStack(spacing: 4) {
+                    HStack(spacing: resolvedSpacing) {
+                        ForEach(Array(cards.enumerated()), id: \.offset) { idx, card in
+                            let tilt: Double = {
+                                guard cards.count > 1 && baseFan > 0 else { return 0 }
+                                let norm = (Double(idx) - midIdx) / max(1.0, midIdx)
+                                return norm * baseFan
+                            }()
+                            let arcDropY: CGFloat = {
+                                guard cards.count > 1 && baseFan > 4 else { return 0 }
+                                let norm = abs(Double(idx) - midIdx) / max(1.0, midIdx)
+                                return CGFloat(norm * 6.0)
+                            }()
+                            let hasHighlight = !highlightedCards.isEmpty
+                            let inCombo = hasHighlight && highlightedCards.contains(card.raw)
+                            let comboDimmed = hasHighlight && !inCombo
+                            let isForcedRevealed = forcedRevealedIndices.contains(idx)
+                            let cardProgress: CGFloat = isForcedRevealed ? 1.0 : peekProgress
+
+                            PeelableHoleCardView(
+                                card: card,
+                                animKey: "\(handId)_hero_\(idx)_\(card.raw)",
+                                peekProgress: cardProgress,
+                                peelCorner: peelCorner,
+                                showCornerCue: hideByDefault && !isForcedRevealed,
+                                highlighted: inCombo,
+                                width: resolvedW,
+                                height: resolvedH,
+                                dimmed: dimmed,
+                                fourColorDeck: fourColorDeck,
+                                delayMs: idx * 65,
+                                rotationDeg: tilt
+                            )
+                            .offset(y: arcDropY + (inCombo ? -6 : 0))
+                            .opacity(comboDimmed ? 0.45 : 1.0)
+                        }
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(
+                        GeometryReader { proxy in
+                            Color.clear
+                                .onAppear { rowWidth = proxy.size.width }
+                                .onChange(of: proxy.size.width) { _, w in rowWidth = w }
+                        }
+                    )
+                    .offset(y: muckOffsetY)
+                    .scaleEffect(muckShrinkScale * checkKnockScale)
+                    .rotationEffect(.degrees(muckOffsetY < -20 ? max(-12, min(0, Double(muckOffsetY) / 18.0)) : 0))
+                    .opacity(muckAlpha)
+                    .contentShape(Rectangle())
+                    .gesture(
+                        DragGesture(minimumDistance: 0, coordinateSpace: .local)
+                            .onChanged { value in
+                                handleDragChanged(value, cardHeightPx: resolvedH)
+                            }
+                            .onEnded { value in
+                                handleDragEnded(value)
+                            }
+                    )
+
+                    if showPeekHint && hideByDefault && !hasPeekedThisHand && !tapToggledOpen {
+                        Text("Hold or lift edge to peek")
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(PokerColors.textMuted)
+                            .transition(.opacity)
+                    }
+                }
+
+                if muckDragging {
+                    Text(muckCommitted ? "✓ Release to Muck / Fold" : "↑ Keep sliding to Muck")
+                        .font(.system(size: 11, weight: .heavy))
+                        .foregroundStyle(Color.white)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 4)
+                        .background(
+                            Capsule()
+                                .fill(muckCommitted ? PokerColors.crimsonFold : Color(hex: 0x2A0E12).opacity(0.85))
+                        )
+                        .overlay(
+                            Capsule()
+                                .strokeBorder(muckCommitted ? Color.white : PokerColors.crimsonFold, lineWidth: 1.5)
+                        )
+                        .offset(y: -(resolvedH + 34))
+                        .transition(.opacity)
+                }
+            }
+            .onAppear {
+                syncRestingPeek(animated: false)
+            }
+            .onChange(of: handId) { _, _ in
+                resetForNewHand()
+            }
+            .onChange(of: hideByDefault) { _, _ in
+                tapToggledOpen = false
+                syncRestingPeek(animated: true)
+            }
+        }
+    }
+
+    private var muckShrinkScale: CGFloat {
+        if muckOffsetY < 0 {
+            return max(0.68, min(1.0, 1.0 + (muckOffsetY / (muckFlyPx * 3.2))))
+        }
+        return 1.0
+    }
+
+    private func resetForNewHand() {
+        holdTask?.cancel()
+        holdTask = nil
+        gestureActive = false
+        tapToggledOpen = false
+        hasPeekedThisHand = false
+        muckDragging = false
+        muckCommitted = false
+        lastQuickTapReleaseMs = 0
+        muckOffsetY = 0
+        muckAlpha = 1
+        checkKnockScale = 1
+        syncRestingPeek(animated: false)
+    }
+
+    private func syncRestingPeek(animated: Bool) {
+        let target: CGFloat = (hideByDefault && !tapToggledOpen) ? 0.0 : 1.0
+        if animated {
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.92)) {
+                peekProgress = target
+            }
+        } else {
+            peekProgress = target
+        }
+    }
+
+    private func handleDragChanged(_ value: DragGesture.Value, cardHeightPx: CGFloat) {
+        let effectiveHide = hideByDefault && !tapToggledOpen
+        guard effectiveHide || canDragToFold || canDoubleTapCheck || (allowQuickTapToggle && hideByDefault) else {
+            return
+        }
+
+        if !gestureActive {
+            gestureActive = true
+            downDate = value.time
+            maxTravelPx = 0
+            dragging = false
+            holdPeekActive = false
+            hapticFired = false
+            muckHapticFired = false
+            peelCorner = value.startLocation.x < rowWidth * 0.42 ? .bottomLeft : .bottomRight
+
+            if effectiveHide {
+                holdTask?.cancel()
+                holdTask = Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 120_000_000)
+                    guard !Task.isCancelled, gestureActive, !dragging, hideByDefault && !tapToggledOpen else { return }
+                    holdPeekActive = true
+                    hasPeekedThisHand = true
+                    if !hapticFired {
+                        hapticFired = true
+                        feedback.play(.cardPeek, playSound: soundEnabled, playHaptic: hapticsEnabled)
+                    }
+                    withAnimation(.easeOut(duration: 0.19)) {
+                        peekProgress = 1.0
+                    }
+                }
+            }
+        }
+
+        let dx = value.translation.width
+        let dy = value.translation.height
+        let dist = hypot(dx, dy)
+        maxTravelPx = max(maxTravelPx, dist)
+
+        let upward = max(0, -dy)
+        let isStraightUpwardMuck = canDragToFold &&
+            upward >= muckEngagePx &&
+            upward >= abs(dx) * 1.15
+
+        if !dragging && !holdPeekActive && dist > dragSlopPx {
+            dragging = true
+            holdTask?.cancel()
+            holdTask = nil
+        }
+
+        if isStraightUpwardMuck || (muckDragging && canDragToFold && upward > dragSlopPx) {
+            holdPeekActive = false
+            holdTask?.cancel()
+            holdTask = nil
+            dragging = true
+            let wasMucking = muckDragging
+            muckDragging = true
+            let committed = isCardMuckCommitted(dragY: Float(dy), thresholdPx: Float(muckCommitPx))
+            muckCommitted = committed
+            if committed && !muckHapticFired {
+                muckHapticFired = true
+                feedback.play(.dragThreshold, playSound: soundEnabled, playHaptic: hapticsEnabled)
+            } else if !committed {
+                muckHapticFired = false
+            }
+
+            let glideY = -min(muckFlyPx * 0.85, max(0, upward - muckEngagePx * 0.7))
+            if !wasMucking && peekProgress > 0.02 {
+                withAnimation(.easeOut(duration: 0.09)) {
+                    peekProgress = 0
+                }
+            }
+            muckOffsetY = glideY
+        } else if dragging {
+            if muckDragging {
+                muckDragging = false
+                muckCommitted = false
+                muckOffsetY = 0
+            }
+            if effectiveHide {
+                let peelRange = min(cardHeightPx, maxPeelRangePx)
+                let target = CGFloat(
+                    computePeelProgress(
+                        dragX: Float(dx),
+                        dragY: Float(dy),
+                        cardHeightPx: Float(peelRange)
+                    )
+                )
+                if target >= 0.20 {
+                    hasPeekedThisHand = true
+                }
+                if !hapticFired && target >= 0.30 {
+                    hapticFired = true
+                    feedback.play(.cardPeek, playSound: soundEnabled, playHaptic: hapticsEnabled)
+                }
+                peekProgress = target
+            }
+        }
+    }
+
+    private func handleDragEnded(_ value: DragGesture.Value) {
+        holdTask?.cancel()
+        holdTask = nil
+        let wasHoldPeek = holdPeekActive
+        gestureActive = false
+        holdPeekActive = false
+        dragging = false
+
+        let dx = value.translation.width
+        let dy = value.translation.height
+        let upwardVel = -value.velocity.height
+
+        let shouldFold = canDragToFold && (
+            isCardMuckCommitted(dragY: Float(dy), thresholdPx: Float(muckCommitPx)) ||
+            isCardMuckFlick(
+                dx: Float(dx),
+                dy: Float(dy),
+                upwardVelocityPxPerSec: Float(upwardVel),
+                velocityThresholdPxPerSec: Float(muckFlickVelPxPerSec),
+                minUpwardDistancePx: Float(muckFlickMinDistPx)
+            )
+        )
+
+        let durationMs = max(0, Int64(value.time.timeIntervalSince(downDate) * 1000.0))
+        let nowMs = Int64(value.time.timeIntervalSince1970 * 1000.0)
+        let quickTapEligible = isQuickTap(
+            durationMs: durationMs,
+            maxTravelPx: Float(maxTravelPx),
+            maxTravelThresholdPx: Float(quickTapSlopPx)
+        )
+        let wasQuickTap = !shouldFold && !wasHoldPeek && quickTapEligible
+
+        muckDragging = false
+        muckCommitted = false
+
+        if shouldFold {
+            lastQuickTapReleaseMs = 0
+            feedback.play(.foldMuck, playSound: soundEnabled, playHaptic: hapticsEnabled)
+            withAnimation(.easeIn(duration: 0.16)) {
+                muckOffsetY = -muckFlyPx
+                muckAlpha = 0
+            }
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 170_000_000)
+                onFoldByMuck()
+                muckOffsetY = 0
+                muckAlpha = 1
+                syncRestingPeek(animated: false)
+            }
+        } else if wasQuickTap && canDoubleTapCheck {
+            if isDoubleTapWithinWindow(previousTapReleaseMs: lastQuickTapReleaseMs, currentTapReleaseMs: nowMs) {
+                lastQuickTapReleaseMs = 0
+                feedback.play(.checkKnock, playSound: soundEnabled, playHaptic: hapticsEnabled)
+                withAnimation(.easeOut(duration: 0.06)) {
+                    checkKnockScale = 0.93
+                }
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 60_000_000)
+                    withAnimation(.easeOut(duration: 0.07)) { checkKnockScale = 1.03 }
+                    try? await Task.sleep(nanoseconds: 70_000_000)
+                    withAnimation(.easeOut(duration: 0.07)) { checkKnockScale = 1.0 }
+                }
+                onDoubleTapCheck()
+            } else {
+                lastQuickTapReleaseMs = nowMs
+                withAnimation(.easeOut(duration: 0.05)) { checkKnockScale = 0.97 }
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 50_000_000)
+                    withAnimation(.easeOut(duration: 0.06)) { checkKnockScale = 1.0 }
+                }
+            }
+            syncRestingPeek(animated: true)
+        } else if wasQuickTap && allowQuickTapToggle && hideByDefault {
+            lastQuickTapReleaseMs = 0
+            tapToggledOpen.toggle()
+            hasPeekedThisHand = true
+            feedback.play(.cardPeek, playSound: soundEnabled, playHaptic: hapticsEnabled)
+            syncRestingPeek(animated: true)
+        } else {
+            lastQuickTapReleaseMs = 0
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.90)) {
+                muckOffsetY = 0
+            }
+            syncRestingPeek(animated: true)
+        }
+    }
+}
+
+// MARK: - Single Peelable Card
+
+private struct PeelableHoleCardView: View {
+    let card: PokerCard
+    let animKey: String
+    let peekProgress: CGFloat
+    let peelCorner: PeelCorner
+    let showCornerCue: Bool
+    var highlighted: Bool = false
+    let width: CGFloat
+    let height: CGFloat
+    let dimmed: Bool
+    let fourColorDeck: Bool
+    let delayMs: Int
+    let rotationDeg: Double
+
+    @State private var appeared = false
+
+    var body: some View {
+        let p = max(0, min(1, peekProgress))
+        let deal: CGFloat = appeared ? 1.0 : 0.0
+        let dealScale: CGFloat = 0.78 + (0.22 * deal)
+        let liftScale: CGFloat = 1.0 + (0.055 * p)
+        let cornerRadius: CGFloat = 9
+
+        ZStack {
+            HeroCardFaceView(
+                card: card,
+                dimmed: dimmed,
+                fourColorDeck: fourColorDeck,
+                compact: width < 58,
+                medium: width >= 76 && width <= 109,
+                large: width >= 110
+            )
+
+            PeelingCardBackCanvas(
+                peekProgress: p,
+                peelCorner: peelCorner,
+                showCornerCue: showCornerCue
+            )
+        }
+        .frame(width: width, height: height)
+        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                .strokeBorder(highlighted ? PokerColors.gold : Color.clear, lineWidth: highlighted ? 2.5 : 0)
+        )
+        .shadow(color: Color.black.opacity(dimmed ? 0.22 : 0.42), radius: dimmed ? 2 : 5, x: 0, y: 2)
+        .scaleEffect(dealScale * liftScale)
+        .opacity(deal)
+        .offset(y: ((1.0 - deal) * -14.0) - (p * 7.0))
+        .rotationEffect(.degrees(rotationDeg * Double(deal) * (1.0 - 0.35 * Double(p))))
+        .rotation3DEffect(.degrees(Double(p) * 9.0), axis: (x: 1, y: 0, z: 0), perspective: 0.5)
+        .onAppear {
+            guard !appeared else { return }
+            let delay = Double(max(0, delayMs)) / 1000.0
+            withAnimation(.spring(response: 0.34, dampingFraction: 0.72).delay(delay)) {
+                appeared = true
+            }
+        }
+        .onChange(of: animKey) { _, _ in
+            appeared = false
+            let delay = Double(max(0, delayMs)) / 1000.0
+            withAnimation(.spring(response: 0.34, dampingFraction: 0.72).delay(delay)) {
+                appeared = true
+            }
+        }
+    }
+}
+
+private struct HeroCardFaceView: View {
+    let card: PokerCard
+    let dimmed: Bool
+    let fourColorDeck: Bool
+    let compact: Bool
+    let medium: Bool
+    let large: Bool
+
+    var body: some View {
+        let fg = cardForegroundColor(for: card, fourColorDeck: fourColorDeck)
+        let bgColors: [Color] = dimmed
+            ? [Color(hex: 0xDCDCDC), Color(hex: 0xC8C8C8)]
+            : [Color.white, Color(hex: 0xF3F4F6)]
+
+        let cornerRankSize: CGFloat = compact ? 12 : (large ? 24 : (medium ? 20 : 15))
+        let cornerSuitSize: CGFloat = compact ? 10 : (large ? 20 : (medium ? 16 : 13))
+        let centerSuitSize: CGFloat = compact ? 20 : (large ? 48 : (medium ? 36 : 26))
+        let padH: CGFloat = compact ? 4 : (large ? 10 : (medium ? 7 : 5))
+        let padV: CGFloat = compact ? 3 : (large ? 8 : (medium ? 6 : 4))
+
+        ZStack {
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .fill(LinearGradient(colors: bgColors, startPoint: .top, endPoint: .bottom))
+
+            SuitIconView(suitIndex: card.suitIndex, color: fg, size: centerSuitSize)
+
+            VStack {
+                HStack {
+                    VStack(spacing: 1) {
+                        Text(card.rankText)
+                            .font(.system(size: cornerRankSize, weight: .heavy))
+                            .foregroundStyle(fg)
+                            .lineLimit(1)
+                        SuitIconView(suitIndex: card.suitIndex, color: fg, size: cornerSuitSize)
+                    }
+                    Spacer(minLength: 0)
+                }
+                Spacer(minLength: 0)
+                HStack {
+                    Spacer(minLength: 0)
+                    VStack(spacing: 1) {
+                        Text(card.rankText)
+                            .font(.system(size: cornerRankSize, weight: .heavy))
+                            .foregroundStyle(fg)
+                            .lineLimit(1)
+                        SuitIconView(suitIndex: card.suitIndex, color: fg, size: cornerSuitSize)
+                    }
+                }
+            }
+            .padding(.horizontal, padH)
+            .padding(.vertical, padV)
+        }
+        .overlay(
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .strokeBorder(Color.black.opacity(dimmed ? 0.20 : 0.16), lineWidth: 1)
+        )
+    }
+}
+
+private struct PeelingCardBackCanvas: View {
+    let peekProgress: CGFloat
+    let peelCorner: PeelCorner
+    let showCornerCue: Bool
+
+    var body: some View {
+        Canvas { context, size in
+            let w = size.width
+            let h = size.height
+            let p = max(0, min(1, peekProgress))
+            if p >= 0.995 { return }
+
+            let effectiveP: CGFloat = (p < 0.005 && showCornerCue) ? 0.09 : p
+            let d = effectiveP * (w + h)
+            let isRight = peelCorner == .bottomRight
+
+            var backPath = Path()
+            let edgeA: CGPoint
+            let edgeB: CGPoint
+            let cornerPt: CGPoint
+
+            if isRight {
+                cornerPt = CGPoint(x: w, y: h)
+                edgeA = d <= w ? CGPoint(x: w - d, y: h) : CGPoint(x: 0, y: h - (d - w))
+                edgeB = d <= h ? CGPoint(x: w, y: h - d) : CGPoint(x: w - (d - h), y: 0)
+
+                backPath.move(to: CGPoint(x: 0, y: 0))
+                if d <= h {
+                    backPath.addLine(to: CGPoint(x: w, y: 0))
+                    backPath.addLine(to: edgeB)
+                } else {
+                    backPath.addLine(to: CGPoint(x: edgeB.x, y: 0))
+                }
+                backPath.addLine(to: edgeA)
+                if d <= w {
+                    backPath.addLine(to: CGPoint(x: 0, y: h))
+                }
+                backPath.closeSubpath()
+            } else {
+                cornerPt = CGPoint(x: 0, y: h)
+                edgeA = d <= w ? CGPoint(x: d, y: h) : CGPoint(x: w, y: h - (d - w))
+                edgeB = d <= h ? CGPoint(x: 0, y: h - d) : CGPoint(x: d - h, y: 0)
+
+                backPath.move(to: CGPoint(x: w, y: 0))
+                if d <= h {
+                    backPath.addLine(to: CGPoint(x: 0, y: 0))
+                    backPath.addLine(to: edgeB)
+                } else {
+                    backPath.addLine(to: CGPoint(x: edgeB.x, y: 0))
+                }
+                backPath.addLine(to: edgeA)
+                if d <= w {
+                    backPath.addLine(to: CGPoint(x: w, y: h))
+                }
+                backPath.closeSubpath()
+            }
+
+            // 1. Cast shadow onto exposed card face behind fold line
+            if effectiveP > 0.01 {
+                let shadowDir = isRight ? CGPoint(x: 1, y: 1) : CGPoint(x: -1, y: 1)
+                let shadowWidth = max(3.0, 10.0 * (0.4 + 0.6 * p))
+                var shadowPath = Path()
+                shadowPath.move(to: edgeA)
+                shadowPath.addLine(to: edgeB)
+                shadowPath.addLine(to: CGPoint(x: edgeB.x + shadowDir.x * shadowWidth, y: edgeB.y + shadowDir.y * shadowWidth))
+                shadowPath.addLine(to: CGPoint(x: edgeA.x + shadowDir.x * shadowWidth, y: edgeA.y + shadowDir.y * shadowWidth))
+                shadowPath.closeSubpath()
+
+                let mid = CGPoint(x: (edgeA.x + edgeB.x) / 2, y: (edgeA.y + edgeB.y) / 2)
+                context.fill(
+                    shadowPath,
+                    with: .linearGradient(
+                        Gradient(colors: [Color.black.opacity(0.40), .clear]),
+                        startPoint: mid,
+                        endPoint: CGPoint(x: mid.x + shadowDir.x * shadowWidth, y: mid.y + shadowDir.y * shadowWidth)
+                    )
+                )
+            }
+
+            // 2. Royal Casino Navy & Gold card back clipped to unpeeled region
+            context.drawLayer { layer in
+                layer.clip(to: backPath)
+
+                // Ivory outer margin
+                layer.fill(Path(CGRect(x: 0, y: 0, width: w, height: h)), with: .color(Color(hex: 0xF5F0E4)))
+
+                let margin: CGFloat = 3.5
+                let innerW = max(1, w - margin * 2)
+                let innerH = max(1, h - margin * 2)
+                let navyRect = CGRect(x: margin, y: margin, width: innerW, height: innerH)
+                layer.fill(
+                    Path(roundedRect: navyRect, cornerRadius: 6),
+                    with: .linearGradient(
+                        Gradient(colors: [Color(hex: 0x1F3E7A), Color(hex: 0x142A57), Color(hex: 0x0C1A3A)]),
+                        startPoint: CGPoint(x: margin, y: margin),
+                        endPoint: CGPoint(x: w - margin, y: h - margin)
+                    )
+                )
+
+                let inset = margin + 3.5
+                if w > inset * 2.2 && h > inset * 2.2 {
+                    let frameRect = CGRect(x: inset, y: inset, width: w - inset * 2, height: h - inset * 2)
+                    layer.stroke(
+                        Path(roundedRect: frameRect, cornerRadius: 4),
+                        with: .color(PokerColors.gold.opacity(0.72)),
+                        lineWidth: 1.1
+                    )
+                }
+
+                // Ornate center gold medallion
+                let cx = w / 2
+                let cy = h / 2
+                let r = min(w, h) * 0.19
+                var outerDiamond = Path()
+                outerDiamond.move(to: CGPoint(x: cx, y: cy - r))
+                outerDiamond.addLine(to: CGPoint(x: cx + r * 0.78, y: cy))
+                outerDiamond.addLine(to: CGPoint(x: cx, y: cy + r))
+                outerDiamond.addLine(to: CGPoint(x: cx - r * 0.78, y: cy))
+                outerDiamond.closeSubpath()
+                layer.stroke(outerDiamond, with: .color(PokerColors.gold.opacity(0.85)), lineWidth: 1.4)
+
+                let innerR = r * 0.56
+                var innerDiamond = Path()
+                innerDiamond.move(to: CGPoint(x: cx, y: cy - innerR))
+                innerDiamond.addLine(to: CGPoint(x: cx + innerR * 0.78, y: cy))
+                innerDiamond.addLine(to: CGPoint(x: cx, y: cy + innerR))
+                innerDiamond.addLine(to: CGPoint(x: cx - innerR * 0.78, y: cy))
+                innerDiamond.closeSubpath()
+                layer.fill(innerDiamond, with: .color(PokerColors.gold.opacity(0.78)))
+
+                layer.stroke(
+                    Path(roundedRect: CGRect(x: 0, y: 0, width: w, height: h), cornerRadius: 9),
+                    with: .color(Color.black.opacity(0.33)),
+                    lineWidth: 1.0
+                )
+            }
+
+            // 3. Curled underside paper flap folded over the unpeeled back along the crease
+            if effectiveP > 0.01 && effectiveP < 0.96 {
+                let vx = edgeB.x - edgeA.x
+                let vy = edgeB.y - edgeA.y
+                let lenSq = vx * vx + vy * vy
+                if lenSq > 1 {
+                    let t = ((cornerPt.x - edgeA.x) * vx + (cornerPt.y - edgeA.y) * vy) / lenSq
+                    let projX = edgeA.x + t * vx
+                    let projY = edgeA.y + t * vy
+                    let tipX = projX + (projX - cornerPt.x) * 0.62
+                    let tipY = projY + (projY - cornerPt.y) * 0.62
+
+                    var flapPath = Path()
+                    flapPath.move(to: edgeA)
+                    flapPath.addLine(to: edgeB)
+                    flapPath.addLine(to: CGPoint(x: tipX, y: tipY))
+                    flapPath.closeSubpath()
+
+                    context.fill(
+                        flapPath,
+                        with: .linearGradient(
+                            Gradient(colors: [Color(hex: 0xE8ECEA), Color(hex: 0xCBD5D0), Color(hex: 0x9FB3AA)]),
+                            startPoint: CGPoint(x: projX, y: projY),
+                            endPoint: CGPoint(x: tipX, y: tipY)
+                        )
+                    )
+                    context.stroke(
+                        flapPath,
+                        with: .color(PokerColors.gold.opacity(0.65)),
+                        lineWidth: 0.9
+                    )
+                }
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}

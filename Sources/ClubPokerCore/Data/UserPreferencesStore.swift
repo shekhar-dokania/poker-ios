@@ -1,0 +1,254 @@
+import Foundation
+
+public enum BuyInPreference: String, CaseIterable, Sendable, Equatable {
+    case min = "min"
+    case half = "half"
+    case max = "max"
+
+    public var key: String { rawValue }
+
+    public static func fromKey(_ raw: String?) -> BuyInPreference {
+        guard let raw else { return .max }
+        return allCases.first { $0.rawValue.caseInsensitiveCompare(raw) == .orderedSame } ?? .max
+    }
+}
+
+public struct TableCreationDefaults: Sendable, Equatable {
+    public var variant: GameVariant
+    public var maxSeats: Int
+    public var smallBlind: Int64
+    public var bigBlind: Int64
+    public var minBuyin: Int64
+    public var maxBuyin: Int64
+    public var actionClockMs: Int64?
+    public var disconnectGraceMs: Int64
+    public var allowRunItTwice: Bool
+    public var allowRabbitHunt: Bool
+    public var allowUtgStraddle: Bool
+    public var allowMississippiStraddle: Bool
+
+    public init(
+        variant: GameVariant = .nlh,
+        maxSeats: Int = 6,
+        smallBlind: Int64 = 10,
+        bigBlind: Int64 = 20,
+        minBuyin: Int64 = 400,
+        maxBuyin: Int64 = 2000,
+        actionClockMs: Int64? = 20_000,
+        disconnectGraceMs: Int64 = 60_000,
+        allowRunItTwice: Bool = true,
+        allowRabbitHunt: Bool = true,
+        allowUtgStraddle: Bool = false,
+        allowMississippiStraddle: Bool = false
+    ) {
+        self.variant = variant
+        self.maxSeats = maxSeats
+        self.smallBlind = smallBlind
+        self.bigBlind = bigBlind
+        self.minBuyin = minBuyin
+        self.maxBuyin = maxBuyin
+        self.actionClockMs = actionClockMs
+        self.disconnectGraceMs = disconnectGraceMs
+        self.allowRunItTwice = allowRunItTwice
+        self.allowRabbitHunt = allowRabbitHunt
+        self.allowUtgStraddle = allowUtgStraddle
+        self.allowMississippiStraddle = allowMississippiStraddle
+    }
+}
+
+public enum TableControlMode: String, CaseIterable, Sendable, Equatable {
+    case realWorld = "real_world"
+    case mobileButtons = "mobile_buttons"
+
+    public var key: String { rawValue }
+
+    public static func fromKey(_ key: String?) -> TableControlMode {
+        guard let key else { return .realWorld }
+        return allCases.first { $0.rawValue.caseInsensitiveCompare(key) == .orderedSame } ?? .realWorld
+    }
+}
+
+public struct GameplayDisplayPrefs: Sendable, Equatable {
+    public var fourColorDeck: Bool
+    public var displayInBigBlinds: Bool
+    public var hapticsEnabled: Bool
+    public var soundEffectsEnabled: Bool
+    public var hideHoleCardsByDefault: Bool
+    public var controlMode: TableControlMode
+    public var radialWheelPosX: Float
+    public var radialWheelPosY: Float
+
+    public init(
+        fourColorDeck: Bool = true,
+        displayInBigBlinds: Bool = false,
+        hapticsEnabled: Bool = true,
+        soundEffectsEnabled: Bool = true,
+        hideHoleCardsByDefault: Bool = true,
+        controlMode: TableControlMode = .realWorld,
+        radialWheelPosX: Float = 0.04,
+        radialWheelPosY: Float = 0.08
+    ) {
+        self.fourColorDeck = fourColorDeck
+        self.displayInBigBlinds = displayInBigBlinds
+        self.hapticsEnabled = hapticsEnabled
+        self.soundEffectsEnabled = soundEffectsEnabled
+        self.hideHoleCardsByDefault = hideHoleCardsByDefault
+        self.controlMode = controlMode
+        self.radialWheelPosX = radialWheelPosX
+        self.radialWheelPosY = radialWheelPosY
+    }
+}
+
+public final class UserPreferencesStore {
+    private enum Keys {
+        static let fourColorDeck = "club_poker.prefs.four_color_deck"
+        static let displayInBb = "club_poker.prefs.display_in_bb"
+        static let hapticsEnabled = "club_poker.prefs.haptics_enabled"
+        static let soundEnabled = "club_poker.prefs.sound_effects_enabled"
+        static let hideHoleCards = "club_poker.prefs.hide_hole_cards"
+        static let tableControlMode = "club_poker.prefs.table_control_mode"
+        static let radialWheelX = "club_poker.prefs.radial_wheel_pos_x"
+        static let radialWheelY = "club_poker.prefs.radial_wheel_pos_y"
+        static let buyInPref = "club_poker.prefs.buyin_pref"
+
+        static let tblVariant = "club_poker.prefs.tbl_variant"
+        static let tblMaxSeats = "club_poker.prefs.tbl_max_seats"
+        static let tblSb = "club_poker.prefs.tbl_sb"
+        static let tblBb = "club_poker.prefs.tbl_bb"
+        static let tblMinBuyin = "club_poker.prefs.tbl_min_buyin"
+        static let tblMaxBuyin = "club_poker.prefs.tbl_max_buyin"
+        static let tblActionClockMs = "club_poker.prefs.tbl_action_clock_ms"
+        static let tblGraceMs = "club_poker.prefs.tbl_grace_ms"
+        static let tblRit = "club_poker.prefs.tbl_rit"
+        static let tblRabbit = "club_poker.prefs.tbl_rabbit"
+        static let tblUtgStraddle = "club_poker.prefs.tbl_utg_straddle"
+        static let tblMissStraddle = "club_poker.prefs.tbl_miss_straddle"
+    }
+
+    private let defaults: UserDefaults
+
+    public init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+    }
+
+    private func boolOrDefault(_ key: String, defaultValue: Bool) -> Bool {
+        defaults.object(forKey: key) != nil ? defaults.bool(forKey: key) : defaultValue
+    }
+
+    private func floatOrDefault(_ key: String, defaultValue: Float) -> Float {
+        defaults.object(forKey: key) != nil ? defaults.float(forKey: key) : defaultValue
+    }
+
+    private func int64OrDefault(_ key: String, defaultValue: Int64) -> Int64 {
+        guard let obj = defaults.object(forKey: key) else { return defaultValue }
+        if let v = obj as? Int64 { return v }
+        if let n = obj as? NSNumber { return n.int64Value }
+        return defaultValue
+    }
+
+    public func loadDisplayPrefs() -> GameplayDisplayPrefs {
+        GameplayDisplayPrefs(
+            fourColorDeck: boolOrDefault(Keys.fourColorDeck, defaultValue: true),
+            displayInBigBlinds: boolOrDefault(Keys.displayInBb, defaultValue: false),
+            hapticsEnabled: boolOrDefault(Keys.hapticsEnabled, defaultValue: true),
+            soundEffectsEnabled: boolOrDefault(Keys.soundEnabled, defaultValue: true),
+            hideHoleCardsByDefault: boolOrDefault(Keys.hideHoleCards, defaultValue: true),
+            controlMode: TableControlMode.fromKey(defaults.string(forKey: Keys.tableControlMode)),
+            radialWheelPosX: min(1, max(0, floatOrDefault(Keys.radialWheelX, defaultValue: 0.04))),
+            radialWheelPosY: min(1, max(0, floatOrDefault(Keys.radialWheelY, defaultValue: 0.08)))
+        )
+    }
+
+    public func setFourColorDeck(_ enabled: Bool) {
+        defaults.set(enabled, forKey: Keys.fourColorDeck)
+    }
+
+    public func setDisplayInBigBlinds(_ enabled: Bool) {
+        defaults.set(enabled, forKey: Keys.displayInBb)
+    }
+
+    public func setHapticsEnabled(_ enabled: Bool) {
+        defaults.set(enabled, forKey: Keys.hapticsEnabled)
+    }
+
+    public func setSoundEffectsEnabled(_ enabled: Bool) {
+        defaults.set(enabled, forKey: Keys.soundEnabled)
+    }
+
+    public func setHideHoleCardsByDefault(_ enabled: Bool) {
+        defaults.set(enabled, forKey: Keys.hideHoleCards)
+    }
+
+    public func setTableControlMode(_ mode: TableControlMode) {
+        defaults.set(mode.key, forKey: Keys.tableControlMode)
+    }
+
+    public func setRadialWheelPosition(normX: Float, normY: Float) {
+        defaults.set(min(1, max(0, normX)), forKey: Keys.radialWheelX)
+        defaults.set(min(1, max(0, normY)), forKey: Keys.radialWheelY)
+    }
+
+    public func loadBuyInPreference() -> BuyInPreference {
+        BuyInPreference.fromKey(defaults.string(forKey: Keys.buyInPref))
+    }
+
+    public func saveBuyInPreference(_ pref: BuyInPreference) {
+        defaults.set(pref.key, forKey: Keys.buyInPref)
+    }
+
+    public func getBuyInPreference() -> BuyInPreference {
+        loadBuyInPreference()
+    }
+
+    public func setBuyInPreference(_ pref: BuyInPreference) {
+        saveBuyInPreference(pref)
+    }
+
+    public func computeDefaultBuyIn(minBuyin: Int64, maxBuyin: Int64) -> Int64 {
+        let safeMin = max(1, minBuyin)
+        let safeMax = max(safeMin, maxBuyin)
+        switch loadBuyInPreference() {
+        case .min: return safeMin
+        case .half: return safeMin + (safeMax - safeMin) / 2
+        case .max: return safeMax
+        }
+    }
+
+    public func loadTableCreationDefaults() -> TableCreationDefaults {
+        let variantStr = defaults.string(forKey: Keys.tblVariant)
+        let variant: GameVariant = (variantStr == "PLO4" || variantStr == "plo4") ? .plo4 : .nlh
+        let clockRaw = int64OrDefault(Keys.tblActionClockMs, defaultValue: 20_000)
+        let actionClockMs: Int64? = clockRaw <= 0 ? nil : clockRaw
+        let maxSeatsRaw = defaults.object(forKey: Keys.tblMaxSeats) != nil ? defaults.integer(forKey: Keys.tblMaxSeats) : 6
+
+        return TableCreationDefaults(
+            variant: variant,
+            maxSeats: min(9, max(2, maxSeatsRaw)),
+            smallBlind: max(1, int64OrDefault(Keys.tblSb, defaultValue: 10)),
+            bigBlind: max(2, int64OrDefault(Keys.tblBb, defaultValue: 20)),
+            minBuyin: max(20, int64OrDefault(Keys.tblMinBuyin, defaultValue: 400)),
+            maxBuyin: max(40, int64OrDefault(Keys.tblMaxBuyin, defaultValue: 2000)),
+            actionClockMs: actionClockMs,
+            disconnectGraceMs: min(180_000, max(15_000, int64OrDefault(Keys.tblGraceMs, defaultValue: 60_000))),
+            allowRunItTwice: boolOrDefault(Keys.tblRit, defaultValue: true),
+            allowRabbitHunt: boolOrDefault(Keys.tblRabbit, defaultValue: true),
+            allowUtgStraddle: boolOrDefault(Keys.tblUtgStraddle, defaultValue: false),
+            allowMississippiStraddle: boolOrDefault(Keys.tblMissStraddle, defaultValue: false)
+        )
+    }
+
+    public func saveTableCreationDefaults(_ tblDefaults: TableCreationDefaults) {
+        defaults.set(tblDefaults.variant == .plo4 ? "PLO4" : "NLH", forKey: Keys.tblVariant)
+        defaults.set(tblDefaults.maxSeats, forKey: Keys.tblMaxSeats)
+        defaults.set(tblDefaults.smallBlind, forKey: Keys.tblSb)
+        defaults.set(tblDefaults.bigBlind, forKey: Keys.tblBb)
+        defaults.set(tblDefaults.minBuyin, forKey: Keys.tblMinBuyin)
+        defaults.set(tblDefaults.maxBuyin, forKey: Keys.tblMaxBuyin)
+        defaults.set(tblDefaults.actionClockMs ?? 0, forKey: Keys.tblActionClockMs)
+        defaults.set(tblDefaults.disconnectGraceMs, forKey: Keys.tblGraceMs)
+        defaults.set(tblDefaults.allowRunItTwice, forKey: Keys.tblRit)
+        defaults.set(tblDefaults.allowRabbitHunt, forKey: Keys.tblRabbit)
+        defaults.set(tblDefaults.allowUtgStraddle, forKey: Keys.tblUtgStraddle)
+        defaults.set(tblDefaults.allowMississippiStraddle, forKey: Keys.tblMissStraddle)
+    }
+}

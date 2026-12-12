@@ -1,0 +1,736 @@
+import Combine
+import Foundation
+
+@MainActor
+public final class TableViewModel: ObservableObject {
+    @Published public private(set) var uiState: TableUiState
+    @Published public private(set) var storeProducts: [String: StoreProductInfo] = [:]
+
+    private let api: PokerApiClient
+    private let session: UserSession
+    private let storeBilling: (any StoreBillingPort)?
+    private let ws = PokerWebSocketClient()
+    private let onResolvedTableInfo: (_ numericTableId: Int64, _ tableName: String) -> Void
+
+    private var cancellables: Set<AnyCancellable> = []
+    private let refillIdempotencyTracker = TopUpIdempotencyTracker()
+
+    private nonisolated(unsafe) var timerTask: Task<Void, Never>?
+    private nonisolated(unsafe) var noticeTask: Task<Void, Never>?
+    private nonisolated(unsafe) var pendingActionTimeoutTask: Task<Void, Never>?
+    private nonisolated(unsafe) var metadataTask: Task<Void, Never>?
+    private nonisolated(unsafe) var reactionTasks: [Int: Task<Void, Never>] = [:]
+
+    public init(
+        api: PokerApiClient,
+        session: UserSession,
+        tableIdOrCode: String,
+        roomCode: String?,
+        initialTableName: String? = nil,
+        initialNumericTableId: Int64? = nil,
+        autoConnect: Bool = true,
+        storeBilling: (any StoreBillingPort)? = nil,
+        onResolvedTableInfo: @escaping (_ numericTableId: Int64, _ tableName: String) -> Void = { _, _ in }
+    ) {
+        self.api = api
+        self.session = session
+        self.storeBilling = storeBilling
+        self.storeProducts = storeBilling?.storeProducts ?? [:]
+        self.onResolvedTableInfo = onResolvedTableInfo
+
+        let trimmedName = initialTableName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let resolvedName = trimmedName.isEmpty ? "Private Table" : trimmedName
+        let parsedId = initialNumericTableId ?? Int64(tableIdOrCode.trimmingCharacters(in: .whitespacesAndNewlines))
+
+        self.uiState = TableUiState(
+            serverUrl: session.serverUrl,
+            tableIdOrCode: tableIdOrCode,
+            numericTableId: parsedId,
+            roomCode: roomCode,
+            tableName: resolvedName,
+            heroUserId: session.userId
+        )
+
+        bindWebSocket()
+        startCountdownTicker()
+
+        if autoConnect {
+            loadTableMetadata()
+            ws.connect(
+                baseUrl: session.serverUrl,
+                tableIdOrCode: tableIdOrCode,
+                authJwt: session.accessToken,
+                tokenProvider: makeWebSocketTokenProvider()
+            )
+        }
+    }
+
+    private func makeWebSocketTokenProvider() -> (@Sendable (_ failedJwt: String?) async -> String?)? {
+        guard let coordinator = api.sessionCoordinator else { return nil }
+        let serverUrl = session.serverUrl
+        return { failedJwt in
+            if let failedJwt, !failedJwt.isEmpty {
+                if let refreshed = try? await coordinator.refreshAfter401(baseUrl: serverUrl, failedAccessToken: failedJwt) {
+                    return refreshed.accessToken
+                }
+                return await coordinator.currentAccessToken(for: serverUrl)
+            }
+            return await coordinator.refreshIfNeeded(baseUrl: serverUrl)
+        }
+    }
+
+    deinit {
+        timerTask?.cancel()
+        noticeTask?.cancel()
+        pendingActionTimeoutTask?.cancel()
+        metadataTask?.cancel()
+        for task in reactionTasks.values {
+            task.cancel()
+        }
+    }
+
+    private func bindWebSocket() {
+        ws.$connectionState
+            .sink { [weak self] conn in
+                guard let self else { return }
+                if conn != .connected {
+                    self.pendingActionTimeoutTask?.cancel()
+                    self.pendingActionTimeoutTask = nil
+                    self.uiState.pendingActionMsgId = nil
+                }
+                self.uiState.connectionState = conn
+            }
+            .store(in: &cancellables)
+
+        ws.$rttMs
+            .sink { [weak self] rtt in
+                self?.uiState.rttMs = rtt
+            }
+            .store(in: &cancellables)
+
+        ws.envelopesPublisher
+            .sink { [weak self] env in
+                self?.handleServerEnvelope(env)
+            }
+            .store(in: &cancellables)
+    }
+
+    private func handleServerEnvelope(_ env: ServerEnvelope) {
+        let prevBanner = uiState.noticeBanner
+        let prevNumericId = uiState.numericTableId
+        uiState = TableStateReducer.reduce(uiState, env)
+        let after = uiState
+
+        if let resolvedId = after.numericTableId, prevNumericId == nil {
+            onResolvedTableInfo(resolvedId, after.tableName)
+        }
+        if after.tableTerminated {
+            ws.disconnect()
+        }
+        if after.pendingActionMsgId == nil {
+            pendingActionTimeoutTask?.cancel()
+            pendingActionTimeoutTask = nil
+        }
+
+        if let nextBanner = after.noticeBanner, nextBanner != prevBanner {
+            noticeTask?.cancel()
+            noticeTask = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 4_000_000_000)
+                guard !Task.isCancelled, let self else { return }
+                if self.uiState.noticeBanner == nextBanner {
+                    self.uiState.noticeBanner = nil
+                }
+            }
+        }
+
+        if case let .delta(delta) = env.payload, case let .action(actionEv) = delta.kind {
+            let actSeat = actionEv.seat
+            if let badgeSeq = uiState.seatActionBadges[actSeat]?.seq {
+                Task { [weak self] in
+                    try? await Task.sleep(nanoseconds: 2_600_000_000)
+                    guard !Task.isCancelled, let self else { return }
+                    if let cur = self.uiState.seatActionBadges[actSeat], cur.seq == badgeSeq {
+                        self.uiState.seatActionBadges.removeValue(forKey: actSeat)
+                    }
+                }
+            }
+        }
+
+        if case let .delta(delta) = env.payload,
+           case let .chat(chatEv) = delta.kind,
+           case .presetReaction = chatEv.content
+        {
+            let seat = chatEv.senderSeat
+            reactionTasks.removeValue(forKey: seat)?.cancel()
+            reactionTasks[seat] = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                guard !Task.isCancelled, let self else { return }
+                self.uiState.seatReactions.removeValue(forKey: seat)
+                self.reactionTasks.removeValue(forKey: seat)
+            }
+        }
+    }
+
+    private func loadTableMetadata() {
+        let idOrCode = uiState.tableIdOrCode
+        metadataTask?.cancel()
+        metadataTask = Task { [weak self] in
+            guard let self else { return }
+            let res = await self.api.getTableView(
+                serverUrl: self.session.serverUrl,
+                token: self.session.accessToken,
+                tableIdOrCode: idOrCode
+            )
+            guard !Task.isCancelled else { return }
+            switch res {
+            case let .success(detail):
+                let cleanName = detail.tableName.trimmingCharacters(in: .whitespacesAndNewlines)
+                let resolvedName = cleanName.isEmpty ? self.uiState.tableName : detail.tableName
+                self.uiState.numericTableId = detail.tableId
+                self.uiState.ownerId = detail.ownerId
+                self.uiState.clubId = detail.clubId
+                self.uiState.canTerminate = detail.canTerminate
+                self.uiState.minBuyin = max(1, detail.minBuyin)
+                self.uiState.maxBuyin = max(max(1, detail.minBuyin), detail.maxBuyin)
+                if let rc = detail.roomCode {
+                    self.uiState.roomCode = rc
+                }
+                self.uiState.tableName = resolvedName
+                self.uiState.smallBlind = detail.smallBlind
+                self.uiState.bigBlind = detail.bigBlind
+                self.uiState.maxSeats = max(2, detail.maxSeats)
+                self.uiState.tableLoadError = nil
+                self.onResolvedTableInfo(detail.tableId, resolvedName)
+
+            case let .failure(err):
+                let raw = err.localizedDescription
+                let isAuthOrMissing = raw.contains("404") ||
+                    raw.contains("403") ||
+                    raw.contains("401") ||
+                    raw.localizedCaseInsensitiveContains("not_found") ||
+                    raw.localizedCaseInsensitiveContains("forbidden") ||
+                    raw.localizedCaseInsensitiveContains("unauthorized")
+                let friendly: String
+                if raw.contains("404") || raw.localizedCaseInsensitiveContains("not_found") {
+                    friendly = "Table not found or no longer active."
+                } else if raw.contains("403") || raw.localizedCaseInsensitiveContains("forbidden") {
+                    friendly = "You do not have access to this table."
+                } else if raw.contains("401") || raw.localizedCaseInsensitiveContains("unauthorized") {
+                    friendly = "Session expired. Please sign in again."
+                } else {
+                    let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                    friendly = trimmed.isEmpty ? "Unable to load table details." : trimmed
+                }
+                self.uiState.tableLoadError = friendly
+                if isAuthOrMissing {
+                    self.ws.disconnect()
+                }
+            }
+        }
+    }
+
+    public func retryConnection() {
+        uiState.tableLoadError = nil
+        uiState.takenOverByOtherDevice = false
+        loadTableMetadata()
+        ws.connect(
+            baseUrl: session.serverUrl,
+            tableIdOrCode: uiState.tableIdOrCode,
+            authJwt: session.accessToken,
+            tokenProvider: makeWebSocketTokenProvider()
+        )
+    }
+
+    public func disconnect() {
+        timerTask?.cancel()
+        timerTask = nil
+        noticeTask?.cancel()
+        noticeTask = nil
+        pendingActionTimeoutTask?.cancel()
+        pendingActionTimeoutTask = nil
+        metadataTask?.cancel()
+        metadataTask = nil
+        for task in reactionTasks.values {
+            task.cancel()
+        }
+        reactionTasks.removeAll()
+        ws.disconnect()
+    }
+
+    public func cleanup() {
+        disconnect()
+    }
+
+    private func startCountdownTicker() {
+        timerTask?.cancel()
+        timerTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 100_000_000)
+                guard !Task.isCancelled, let self else { break }
+                if !self.uiState.isPaused {
+                    if self.uiState.actingSeat != nil && self.uiState.turnRemainingMs > 0 {
+                        self.uiState.turnRemainingMs = max(0, self.uiState.turnRemainingMs - 100)
+                    }
+                    if self.uiState.ritOffered && self.uiState.ritRemainingMs > 0 {
+                        self.uiState.ritRemainingMs = max(0, self.uiState.ritRemainingMs - 100)
+                    }
+                }
+            }
+        }
+    }
+
+    public func dismissNotice() {
+        noticeTask?.cancel()
+        uiState.noticeBanner = nil
+    }
+
+    public func showNotice(_ message: String) {
+        showTransientNotice(message)
+    }
+
+    private func showTransientNotice(_ raw: String) {
+        let clean = Self.formatFriendlyError(raw)
+        noticeTask?.cancel()
+        uiState.noticeBanner = clean
+        noticeTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            guard !Task.isCancelled, let self else { return }
+            if self.uiState.noticeBanner == clean {
+                self.uiState.noticeBanner = nil
+            }
+        }
+    }
+
+    public static func formatFriendlyError(_ raw: String) -> String {
+        if raw.localizedCaseInsensitiveContains("SeatOccupied") {
+            return "That seat is already taken."
+        }
+        if raw.localizedCaseInsensitiveContains("PlayerAlreadySeated") ||
+            raw.localizedCaseInsensitiveContains("AlreadySeated")
+        {
+            return "You are already seated at this table."
+        }
+        if raw.localizedCaseInsensitiveContains("HandInProgress") {
+            return "A hand is already in progress."
+        }
+        if raw.localizedCaseInsensitiveContains("NotEnoughPlayers") ||
+            raw.localizedCaseInsensitiveContains("InsufficientPlayers")
+        {
+            return "Need at least 2 players to deal."
+        }
+        if raw.localizedCaseInsensitiveContains("InvalidBuyin") {
+            return "Buy-in is outside the table limits."
+        }
+        return raw
+    }
+
+    // MARK: - Table Seat & Gameplay Actions
+
+    public func seatAt(seatIndex: Int, buyin: Int64) {
+        guard uiState.heroSeat == nil else { return }
+        let idOrCode = uiState.tableIdOrCode
+        Task { [weak self] in
+            guard let self else { return }
+            let res = await self.api.seatPlayer(
+                baseUrl: self.session.serverUrl,
+                authJwt: self.session.accessToken,
+                tableIdOrCode: idOrCode,
+                seat: seatIndex,
+                buyin: buyin,
+                displayName: self.session.displayName
+            )
+            if case let .failure(err) = res {
+                self.showTransientNotice(err.localizedDescription)
+            }
+        }
+    }
+
+    public func standUp() {
+        let idOrCode = uiState.tableIdOrCode
+        Task { [weak self] in
+            guard let self else { return }
+            let res = await self.api.standUp(
+                baseUrl: self.session.serverUrl,
+                authJwt: self.session.accessToken,
+                tableIdOrCode: idOrCode
+            )
+            if case let .failure(err) = res {
+                self.showTransientNotice(err.localizedDescription)
+            }
+        }
+    }
+
+    public func topUp(amount: Int64) {
+        let idOrCode = uiState.tableIdOrCode
+        Task { [weak self] in
+            guard let self else { return }
+            let res = await self.api.topUpAtTable(
+                baseUrl: self.session.serverUrl,
+                authJwt: self.session.accessToken,
+                tableIdOrCode: idOrCode,
+                amount: amount
+            )
+            switch res {
+            case let .success(topUpRes):
+                let msg = topUpRes.pending
+                    ? "Queued +\(topUpRes.amount) chips (added after this hand)"
+                    : "Added +\(topUpRes.amount) chips to your stack"
+                self.showTransientNotice(msg)
+            case let .failure(err):
+                self.showTransientNotice(err.localizedDescription)
+            }
+        }
+    }
+
+    public func toggleSitOut(_ sittingOut: Bool) {
+        let idOrCode = uiState.tableIdOrCode
+        Task { [weak self] in
+            guard let self else { return }
+            let res = await self.api.setSitOut(
+                baseUrl: self.session.serverUrl,
+                authJwt: self.session.accessToken,
+                tableIdOrCode: idOrCode,
+                sittingOut: sittingOut
+            )
+            if case let .failure(err) = res {
+                self.showTransientNotice(err.localizedDescription)
+            }
+        }
+    }
+
+    public func sitOut(_ sittingOut: Bool) {
+        toggleSitOut(sittingOut)
+    }
+
+    public func startHand() {
+        let idOrCode = uiState.tableIdOrCode
+        Task { [weak self] in
+            guard let self else { return }
+            let res = await self.api.startHand(
+                baseUrl: self.session.serverUrl,
+                authJwt: self.session.accessToken,
+                tableIdOrCode: idOrCode
+            )
+            if case let .failure(err) = res {
+                self.showTransientNotice(err.localizedDescription)
+            }
+        }
+    }
+
+    public func sendAction(_ kind: ActionKind, amount: Int64 = 0) {
+        guard let msgId = ws.sendPlayerAction(
+            handId: uiState.handId,
+            turnToken: uiState.turnToken,
+            kind: kind,
+            amount: amount
+        ) else {
+            showTransientNotice("Not connected — action not sent")
+            return
+        }
+        uiState.pendingActionMsgId = msgId
+        pendingActionTimeoutTask?.cancel()
+        pendingActionTimeoutTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            guard !Task.isCancelled, let self else { return }
+            if self.uiState.pendingActionMsgId == msgId {
+                self.uiState.pendingActionMsgId = nil
+                self.showTransientNotice("Action timed out")
+            }
+        }
+    }
+
+    public func respondRit(accept: Bool) {
+        ws.sendRitResponse(handId: uiState.handId, accept: accept)
+        uiState.ritOffered = false
+    }
+
+    public func showCards(mask: ShowMask, customMask: Int = 0) {
+        let currentHandId = uiState.handId
+        ws.sendShowCards(handId: currentHandId, mask: mask, customMask: UInt32(max(0, customMask)))
+        let suffix = uiState.isTerminating ? "Table closing..." : "Next hand dealing..."
+        let banner = mask == .muck ? "You mucked • \(suffix)" : "Cards shown • \(suffix)"
+        uiState.showMuckChoice = mask
+        uiState.showMuckCustomMask = customMask
+        uiState.showMuckDecidedHandId = currentHandId
+        uiState.lastActionBanner = banner
+    }
+
+    public func requestRabbitHunt() {
+        ws.sendRabbitHunt(handId: uiState.handId)
+    }
+
+    public func sendChatText(_ text: String) {
+        ws.sendChatText(text)
+    }
+
+    public func sendChat(_ text: String) {
+        sendChatText(text)
+    }
+
+    public func sendChatReaction(_ reaction: PresetReaction) {
+        ws.sendChatReaction(reactionId: reaction.id)
+    }
+
+    public func sendReaction(_ reaction: PresetReaction) {
+        sendChatReaction(reaction)
+    }
+
+    public func sendFloorCommand(_ command: FloorCommand) {
+        ws.sendFloorCommand(command)
+    }
+
+    public func pauseTable(_ paused: Bool) {
+        ws.sendFloorPause(paused: paused, reason: paused ? "Paused by host" : "Resumed by host")
+    }
+
+    public func togglePause() {
+        pauseTable(!uiState.isPaused)
+    }
+
+    // MARK: - Low Credits & 2-Tap Refill
+
+    public func dismissLowCreditsAlert() {
+        if var alert = uiState.lowCreditsAlert {
+            alert.dismissed = true
+            uiState.lowCreditsAlert = alert
+        }
+    }
+
+    public func openRefillSheet() {
+        guard uiState.isFundingOwner else { return }
+        uiState.refillSheetOpen = true
+        uiState.refillError = nil
+        reloadRefillData()
+    }
+
+    public func closeRefillSheet() {
+        guard !uiState.refillSubmitting else { return }
+        uiState.refillSheetOpen = false
+        uiState.refillError = nil
+    }
+
+    public func loadBillingCatalog() {
+        reloadRefillData()
+    }
+
+    func setFundingOwnerIdForTesting(_ ownerId: Int64?) {
+        uiState.ownerId = ownerId
+    }
+
+    public func reloadRefillData() {
+        guard uiState.isFundingOwner else { return }
+        Task { [weak self] in
+            guard let self else { return }
+            self.uiState.refillLoading = true
+            self.uiState.refillError = nil
+
+            async let catalogTask = self.api.getBillingCatalog(
+                serverUrl: self.session.serverUrl,
+                token: self.session.accessToken
+            )
+            async let walletTask = self.api.getWallet(
+                serverUrl: self.session.serverUrl,
+                token: self.session.accessToken
+            )
+            if let storeBilling = self.storeBilling {
+                await storeBilling.loadProducts()
+                self.storeProducts = storeBilling.storeProducts
+            }
+
+            let (catalogRes, walletRes) = await (catalogTask, walletTask)
+            if case let .success(catalog) = catalogRes {
+                self.uiState.refillCatalog = catalog
+            }
+            if case let .success(wallet) = walletRes {
+                self.uiState.refillWalletCenti = wallet.balanceCentiCredits
+            }
+            var errMsg: String?
+            if case let .failure(err) = catalogRes {
+                errMsg = err.localizedDescription
+            } else if case let .failure(err) = walletRes {
+                errMsg = err.localizedDescription
+            }
+            self.uiState.refillLoading = false
+            self.uiState.refillError = errMsg.map { formatBillingErrorMessage($0) }
+        }
+    }
+
+    public func purchaseRefillPack(_ pack: CreditPackItem) {
+        guard uiState.isFundingOwner, !uiState.refillSubmitting else { return }
+        let currentProducts = storeBilling?.storeProducts ?? storeProducts
+        let betaEnabled = uiState.refillCatalog?.betaPurchaseEnabled ?? false
+        let mode = resolvePurchaseMode(
+            hasStoreProduct: currentProducts[pack.sku] != nil,
+            betaPurchaseEnabled: betaEnabled
+        )
+
+        switch mode {
+        case .storeIap:
+            guard let storeBilling else {
+                uiState.refillError = "In-app purchases are currently unavailable."
+                return
+            }
+            Task { [weak self] in
+                guard let self else { return }
+                self.uiState.refillSubmitting = true
+                self.uiState.refillError = nil
+                let outcome = await storeBilling.purchase(sku: pack.sku, session: self.session)
+                self.storeProducts = storeBilling.storeProducts
+                switch outcome {
+                case let .purchased(purchase):
+                    self.refillIdempotencyTracker.markResolved(pack.sku)
+                    let msg: String
+                    if purchase.alreadyProcessed {
+                        msg = "\(pack.title) already credited • Balance: \(formatCredits(purchase.newBalanceCentiCredits)) cr"
+                    } else {
+                        msg = "Added +\(formatCredits(purchase.creditedCentiCredits)) Credits • Balance: \(formatCredits(purchase.newBalanceCentiCredits)) cr"
+                    }
+                    self.handleRefillSuccess(newBalanceCenti: purchase.newBalanceCentiCredits, message: msg)
+                case .cancelled:
+                    self.uiState.refillSubmitting = false
+                case .pending:
+                    self.uiState.refillSubmitting = false
+                    self.uiState.refillError = "Purchase is pending approval. Credits will be added once approved."
+                case .unavailable:
+                    if betaEnabled {
+                        self.uiState.refillSubmitting = false
+                        self.executeBetaSandboxRefill(pack)
+                    } else {
+                        self.uiState.refillSubmitting = false
+                        self.uiState.refillError = "In-app purchase is unavailable for \(pack.title)."
+                    }
+                case let .failed(reason):
+                    self.uiState.refillSubmitting = false
+                    self.uiState.refillError = formatBillingErrorMessage(reason)
+                }
+            }
+
+        case .betaSandbox:
+            executeBetaSandboxRefill(pack)
+
+        case .unavailable:
+            uiState.refillError = "Direct pack purchases require store IAP on this server."
+        }
+    }
+
+    private func executeBetaSandboxRefill(_ pack: CreditPackItem) {
+        guard uiState.isFundingOwner, !uiState.refillSubmitting else { return }
+        let idempotencyKey = refillIdempotencyTracker.keyForAttempt(pack.sku)
+        Task { [weak self] in
+            guard let self else { return }
+            self.uiState.refillSubmitting = true
+            self.uiState.refillError = nil
+            let res = await self.api.purchaseCreditPack(
+                serverUrl: self.session.serverUrl,
+                token: self.session.accessToken,
+                productSku: pack.sku,
+                idempotencyKey: idempotencyKey
+            )
+            switch res {
+            case let .success(purchase):
+                self.refillIdempotencyTracker.markResolved(pack.sku)
+                let msg: String
+                if purchase.alreadyProcessed {
+                    msg = "\(pack.title) already credited • Balance: \(formatCredits(purchase.newBalanceCentiCredits)) cr"
+                } else {
+                    msg = "Added +\(formatCredits(purchase.creditedCentiCredits)) Credits • Balance: \(formatCredits(purchase.newBalanceCentiCredits)) cr"
+                }
+                self.handleRefillSuccess(newBalanceCenti: purchase.newBalanceCentiCredits, message: msg)
+            case let .failure(err):
+                self.uiState.refillSubmitting = false
+                self.uiState.refillError = formatBillingErrorMessage(err.localizedDescription)
+            }
+        }
+    }
+
+    public func purchaseCreditsAndResume(_ pack: CreditPackItem) {
+        purchaseRefillPack(pack)
+    }
+
+    public func redeemRefillPromo(_ rawCode: String) {
+        guard uiState.isFundingOwner, !uiState.refillSubmitting else { return }
+        if let validationErr = validatePromoCodeInput(rawCode) {
+            uiState.refillError = validationErr
+            return
+        }
+        let normalized = normalizePromoCodeInput(rawCode)
+        Task { [weak self] in
+            guard let self else { return }
+            self.uiState.refillSubmitting = true
+            self.uiState.refillError = nil
+            let res = await self.api.redeemPromoCode(
+                serverUrl: self.session.serverUrl,
+                token: self.session.accessToken,
+                code: normalized
+            )
+            switch res {
+            case let .success(promo):
+                let msg = "Redeemed \(promo.code): +\(formatCredits(promo.creditedCentiCredits)) cr • Balance: \(formatCredits(promo.newBalanceCentiCredits)) cr"
+                self.handleRefillSuccess(newBalanceCenti: promo.newBalanceCentiCredits, message: msg)
+            case let .failure(err):
+                self.uiState.refillSubmitting = false
+                self.uiState.refillError = formatBillingErrorMessage(err.localizedDescription)
+            }
+        }
+    }
+
+    public func redeemPromoAndResume(_ rawCode: String) {
+        redeemRefillPromo(rawCode)
+    }
+
+    private func handleRefillSuccess(newBalanceCenti: Int64, message: String) {
+        let shouldResume = uiState.isPaused && uiState.pausedZeroBalance
+        uiState.refillWalletCenti = newBalanceCenti
+        uiState.lowCreditsAlert = nil
+        uiState.refillSheetOpen = false
+        uiState.refillSubmitting = false
+        uiState.refillError = nil
+        showTransientNotice(message)
+        if shouldResume {
+            ws.sendFloorPause(paused: false, reason: "Resumed after credit refill")
+        }
+    }
+
+    public func queueBombPot() {
+        let ante = max(20, uiState.bigBlind * 2)
+        ws.sendFloorBombPot(ante: ante, doubleBoard: false)
+        showTransientNotice("Bomb Pot queued (ante \(ante))")
+    }
+
+    public func toggleStraddle(enabled: Bool) {
+        guard uiState.straddleEnabled, uiState.heroSeat != nil else { return }
+        ws.sendPlayerAction(
+            handId: uiState.handId,
+            turnToken: uiState.turnToken,
+            kind: .postStraddle,
+            amount: enabled ? 1 : 0
+        )
+        uiState.heroStraddleOptIn = enabled
+        showTransientNotice(enabled ? "Auto-Straddle (2×BB) ON" : "Auto-Straddle OFF")
+    }
+
+    public func terminateTable(onTerminated: @escaping () -> Void) {
+        let target = uiState.numericTableId.map(String.init) ?? uiState.tableIdOrCode
+        Task { [weak self] in
+            guard let self else { return }
+            let res = await self.api.terminateTable(
+                serverUrl: self.session.serverUrl,
+                token: self.session.accessToken,
+                tableIdOrCode: target
+            )
+            switch res {
+            case let .success(resp):
+                if resp.terminated {
+                    self.ws.disconnect()
+                    onTerminated()
+                } else {
+                    self.uiState.isTerminating = true
+                    self.uiState.lastActionBanner = "Table closing after this hand"
+                    self.showNotice("Table will terminate once the current hand finishes.")
+                }
+            case let .failure(err):
+                self.showNotice(err.localizedDescription)
+            }
+        }
+    }
+}

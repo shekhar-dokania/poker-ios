@@ -1,0 +1,280 @@
+import Combine
+import Foundation
+import StoreKit
+
+public struct StoreProductInfo: Sendable, Equatable {
+    public let sku: String
+    public let displayPrice: String
+    public let priceLocale: Locale
+
+    public init(sku: String, displayPrice: String, priceLocale: Locale = .current) {
+        self.sku = sku
+        self.displayPrice = displayPrice
+        self.priceLocale = priceLocale
+    }
+}
+
+public enum StorePurchaseOutcome: Sendable, Equatable {
+    case purchased(PurchaseCreditsResponse)
+    case cancelled
+    case pending
+    case unavailable
+    case failed(String)
+}
+
+public protocol IapReceiptSubmitting: Sendable {
+    func submitIapReceipt(
+        serverUrl: String,
+        token: String,
+        provider: String,
+        externalTxId: String,
+        productSku: String,
+        payloadToken: String
+    ) async -> Result<PurchaseCreditsResponse, Error>
+}
+
+extension PokerApiClient: IapReceiptSubmitting {}
+
+@MainActor
+public protocol StoreBillingPort: AnyObject {
+    var storeProducts: [String: StoreProductInfo] { get }
+    func loadProducts() async
+    func purchase(sku: String, session: UserSession) async -> StorePurchaseOutcome
+    func recoverUnfinishedTransactions(session: UserSession) async
+}
+
+enum StoreVerificationDisposition {
+    case verified(
+        transactionId: UInt64,
+        productSku: String,
+        jwsRepresentation: String,
+        isRevoked: Bool,
+        finish: @Sendable () async -> Void
+    )
+    case unverified
+}
+
+@MainActor
+public final class StoreKitBillingService: ObservableObject, StoreBillingPort {
+    public static let productIds: [String] = [
+        "pack_starter_10",
+        "pack_regular_45",
+        "pack_club_125",
+    ]
+
+    @Published public private(set) var storeProducts: [String: StoreProductInfo] = [:]
+    @Published public private(set) var isLoadingProducts: Bool = false
+    @Published public private(set) var lastCreditedPurchase: PurchaseCreditsResponse?
+
+    private let receiptSubmitter: any IapReceiptSubmitting
+    private var productsById: [String: Product] = [:]
+    private var loadProductsTask: Task<Void, Never>?
+    private var inFlightTasks: [UInt64: Task<StorePurchaseOutcome, Never>] = [:]
+    private var recentlyFinishedOrder: [UInt64] = []
+    private var recentlyFinishedResponses: [UInt64: PurchaseCreditsResponse] = [:]
+    private nonisolated(unsafe) var updatesTask: Task<Void, Never>?
+
+    private static let maxRecentlyFinishedCache = 64
+
+    public init(api: PokerApiClient = PokerApiClient()) {
+        self.receiptSubmitter = api
+    }
+
+    public init(receiptSubmitter: any IapReceiptSubmitting) {
+        self.receiptSubmitter = receiptSubmitter
+    }
+
+    deinit {
+        updatesTask?.cancel()
+    }
+
+    public func loadProducts() async {
+        if let existingTask = loadProductsTask {
+            await existingTask.value
+            return
+        }
+
+        isLoadingProducts = true
+        let task = Task<Void, Never> { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                let products = try await Product.products(for: Self.productIds)
+                var mapped: [String: StoreProductInfo] = [:]
+                var byId: [String: Product] = [:]
+                for product in products {
+                    byId[product.id] = product
+                    mapped[product.id] = StoreProductInfo(
+                        sku: product.id,
+                        displayPrice: product.displayPrice,
+                        priceLocale: product.priceFormatStyle.locale
+                    )
+                }
+                self.productsById = byId
+                self.storeProducts = mapped
+            } catch {
+                // Preserve existing storeProducts if StoreKit product fetch fails.
+            }
+            self.isLoadingProducts = false
+            self.loadProductsTask = nil
+        }
+        loadProductsTask = task
+        await task.value
+    }
+
+    public func purchase(sku: String, session: UserSession) async -> StorePurchaseOutcome {
+        guard Self.isSessionEligible(session) else {
+            return .failed("Please sign in before completing an in-app purchase.")
+        }
+
+        if productsById[sku] == nil {
+            await loadProducts()
+        }
+        guard let product = productsById[sku] else {
+            return .unavailable
+        }
+
+        do {
+            let result = try await product.purchase()
+            switch result {
+            case let .success(verificationResult):
+                return await processVerificationResult(verificationResult, session: session)
+            case .userCancelled:
+                return .cancelled
+            case .pending:
+                return .pending
+            @unknown default:
+                return .failed("Unsupported purchase result from Apple StoreKit.")
+            }
+        } catch {
+            return .failed(error.localizedDescription)
+        }
+    }
+
+    public func recoverUnfinishedTransactions(session: UserSession) async {
+        guard Self.isSessionEligible(session) else { return }
+
+        for await verificationResult in Transaction.unfinished {
+            guard Self.isSessionEligible(session) else { break }
+            _ = await processVerificationResult(verificationResult, session: session)
+        }
+    }
+
+    public func observeTransactionUpdates(
+        sessionProvider: @escaping @MainActor () -> UserSession?
+    ) {
+        updatesTask?.cancel()
+        updatesTask = Task { [weak self] in
+            for await verificationResult in Transaction.updates {
+                guard !Task.isCancelled, let self else { break }
+                guard let session = sessionProvider(), Self.isSessionEligible(session) else {
+                    // Defer unfinished transactions until the user is authenticated.
+                    continue
+                }
+                _ = await self.processVerificationResult(verificationResult, session: session)
+            }
+        }
+    }
+
+    public func stopObservingTransactionUpdates() {
+        updatesTask?.cancel()
+        updatesTask = nil
+    }
+
+    private static func isSessionEligible(_ session: UserSession) -> Bool {
+        session.isSignedIn
+            && session.ageVerified
+            && !session.accessToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private func processVerificationResult(
+        _ verificationResult: VerificationResult<Transaction>,
+        session: UserSession
+    ) async -> StorePurchaseOutcome {
+        let jws = verificationResult.jwsRepresentation
+        switch verificationResult {
+        case .unverified:
+            return await processVerificationDisposition(.unverified, session: session)
+        case let .verified(transaction):
+            let disposition = StoreVerificationDisposition.verified(
+                transactionId: transaction.id,
+                productSku: transaction.productID,
+                jwsRepresentation: jws,
+                isRevoked: transaction.revocationDate != nil,
+                finish: {
+                    await transaction.finish()
+                }
+            )
+            return await processVerificationDisposition(disposition, session: session)
+        }
+    }
+
+    func processVerificationDisposition(
+        _ disposition: StoreVerificationDisposition,
+        session: UserSession
+    ) async -> StorePurchaseOutcome {
+        switch disposition {
+        case .unverified:
+            // Never finish unverified StoreKit transactions.
+            return .failed("Apple StoreKit transaction failed local verification.")
+
+        case let .verified(transactionId, productSku, jwsRepresentation, isRevoked, finish):
+            guard Self.isSessionEligible(session) else {
+                return .failed("Authentication required to submit purchase receipt.")
+            }
+
+            if isRevoked {
+                return .failed("This StoreKit transaction was revoked.")
+            }
+
+            if let cached = recentlyFinishedResponses[transactionId] {
+                return .purchased(cached)
+            }
+
+            if let existingTask = inFlightTasks[transactionId] {
+                return await existingTask.value
+            }
+
+            let submitter = self.receiptSubmitter
+            let task = Task<StorePurchaseOutcome, Never> { @MainActor in
+                let res = await submitter.submitIapReceipt(
+                    serverUrl: session.serverUrl,
+                    token: session.accessToken,
+                    provider: "apple_iap",
+                    externalTxId: String(transactionId),
+                    productSku: productSku,
+                    payloadToken: jwsRepresentation
+                )
+                switch res {
+                case let .success(resp):
+                    await finish()
+                    return .purchased(resp)
+                case let .failure(err):
+                    // Do NOT finish transaction on server failure so Transaction.unfinished retains it.
+                    return .failed(err.localizedDescription)
+                }
+            }
+
+            inFlightTasks[transactionId] = task
+            let outcome = await task.value
+            inFlightTasks.removeValue(forKey: transactionId)
+
+            if case let .purchased(resp) = outcome {
+                recordRecentlyFinished(transactionId: transactionId, response: resp)
+                lastCreditedPurchase = resp
+            }
+
+            return outcome
+        }
+    }
+
+    private func recordRecentlyFinished(transactionId: UInt64, response: PurchaseCreditsResponse) {
+        if recentlyFinishedResponses[transactionId] == nil {
+            recentlyFinishedOrder.append(transactionId)
+            if recentlyFinishedOrder.count > Self.maxRecentlyFinishedCache {
+                let evicted = recentlyFinishedOrder.removeFirst()
+                recentlyFinishedResponses.removeValue(forKey: evicted)
+            }
+        }
+        recentlyFinishedResponses[transactionId] = response
+    }
+}

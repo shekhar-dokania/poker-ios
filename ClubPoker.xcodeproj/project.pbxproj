@@ -1,0 +1,975 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 46;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		017F8380CB079295078CCADF /* ServerEnvironmentPickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD2E5C02E779EFCDB5448B5B /* ServerEnvironmentPickerView.swift */; };
+		07BEC7E4834D9729D9AAC45B /* ClubPokerCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 6BFFBF7B247E7DE7E7F52CCC /* ClubPokerCore.framework */; };
+		08A963D1B578C61EBB4B5E2B /* TableScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B6C7B764D6915F3F167F1E1 /* TableScreen.swift */; };
+		0B88D1829A9E87102AAC3DAB /* BillingUiLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA561B64444712A69E3FC6FE /* BillingUiLogic.swift */; };
+		0D20C4F75160188DF04FC616 /* HandReplayFrame.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A7832061FEAACEEADBD12BA /* HandReplayFrame.swift */; };
+		14D58BF923165142411D94EA /* GrievanceScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B08E09D29034D86B7D3E7A7 /* GrievanceScreen.swift */; };
+		1E6621D2FEC16BF3BF3F3962 /* BillingUiLogicTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7739B984A4AD1F3A5C21130 /* BillingUiLogicTests.swift */; };
+		2045DC7DF0525DB52E19F870 /* SessionStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C26C1F0FFAE9ABCC6CF81F4 /* SessionStore.swift */; };
+		225ED1B0E50EC8EC9E194791 /* LobbyValidation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 38A39D4CE2F30487D3AF052C /* LobbyValidation.swift */; };
+		24AF5935B592E25652C32DC9 /* RealWorldActionTrayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C2571FA5CBCAE263DE72FE3 /* RealWorldActionTrayView.swift */; };
+		2650D93EC3C37F0F52E2828A /* AuthState.swift in Sources */ = {isa = PBXBuildFile; fileRef = F76275A398203EB301ACCF54 /* AuthState.swift */; };
+		277BA546AB5F174FF4843989 /* TableActionEffectsOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81AA75CB9917C4FD98D1D600 /* TableActionEffectsOverlay.swift */; };
+		2E1D87F92997716FFD1A99C2 /* PlayingCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C780BED5E48444944B9BC662 /* PlayingCardView.swift */; };
+		2F0618838C9F62A1CAB74E66 /* ProtoModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1E6C12FA4C1F1BE37D01F21 /* ProtoModels.swift */; };
+		30D3297ADB0B7041C1665524 /* PokerAvatarTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D66DE1F6FB418F5D3060828D /* PokerAvatarTests.swift */; };
+		33FCD439CADFD6F83BEAEB29 /* ClubsScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A1D8220912D7BFD634E2334 /* ClubsScreen.swift */; };
+		3857D3A88C2A02C6CA80848F /* StoreKitBillingService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7967799481D2189350B2E039 /* StoreKitBillingService.swift */; };
+		3DCC6F815B3198C74D0F45D3 /* ProtoCodec.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1517684E4AD085ECDF784BD4 /* ProtoCodec.swift */; };
+		3DDB379F5F6B582834B76774 /* BillingRunwayScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = C6034429AE2E468450B9AB3A /* BillingRunwayScreen.swift */; };
+		3E7CFFBF532C07175F275453 /* PokerFormatters.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39D594E225305B264754DA10 /* PokerFormatters.swift */; };
+		4A2EE82773E65922C15A2579 /* PeekableHoleCardTrayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 625D1C55F8D6334ED343EC60 /* PeekableHoleCardTrayView.swift */; };
+		4AF4BA6B1AF41EA337CFD0ED /* TableState.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA5DA6EB5D3495FBF01957ED /* TableState.swift */; };
+		4F5971FADDF3233E36412671 /* ClubPokerCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 6BFFBF7B247E7DE7E7F52CCC /* ClubPokerCore.framework */; };
+		520449C0C0F35DAB963E8144 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = ED61CE3E385418EFD2917E18 /* Foundation.framework */; };
+		5255E29C1C711B03045B6C1D /* ServerEnvironment.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCA27B5D65B3A225024AC81F /* ServerEnvironment.swift */; };
+		5553246E35C6388CE4A5FEC4 /* ClubGovernance.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4879AAA3A73888BD8676DCC /* ClubGovernance.swift */; };
+		5944C354603F62983C238000 /* HandHistoryScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11C6DC9144A3488C7BEFEF77 /* HandHistoryScreen.swift */; };
+		5CDF27F60091F0BB53AE1FE9 /* HandReplayScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = EFAD3AE19B36F964E87F896F /* HandReplayScreen.swift */; };
+		5DA062475E5F93F242254FBA /* TableViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A02468207504167D90AD3FF7 /* TableViewModel.swift */; };
+		635C64E3020B24F21D1EF6EB /* PokerFeedbackEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3DFE928A72F69D590C20CB24 /* PokerFeedbackEngine.swift */; };
+		64D1EAFF1721845F013AE69C /* PokerFeedbackEngineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5BB931644429DCCA878D9FF7 /* PokerFeedbackEngineTests.swift */; };
+		650B49860EF1115F20911ECB /* ClubPokerCore.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 6BFFBF7B247E7DE7E7F52CCC /* ClubPokerCore.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		6A48A20EA3AA971F09569826 /* SocialAuthService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4BD5E0F5E582081C618A7F02 /* SocialAuthService.swift */; };
+		6B223BD49FB01E08B42D2AEF /* PokerWebSocketClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E31BDCAF7541C22BB6112FE /* PokerWebSocketClient.swift */; };
+		754F440FBCDD9D22C59FF7E5 /* ProtoCodecTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A87F3D57CB42DD6E748CA95 /* ProtoCodecTests.swift */; };
+		759F3936E813D1FB6F183762 /* TopUpRangeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 633C8E1E9D5CC9764FE21BE3 /* TopUpRangeTests.swift */; };
+		7B117E0A694D5D45DE7A9C1E /* PeekableHoleCardTrayTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 800F19E8D1FF6B50FB406E81 /* PeekableHoleCardTrayTests.swift */; };
+		7E3BBFC215074F845D9163D3 /* HandReplayFrameTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B994CFC95408CA8865AF75D1 /* HandReplayFrameTests.swift */; };
+		80BAA200266FD0DA49E29701 /* ApiModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEB603D1E9FED1922FB44F68 /* ApiModels.swift */; };
+		87A7DBAD2A291F88ED2B56C5 /* PokerApiClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = C24C5FA9E405769EEC7C3E50 /* PokerApiClient.swift */; };
+		8AA545E144DAE85B99A8DC92 /* ApiAndWsContractTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1852C2FEF3939A12F03EDD51 /* ApiAndWsContractTests.swift */; };
+		91DD36618B666A0E1E0C4DB0 /* PeekableHoleCardMath.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14B9F8E4266B7295A2363594 /* PeekableHoleCardMath.swift */; };
+		99F1BAE986FBC2B5C080C81D /* MiniJson.swift in Sources */ = {isa = PBXBuildFile; fileRef = 346EC9267090F44F2ED9F3E6 /* MiniJson.swift */; };
+		9B8EE0168DC17D04C8AB952B /* SocialAuthAndRefreshTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4442D74BDB5771DC586CC0DE /* SocialAuthAndRefreshTests.swift */; };
+		9DD45D5E4C762C69E5060D60 /* AuthScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0910BFA6C5FDC9498D5D757 /* AuthScreen.swift */; };
+		A014D867B7A4771A2745BD50 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = ED61CE3E385418EFD2917E18 /* Foundation.framework */; };
+		A07CF3FF1A51164D628A3A34 /* LobbyScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 215D5ECC0425C618072CF3E4 /* LobbyScreen.swift */; };
+		A363E653EA8E00CB6AE88706 /* ClubDetailScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98E33261E7366FECB3E9E7AD /* ClubDetailScreen.swift */; };
+		B0795EC2F5F9CF899995B7CF /* TableLedgerScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = A03B476DD9DE91CB5CC1740B /* TableLedgerScreen.swift */; };
+		B0E93CBDB976AABDC8D9A215 /* UiLogicAndValidationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7277A886FAF12DC360F65AE /* UiLogicAndValidationTests.swift */; };
+		B25112CB1016B72E687AB770 /* ClubGovernanceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1DDA0C260246C7DADADAA030 /* ClubGovernanceTests.swift */; };
+		B267A23C8E4F8A9511FCC194 /* DataRepository.swift in Sources */ = {isa = PBXBuildFile; fileRef = A060628E0348CC6D296C8548 /* DataRepository.swift */; };
+		B8D52EACAA27574EC168F63B /* PokerAvatarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5D72132068639FD3FCCCE79 /* PokerAvatarView.swift */; };
+		BFF58FAEFF041247FC73D47D /* PokerTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB5362AF2251D5D285C6B697 /* PokerTheme.swift */; };
+		C252826B62E017CFF44F4E9C /* TableStateReducerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 534278C87941D4B20D175F4D /* TableStateReducerTests.swift */; };
+		C432373FD05B21615AA250AD /* StoreKitBillingServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C44F21102ACDFDB026D88A03 /* StoreKitBillingServiceTests.swift */; };
+		C861C838030872D3E1528A29 /* MainNavigationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 757DDD1CF3A05737B2A68380 /* MainNavigationView.swift */; };
+		C894B5A86BDB97A61E2A974D /* RealWorldActionMath.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6CB1305FF36DEF552E69A5CD /* RealWorldActionMath.swift */; };
+		C94CBE872CC2EB86DFD02F7D /* MainScreenViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F9B6A790168581E25FC68BC /* MainScreenViewModel.swift */; };
+		CF792FDC02ECAD1BC9D1E850 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = ED61CE3E385418EFD2917E18 /* Foundation.framework */; };
+		CF97D3401A995B7EF39E21B1 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 75400EFDA7BCE0715FC86614 /* Assets.xcassets */; };
+		D277FEB6CDF1A9F5C8EA1E74 /* TopUpRange.swift in Sources */ = {isa = PBXBuildFile; fileRef = 96B64210C457E90ECDC86025 /* TopUpRange.swift */; };
+		D804B041BB7D79EC11D1B1DF /* AuthSessionCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = F384BA06DF1AA858405A40B6 /* AuthSessionCoordinator.swift */; };
+		DC1E4EF7947C92F5391E8A10 /* MainScreenViewModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA2133D32573563E349D86EA /* MainScreenViewModelTests.swift */; };
+		DFA1997FD0A4D07360AA5BEC /* RealWorldActionTrayTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 511C79C85EB8235FDAAF91E8 /* RealWorldActionTrayTests.swift */; };
+		E4D6BCE5EE220708DC5C5663 /* PokerAvatarCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = C829D9BAD5D6D275E97B6024 /* PokerAvatarCatalog.swift */; };
+		E79D0E0AFBD3AA81037B7230 /* ClubPokerApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57CA181BD74D2D38C72CCDAA /* ClubPokerApp.swift */; };
+		EBACA77E3741692968FFE590 /* PokerFormattersTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE91EEA49469622FB88384B2 /* PokerFormattersTests.swift */; };
+		F07AF7F03299FDA184D225B5 /* ClubMembersSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB53C8D228ECF53118F3BA53 /* ClubMembersSheet.swift */; };
+		F5C437E5AFFC2DE700263917 /* ClubLedgerScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2979A28F439115ACD8FE40FB /* ClubLedgerScreen.swift */; };
+		FE1CFFD7CB02EF821FC2AE22 /* UserPreferencesStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 89A0EDC89B763E13EC46CA26 /* UserPreferencesStore.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		0E0FB3663FFAE668ED5CCE60 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = E4F70B1A47120ECA9C3ED40F /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A412F307B3FCFD38FC06B12B;
+			remoteInfo = ClubPoker;
+		};
+		5E4D37469205FC8995A56A29 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = E4F70B1A47120ECA9C3ED40F /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 5DA2E7DEB2EF1DE3ABAAC9B6;
+			remoteInfo = ClubPokerCore;
+		};
+		CFE9590BA520E1D2BC6BD9C9 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = E4F70B1A47120ECA9C3ED40F /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 5DA2E7DEB2EF1DE3ABAAC9B6;
+			remoteInfo = ClubPokerCore;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		97FC3901A8F14062001924F4 /* Embed Frameworks */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 10;
+			files = (
+				650B49860EF1115F20911ECB /* ClubPokerCore.framework in Embed Frameworks */,
+			);
+			name = "Embed Frameworks";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		11C6DC9144A3488C7BEFEF77 /* HandHistoryScreen.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HandHistoryScreen.swift; sourceTree = "<group>"; };
+		14B9F8E4266B7295A2363594 /* PeekableHoleCardMath.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PeekableHoleCardMath.swift; sourceTree = "<group>"; };
+		1517684E4AD085ECDF784BD4 /* ProtoCodec.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ProtoCodec.swift; sourceTree = "<group>"; };
+		1652A1542976A234AA4A45D5 /* ClubPoker.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ClubPoker.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		1852C2FEF3939A12F03EDD51 /* ApiAndWsContractTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ApiAndWsContractTests.swift; sourceTree = "<group>"; };
+		1A7832061FEAACEEADBD12BA /* HandReplayFrame.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HandReplayFrame.swift; sourceTree = "<group>"; };
+		1A87F3D57CB42DD6E748CA95 /* ProtoCodecTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ProtoCodecTests.swift; sourceTree = "<group>"; };
+		1B08E09D29034D86B7D3E7A7 /* GrievanceScreen.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = GrievanceScreen.swift; sourceTree = "<group>"; };
+		1DDA0C260246C7DADADAA030 /* ClubGovernanceTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ClubGovernanceTests.swift; sourceTree = "<group>"; };
+		1F9B6A790168581E25FC68BC /* MainScreenViewModel.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MainScreenViewModel.swift; sourceTree = "<group>"; };
+		215D5ECC0425C618072CF3E4 /* LobbyScreen.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LobbyScreen.swift; sourceTree = "<group>"; };
+		25CBE157A6A654B5439A9339 /* ClubPoker.storekit */ = {isa = PBXFileReference; includeInIndex = 1; path = ClubPoker.storekit; sourceTree = "<group>"; };
+		2979A28F439115ACD8FE40FB /* ClubLedgerScreen.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ClubLedgerScreen.swift; sourceTree = "<group>"; };
+		2C2571FA5CBCAE263DE72FE3 /* RealWorldActionTrayView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = RealWorldActionTrayView.swift; sourceTree = "<group>"; };
+		2C26C1F0FFAE9ABCC6CF81F4 /* SessionStore.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SessionStore.swift; sourceTree = "<group>"; };
+		346EC9267090F44F2ED9F3E6 /* MiniJson.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MiniJson.swift; sourceTree = "<group>"; };
+		38A39D4CE2F30487D3AF052C /* LobbyValidation.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LobbyValidation.swift; sourceTree = "<group>"; };
+		39D594E225305B264754DA10 /* PokerFormatters.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PokerFormatters.swift; sourceTree = "<group>"; };
+		3DFE928A72F69D590C20CB24 /* PokerFeedbackEngine.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PokerFeedbackEngine.swift; sourceTree = "<group>"; };
+		4442D74BDB5771DC586CC0DE /* SocialAuthAndRefreshTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SocialAuthAndRefreshTests.swift; sourceTree = "<group>"; };
+		4A1D8220912D7BFD634E2334 /* ClubsScreen.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ClubsScreen.swift; sourceTree = "<group>"; };
+		4BD5E0F5E582081C618A7F02 /* SocialAuthService.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SocialAuthService.swift; sourceTree = "<group>"; };
+		511C79C85EB8235FDAAF91E8 /* RealWorldActionTrayTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = RealWorldActionTrayTests.swift; sourceTree = "<group>"; };
+		534278C87941D4B20D175F4D /* TableStateReducerTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TableStateReducerTests.swift; sourceTree = "<group>"; };
+		57CA181BD74D2D38C72CCDAA /* ClubPokerApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ClubPokerApp.swift; sourceTree = "<group>"; };
+		5BB931644429DCCA878D9FF7 /* PokerFeedbackEngineTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PokerFeedbackEngineTests.swift; sourceTree = "<group>"; };
+		5E31BDCAF7541C22BB6112FE /* PokerWebSocketClient.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PokerWebSocketClient.swift; sourceTree = "<group>"; };
+		625D1C55F8D6334ED343EC60 /* PeekableHoleCardTrayView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PeekableHoleCardTrayView.swift; sourceTree = "<group>"; };
+		633C8E1E9D5CC9764FE21BE3 /* TopUpRangeTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TopUpRangeTests.swift; sourceTree = "<group>"; };
+		6BFFBF7B247E7DE7E7F52CCC /* ClubPokerCore.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = ClubPokerCore.framework; sourceTree = BUILT_PRODUCTS_DIR; };
+		6CB1305FF36DEF552E69A5CD /* RealWorldActionMath.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = RealWorldActionMath.swift; sourceTree = "<group>"; };
+		73A7F1F732C6BF34E862C495 /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		75400EFDA7BCE0715FC86614 /* Assets.xcassets */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		757DDD1CF3A05737B2A68380 /* MainNavigationView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MainNavigationView.swift; sourceTree = "<group>"; };
+		7967799481D2189350B2E039 /* StoreKitBillingService.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = StoreKitBillingService.swift; sourceTree = "<group>"; };
+		800F19E8D1FF6B50FB406E81 /* PeekableHoleCardTrayTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PeekableHoleCardTrayTests.swift; sourceTree = "<group>"; };
+		81AA75CB9917C4FD98D1D600 /* TableActionEffectsOverlay.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TableActionEffectsOverlay.swift; sourceTree = "<group>"; };
+		89A0EDC89B763E13EC46CA26 /* UserPreferencesStore.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = UserPreferencesStore.swift; sourceTree = "<group>"; };
+		8B6C7B764D6915F3F167F1E1 /* TableScreen.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TableScreen.swift; sourceTree = "<group>"; };
+		96B64210C457E90ECDC86025 /* TopUpRange.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TopUpRange.swift; sourceTree = "<group>"; };
+		98E33261E7366FECB3E9E7AD /* ClubDetailScreen.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ClubDetailScreen.swift; sourceTree = "<group>"; };
+		A02468207504167D90AD3FF7 /* TableViewModel.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TableViewModel.swift; sourceTree = "<group>"; };
+		A03B476DD9DE91CB5CC1740B /* TableLedgerScreen.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TableLedgerScreen.swift; sourceTree = "<group>"; };
+		A060628E0348CC6D296C8548 /* DataRepository.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DataRepository.swift; sourceTree = "<group>"; };
+		AA2133D32573563E349D86EA /* MainScreenViewModelTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MainScreenViewModelTests.swift; sourceTree = "<group>"; };
+		AB5362AF2251D5D285C6B697 /* PokerTheme.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PokerTheme.swift; sourceTree = "<group>"; };
+		B0910BFA6C5FDC9498D5D757 /* AuthScreen.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AuthScreen.swift; sourceTree = "<group>"; };
+		B7739B984A4AD1F3A5C21130 /* BillingUiLogicTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = BillingUiLogicTests.swift; sourceTree = "<group>"; };
+		B994CFC95408CA8865AF75D1 /* HandReplayFrameTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HandReplayFrameTests.swift; sourceTree = "<group>"; };
+		BA5DA6EB5D3495FBF01957ED /* TableState.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TableState.swift; sourceTree = "<group>"; };
+		BE91EEA49469622FB88384B2 /* PokerFormattersTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PokerFormattersTests.swift; sourceTree = "<group>"; };
+		C24C5FA9E405769EEC7C3E50 /* PokerApiClient.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PokerApiClient.swift; sourceTree = "<group>"; };
+		C44F21102ACDFDB026D88A03 /* StoreKitBillingServiceTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = StoreKitBillingServiceTests.swift; sourceTree = "<group>"; };
+		C6034429AE2E468450B9AB3A /* BillingRunwayScreen.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = BillingRunwayScreen.swift; sourceTree = "<group>"; };
+		C780BED5E48444944B9BC662 /* PlayingCardView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PlayingCardView.swift; sourceTree = "<group>"; };
+		C829D9BAD5D6D275E97B6024 /* PokerAvatarCatalog.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PokerAvatarCatalog.swift; sourceTree = "<group>"; };
+		D4879AAA3A73888BD8676DCC /* ClubGovernance.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ClubGovernance.swift; sourceTree = "<group>"; };
+		D66DE1F6FB418F5D3060828D /* PokerAvatarTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PokerAvatarTests.swift; sourceTree = "<group>"; };
+		DA561B64444712A69E3FC6FE /* BillingUiLogic.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = BillingUiLogic.swift; sourceTree = "<group>"; };
+		DD2E5C02E779EFCDB5448B5B /* ServerEnvironmentPickerView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ServerEnvironmentPickerView.swift; sourceTree = "<group>"; };
+		DEB603D1E9FED1922FB44F68 /* ApiModels.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ApiModels.swift; sourceTree = "<group>"; };
+		E1E6C12FA4C1F1BE37D01F21 /* ProtoModels.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ProtoModels.swift; sourceTree = "<group>"; };
+		E7277A886FAF12DC360F65AE /* UiLogicAndValidationTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = UiLogicAndValidationTests.swift; sourceTree = "<group>"; };
+		EB53C8D228ECF53118F3BA53 /* ClubMembersSheet.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ClubMembersSheet.swift; sourceTree = "<group>"; };
+		EBAF8FC29E4C00360931E146 /* ClubPokerTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ClubPokerTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		ED61CE3E385418EFD2917E18 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS18.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
+		EFAD3AE19B36F964E87F896F /* HandReplayScreen.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HandReplayScreen.swift; sourceTree = "<group>"; };
+		F384BA06DF1AA858405A40B6 /* AuthSessionCoordinator.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AuthSessionCoordinator.swift; sourceTree = "<group>"; };
+		F5D72132068639FD3FCCCE79 /* PokerAvatarView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PokerAvatarView.swift; sourceTree = "<group>"; };
+		F76275A398203EB301ACCF54 /* AuthState.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AuthState.swift; sourceTree = "<group>"; };
+		FCA27B5D65B3A225024AC81F /* ServerEnvironment.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ServerEnvironment.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		0CA2E222D64E5E1C09574D32 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				520449C0C0F35DAB963E8144 /* Foundation.framework in Frameworks */,
+				4F5971FADDF3233E36412671 /* ClubPokerCore.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5BD16C8E4164265105AD04E9 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A014D867B7A4771A2745BD50 /* Foundation.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		EAB9B95702BC05D567F9E6B7 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				CF792FDC02ECAD1BC9D1E850 /* Foundation.framework in Frameworks */,
+				07BEC7E4834D9729D9AAC45B /* ClubPokerCore.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		0417C43F12163FE0C4EB610E /* Proto */ = {
+			isa = PBXGroup;
+			children = (
+				1517684E4AD085ECDF784BD4 /* ProtoCodec.swift */,
+				E1E6C12FA4C1F1BE37D01F21 /* ProtoModels.swift */,
+			);
+			name = Proto;
+			path = Proto;
+			sourceTree = "<group>";
+		};
+		0A01956CAC3B0BC871DD0FF0 /* Auth */ = {
+			isa = PBXGroup;
+			children = (
+				4BD5E0F5E582081C618A7F02 /* SocialAuthService.swift */,
+			);
+			name = Auth;
+			path = Auth;
+			sourceTree = "<group>";
+		};
+		1A172D6751DAC058D5D9A780 = {
+			isa = PBXGroup;
+			children = (
+				73CF3DE058F0E47F09A146AC /* Products */,
+				7BA4E06DE0FFCF0247DD2F39 /* Frameworks */,
+				F9ECAD8D2AF75F7BFA9A66E6 /* Sources */,
+				3902B7EDE54137A367F6A422 /* Tests */,
+			);
+			sourceTree = "<group>";
+		};
+		34A110A569EFA07A33EEBBD3 /* Components */ = {
+			isa = PBXGroup;
+			children = (
+				625D1C55F8D6334ED343EC60 /* PeekableHoleCardTrayView.swift */,
+				C780BED5E48444944B9BC662 /* PlayingCardView.swift */,
+				F5D72132068639FD3FCCCE79 /* PokerAvatarView.swift */,
+				2C2571FA5CBCAE263DE72FE3 /* RealWorldActionTrayView.swift */,
+				DD2E5C02E779EFCDB5448B5B /* ServerEnvironmentPickerView.swift */,
+				81AA75CB9917C4FD98D1D600 /* TableActionEffectsOverlay.swift */,
+			);
+			name = Components;
+			path = Components;
+			sourceTree = "<group>";
+		};
+		3902B7EDE54137A367F6A422 /* Tests */ = {
+			isa = PBXGroup;
+			children = (
+				98CBAF1101A1474AB25618EC /* ClubPokerTests */,
+			);
+			name = Tests;
+			path = Tests;
+			sourceTree = "<group>";
+		};
+		73CF3DE058F0E47F09A146AC /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				6BFFBF7B247E7DE7E7F52CCC /* ClubPokerCore.framework */,
+				1652A1542976A234AA4A45D5 /* ClubPoker.app */,
+				EBAF8FC29E4C00360931E146 /* ClubPokerTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		76E7B457AB91414D49C97164 /* Data */ = {
+			isa = PBXGroup;
+			children = (
+				DEB603D1E9FED1922FB44F68 /* ApiModels.swift */,
+				F384BA06DF1AA858405A40B6 /* AuthSessionCoordinator.swift */,
+				A060628E0348CC6D296C8548 /* DataRepository.swift */,
+				346EC9267090F44F2ED9F3E6 /* MiniJson.swift */,
+				C24C5FA9E405769EEC7C3E50 /* PokerApiClient.swift */,
+				5E31BDCAF7541C22BB6112FE /* PokerWebSocketClient.swift */,
+				FCA27B5D65B3A225024AC81F /* ServerEnvironment.swift */,
+				2C26C1F0FFAE9ABCC6CF81F4 /* SessionStore.swift */,
+				7967799481D2189350B2E039 /* StoreKitBillingService.swift */,
+				89A0EDC89B763E13EC46CA26 /* UserPreferencesStore.swift */,
+			);
+			name = Data;
+			path = Data;
+			sourceTree = "<group>";
+		};
+		7BA4E06DE0FFCF0247DD2F39 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				933ACD7423FC1EE0C867053A /* iOS */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		8DD75EC0B1D1E6EE55A54C6B /* Domain */ = {
+			isa = PBXGroup;
+			children = (
+				F76275A398203EB301ACCF54 /* AuthState.swift */,
+				DA561B64444712A69E3FC6FE /* BillingUiLogic.swift */,
+				D4879AAA3A73888BD8676DCC /* ClubGovernance.swift */,
+				1A7832061FEAACEEADBD12BA /* HandReplayFrame.swift */,
+				38A39D4CE2F30487D3AF052C /* LobbyValidation.swift */,
+				1F9B6A790168581E25FC68BC /* MainScreenViewModel.swift */,
+				14B9F8E4266B7295A2363594 /* PeekableHoleCardMath.swift */,
+				C829D9BAD5D6D275E97B6024 /* PokerAvatarCatalog.swift */,
+				3DFE928A72F69D590C20CB24 /* PokerFeedbackEngine.swift */,
+				39D594E225305B264754DA10 /* PokerFormatters.swift */,
+				6CB1305FF36DEF552E69A5CD /* RealWorldActionMath.swift */,
+				BA5DA6EB5D3495FBF01957ED /* TableState.swift */,
+				A02468207504167D90AD3FF7 /* TableViewModel.swift */,
+				96B64210C457E90ECDC86025 /* TopUpRange.swift */,
+			);
+			name = Domain;
+			path = Domain;
+			sourceTree = "<group>";
+		};
+		933ACD7423FC1EE0C867053A /* iOS */ = {
+			isa = PBXGroup;
+			children = (
+				ED61CE3E385418EFD2917E18 /* Foundation.framework */,
+			);
+			name = iOS;
+			sourceTree = "<group>";
+		};
+		98CBAF1101A1474AB25618EC /* ClubPokerTests */ = {
+			isa = PBXGroup;
+			children = (
+				1852C2FEF3939A12F03EDD51 /* ApiAndWsContractTests.swift */,
+				B7739B984A4AD1F3A5C21130 /* BillingUiLogicTests.swift */,
+				1DDA0C260246C7DADADAA030 /* ClubGovernanceTests.swift */,
+				B994CFC95408CA8865AF75D1 /* HandReplayFrameTests.swift */,
+				AA2133D32573563E349D86EA /* MainScreenViewModelTests.swift */,
+				800F19E8D1FF6B50FB406E81 /* PeekableHoleCardTrayTests.swift */,
+				D66DE1F6FB418F5D3060828D /* PokerAvatarTests.swift */,
+				5BB931644429DCCA878D9FF7 /* PokerFeedbackEngineTests.swift */,
+				BE91EEA49469622FB88384B2 /* PokerFormattersTests.swift */,
+				1A87F3D57CB42DD6E748CA95 /* ProtoCodecTests.swift */,
+				511C79C85EB8235FDAAF91E8 /* RealWorldActionTrayTests.swift */,
+				4442D74BDB5771DC586CC0DE /* SocialAuthAndRefreshTests.swift */,
+				C44F21102ACDFDB026D88A03 /* StoreKitBillingServiceTests.swift */,
+				534278C87941D4B20D175F4D /* TableStateReducerTests.swift */,
+				633C8E1E9D5CC9764FE21BE3 /* TopUpRangeTests.swift */,
+				E7277A886FAF12DC360F65AE /* UiLogicAndValidationTests.swift */,
+			);
+			name = ClubPokerTests;
+			path = ClubPokerTests;
+			sourceTree = "<group>";
+		};
+		B3E18D960EEAED0BD43BDFDF /* ClubPokerCore */ = {
+			isa = PBXGroup;
+			children = (
+				76E7B457AB91414D49C97164 /* Data */,
+				8DD75EC0B1D1E6EE55A54C6B /* Domain */,
+				0417C43F12163FE0C4EB610E /* Proto */,
+				FF21D9F1B8D81EDE646DCDDA /* Theme */,
+			);
+			name = ClubPokerCore;
+			path = ClubPokerCore;
+			sourceTree = "<group>";
+		};
+		D0AB122B05354E998BC5687A /* ClubPokerApp */ = {
+			isa = PBXGroup;
+			children = (
+				75400EFDA7BCE0715FC86614 /* Assets.xcassets */,
+				0A01956CAC3B0BC871DD0FF0 /* Auth */,
+				25CBE157A6A654B5439A9339 /* ClubPoker.storekit */,
+				57CA181BD74D2D38C72CCDAA /* ClubPokerApp.swift */,
+				34A110A569EFA07A33EEBBD3 /* Components */,
+				73A7F1F732C6BF34E862C495 /* Info.plist */,
+				757DDD1CF3A05737B2A68380 /* MainNavigationView.swift */,
+				FB5FA3B8F6BF9ECA0BFEED2A /* Screens */,
+			);
+			name = ClubPokerApp;
+			path = ClubPokerApp;
+			sourceTree = "<group>";
+		};
+		F9ECAD8D2AF75F7BFA9A66E6 /* Sources */ = {
+			isa = PBXGroup;
+			children = (
+				B3E18D960EEAED0BD43BDFDF /* ClubPokerCore */,
+				D0AB122B05354E998BC5687A /* ClubPokerApp */,
+			);
+			name = Sources;
+			path = Sources;
+			sourceTree = "<group>";
+		};
+		FB5FA3B8F6BF9ECA0BFEED2A /* Screens */ = {
+			isa = PBXGroup;
+			children = (
+				B0910BFA6C5FDC9498D5D757 /* AuthScreen.swift */,
+				C6034429AE2E468450B9AB3A /* BillingRunwayScreen.swift */,
+				98E33261E7366FECB3E9E7AD /* ClubDetailScreen.swift */,
+				2979A28F439115ACD8FE40FB /* ClubLedgerScreen.swift */,
+				EB53C8D228ECF53118F3BA53 /* ClubMembersSheet.swift */,
+				4A1D8220912D7BFD634E2334 /* ClubsScreen.swift */,
+				1B08E09D29034D86B7D3E7A7 /* GrievanceScreen.swift */,
+				11C6DC9144A3488C7BEFEF77 /* HandHistoryScreen.swift */,
+				EFAD3AE19B36F964E87F896F /* HandReplayScreen.swift */,
+				215D5ECC0425C618072CF3E4 /* LobbyScreen.swift */,
+				A03B476DD9DE91CB5CC1740B /* TableLedgerScreen.swift */,
+				8B6C7B764D6915F3F167F1E1 /* TableScreen.swift */,
+			);
+			name = Screens;
+			path = Screens;
+			sourceTree = "<group>";
+		};
+		FF21D9F1B8D81EDE646DCDDA /* Theme */ = {
+			isa = PBXGroup;
+			children = (
+				AB5362AF2251D5D285C6B697 /* PokerTheme.swift */,
+			);
+			name = Theme;
+			path = Theme;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXHeadersBuildPhase section */
+		741A74521343CC641119B373 /* Headers */ = {
+			isa = PBXHeadersBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXHeadersBuildPhase section */
+
+/* Begin PBXNativeTarget section */
+		5DA2E7DEB2EF1DE3ABAAC9B6 /* ClubPokerCore */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = FAE6A92497A2FBE8EB92489D /* Build configuration list for PBXNativeTarget "ClubPokerCore" */;
+			buildPhases = (
+				741A74521343CC641119B373 /* Headers */,
+				09AD1E920CBCC4EAE6978ADD /* Sources */,
+				5BD16C8E4164265105AD04E9 /* Frameworks */,
+				5A9456E0AEE7001F88C6DE37 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = ClubPokerCore;
+			productName = ClubPokerCore;
+			productReference = 6BFFBF7B247E7DE7E7F52CCC /* ClubPokerCore.framework */;
+			productType = "com.apple.product-type.framework";
+		};
+		A412F307B3FCFD38FC06B12B /* ClubPoker */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 3363B3D6A60E49C09E7357C3 /* Build configuration list for PBXNativeTarget "ClubPoker" */;
+			buildPhases = (
+				A16964C8B38F486CFEFA7B35 /* Sources */,
+				EAB9B95702BC05D567F9E6B7 /* Frameworks */,
+				897D482F067A82C74D06AFF7 /* Resources */,
+				97FC3901A8F14062001924F4 /* Embed Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				93E57201AFF47E86B9834ACE /* PBXTargetDependency */,
+			);
+			name = ClubPoker;
+			productName = ClubPoker;
+			productReference = 1652A1542976A234AA4A45D5 /* ClubPoker.app */;
+			productType = "com.apple.product-type.application";
+		};
+		BF662BB4EA8F52024D9CD489 /* ClubPokerTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 3E65A38ADAB196291FAE9F88 /* Build configuration list for PBXNativeTarget "ClubPokerTests" */;
+			buildPhases = (
+				4B11271D4270FE604E0F6CB8 /* Sources */,
+				0CA2E222D64E5E1C09574D32 /* Frameworks */,
+				29C34724441749CA054E3412 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				0C4349737B7F3988A259CAD5 /* PBXTargetDependency */,
+				BD45BEF7F6FDE0CC5760402A /* PBXTargetDependency */,
+			);
+			name = ClubPokerTests;
+			productName = ClubPokerTests;
+			productReference = EBAF8FC29E4C00360931E146 /* ClubPokerTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		E4F70B1A47120ECA9C3ED40F /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				LastSwiftUpdateCheck = 2600;
+				LastUpgradeCheck = 2600;
+			};
+			buildConfigurationList = 92E7F7F35BAA5594EACE6A2E /* Build configuration list for PBXProject "ClubPoker" */;
+			compatibilityVersion = "Xcode 3.2";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 1A172D6751DAC058D5D9A780;
+			minimizedProjectReferenceProxies = 0;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 73CF3DE058F0E47F09A146AC /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				5DA2E7DEB2EF1DE3ABAAC9B6 /* ClubPokerCore */,
+				A412F307B3FCFD38FC06B12B /* ClubPoker */,
+				BF662BB4EA8F52024D9CD489 /* ClubPokerTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		29C34724441749CA054E3412 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5A9456E0AEE7001F88C6DE37 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		897D482F067A82C74D06AFF7 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				CF97D3401A995B7EF39E21B1 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		09AD1E920CBCC4EAE6978ADD /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				80BAA200266FD0DA49E29701 /* ApiModels.swift in Sources */,
+				D804B041BB7D79EC11D1B1DF /* AuthSessionCoordinator.swift in Sources */,
+				B267A23C8E4F8A9511FCC194 /* DataRepository.swift in Sources */,
+				99F1BAE986FBC2B5C080C81D /* MiniJson.swift in Sources */,
+				87A7DBAD2A291F88ED2B56C5 /* PokerApiClient.swift in Sources */,
+				6B223BD49FB01E08B42D2AEF /* PokerWebSocketClient.swift in Sources */,
+				5255E29C1C711B03045B6C1D /* ServerEnvironment.swift in Sources */,
+				2045DC7DF0525DB52E19F870 /* SessionStore.swift in Sources */,
+				3857D3A88C2A02C6CA80848F /* StoreKitBillingService.swift in Sources */,
+				FE1CFFD7CB02EF821FC2AE22 /* UserPreferencesStore.swift in Sources */,
+				2650D93EC3C37F0F52E2828A /* AuthState.swift in Sources */,
+				0B88D1829A9E87102AAC3DAB /* BillingUiLogic.swift in Sources */,
+				5553246E35C6388CE4A5FEC4 /* ClubGovernance.swift in Sources */,
+				0D20C4F75160188DF04FC616 /* HandReplayFrame.swift in Sources */,
+				225ED1B0E50EC8EC9E194791 /* LobbyValidation.swift in Sources */,
+				C94CBE872CC2EB86DFD02F7D /* MainScreenViewModel.swift in Sources */,
+				91DD36618B666A0E1E0C4DB0 /* PeekableHoleCardMath.swift in Sources */,
+				E4D6BCE5EE220708DC5C5663 /* PokerAvatarCatalog.swift in Sources */,
+				635C64E3020B24F21D1EF6EB /* PokerFeedbackEngine.swift in Sources */,
+				3E7CFFBF532C07175F275453 /* PokerFormatters.swift in Sources */,
+				C894B5A86BDB97A61E2A974D /* RealWorldActionMath.swift in Sources */,
+				4AF4BA6B1AF41EA337CFD0ED /* TableState.swift in Sources */,
+				5DA062475E5F93F242254FBA /* TableViewModel.swift in Sources */,
+				D277FEB6CDF1A9F5C8EA1E74 /* TopUpRange.swift in Sources */,
+				3DCC6F815B3198C74D0F45D3 /* ProtoCodec.swift in Sources */,
+				2F0618838C9F62A1CAB74E66 /* ProtoModels.swift in Sources */,
+				BFF58FAEFF041247FC73D47D /* PokerTheme.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		4B11271D4270FE604E0F6CB8 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				8AA545E144DAE85B99A8DC92 /* ApiAndWsContractTests.swift in Sources */,
+				1E6621D2FEC16BF3BF3F3962 /* BillingUiLogicTests.swift in Sources */,
+				B25112CB1016B72E687AB770 /* ClubGovernanceTests.swift in Sources */,
+				7E3BBFC215074F845D9163D3 /* HandReplayFrameTests.swift in Sources */,
+				DC1E4EF7947C92F5391E8A10 /* MainScreenViewModelTests.swift in Sources */,
+				7B117E0A694D5D45DE7A9C1E /* PeekableHoleCardTrayTests.swift in Sources */,
+				30D3297ADB0B7041C1665524 /* PokerAvatarTests.swift in Sources */,
+				64D1EAFF1721845F013AE69C /* PokerFeedbackEngineTests.swift in Sources */,
+				EBACA77E3741692968FFE590 /* PokerFormattersTests.swift in Sources */,
+				754F440FBCDD9D22C59FF7E5 /* ProtoCodecTests.swift in Sources */,
+				DFA1997FD0A4D07360AA5BEC /* RealWorldActionTrayTests.swift in Sources */,
+				9B8EE0168DC17D04C8AB952B /* SocialAuthAndRefreshTests.swift in Sources */,
+				C432373FD05B21615AA250AD /* StoreKitBillingServiceTests.swift in Sources */,
+				C252826B62E017CFF44F4E9C /* TableStateReducerTests.swift in Sources */,
+				759F3936E813D1FB6F183762 /* TopUpRangeTests.swift in Sources */,
+				B0E93CBDB976AABDC8D9A215 /* UiLogicAndValidationTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A16964C8B38F486CFEFA7B35 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				6A48A20EA3AA971F09569826 /* SocialAuthService.swift in Sources */,
+				E79D0E0AFBD3AA81037B7230 /* ClubPokerApp.swift in Sources */,
+				4A2EE82773E65922C15A2579 /* PeekableHoleCardTrayView.swift in Sources */,
+				2E1D87F92997716FFD1A99C2 /* PlayingCardView.swift in Sources */,
+				B8D52EACAA27574EC168F63B /* PokerAvatarView.swift in Sources */,
+				24AF5935B592E25652C32DC9 /* RealWorldActionTrayView.swift in Sources */,
+				017F8380CB079295078CCADF /* ServerEnvironmentPickerView.swift in Sources */,
+				277BA546AB5F174FF4843989 /* TableActionEffectsOverlay.swift in Sources */,
+				C861C838030872D3E1528A29 /* MainNavigationView.swift in Sources */,
+				9DD45D5E4C762C69E5060D60 /* AuthScreen.swift in Sources */,
+				3DDB379F5F6B582834B76774 /* BillingRunwayScreen.swift in Sources */,
+				A363E653EA8E00CB6AE88706 /* ClubDetailScreen.swift in Sources */,
+				F5C437E5AFFC2DE700263917 /* ClubLedgerScreen.swift in Sources */,
+				F07AF7F03299FDA184D225B5 /* ClubMembersSheet.swift in Sources */,
+				33FCD439CADFD6F83BEAEB29 /* ClubsScreen.swift in Sources */,
+				14D58BF923165142411D94EA /* GrievanceScreen.swift in Sources */,
+				5944C354603F62983C238000 /* HandHistoryScreen.swift in Sources */,
+				5CDF27F60091F0BB53AE1FE9 /* HandReplayScreen.swift in Sources */,
+				A07CF3FF1A51164D628A3A34 /* LobbyScreen.swift in Sources */,
+				B0795EC2F5F9CF899995B7CF /* TableLedgerScreen.swift in Sources */,
+				08A963D1B578C61EBB4B5E2B /* TableScreen.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		0C4349737B7F3988A259CAD5 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = ClubPokerCore;
+			target = 5DA2E7DEB2EF1DE3ABAAC9B6 /* ClubPokerCore */;
+			targetProxy = CFE9590BA520E1D2BC6BD9C9 /* PBXContainerItemProxy */;
+		};
+		93E57201AFF47E86B9834ACE /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = ClubPokerCore;
+			target = 5DA2E7DEB2EF1DE3ABAAC9B6 /* ClubPokerCore */;
+			targetProxy = 5E4D37469205FC8995A56A29 /* PBXContainerItemProxy */;
+		};
+		BD45BEF7F6FDE0CC5760402A /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = ClubPoker;
+			target = A412F307B3FCFD38FC06B12B /* ClubPoker */;
+			targetProxy = 0E0FB3663FFAE668ED5CCE60 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		35DF5D55E7926DB01E26D49E /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Sources/ClubPokerApp/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = com.example.clubpoker;
+				PRODUCT_NAME = ClubPoker;
+				SDKROOT = iphoneos;
+				SWIFT_STRICT_CONCURRENCY = targeted;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		3F7D2CA212EF6EEA683D12FF /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEFINES_MODULE = YES;
+				DYLIB_COMPATIBILITY_VERSION = 1;
+				DYLIB_CURRENT_VERSION = 1;
+				DYLIB_INSTALL_NAME_BASE = "@rpath";
+				ENABLE_TESTING_SEARCH_PATHS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INSTALL_PATH = "$(LOCAL_LIBRARY_DIR)/Frameworks";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = com.example.clubpoker.core;
+				PRODUCT_NAME = ClubPokerCore;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_STRICT_CONCURRENCY = targeted;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VALIDATE_PRODUCT = YES;
+				VERSIONING_SYSTEM = "apple-generic";
+				VERSION_INFO_PREFIX = "";
+			};
+			name = Release;
+		};
+		56C63C1754ED3942694DAEB2 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_STYLE = Automatic;
+				ENABLE_TESTING_SEARCH_PATHS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = com.example.clubpoker.tests;
+				PRODUCT_NAME = ClubPokerTests;
+				SDKROOT = iphoneos;
+				SWIFT_STRICT_CONCURRENCY = targeted;
+				SWIFT_VERSION = 5.0;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/ClubPoker.app/ClubPoker";
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		655DBC5EBB36F6D110A14DD0 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				"CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]" = ClubPoker.xcodeproj/ClubPokerDebug.entitlements;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				"ENTITLEMENTS_ALLOWED[sdk=iphonesimulator*]" = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_STRICT_CONCURRENCY = targeted;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		6FA6050B40AAA69694845378 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_STRICT_CONCURRENCY = targeted;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		70F64B483F6499C07B5A2710 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Sources/ClubPokerApp/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = com.example.clubpoker;
+				PRODUCT_NAME = ClubPoker;
+				SDKROOT = iphoneos;
+				SWIFT_STRICT_CONCURRENCY = targeted;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		71BB2CF3ACDC67489F79D3D8 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_STYLE = Automatic;
+				ENABLE_TESTING_SEARCH_PATHS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = com.example.clubpoker.tests;
+				PRODUCT_NAME = ClubPokerTests;
+				SDKROOT = iphoneos;
+				SWIFT_STRICT_CONCURRENCY = targeted;
+				SWIFT_VERSION = 5.0;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/ClubPoker.app/ClubPoker";
+			};
+			name = Debug;
+		};
+		E6C6D2DFF8FF8FF3CE2C4AB7 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEFINES_MODULE = YES;
+				DYLIB_COMPATIBILITY_VERSION = 1;
+				DYLIB_CURRENT_VERSION = 1;
+				DYLIB_INSTALL_NAME_BASE = "@rpath";
+				ENABLE_TESTING_SEARCH_PATHS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INSTALL_PATH = "$(LOCAL_LIBRARY_DIR)/Frameworks";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = com.example.clubpoker.core;
+				PRODUCT_NAME = ClubPokerCore;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_STRICT_CONCURRENCY = targeted;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VERSIONING_SYSTEM = "apple-generic";
+				VERSION_INFO_PREFIX = "";
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		3363B3D6A60E49C09E7357C3 /* Build configuration list for PBXNativeTarget "ClubPoker" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				70F64B483F6499C07B5A2710 /* Release */,
+				35DF5D55E7926DB01E26D49E /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		3E65A38ADAB196291FAE9F88 /* Build configuration list for PBXNativeTarget "ClubPokerTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				56C63C1754ED3942694DAEB2 /* Release */,
+				71BB2CF3ACDC67489F79D3D8 /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		92E7F7F35BAA5594EACE6A2E /* Build configuration list for PBXProject "ClubPoker" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				655DBC5EBB36F6D110A14DD0 /* Debug */,
+				6FA6050B40AAA69694845378 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		FAE6A92497A2FBE8EB92489D /* Build configuration list for PBXNativeTarget "ClubPokerCore" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				3F7D2CA212EF6EEA683D12FF /* Release */,
+				E6C6D2DFF8FF8FF3CE2C4AB7 /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = E4F70B1A47120ECA9C3ED40F /* Project object */;
+}
