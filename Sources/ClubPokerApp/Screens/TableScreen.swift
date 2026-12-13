@@ -1172,6 +1172,8 @@ private struct PortraitPokerFeltView: View {
 
     @State private var potPulse = false
     @State private var sweatGlow = false
+    @State private var spotlightAngle: Double = 0
+    @State private var spotlightVisible: Bool = false
 
     var body: some View {
         GeometryReader { proxy in
@@ -1187,8 +1189,35 @@ private struct PortraitPokerFeltView: View {
                 totalSeats: totalSeats,
                 heroSeat: rotationOffset,
                 edgeMarginDp: 18,
-                bottomMarginDp: compactArena ? 12 : 16
+                bottomMarginDp: totalSeats >= 7 ? 28 : (compactArena ? 22 : 26)
             )
+            let actingSeatTarget: (hasActor: Bool, targetAngle: Double) = {
+                guard let acting = state.actingSeat,
+                      !state.isPaused,
+                      state.street != .waiting,
+                      state.street != .showdown
+                else {
+                    return (false, 0)
+                }
+                let visualSlot = (acting - rotationOffset + totalSeats * 4) % totalSeats
+                guard let pos = geom.seats.first(where: { $0.visualSlot == visualSlot }) else {
+                    return (false, 0)
+                }
+                let angle = atan2(Double(pos.centerY - geom.cy), Double(pos.centerX - geom.cx))
+                return (true, angle)
+            }()
+            let spotlightColor: Color = {
+                if state.isTimebankActive || state.isDisconnectGrace {
+                    return Color(hex: 0xF59E0B)
+                }
+                if (1...3_000).contains(state.turnRemainingMs) {
+                    return PokerColors.crimsonFold
+                }
+                if (3_001...5_000).contains(state.turnRemainingMs) {
+                    return Color(hex: 0xF59E0B)
+                }
+                return Color(hex: 0xF5D782)
+            }()
             let seatWonAmounts: [Int: Int64] = {
                 var map: [Int: Int64] = [:]
                 for award in state.lastAwards {
@@ -1260,6 +1289,14 @@ private struct PortraitPokerFeltView: View {
                 }
                 .allowsHitTesting(false)
 
+                // 1b. Rotating Felt Spotlight Cone pointing at acting seat
+                ActingSpotlightBeamView(
+                    angle: spotlightAngle,
+                    intensity: spotlightVisible ? 1.0 : 0.0,
+                    accentColor: spotlightColor,
+                    compact: geom.compact
+                )
+
                 // 2. Center Pot + Community Board + Paused/Deal Overlay
                 centerBoardContent(
                     hasDualBoard: hasDualBoard,
@@ -1278,9 +1315,13 @@ private struct PortraitPokerFeltView: View {
 
                     SeatNodeView(
                         seat: seat,
+                        seatCenterX: CGFloat(pos.centerX),
+                        seatTopY: CGFloat(pos.top),
+                        arenaWidth: proxy.size.width,
                         isHero: isHeroSeat,
                         heroAlreadySeated: state.heroSeat != nil,
                         canManage: canManage,
+                        hasActiveActor: actingSeatTarget.hasActor,
                         isLeftSide: isLeftSide,
                         isRightSide: isRightSide,
                         isDealer: state.dealerSeat == seat.seat && state.street != .waiting,
@@ -1306,6 +1347,7 @@ private struct PortraitPokerFeltView: View {
                     )
                     .frame(width: CGFloat(geom.badgeWidth))
                     .position(x: CGFloat(pos.centerX), y: CGFloat(pos.centerY))
+                    .zIndex(state.actingSeat == seat.seat ? 10 : 1)
                 }
 
                 // 4. Dedicated On-Table Bet Chip Layer
@@ -1337,6 +1379,24 @@ private struct PortraitPokerFeltView: View {
                     onEffectFinished: onEffectFinished
                 )
             }
+            .onAppear {
+                if actingSeatTarget.hasActor {
+                    spotlightAngle = actingSeatTarget.targetAngle
+                    spotlightVisible = true
+                }
+            }
+            .onChange(of: state.actingSeat) { _, _ in
+                updateSpotlight(hasActor: actingSeatTarget.hasActor, targetAngle: actingSeatTarget.targetAngle)
+            }
+            .onChange(of: state.street) { _, _ in
+                updateSpotlight(hasActor: actingSeatTarget.hasActor, targetAngle: actingSeatTarget.targetAngle)
+            }
+            .onChange(of: state.isPaused) { _, _ in
+                updateSpotlight(hasActor: actingSeatTarget.hasActor, targetAngle: actingSeatTarget.targetAngle)
+            }
+            .onChange(of: rotationOffset) { _, _ in
+                updateSpotlight(hasActor: actingSeatTarget.hasActor, targetAngle: actingSeatTarget.targetAngle)
+            }
         }
         .onChange(of: state.potTotal) { _, newPot in
             guard newPot > 0 else { return }
@@ -1358,6 +1418,26 @@ private struct PortraitPokerFeltView: View {
                 }
             } else {
                 sweatGlow = false
+            }
+        }
+    }
+
+    private func updateSpotlight(hasActor: Bool, targetAngle: Double) {
+        if hasActor {
+            if spotlightVisible {
+                let unwrapped = unwrapShortestAngle(from: spotlightAngle, to: targetAngle)
+                withAnimation(.spring(response: 0.36, dampingFraction: 0.82)) {
+                    spotlightAngle = unwrapped
+                }
+            } else {
+                spotlightAngle = targetAngle
+                withAnimation(.easeInOut(duration: 0.22)) {
+                    spotlightVisible = true
+                }
+            }
+        } else {
+            withAnimation(.easeInOut(duration: 0.22)) {
+                spotlightVisible = false
             }
         }
     }
@@ -1629,13 +1709,97 @@ private struct PortraitPokerFeltView: View {
     }
 }
 
+// MARK: - Acting Seat Spotlight Cone
+
+private struct ActingSpotlightBeamView: View, Animatable {
+    var angle: Double
+    var intensity: Double
+    let accentColor: Color
+    let compact: Bool
+
+    var animatableData: AnimatablePair<Double, Double> {
+        get { AnimatablePair(angle, intensity) }
+        set {
+            angle = newValue.first
+            intensity = newValue.second
+        }
+    }
+
+    var body: some View {
+        Canvas { context, size in
+            guard intensity > 0.01 else { return }
+            let padX = size.width * 0.065
+            let padY = size.height * 0.045
+            let ovalW = max(20, size.width - padX * 2)
+            let ovalH = max(20, size.height - padY * 2)
+            let corner = min(ovalW, ovalH) * 0.46
+            let feltRect = CGRect(x: padX, y: padY, width: ovalW, height: ovalH)
+            context.clip(to: Path(roundedRect: feltRect, cornerRadius: corner))
+
+            let cx = size.width / 2
+            let cy = size.height / 2
+            let spread = 0.38
+            let reach = hypot(ovalW, ovalH) * 0.62
+            let tip = CGPoint(x: cx, y: cy)
+            let leftPt = CGPoint(x: cx + cos(angle - spread) * reach, y: cy + sin(angle - spread) * reach)
+            let rightPt = CGPoint(x: cx + cos(angle + spread) * reach, y: cy + sin(angle + spread) * reach)
+            let endPt = CGPoint(x: cx + cos(angle) * reach, y: cy + sin(angle) * reach)
+
+            var beamPath = Path()
+            beamPath.move(to: tip)
+            beamPath.addLine(to: leftPt)
+            beamPath.addLine(to: rightPt)
+            beamPath.closeSubpath()
+
+            context.fill(
+                beamPath,
+                with: .linearGradient(
+                    Gradient(colors: [
+                        accentColor.opacity(0.03 * intensity),
+                        accentColor.opacity(0.24 * intensity),
+                    ]),
+                    startPoint: tip,
+                    endPoint: endPt
+                )
+            )
+
+            let rimDistX = ovalW * 0.43
+            let rimDistY = ovalH * 0.43
+            let poolCenter = CGPoint(x: cx + cos(angle) * rimDistX, y: cy + sin(angle) * rimDistY)
+            let poolRadius: CGFloat = compact ? 54 : 68
+            context.fill(
+                Path(ellipseIn: CGRect(
+                    x: poolCenter.x - poolRadius,
+                    y: poolCenter.y - poolRadius,
+                    width: poolRadius * 2,
+                    height: poolRadius * 2
+                )),
+                with: .radialGradient(
+                    Gradient(colors: [
+                        accentColor.opacity(0.26 * intensity),
+                        accentColor.opacity(0.0),
+                    ]),
+                    center: poolCenter,
+                    startRadius: 0,
+                    endRadius: poolRadius
+                )
+            )
+        }
+        .allowsHitTesting(false)
+    }
+}
+
 // MARK: - Seat Node
 
 private struct SeatNodeView: View {
     let seat: SeatView
+    let seatCenterX: CGFloat
+    let seatTopY: CGFloat
+    let arenaWidth: CGFloat
     let isHero: Bool
     let heroAlreadySeated: Bool
     let canManage: Bool
+    let hasActiveActor: Bool
     let isLeftSide: Bool
     let isRightSide: Bool
     let isDealer: Bool
@@ -1656,6 +1820,8 @@ private struct SeatNodeView: View {
     let onTapEmpty: () -> Void
     let onTapHero: () -> Void
     let onTapOpponent: () -> Void
+
+    @State private var haloPulse = false
 
     var body: some View {
         let isEmpty = seat.status == .empty || seat.userId == 0
@@ -1709,25 +1875,26 @@ private struct SeatNodeView: View {
             let hasOpponentCards = !isHero && seat.status != .folded && (!seat.holeCards.isEmpty || seat.holeCardCount > 0)
             let hasRevealedOpponentCards = !isHero && seat.status != .folded && !seat.holeCards.isEmpty
             let turnSecs = formatCountdownSeconds(turnRemainingMs)
+            let visibleCardCount = hasRevealedOpponentCards
+                ? seat.holeCards.count
+                : min(4, max(0, seat.holeCardCount))
+            let hasBottomStatusLine = !(isActing && turnSecs > 0) && seatStatusTagText(seat.status) != nil
+            let hasFloatingPill = reactionText != nil || wonAmount > 0 || seat.equityBps != nil
+            let cardLayout = computeOpponentCardOverlayLayout(
+                seatCenterX: seatCenterX,
+                seatTopY: seatTopY,
+                arenaWidth: arenaWidth,
+                cardCount: visibleCardCount,
+                isRevealed: hasRevealedOpponentCards,
+                hasOpponentCards: hasOpponentCards,
+                compact: compact,
+                hasFloatingPill: hasFloatingPill,
+                hasStatusTag: hasBottomStatusLine
+            )
 
             ZStack(alignment: .top) {
                 VStack(spacing: 0) {
                     ZStack {
-                        if isActing {
-                            Circle()
-                                .stroke(Color.white.opacity(0.16), lineWidth: 3.5)
-                                .frame(width: countdownSize, height: countdownSize)
-
-                            Circle()
-                                .trim(from: 0, to: CGFloat(turnRemainingMs > 0 ? turnProgress : 1))
-                                .stroke(
-                                    timerColor,
-                                    style: StrokeStyle(lineWidth: 3.5, lineCap: .round)
-                                )
-                                .rotationEffect(.degrees(-90))
-                                .frame(width: countdownSize, height: countdownSize)
-                        }
-
                         PokerAvatarBadge(
                             avatarId: seat.avatarId,
                             displayName: seat.displayName,
@@ -1741,6 +1908,36 @@ private struct SeatNodeView: View {
                             initialColor: seat.status == .folded ? PokerColors.textMuted : PokerColors.textPrimary
                         )
                         .opacity(seat.status == .folded ? 0.48 : 1.0)
+                        .background {
+                            if isActing {
+                                ZStack {
+                                    Circle()
+                                        .fill(
+                                            RadialGradient(
+                                                colors: [timerColor.opacity(0.48), timerColor.opacity(0.0)],
+                                                center: .center,
+                                                startRadius: 0,
+                                                endRadius: (avatarSize + 28) / 2
+                                            )
+                                        )
+                                        .frame(width: avatarSize + 28, height: avatarSize + 28)
+                                        .scaleEffect(haloPulse ? 1.08 : 0.94)
+
+                                    Circle()
+                                        .stroke(Color.white.opacity(0.16), lineWidth: 3.5)
+                                        .frame(width: countdownSize, height: countdownSize)
+
+                                    Circle()
+                                        .trim(from: 0, to: CGFloat(turnRemainingMs > 0 ? turnProgress : 1))
+                                        .stroke(
+                                            timerColor,
+                                            style: StrokeStyle(lineWidth: 3.5, lineCap: .round)
+                                        )
+                                        .rotationEffect(.degrees(-90))
+                                        .frame(width: countdownSize, height: countdownSize)
+                                }
+                            }
+                        }
                         .overlay(alignment: .trailing) {
                             if isDealer {
                                 Text("D")
@@ -1799,11 +1996,24 @@ private struct SeatNodeView: View {
                     .frame(minWidth: compact ? 58 : 66, maxWidth: compact ? 76 : 86)
                     .padding(.horizontal, compact ? 6 : 8)
                     .padding(.vertical, compact ? 2 : 3)
-                    .background(Color(hex: 0x0A1813).opacity(0.90), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .background(
+                        Color(hex: 0x0A1813).opacity(isActing ? 0.94 : 0.90),
+                        in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    )
                     .overlay(
                         RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .strokeBorder(wonAmount > 0 ? PokerColors.gold : Color.white.opacity(0.20), lineWidth: 1)
+                            .fill(isActing ? timerColor.opacity(0.14) : Color.clear)
                     )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .strokeBorder(
+                                wonAmount > 0
+                                    ? PokerColors.gold
+                                    : (isActing ? timerColor : Color.white.opacity(0.20)),
+                                lineWidth: isActing ? 1.5 : 1
+                            )
+                    )
+                    .shadow(color: isActing ? timerColor.opacity(0.42) : .clear, radius: isActing ? 6 : 0)
                     .offset(x: nameplateOffsetX, y: -4)
                     .overlay(alignment: .bottom) {
                         if isActing && turnSecs > 0 {
@@ -1852,23 +2062,10 @@ private struct SeatNodeView: View {
                     }
                 }
 
-                // Opponent hole cards rendered ON TOP of avatar (never shown if folded)
+                // Opponent hole cards rendered ON TOP of avatar (never shown if folded), clamped within arena bounds
                 if hasOpponentCards {
-                    let isMultiCard = seat.holeCards.count > 2 || seat.holeCardCount > 2
-                    let cardSpacing: CGFloat = (compact || isMultiCard) ? 2 : 3
-                    let cardsOffsetX: CGFloat = {
-                        if isLeftSide { return -4 }
-                        if isRightSide { return 4 }
-                        return 0
-                    }()
-                    let cardsOffsetY: CGFloat = hasRevealedOpponentCards
-                        ? (compact ? -32 : -40)
-                        : (compact ? -20 : -24)
-
-                    HStack(spacing: cardSpacing) {
+                    HStack(spacing: cardLayout.cardSpacing) {
                         if hasRevealedOpponentCards {
-                            let cardW: CGFloat = isMultiCard ? (compact ? 26 : 34) : (compact ? 36 : 44)
-                            let cardH: CGFloat = isMultiCard ? (compact ? 37 : 48) : (compact ? 50 : 62)
                             let hasWinHighlight = wonAmount > 0 && !winningCards.isEmpty
 
                             ForEach(Array(seat.holeCards.enumerated()), id: \.offset) { _, card in
@@ -1876,8 +2073,8 @@ private struct SeatNodeView: View {
                                 let comboDimmed = hasWinHighlight && !inCombo
                                 PlayingCardView(
                                     card: card,
-                                    width: cardW,
-                                    height: cardH,
+                                    width: cardLayout.cardWidth,
+                                    height: cardLayout.cardHeight,
                                     dimmed: comboDimmed,
                                     fourColorDeck: displayPrefs.fourColorDeck,
                                     isWinningHighlight: inCombo
@@ -1885,26 +2082,21 @@ private struct SeatNodeView: View {
                                 .offset(y: inCombo ? -4 : 0)
                             }
                         } else {
-                            let backW: CGFloat = compact ? 22 : 26
-                            let backH: CGFloat = compact ? 30 : 36
                             let count = min(4, max(0, seat.holeCardCount))
                             ForEach(0..<count, id: \.self) { _ in
-                                PlayingCardView(card: nil, width: backW, height: backH)
+                                PlayingCardView(
+                                    card: nil,
+                                    width: cardLayout.cardWidth,
+                                    height: cardLayout.cardHeight
+                                )
                             }
                         }
                     }
-                    .offset(x: cardsOffsetX, y: cardsOffsetY)
+                    .offset(x: cardLayout.cardsOffsetX, y: cardLayout.cardsOffsetY)
                 }
 
                 // Floating Overhead Pill (Reactions, Showdown Payout, & Live All-In Equity)
-                if reactionText != nil || wonAmount > 0 || seat.equityBps != nil {
-                    let pillOffsetX: CGFloat = (compact && (isLeftSide || isRightSide)) ? (isLeftSide ? 6 : -6) : 0
-                    let pillOffsetY: CGFloat = {
-                        if hasRevealedOpponentCards { return compact ? -50 : -60 }
-                        if hasOpponentCards { return compact ? -38 : -44 }
-                        return -18
-                    }()
-
+                if hasFloatingPill {
                     Group {
                         if let reactionText {
                             Text(reactionText)
@@ -1927,7 +2119,27 @@ private struct SeatNodeView: View {
                             SeatEquityPillView(equityBps: equityBps)
                         }
                     }
-                    .offset(x: pillOffsetX, y: pillOffsetY)
+                    .offset(x: cardLayout.pillOffsetX, y: cardLayout.pillOffsetY)
+                }
+            }
+            .scaleEffect(isActing ? 1.06 : 1.0)
+            .opacity(actingSeatOpacity(
+                isActing: isActing,
+                isHero: isHero,
+                isFolded: seat.status == .folded,
+                hasActiveActor: hasActiveActor,
+                wonAmount: wonAmount
+            ))
+            .animation(.spring(response: 0.28, dampingFraction: 0.72), value: isActing)
+            .animation(.easeInOut(duration: 0.22), value: hasActiveActor)
+            .task(id: isActing) {
+                if isActing {
+                    haloPulse = false
+                    withAnimation(.easeInOut(duration: 1.15).repeatForever(autoreverses: true)) {
+                        haloPulse = true
+                    }
+                } else {
+                    haloPulse = false
                 }
             }
         }

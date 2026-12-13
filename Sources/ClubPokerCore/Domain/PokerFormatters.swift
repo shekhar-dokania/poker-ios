@@ -516,3 +516,133 @@ public func formatAutoTableName(
     let resolvedVariant = cleanVariant.isEmpty ? "NLH" : cleanVariant
     return "\(resolvedVariant) \(smallBlind)/\(bigBlind) • \(time)"
 }
+
+public struct OpponentCardOverlayLayout: Sendable, Equatable {
+    public let cardWidth: CGFloat
+    public let cardHeight: CGFloat
+    public let cardSpacing: CGFloat
+    public let cardsOffsetX: CGFloat
+    public let cardsOffsetY: CGFloat
+    public let pillOffsetX: CGFloat
+    public let pillOffsetY: CGFloat
+
+    public init(
+        cardWidth: CGFloat,
+        cardHeight: CGFloat,
+        cardSpacing: CGFloat,
+        cardsOffsetX: CGFloat,
+        cardsOffsetY: CGFloat,
+        pillOffsetX: CGFloat,
+        pillOffsetY: CGFloat
+    ) {
+        self.cardWidth = cardWidth
+        self.cardHeight = cardHeight
+        self.cardSpacing = cardSpacing
+        self.cardsOffsetX = cardsOffsetX
+        self.cardsOffsetY = cardsOffsetY
+        self.pillOffsetX = pillOffsetX
+        self.pillOffsetY = pillOffsetY
+    }
+}
+
+public func computeOpponentCardOverlayLayout(
+    seatCenterX: CGFloat,
+    seatTopY: CGFloat,
+    arenaWidth: CGFloat,
+    cardCount: Int,
+    isRevealed: Bool,
+    hasOpponentCards: Bool,
+    compact: Bool,
+    hasFloatingPill: Bool,
+    hasStatusTag: Bool
+) -> OpponentCardOverlayLayout {
+    let clampedCount = max(0, min(4, cardCount))
+    let isMultiCard = clampedCount > 2
+    let cardSpacing: CGFloat = (compact || isMultiCard || !isRevealed) ? 2 : 3
+    let cardWidth: CGFloat
+    let cardHeight: CGFloat
+    if isRevealed {
+        if isMultiCard {
+            cardWidth = compact ? 26 : 32
+            cardHeight = compact ? 37 : 45
+        } else {
+            cardWidth = compact ? 36 : 44
+            cardHeight = compact ? 50 : 62
+        }
+    } else {
+        cardWidth = compact ? 22 : 26
+        cardHeight = compact ? 30 : 36
+    }
+
+    let safeMargin: CGFloat = 6
+    let rowWidth: CGFloat = clampedCount > 0
+        ? CGFloat(clampedCount) * cardWidth + CGFloat(clampedCount - 1) * cardSpacing
+        : 0
+    let clampedCardsCenterX: CGFloat
+    if hasOpponentCards && rowWidth > 0 && arenaWidth > safeMargin * 2 {
+        let halfRow = rowWidth / 2
+        let minCenter = safeMargin + halfRow
+        let maxCenter = max(minCenter, arenaWidth - safeMargin - halfRow)
+        clampedCardsCenterX = min(maxCenter, max(minCenter, seatCenterX))
+    } else {
+        clampedCardsCenterX = seatCenterX
+    }
+    let cardsOffsetX = clampedCardsCenterX - seatCenterX
+
+    // SwiftUI `.position(x: centerX, y: centerY)` vertically centers the ZStack;
+    // an extra bottom status line (e.g. ALL-IN) shifts the ZStack top upward by ~10pt.
+    let effectiveTopY = seatTopY - (hasStatusTag ? 10 : 0)
+    let desiredCardsOffsetY: CGFloat = isRevealed
+        ? (compact ? -28 : -34)
+        : (compact ? -18 : -22)
+    let minCardsTop: CGFloat = hasFloatingPill ? 22 : 4
+    let cardsOffsetY = max(desiredCardsOffsetY, minCardsTop - effectiveTopY)
+
+    let pillHalfWidth: CGFloat = 28
+    let desiredPillCenterX = hasOpponentCards ? clampedCardsCenterX : seatCenterX
+    let clampedPillCenterX: CGFloat
+    if arenaWidth > (safeMargin + pillHalfWidth) * 2 {
+        let minPillX = safeMargin + pillHalfWidth
+        let maxPillX = arenaWidth - safeMargin - pillHalfWidth
+        clampedPillCenterX = min(maxPillX, max(minPillX, desiredPillCenterX))
+    } else {
+        clampedPillCenterX = desiredPillCenterX
+    }
+    let pillOffsetX = clampedPillCenterX - seatCenterX
+
+    let desiredPillOffsetY: CGFloat = hasOpponentCards ? (cardsOffsetY - 20) : -18
+    let pillOffsetY = max(desiredPillOffsetY, 2 - effectiveTopY)
+
+    return OpponentCardOverlayLayout(
+        cardWidth: cardWidth,
+        cardHeight: cardHeight,
+        cardSpacing: cardSpacing,
+        cardsOffsetX: cardsOffsetX,
+        cardsOffsetY: cardsOffsetY,
+        pillOffsetX: pillOffsetX,
+        pillOffsetY: pillOffsetY
+    )
+}
+
+public func unwrapShortestAngle(from current: Double, to target: Double) -> Double {
+    var delta = (target - current).truncatingRemainder(dividingBy: 2.0 * .pi)
+    if delta > .pi {
+        delta -= 2.0 * .pi
+    } else if delta <= -.pi {
+        delta += 2.0 * .pi
+    }
+    return current + delta
+}
+
+public func actingSeatOpacity(
+    isActing: Bool,
+    isHero: Bool,
+    isFolded: Bool,
+    hasActiveActor: Bool,
+    wonAmount: Int64
+) -> Double {
+    if isActing || isHero || wonAmount > 0 || !hasActiveActor || isFolded {
+        return 1.0
+    }
+    return 0.80
+}

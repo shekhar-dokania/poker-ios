@@ -1135,4 +1135,83 @@ final class TableStateReducerTests: XCTestCase {
         tampered.seedCeremony?.finalSeed = String(repeating: "00", count: 32)
         XCTAssertEqual(.mismatch, verifySeedCeremony(tampered).status)
     }
+
+    func testOpponentPlo4CardsAndEquityPillsStayInsideArenaBounds() {
+        let arenaW: CGFloat = 393
+        let arenaH: CGFloat = 380
+        for totalSeats in [6, 9] {
+            let geom = computeSeatRingGeometry(
+                widthDp: Float(arenaW),
+                heightDp: Float(arenaH),
+                totalSeats: totalSeats,
+                edgeMarginDp: 14,
+                bottomMarginDp: 18
+            )
+            for pos in geom.seats where pos.visualSlot != 0 {
+                let layout = computeOpponentCardOverlayLayout(
+                    seatCenterX: CGFloat(pos.centerX),
+                    seatTopY: CGFloat(pos.top),
+                    arenaWidth: arenaW,
+                    cardCount: 4,
+                    isRevealed: true,
+                    hasOpponentCards: true,
+                    compact: geom.compact,
+                    hasFloatingPill: true,
+                    hasStatusTag: true
+                )
+                let rowWidth = 4 * layout.cardWidth + 3 * layout.cardSpacing
+                let leftEdge = CGFloat(pos.centerX) + layout.cardsOffsetX - rowWidth / 2
+                let rightEdge = CGFloat(pos.centerX) + layout.cardsOffsetX + rowWidth / 2
+                XCTAssertGreaterThanOrEqual(leftEdge, 6 - 0.01, "seat \(pos.visualSlot) clipped left in \(totalSeats)-max")
+                XCTAssertLessThanOrEqual(rightEdge, arenaW - 6 + 0.01, "seat \(pos.visualSlot) clipped right in \(totalSeats)-max")
+
+                let effectiveTopY = CGFloat(pos.top) - 10
+                XCTAssertGreaterThanOrEqual(effectiveTopY + layout.pillOffsetY, 2 - 0.01, "seat \(pos.visualSlot) equity pill overlapped top bar in \(totalSeats)-max")
+            }
+        }
+    }
+
+    func testSpotlightShortestAngleAndSeatOpacity() {
+        // Crossing -pi / +pi boundary rotates via shortest arc (~0.4 rad, not 5.88 rad)
+        let current = Double.pi - 0.2
+        let target = -Double.pi + 0.2
+        let unwrapped = unwrapShortestAngle(from: current, to: target)
+        XCTAssertEqual(unwrapped, current + 0.4, accuracy: 1e-6)
+
+        // Reverse wrap
+        let rev = unwrapShortestAngle(from: -Double.pi + 0.15, to: Double.pi - 0.15)
+        XCTAssertEqual(rev, (-Double.pi + 0.15) - 0.3, accuracy: 1e-6)
+
+        // Seat dimming rules
+        XCTAssertEqual(actingSeatOpacity(isActing: true, isHero: false, isFolded: false, hasActiveActor: true, wonAmount: 0), 1.0)
+        XCTAssertEqual(actingSeatOpacity(isActing: false, isHero: true, isFolded: false, hasActiveActor: true, wonAmount: 0), 1.0)
+        XCTAssertEqual(actingSeatOpacity(isActing: false, isHero: false, isFolded: true, hasActiveActor: true, wonAmount: 0), 1.0)
+        XCTAssertEqual(actingSeatOpacity(isActing: false, isHero: false, isFolded: false, hasActiveActor: true, wonAmount: 100), 1.0)
+        XCTAssertEqual(actingSeatOpacity(isActing: false, isHero: false, isFolded: false, hasActiveActor: false, wonAmount: 0), 1.0)
+        XCTAssertEqual(actingSeatOpacity(isActing: false, isHero: false, isFolded: false, hasActiveActor: true, wonAmount: 0), 0.80, accuracy: 1e-6)
+    }
+
+    func testHeroSeatBottomClearanceFitsTimebankAndTimerPills() {
+        let viewports: [(Float, Float)] = [(375, 355), (393, 430)]
+        for (w, h) in viewports {
+            let compactArena = h < 365 || w < 380
+            for totalSeats in [2, 6, 9] {
+                let bottomMargin: Float = totalSeats >= 7 ? 28 : (compactArena ? 22 : 26)
+                let geom = computeSeatRingGeometry(
+                    widthDp: w,
+                    heightDp: h,
+                    totalSeats: totalSeats,
+                    edgeMarginDp: 18,
+                    bottomMarginDp: bottomMargin
+                )
+                let hero = geom.seats.first { $0.visualSlot == 0 }!
+                let minRoomBelowCenter: Float = geom.compact ? 54 : 60
+                XCTAssertGreaterThanOrEqual(
+                    h - hero.centerY,
+                    minRoomBelowCenter - 0.01,
+                    "hero bottom pill clipped in \(totalSeats)-max (\(w)x\(h)): room=\(h - hero.centerY)"
+                )
+            }
+        }
+    }
 }
