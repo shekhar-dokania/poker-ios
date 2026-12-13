@@ -24,6 +24,16 @@ public func computeWheelFadeAlpha(peekProgress: Float, isFolding: Bool) -> Float
     return min(1, max(0, 1 - (peekProgress - 0.05) / 0.50))
 }
 
+public func computeActiveCardPeekInteraction(
+    hideByDefault: Bool,
+    tapToggledOpen: Bool,
+    isHoldingPeek: Bool,
+    peekProgress: Float
+) -> Float {
+    guard hideByDefault, !tapToggledOpen, isHoldingPeek else { return 0 }
+    return min(1, max(0, peekProgress))
+}
+
 public func isWheelBetDraggedOntoTable(wheelCenterY: Float, dividerY: Float) -> Bool {
     dividerY > 0 && wheelCenterY < dividerY
 }

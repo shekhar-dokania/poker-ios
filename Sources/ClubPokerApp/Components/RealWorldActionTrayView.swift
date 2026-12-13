@@ -144,6 +144,7 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                 hasContextualPrompt: hasPrompt || showPreActionBar
             )
             let wheelActive = chipSpec != nil
+            let avoidWheelOverlap = !displayPrefs.hideHoleCardsByDefault
             let tier2Geo = computeRealWorldTier2Geometry(
                 totalWidth: totalWidth,
                 tier2Height: rawTier2Height,
@@ -153,6 +154,7 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                 normY: displayPrefs.radialWheelPosY,
                 cardCount: cardCount,
                 wheelActive: wheelActive,
+                avoidWheelOverlap: avoidWheelOverlap,
                 targetCardSize: targetCardSize
             )
             let wheelSize = tier2Geo.wheelSize
@@ -310,6 +312,7 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                                         normY: displayPrefs.radialWheelPosY,
                                         cardCount: cardCount,
                                         wheelActive: wheelActive,
+                                        avoidWheelOverlap: avoidWheelOverlap,
                                         targetCardSize: targetCardSize
                                     )
 
@@ -363,6 +366,7 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                                                 }
                                             )
                                             .position(x: playCardGeo.cardsCenterX, y: playH / 2)
+                                            .animation(.easeInOut(duration: 0.18), value: playCardGeo)
                                             .animation(.easeInOut(duration: 0.18), value: hasPrompt || showPreActionBar)
                                         } else if showRebuyCta {
                                             Button(action: onOpenTopUp) {
@@ -1840,18 +1844,26 @@ func computeRealWorldTier2Geometry(
     normY: Float,
     cardCount: Int,
     wheelActive: Bool,
+    avoidWheelOverlap: Bool = false,
     targetCardSize: (width: Float, height: Float)
 ) -> RealWorldTier2Geometry {
-    _ = wheelActive
     _ = targetCardSize
-    let safeTier2H = max(72, tier2Height)
+    let safeW = max(240, totalWidth)
+    let safeTier2H = max(64, tier2Height)
+    let safeCards = min(4, max(1, cardCount))
+    let isTwoCard = safeCards <= 2
+
     let padX: CGFloat = 8
     let padTop: CGFloat = 4
     let padBottom: CGFloat = 4
-    let wheelSize = min(176, max(72, min(safeTier2H - (padTop + padBottom), totalWidth * 0.45)))
+    let trimForPlo = avoidWheelOverlap && !isTwoCard
+    let maxCap: CGFloat = trimForPlo ? 166 : 176
+    let widthRatio: CGFloat = trimForPlo ? 0.41 : 0.45
+    let rawWheelSize = min(maxCap, min(max(72, safeTier2H - (padTop + padBottom)), safeW * widthRatio))
+    let wheelSize = min(maxCap, max(72, rawWheelSize))
 
     let minWheelX = padX
-    let maxWheelX = max(minWheelX, totalWidth - wheelSize - padX)
+    let maxWheelX = max(minWheelX, safeW - wheelSize - padX)
     let minWheelY = tier2TopY + padTop
     let maxWheelY = max(minWheelY, tier2BottomY - wheelSize - padBottom)
 
@@ -1859,18 +1871,78 @@ func computeRealWorldTier2Geometry(
     let restingWheelX = minWheelX + CGFloat(clampedNorm.x) * (maxWheelX - minWheelX)
     let restingWheelY = minWheelY + CGFloat(clampedNorm.y) * (maxWheelY - minWheelY)
 
-    let safeCards = max(2, cardCount)
-    let isTwoCard = safeCards <= 2
     let aspect: CGFloat = isTwoCard ? 0.72 : 0.66
     let maxCardH = max(46, safeTier2H - (safeTier2H < 120 ? 18 : 22))
-    let cardSpacing: CGFloat = isTwoCard ? -4 : 4
-    let fanSlack: CGFloat = 12
-    let availableW = max(80, totalWidth - 16 - fanSlack)
-    let maxWByZone = (availableW - CGFloat(safeCards - 1) * cardSpacing) / CGFloat(safeCards)
-    let maxWByH = maxCardH * aspect
-    let cardW = max(isTwoCard ? 46 : 36, min(maxWByH, maxWByZone))
+
+    if !wheelActive || !avoidWheelOverlap {
+        let cardSpacing: CGFloat = isTwoCard ? -4 : 4
+        let fanSlack: CGFloat = 12
+        let availableW = max(80, safeW - 16 - fanSlack)
+        let maxWByZone = (availableW - CGFloat(safeCards - 1) * cardSpacing) / CGFloat(safeCards)
+        let maxWByH = maxCardH * aspect
+        let cardW = max(isTwoCard ? 46 : 36, min(maxWByH, maxWByZone))
+        let cardH = min(maxCardH, cardW / aspect)
+        let totalW = CGFloat(safeCards) * cardW + CGFloat(safeCards - 1) * cardSpacing + fanSlack
+
+        return RealWorldTier2Geometry(
+            wheelSize: wheelSize,
+            restingWheelX: restingWheelX,
+            restingWheelY: restingWheelY,
+            minWheelX: minWheelX,
+            maxWheelX: maxWheelX,
+            minWheelY: minWheelY,
+            maxWheelY: maxWheelY,
+            cardsCenterX: safeW / 2,
+            cardWidth: cardW,
+            cardHeight: cardH,
+            cardSpacing: cardSpacing,
+            totalCardsWidth: totalW
+        )
+    }
+
+    let edgePad: CGFloat = 8
+    let wheelGap: CGFloat = 6
+    let wheelRight = restingWheelX + wheelSize
+    let leftZoneLeft = edgePad
+    let leftZoneRight = restingWheelX - wheelGap
+    let leftFreeW = max(0, leftZoneRight - leftZoneLeft)
+    let rightZoneLeft = wheelRight + wheelGap
+    let rightZoneRight = safeW - edgePad
+    let rightFreeW = max(0, rightZoneRight - rightZoneLeft)
+
+    let useRightZone = rightFreeW >= leftFreeW
+    let zoneLeft = useRightZone ? rightZoneLeft : leftZoneLeft
+    let zoneRight = useRightZone ? rightZoneRight : leftZoneRight
+    let zoneW = max(60, zoneRight - zoneLeft)
+
+    let fanSlack: CGFloat = isTwoCard ? 8 : 4
+    let usableW = max(56, zoneW - fanSlack)
+    let idealSpacing: CGFloat = isTwoCard ? -6 : 2
+    let maxOverlapFrac: CGFloat = isTwoCard ? 0.14 : 0.36
+    let minCardW: CGFloat = isTwoCard ? 44 : 34
+    let effectiveFactor: CGFloat = 1 + CGFloat(safeCards - 1) * (1 - maxOverlapFrac)
+
+    let cardW = max(minCardW, min(maxCardH * aspect, usableW / effectiveFactor))
     let cardH = min(maxCardH, cardW / aspect)
-    let totalW = CGFloat(safeCards) * cardW + CGFloat(safeCards - 1) * cardSpacing + fanSlack
+
+    let spacing: CGFloat
+    if safeCards == 1 {
+        spacing = 0
+    } else if CGFloat(safeCards) * cardW + CGFloat(safeCards - 1) * idealSpacing <= usableW {
+        spacing = idealSpacing
+    } else {
+        let computed = (usableW - CGFloat(safeCards) * cardW) / CGFloat(safeCards - 1)
+        spacing = min(idealSpacing, max(-cardW * 0.65, computed))
+    }
+
+    let totalW = CGFloat(safeCards) * cardW + CGFloat(safeCards - 1) * spacing + fanSlack
+    let rawCenter = (zoneLeft + zoneRight) / 2
+    let cardsCenterX: CGFloat
+    if zoneRight - zoneLeft >= totalW {
+        cardsCenterX = min(zoneRight - totalW / 2, max(zoneLeft + totalW / 2, rawCenter))
+    } else {
+        cardsCenterX = rawCenter
+    }
 
     return RealWorldTier2Geometry(
         wheelSize: wheelSize,
@@ -1880,10 +1952,10 @@ func computeRealWorldTier2Geometry(
         maxWheelX: maxWheelX,
         minWheelY: minWheelY,
         maxWheelY: maxWheelY,
-        cardsCenterX: totalWidth / 2,
+        cardsCenterX: cardsCenterX,
         cardWidth: cardW,
         cardHeight: cardH,
-        cardSpacing: cardSpacing,
+        cardSpacing: spacing,
         totalCardsWidth: totalW
     )
 }

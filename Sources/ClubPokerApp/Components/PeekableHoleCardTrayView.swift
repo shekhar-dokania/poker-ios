@@ -187,7 +187,7 @@ struct PeekableHoleCardTrayView: View {
             }
             .onAppear {
                 syncRestingPeek(animated: false)
-                onCardInteractionChanged(peekProgress, muckDragging)
+                onCardInteractionChanged(activePeekInteractionProgress, muckDragging)
             }
             .onDisappear {
                 onCardInteractionChanged(0, false)
@@ -198,14 +198,32 @@ struct PeekableHoleCardTrayView: View {
             .onChange(of: hideByDefault) { _, _ in
                 tapToggledOpen = false
                 syncRestingPeek(animated: true)
+                onCardInteractionChanged(activePeekInteractionProgress, muckDragging)
             }
-            .onChange(of: peekProgress) { _, newVal in
-                onCardInteractionChanged(newVal, muckDragging)
+            .onChange(of: peekProgress) { _, _ in
+                onCardInteractionChanged(activePeekInteractionProgress, muckDragging)
+            }
+            .onChange(of: holdPeekActive) { _, _ in
+                onCardInteractionChanged(activePeekInteractionProgress, muckDragging)
+            }
+            .onChange(of: tapToggledOpen) { _, _ in
+                onCardInteractionChanged(activePeekInteractionProgress, muckDragging)
             }
             .onChange(of: muckDragging) { _, isFoldDrag in
-                onCardInteractionChanged(peekProgress, isFoldDrag)
+                onCardInteractionChanged(activePeekInteractionProgress, isFoldDrag)
             }
         }
+    }
+
+    private var activePeekInteractionProgress: CGFloat {
+        CGFloat(
+            computeActiveCardPeekInteraction(
+                hideByDefault: hideByDefault,
+                tapToggledOpen: tapToggledOpen,
+                isHoldingPeek: holdPeekActive,
+                peekProgress: Float(peekProgress)
+            )
+        )
     }
 
     private var muckShrinkScale: CGFloat {

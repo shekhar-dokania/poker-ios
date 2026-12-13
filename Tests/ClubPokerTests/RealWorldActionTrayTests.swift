@@ -622,6 +622,59 @@ final class RealWorldActionTrayTests: XCTestCase {
         XCTAssertEqual(0.0, computeWheelFadeAlpha(peekProgress: 0.0, isFolding: true), accuracy: 1e-4)
     }
 
+    func testComputeActiveCardPeekInteractionOnlyFadesWheelWhenHoldingFaceDownCards() {
+        // Face-up hole cards must NOT report active peek interaction even with peekProgress == 1.0
+        let faceUpNotHolding = computeActiveCardPeekInteraction(
+            hideByDefault: false,
+            tapToggledOpen: false,
+            isHoldingPeek: false,
+            peekProgress: 1.0
+        )
+        XCTAssertEqual(0.0, faceUpNotHolding, accuracy: 1e-4)
+        XCTAssertEqual(1.0, computeWheelFadeAlpha(peekProgress: faceUpNotHolding, isFolding: false), accuracy: 1e-4)
+
+        let faceUpHolding = computeActiveCardPeekInteraction(
+            hideByDefault: false,
+            tapToggledOpen: false,
+            isHoldingPeek: true,
+            peekProgress: 1.0
+        )
+        XCTAssertEqual(0.0, faceUpHolding, accuracy: 1e-4)
+        XCTAssertEqual(1.0, computeWheelFadeAlpha(peekProgress: faceUpHolding, isFolding: false), accuracy: 1e-4)
+
+        // Tap-toggled open or released face-down cards must NOT hide the betting wheel
+        let tapToggled = computeActiveCardPeekInteraction(
+            hideByDefault: true,
+            tapToggledOpen: true,
+            isHoldingPeek: false,
+            peekProgress: 1.0
+        )
+        XCTAssertEqual(0.0, tapToggled, accuracy: 1e-4)
+        XCTAssertEqual(1.0, computeWheelFadeAlpha(peekProgress: tapToggled, isFolding: false), accuracy: 1e-4)
+
+        let releasedFaceDown = computeActiveCardPeekInteraction(
+            hideByDefault: true,
+            tapToggledOpen: false,
+            isHoldingPeek: false,
+            peekProgress: 0.88
+        )
+        XCTAssertEqual(0.0, releasedFaceDown, accuracy: 1e-4)
+        XCTAssertEqual(1.0, computeWheelFadeAlpha(peekProgress: releasedFaceDown, isFolding: false), accuracy: 1e-4)
+
+        // Actively holding face-down cards fades out the wheel
+        let activelyHolding = computeActiveCardPeekInteraction(
+            hideByDefault: true,
+            tapToggledOpen: false,
+            isHoldingPeek: true,
+            peekProgress: 0.88
+        )
+        XCTAssertEqual(0.88, activelyHolding, accuracy: 1e-4)
+        XCTAssertEqual(0.0, computeWheelFadeAlpha(peekProgress: activelyHolding, isFolding: false), accuracy: 1e-4)
+
+        // Dragging to fold still fades the wheel out even when cards are face up
+        XCTAssertEqual(0.0, computeWheelFadeAlpha(peekProgress: faceUpNotHolding, isFolding: true), accuracy: 1e-4)
+    }
+
     @MainActor
     func testHoleCardTouchUIViewFiresTouchDownAndEndCallbacks() {
         let view = HoleCardTouchUIView(frame: CGRect(x: 0, y: 0, width: 180, height: 220))

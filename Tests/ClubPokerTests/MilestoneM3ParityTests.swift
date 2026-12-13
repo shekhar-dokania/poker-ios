@@ -499,6 +499,18 @@ final class MilestoneM3ParityTests: XCTestCase {
                     hasContextualPrompt: cfg.tier2H < 130
                 )
                 for normX: Float in [0.0, 0.15, 0.25, 0.49, 0.50, 0.75, 0.85, 1.0] {
+                    let gActiveHidden = computeRealWorldTier2Geometry(
+                        totalWidth: cfg.w,
+                        tier2Height: cfg.tier2H,
+                        tier2TopY: 320,
+                        tier2BottomY: 320 + cfg.tier2H,
+                        normX: normX,
+                        normY: 0.5,
+                        cardCount: cardCount,
+                        wheelActive: true,
+                        avoidWheelOverlap: false,
+                        targetCardSize: targetSize
+                    )
                     let gActive = computeRealWorldTier2Geometry(
                         totalWidth: cfg.w,
                         tier2Height: cfg.tier2H,
@@ -508,6 +520,7 @@ final class MilestoneM3ParityTests: XCTestCase {
                         normY: 0.5,
                         cardCount: cardCount,
                         wheelActive: true,
+                        avoidWheelOverlap: true,
                         targetCardSize: targetSize
                     )
                     let gIdle = computeRealWorldTier2Geometry(
@@ -519,22 +532,25 @@ final class MilestoneM3ParityTests: XCTestCase {
                         normY: 0.5,
                         cardCount: cardCount,
                         wheelActive: false,
+                        avoidWheelOverlap: false,
                         targetCardSize: targetSize
                     )
                     // 1. Wheel must fit vertically inside Tier 2 (zero Tier 3 overflow)
+                    XCTAssertLessThanOrEqual(
+                        gActiveHidden.wheelSize + 8,
+                        cfg.tier2H + 0.01,
+                        "Wheel overflows Tier 2 height on \(cfg.w)x\(cfg.tier2H)"
+                    )
                     XCTAssertLessThanOrEqual(
                         gActive.wheelSize + 8,
                         cfg.tier2H + 0.01,
                         "Wheel overflows Tier 2 height on \(cfg.w)x\(cfg.tier2H)"
                     )
-                    // 2. Cards must stay full-size and fixed-centered regardless of wheelActive
-                    XCTAssertEqual(gActive.cardsCenterX, cfg.w / 2, accuracy: 0.01)
+                    // 2. When hide-hole-cards is ON (avoidWheelOverlap == false), cards stay unchanged & centered
+                    XCTAssertEqual(gActiveHidden, gIdle)
                     XCTAssertEqual(gIdle.cardsCenterX, cfg.w / 2, accuracy: 0.01)
-                    XCTAssertEqual(gActive.cardWidth, gIdle.cardWidth, accuracy: 0.01)
-                    XCTAssertEqual(gActive.cardHeight, gIdle.cardHeight, accuracy: 0.01)
-                    XCTAssertEqual(gActive.cardSpacing, gIdle.cardSpacing, accuracy: 0.01)
 
-                    // 3. Cards must fit vertically and horizontally inside Tier 2 bounds
+                    // 3. Cards must fit vertically and horizontally inside Tier 2 bounds; face-up never overlaps wheel
                     XCTAssertLessThanOrEqual(
                         gActive.cardHeight,
                         cfg.tier2H,
@@ -544,6 +560,14 @@ final class MilestoneM3ParityTests: XCTestCase {
                     let cardsRight = gActive.cardsCenterX + gActive.totalCardsWidth * 0.5
                     XCTAssertGreaterThanOrEqual(cardsLeft, 7.9, "Cards clipped left at \(cfg.w) normX=\(normX)")
                     XCTAssertLessThanOrEqual(cardsRight, cfg.w - 7.9, "Cards clipped right at \(cfg.w) normX=\(normX)")
+
+                    let wheelLeft = gActive.restingWheelX
+                    let wheelRight = gActive.restingWheelX + gActive.wheelSize
+                    let noOverlap = cardsRight <= wheelLeft + 0.5 || cardsLeft >= wheelRight - 0.5
+                    XCTAssertTrue(
+                        noOverlap,
+                        "Cards [\(cardsLeft), \(cardsRight)] overlap wheel [\(wheelLeft), \(wheelRight)] at \(cfg.w)x\(cfg.tier2H) normX=\(normX) count=\(cardCount)"
+                    )
                 }
             }
         }
@@ -553,6 +577,22 @@ final class MilestoneM3ParityTests: XCTestCase {
             cardCount: 2,
             hasContextualPrompt: false
         )
+        let roomyHiddenGeo = computeRealWorldTier2Geometry(
+            totalWidth: 393,
+            tier2Height: 210,
+            tier2TopY: 320,
+            tier2BottomY: 530,
+            normX: 0.04,
+            normY: 0.5,
+            cardCount: 2,
+            wheelActive: true,
+            avoidWheelOverlap: false,
+            targetCardSize: targetRoomy
+        )
+        XCTAssertGreaterThanOrEqual(roomyHiddenGeo.wheelSize, 165, "Expected compact floating wheel on 393x210, got \(roomyHiddenGeo.wheelSize)")
+        XCTAssertLessThanOrEqual(roomyHiddenGeo.wheelSize, 176, "Floating wheel should stay <= 176pt, got \(roomyHiddenGeo.wheelSize)")
+        XCTAssertGreaterThanOrEqual(roomyHiddenGeo.cardWidth, 120, "Expected full-size centered 2-card width when hidden, got \(roomyHiddenGeo.cardWidth)")
+
         let roomyGeo = computeRealWorldTier2Geometry(
             totalWidth: 393,
             tier2Height: 210,
@@ -562,11 +602,32 @@ final class MilestoneM3ParityTests: XCTestCase {
             normY: 0.5,
             cardCount: 2,
             wheelActive: true,
+            avoidWheelOverlap: true,
             targetCardSize: targetRoomy
         )
         XCTAssertGreaterThanOrEqual(roomyGeo.wheelSize, 165, "Expected compact floating wheel on 393x210, got \(roomyGeo.wheelSize)")
         XCTAssertLessThanOrEqual(roomyGeo.wheelSize, 176, "Floating wheel should stay <= 176pt, got \(roomyGeo.wheelSize)")
-        XCTAssertGreaterThanOrEqual(roomyGeo.cardWidth, 120, "Expected full-size centered 2-card width, got \(roomyGeo.cardWidth)")
+        XCTAssertGreaterThanOrEqual(roomyGeo.cardWidth, 90, "Expected crisp 2-card NLH width beside wheel, got \(roomyGeo.cardWidth)")
+
+        let roomyPloGeo = computeRealWorldTier2Geometry(
+            totalWidth: 393,
+            tier2Height: 210,
+            tier2TopY: 320,
+            tier2BottomY: 530,
+            normX: 0.04,
+            normY: 0.5,
+            cardCount: 4,
+            wheelActive: true,
+            avoidWheelOverlap: true,
+            targetCardSize: targetRoomy
+        )
+        XCTAssertGreaterThanOrEqual(roomyPloGeo.wheelSize, 158, "Expected PLO4 floating wheel >= 158pt on 393x210, got \(roomyPloGeo.wheelSize)")
+        XCTAssertGreaterThanOrEqual(roomyPloGeo.cardWidth, 64, "Expected readable 4-card PLO4 width beside wheel, got \(roomyPloGeo.cardWidth)")
+        XCTAssertGreaterThanOrEqual(
+            roomyPloGeo.cardWidth + roomyPloGeo.cardSpacing,
+            40,
+            "Expected exposed PLO4 card index strip >= 40pt"
+        )
 
         let tightPloGeo = computeRealWorldTier2Geometry(
             totalWidth: 393,
