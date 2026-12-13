@@ -44,6 +44,8 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
     @State private var wheelDragBanner: String? = nil
     @State private var wheelOverTable: Bool = false
     @State private var tier1Height: CGFloat = 0
+    @State private var cardPeekProgress: CGFloat = 0
+    @State private var cardFoldDragging: Bool = false
 
     var body: some View {
         let hero = state.heroSeat
@@ -353,9 +355,13 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                                                 cardWidth: tier2Geo.cardWidth,
                                                 cardHeight: tier2Geo.cardHeight,
                                                 cardSpacing: tier2Geo.cardSpacing,
-                                                fanAngleDeg: isTwoCard ? 7.0 : 3.0,
+                                                fanAngleDeg: isTwoCard ? 4.0 : 2.5,
                                                 showPeekHint: false,
-                                                showFoldCue: true
+                                                showFoldCue: false,
+                                                onCardInteractionChanged: { progress, isFolding in
+                                                    cardPeekProgress = progress
+                                                    cardFoldDragging = isFolding
+                                                }
                                             )
                                             .position(x: tier2Geo.cardsCenterX, y: playH / 2)
                                             .animation(.easeInOut(duration: 0.18), value: hasPrompt || showPreActionBar)
@@ -400,6 +406,7 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                             }
                         }
                         .frame(width: totalWidth, height: matHeight)
+                        .defersSystemGestures(on: .bottom)
                     }
                     .background(
                         GeometryReader { matGeo in
@@ -412,6 +419,12 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                 }
 
                 // 4. Movable Radial Casino Betting Wheel
+                let wheelFadeAlpha = CGFloat(
+                    computeWheelFadeAlpha(
+                        peekProgress: Float(cardPeekProgress),
+                        isFolding: cardFoldDragging
+                    )
+                )
                 if let spec = chipSpec {
                     let sliderFraction: Float = (canRaise && maxTotal > minRaise && raiseMode)
                         ? min(1, max(0, Float(clampedSelected - minRaise) / Float(maxTotal - minRaise)))
@@ -425,7 +438,7 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                         selectedRaise: clampedSelected,
                         canRaise: canRaise,
                         sliderFraction: sliderFraction,
-                        enabled: enabled,
+                        enabled: enabled && wheelFadeAlpha > 0.5,
                         hapticsEnabled: displayPrefs.hapticsEnabled,
                         feedback: feedback,
                         coordinateSpaceName: "RealWorldSplitSpace",
@@ -562,13 +575,24 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                         y: restingWheelY + wheelSize / 2 + wheelDragY
                     )
                     .scaleEffect(wheelOverTable ? 1.07 : 1.0)
-                    .opacity(wheelTossAlpha)
+                    .opacity(wheelTossAlpha * Double(wheelFadeAlpha))
+                    .allowsHitTesting(wheelFadeAlpha > 0.5)
+                    .animation(.easeOut(duration: 0.10), value: wheelFadeAlpha)
                     .zIndex(30)
                     .transition(.opacity.combined(with: .scale(scale: 0.88)))
                 }
 
-                // 5. Floating Betting-Line Drop Indicator above gold divider
+                // 5. Floating Betting-Line Drop Indicator
                 if let banner = wheelDragBanner {
+                    let wheelCenterX = restingWheelX + wheelSize / 2 + wheelDragX
+                    let wheelCenterY = restingWheelY + wheelSize / 2 + wheelDragY
+                    let bannerX = wheelOverTable
+                        ? min(max(110, wheelCenterX), max(110, totalWidth - 110))
+                        : totalWidth / 2
+                    let bannerY = wheelOverTable
+                        ? min(max(24, wheelCenterY + wheelSize * 0.34), max(24, totalHeight - 40))
+                        : max(20, dividerY - 26)
+
                     Text(banner)
                         .font(.system(size: 11, weight: .heavy))
                         .foregroundStyle(wheelOverTable ? Color.white : PokerColors.gold)
@@ -582,7 +606,7 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                             Capsule()
                                 .strokeBorder(wheelOverTable ? PokerColors.gold : PokerColors.goldSoft, lineWidth: 1.5)
                         )
-                        .position(x: totalWidth / 2, y: max(20, dividerY - 26))
+                        .position(x: bannerX, y: bannerY)
                         .zIndex(40)
                         .allowsHitTesting(false)
                 }
@@ -596,6 +620,8 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
         .onChange(of: state.handId) { _, _ in
             raiseMode = (toCall == 0)
             sliderValue = Double(minRaise)
+            cardPeekProgress = 0
+            cardFoldDragging = false
         }
         .onChange(of: state.turnToken) { _, _ in
             raiseMode = (toCall == 0)
@@ -613,16 +639,16 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
 
     private func footerWhisperText(state: TableUiState, hero: SeatView?, toCall: Int64) -> String {
         if state.isHeroTurn && toCall == 0 {
-            return "Double-tap felt: Check  •  Drag wheel ↑: Bet  •  Flick cards ↑: Fold"
+            return "Double-tap to check • Wheel ↑ Bet • Cards ↑ Fold"
         }
         if state.isHeroTurn && toCall > 0 {
-            return "Drag wheel ↑: Call/Raise  •  Tap wedges: Size  •  Flick cards ↑: Fold"
+            return "Wheel ↑ Call/Raise • Cards ↑ Fold"
         }
         if state.tableTerminated { return "Table closed" }
         if state.isPaused { return "Table paused" }
         if state.heroSeat == nil { return "Tap any '+ Sit' seat to join the table" }
         if let hero, !hero.holeCards.isEmpty {
-            return "Hold cards to peek  •  Drag wheel ◀▶ to move  •  Tap ? for guide"
+            return "Hold cards to peek"
         }
         if let actingSeat = state.actingSeat {
             let rawName = state.seats.first { $0.seat == actingSeat }?.displayName ?? ""
@@ -1782,11 +1808,13 @@ func computeRealWorldTier2Geometry(
     wheelActive: Bool,
     targetCardSize: (width: Float, height: Float)
 ) -> RealWorldTier2Geometry {
+    _ = wheelActive
+    _ = targetCardSize
     let safeTier2H = max(72, tier2Height)
     let padX: CGFloat = 8
     let padTop: CGFloat = 4
     let padBottom: CGFloat = 4
-    let wheelSize = min(208, max(72, min(safeTier2H - (padTop + padBottom), totalWidth * 0.53)))
+    let wheelSize = min(176, max(72, min(safeTier2H - (padTop + padBottom), totalWidth * 0.45)))
 
     let minWheelX = padX
     let maxWheelX = max(minWheelX, totalWidth - wheelSize - padX)
@@ -1799,69 +1827,14 @@ func computeRealWorldTier2Geometry(
 
     let safeCards = max(2, cardCount)
     let isTwoCard = safeCards <= 2
-    let aspect: CGFloat = isTwoCard ? 0.72 : 0.68
-    let maxCardH = max(46, safeTier2H - (safeTier2H < 110 ? 12 : 16))
-
-    if !wheelActive {
-        let cardSpacing: CGFloat = isTwoCard ? -18 : -4
-        let maxWByZone = isTwoCard
-            ? (totalWidth - 28 - cardSpacing) / 2
-            : (totalWidth - 28 - CGFloat(safeCards - 1) * cardSpacing) / CGFloat(safeCards)
-        let maxWByH = maxCardH * aspect
-        let cardW = max(isTwoCard ? 46 : 36, min(CGFloat(targetCardSize.width), min(maxWByH, maxWByZone)))
-        let cardH = min(maxCardH, cardW / aspect)
-        let fanSlack: CGFloat = 12
-        let totalW = CGFloat(safeCards) * cardW + CGFloat(safeCards - 1) * cardSpacing + fanSlack
-        return RealWorldTier2Geometry(
-            wheelSize: wheelSize,
-            restingWheelX: restingWheelX,
-            restingWheelY: restingWheelY,
-            minWheelX: minWheelX,
-            maxWheelX: maxWheelX,
-            minWheelY: minWheelY,
-            maxWheelY: maxWheelY,
-            cardsCenterX: totalWidth / 2,
-            cardWidth: cardW,
-            cardHeight: cardH,
-            cardSpacing: cardSpacing,
-            totalCardsWidth: totalW
-        )
-    }
-
-    let gap: CGFloat = 10
-    let leftStart: CGFloat = padX
-    let leftEnd = restingWheelX - gap
-    let leftZoneW = max(0, leftEnd - leftStart)
-
-    let rightStart = restingWheelX + wheelSize + gap
-    let rightEnd = totalWidth - padX
-    let rightZoneW = max(0, rightEnd - rightStart)
-
-    let useRightZone = rightZoneW >= leftZoneW
-    let zoneStart = useRightZone ? rightStart : leftStart
-    let zoneEnd = useRightZone ? rightEnd : leftEnd
-    let zoneW = max(44, useRightZone ? rightZoneW : leftZoneW)
-    let cardsCenterX = (zoneStart + zoneEnd) * 0.5
-
+    let aspect: CGFloat = isTwoCard ? 0.72 : 0.66
+    let maxCardH = max(46, safeTier2H - (safeTier2H < 110 ? 10 : 12))
+    let cardSpacing: CGFloat = -4
     let fanSlack: CGFloat = 12
+    let availableW = max(80, totalWidth - 16 - fanSlack)
+    let maxWByZone = (availableW - CGFloat(safeCards - 1) * cardSpacing) / CGFloat(safeCards)
     let maxWByH = maxCardH * aspect
-    let cardW: CGFloat
-    let cardSpacing: CGFloat
-    if isTwoCard {
-        let overlapK: CGFloat = zoneW < 120 ? 0.38 : 0.24
-        let maxWByZone = max(24, (zoneW - fanSlack) / (1 + (1 - overlapK)))
-        cardW = min(CGFloat(targetCardSize.width), min(maxWByH, maxWByZone))
-        let rawSpacing = max(-22, min(-6, -cardW * overlapK))
-        let maxStep = max(8, (zoneW - fanSlack - cardW) / CGFloat(max(1, safeCards - 1)))
-        cardSpacing = min(rawSpacing, maxStep - cardW)
-    } else {
-        let maxWByZone = max(24, zoneW - fanSlack - CGFloat(safeCards - 1) * 10)
-        let comfortW = max(28, min(56, zoneW / 2.15))
-        cardW = min(CGFloat(targetCardSize.width), min(maxWByH, min(maxWByZone, comfortW)))
-        let rawSpacing: CGFloat = zoneW >= 150 ? -8 : -14
-        let maxStep = max(8, (zoneW - fanSlack - cardW) / CGFloat(max(1, safeCards - 1)))
-        cardSpacing = min(rawSpacing, maxStep - cardW)
-    }
+    let cardW = max(isTwoCard ? 46 : 36, min(maxWByH, maxWByZone))
     let cardH = min(maxCardH, cardW / aspect)
     let totalW = CGFloat(safeCards) * cardW + CGFloat(safeCards - 1) * cardSpacing + fanSlack
 
@@ -1873,7 +1846,7 @@ func computeRealWorldTier2Geometry(
         maxWheelX: maxWheelX,
         minWheelY: minWheelY,
         maxWheelY: maxWheelY,
-        cardsCenterX: cardsCenterX,
+        cardsCenterX: totalWidth / 2,
         cardWidth: cardW,
         cardHeight: cardH,
         cardSpacing: cardSpacing,

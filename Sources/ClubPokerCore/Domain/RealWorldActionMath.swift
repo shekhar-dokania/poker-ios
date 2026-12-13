@@ -17,6 +17,13 @@ public func clampWheelNormalizedPos(_ normX: Float, _ normY: Float) -> (x: Float
     (min(1, max(0, normX)), min(1, max(0, normY)))
 }
 
+public func computeWheelFadeAlpha(peekProgress: Float, isFolding: Bool) -> Float {
+    if isFolding { return 0 }
+    if peekProgress <= 0.05 { return 1 }
+    if peekProgress >= 0.55 { return 0 }
+    return min(1, max(0, 1 - (peekProgress - 0.05) / 0.50))
+}
+
 public func isWheelBetDraggedOntoTable(wheelCenterY: Float, dividerY: Float) -> Bool {
     dividerY > 0 && wheelCenterY < dividerY
 }

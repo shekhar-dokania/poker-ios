@@ -1,5 +1,6 @@
 import ClubPokerCore
 import SwiftUI
+import UIKit
 
 struct PeekableHoleCardTrayView: View {
     let cards: [PokerCard]
@@ -23,6 +24,7 @@ struct PeekableHoleCardTrayView: View {
     var fanAngleDeg: Double? = nil
     var showPeekHint: Bool = true
     var showFoldCue: Bool = true
+    var onCardInteractionChanged: (_ peekProgress: CGFloat, _ isFolding: Bool) -> Void = { _, _ in }
 
     @State private var peekProgress: CGFloat = 0
     @State private var tapToggledOpen: Bool = false
@@ -53,6 +55,7 @@ struct PeekableHoleCardTrayView: View {
     private let muckFlickVelPxPerSec: CGFloat = 480
     private let muckFlickMinDistPx: CGFloat = 26
     private let muckFlyPx: CGFloat = 210
+    private let holdPeelTarget: CGFloat = 0.88
 
     var body: some View {
         if cards.isEmpty {
@@ -67,7 +70,6 @@ struct PeekableHoleCardTrayView: View {
 
             ZStack(alignment: .bottom) {
                 VStack(spacing: 3) {
-                    let peekLiftY: CGFloat = (holdPeekActive && !muckDragging) ? -34 : 0
                     ZStack {
                         HStack(spacing: resolvedSpacing) {
                             ForEach(Array(cards.enumerated()), id: \.offset) { idx, card in
@@ -106,8 +108,9 @@ struct PeekableHoleCardTrayView: View {
                                 .opacity(comboDimmed ? 0.45 : 1.0)
                             }
                         }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4)
+                        .padding(.horizontal, 12)
+                        .padding(.top, 6)
+                        .padding(.bottom, 12)
                         .background(
                             GeometryReader { proxy in
                                 Color.clear
@@ -115,11 +118,11 @@ struct PeekableHoleCardTrayView: View {
                                     .onChange(of: proxy.size.width) { _, w in rowWidth = w }
                             }
                         )
-                        .offset(y: muckOffsetY + peekLiftY)
+                        .allowsHitTesting(false)
+                        .offset(y: muckOffsetY)
                         .scaleEffect(muckShrinkScale * checkKnockScale)
                         .rotationEffect(.degrees(muckOffsetY < -20 ? max(-12, min(0, Double(muckOffsetY) / 18.0)) : 0))
                         .opacity(muckAlpha)
-                        .animation(.spring(response: 0.22, dampingFraction: 0.85), value: holdPeekActive)
                     }
                     .overlay(alignment: .top) {
                         if showFoldCue && canDragToFold && !muckDragging && !holdPeekActive {
@@ -133,16 +136,26 @@ struct PeekableHoleCardTrayView: View {
                                 .allowsHitTesting(false)
                         }
                     }
-                    .contentShape(Rectangle())
-                    .gesture(
-                        DragGesture(minimumDistance: 0, coordinateSpace: .local)
-                            .onChanged { value in
-                                handleDragChanged(value, cardHeightPx: resolvedH)
+                    .overlay {
+                        HoleCardTouchOverlayView(
+                            onTouchDown: { localX, containerWidth in
+                                handleTouchDown(localX: localX, containerWidth: containerWidth)
+                            },
+                            onTouchMoved: { dx, dy, velocityY in
+                                handleTouchMoved(dx: dx, dy: dy, cardHeightPx: resolvedH)
+                                _ = velocityY
+                            },
+                            onTouchEnded: { dx, dy, velocityY, durationMs, cancelled in
+                                handleTouchEnded(
+                                    dx: dx,
+                                    dy: dy,
+                                    upwardVelocityPxPerSec: -velocityY,
+                                    durationMs: durationMs,
+                                    cancelled: cancelled
+                                )
                             }
-                            .onEnded { value in
-                                handleDragEnded(value)
-                            }
-                    )
+                        )
+                    }
 
                     if showPeekHint && hideByDefault && !hasPeekedThisHand && !tapToggledOpen {
                         Text("Tap & hold cards to peek")
@@ -152,34 +165,31 @@ struct PeekableHoleCardTrayView: View {
                     }
                 }
 
-                if holdPeekActive && !muckDragging && hideByDefault && !tapToggledOpen {
-                    PeekPreviewPillView(cards: cards, fourColorDeck: fourColorDeck)
-                        .offset(y: -(resolvedH + 38))
-                        .zIndex(30)
-                        .allowsHitTesting(false)
-                        .transition(.opacity.combined(with: .scale(scale: 0.92)))
-                }
-
                 if muckDragging {
-                    Text(muckCommitted ? "✓ Release to Muck / Fold" : "↑ Keep sliding to Muck")
+                    Text(muckCommitted ? "✓ Release to fold" : "↑ Slide up to fold")
                         .font(.system(size: 11, weight: .heavy))
                         .foregroundStyle(Color.white)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 4)
                         .background(
                             Capsule()
-                                .fill(muckCommitted ? PokerColors.crimsonFold : Color(hex: 0x2A0E12).opacity(0.85))
+                                .fill(muckCommitted ? PokerColors.crimsonFold : Color(hex: 0x2A0E12).opacity(0.88))
                         )
                         .overlay(
                             Capsule()
                                 .strokeBorder(muckCommitted ? Color.white : PokerColors.crimsonFold, lineWidth: 1.5)
                         )
-                        .offset(y: -(resolvedH + 34))
+                        .offset(y: -(resolvedH + 4))
+                        .allowsHitTesting(false)
                         .transition(.opacity)
                 }
             }
             .onAppear {
                 syncRestingPeek(animated: false)
+                onCardInteractionChanged(peekProgress, muckDragging)
+            }
+            .onDisappear {
+                onCardInteractionChanged(0, false)
             }
             .onChange(of: handId) { _, _ in
                 resetForNewHand()
@@ -187,6 +197,12 @@ struct PeekableHoleCardTrayView: View {
             .onChange(of: hideByDefault) { _, _ in
                 tapToggledOpen = false
                 syncRestingPeek(animated: true)
+            }
+            .onChange(of: peekProgress) { _, newVal in
+                onCardInteractionChanged(newVal, muckDragging)
+            }
+            .onChange(of: muckDragging) { _, isFoldDrag in
+                onCardInteractionChanged(peekProgress, isFoldDrag)
             }
         }
     }
@@ -213,6 +229,7 @@ struct PeekableHoleCardTrayView: View {
         muckAlpha = 1
         checkKnockScale = 1
         syncRestingPeek(animated: false)
+        onCardInteractionChanged(0, false)
     }
 
     private func syncRestingPeek(animated: Bool) {
@@ -226,42 +243,44 @@ struct PeekableHoleCardTrayView: View {
         }
     }
 
-    private func handleDragChanged(_ value: DragGesture.Value, cardHeightPx: CGFloat) {
+    private func handleTouchDown(localX: CGFloat, containerWidth: CGFloat) {
         let effectiveHide = hideByDefault && !tapToggledOpen
         guard effectiveHide || canDragToFold || canDoubleTapCheck || (allowQuickTapToggle && hideByDefault) else {
             return
         }
 
-        if !gestureActive {
-            gestureActive = true
-            downDate = value.time
-            maxTravelPx = 0
-            dragging = false
-            holdPeekActive = false
-            hapticFired = false
-            muckHapticFired = false
-            peelCorner = value.startLocation.x < rowWidth * 0.42 ? .bottomLeft : .bottomRight
+        let widthForCorner = containerWidth > 1 ? containerWidth : rowWidth
+        gestureActive = true
+        downDate = Date()
+        maxTravelPx = 0
+        dragging = false
+        holdPeekActive = false
+        hapticFired = false
+        muckHapticFired = false
+        peelCorner = localX < widthForCorner * 0.42 ? .bottomLeft : .bottomRight
 
-            if effectiveHide {
-                holdTask?.cancel()
-                holdTask = Task { @MainActor in
-                    try? await Task.sleep(nanoseconds: 80_000_000)
-                    guard !Task.isCancelled, gestureActive, !dragging, hideByDefault && !tapToggledOpen else { return }
-                    holdPeekActive = true
-                    hasPeekedThisHand = true
-                    if !hapticFired {
-                        hapticFired = true
-                        feedback.play(.cardPeek, playSound: soundEnabled, playHaptic: hapticsEnabled)
-                    }
-                    withAnimation(.easeOut(duration: 0.16)) {
-                        peekProgress = 1.0
-                    }
+        if effectiveHide {
+            holdTask?.cancel()
+            holdTask = Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 80_000_000)
+                guard !Task.isCancelled, gestureActive, !dragging, hideByDefault && !tapToggledOpen else { return }
+                holdPeekActive = true
+                hasPeekedThisHand = true
+                if !hapticFired {
+                    hapticFired = true
+                    feedback.play(.cardPeek, playSound: soundEnabled, playHaptic: hapticsEnabled)
+                }
+                withAnimation(.easeOut(duration: 0.17)) {
+                    peekProgress = holdPeelTarget
                 }
             }
         }
+    }
 
-        let dx = value.translation.width
-        let dy = value.translation.height
+    private func handleTouchMoved(dx: CGFloat, dy: CGFloat, cardHeightPx: CGFloat) {
+        _ = cardHeightPx
+        guard gestureActive else { return }
+
         let dist = hypot(dx, dy)
         maxTravelPx = max(maxTravelPx, dist)
 
@@ -306,31 +325,44 @@ struct PeekableHoleCardTrayView: View {
         }
     }
 
-    private func handleDragEnded(_ value: DragGesture.Value) {
+    private func handleTouchEnded(
+        dx: CGFloat,
+        dy: CGFloat,
+        upwardVelocityPxPerSec: CGFloat,
+        durationMs: Int64,
+        cancelled: Bool
+    ) {
         holdTask?.cancel()
         holdTask = nil
+        let wasGestureActive = gestureActive
         let wasHoldPeek = holdPeekActive
         gestureActive = false
         holdPeekActive = false
         dragging = false
 
-        let dx = value.translation.width
-        let dy = value.translation.height
-        let upwardVel = -value.velocity.height
+        if cancelled || !wasGestureActive {
+            muckDragging = false
+            muckCommitted = false
+            lastQuickTapReleaseMs = 0
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.90)) {
+                muckOffsetY = 0
+            }
+            syncRestingPeek(animated: true)
+            return
+        }
 
         let shouldFold = canDragToFold && (
             isCardMuckCommitted(dragY: Float(dy), thresholdPx: Float(muckCommitPx)) ||
             isCardMuckFlick(
                 dx: Float(dx),
                 dy: Float(dy),
-                upwardVelocityPxPerSec: Float(upwardVel),
+                upwardVelocityPxPerSec: Float(upwardVelocityPxPerSec),
                 velocityThresholdPxPerSec: Float(muckFlickVelPxPerSec),
                 minUpwardDistancePx: Float(muckFlickMinDistPx)
             )
         )
 
-        let durationMs = max(0, Int64(value.time.timeIntervalSince(downDate) * 1000.0))
-        let nowMs = Int64(value.time.timeIntervalSince1970 * 1000.0)
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000.0)
         let quickTapEligible = isQuickTap(
             durationMs: durationMs,
             maxTravelPx: Float(maxTravelPx),
@@ -394,31 +426,113 @@ struct PeekableHoleCardTrayView: View {
     }
 }
 
-private struct PeekPreviewPillView: View {
-    let cards: [PokerCard]
-    let fourColorDeck: Bool
+final class HoleCardTouchUIView: UIView {
+    var onTouchDown: ((_ localX: CGFloat, _ containerWidth: CGFloat) -> Void)?
+    var onTouchMoved: ((_ dx: CGFloat, _ dy: CGFloat, _ velocityY: CGFloat) -> Void)?
+    var onTouchEnded: ((_ dx: CGFloat, _ dy: CGFloat, _ velocityY: CGFloat, _ durationMs: Int64, _ cancelled: Bool) -> Void)?
 
-    var body: some View {
-        HStack(spacing: 6) {
-            ForEach(Array(cards.enumerated()), id: \.offset) { _, card in
-                let fg = cardForegroundColor(for: card, fourColorDeck: fourColorDeck)
-                HStack(spacing: 2.5) {
-                    Text(card.rankText)
-                        .font(.system(size: 13, weight: .black))
-                        .foregroundStyle(fg)
-                        .lineLimit(1)
-                    SuitIconView(suitIndex: card.suitIndex, color: fg, size: 11.5)
-                }
-                .padding(.horizontal, 6)
-                .padding(.vertical, 3)
-                .background(Color.white, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-            }
+    private weak var activeTouch: UITouch?
+    private var startPoint: CGPoint = .zero
+    private var startTime: TimeInterval = 0
+    private var lastPoint: CGPoint = .zero
+    private var lastTime: TimeInterval = 0
+    private var currentVelocityY: CGFloat = 0
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+        isOpaque = false
+        isUserInteractionEnabled = true
+        isMultipleTouchEnabled = false
+        isExclusiveTouch = true
+        accessibilityIdentifier = "HoleCardTouchSurface"
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        bounds.contains(point)
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard activeTouch == nil, let touch = touches.first else { return }
+        activeTouch = touch
+        let coordView = window ?? superview ?? self
+        let pt = touch.location(in: coordView)
+        startPoint = pt
+        lastPoint = pt
+        startTime = touch.timestamp
+        lastTime = touch.timestamp
+        currentVelocityY = 0
+
+        let localX = touch.location(in: self).x
+        onTouchDown?(localX, bounds.width)
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard let touch = activeTouch, touches.contains(touch) else { return }
+        let coordView = window ?? superview ?? self
+        let pt = touch.location(in: coordView)
+        let dt = touch.timestamp - lastTime
+        if dt > 0.001 {
+            let instantVy = (pt.y - lastPoint.y) / CGFloat(dt)
+            currentVelocityY = currentVelocityY * 0.35 + instantVy * 0.65
+            lastPoint = pt
+            lastTime = touch.timestamp
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 5)
-        .background(Color(hex: 0x0A1C15).opacity(0.95), in: Capsule())
-        .overlay(Capsule().strokeBorder(PokerColors.gold, lineWidth: 1.2))
-        .shadow(color: Color.black.opacity(0.45), radius: 6, x: 0, y: 2)
+        onTouchMoved?(pt.x - startPoint.x, pt.y - startPoint.y, currentVelocityY)
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        finishTouches(touches, cancelled: false)
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        finishTouches(touches, cancelled: true)
+    }
+
+    private func finishTouches(_ touches: Set<UITouch>, cancelled: Bool) {
+        guard let touch = activeTouch, touches.contains(touch) else { return }
+        let coordView = window ?? superview ?? self
+        let pt = touch.location(in: coordView)
+        let dt = touch.timestamp - lastTime
+        if dt > 0.001 && dt < 0.15 {
+            let instantVy = (pt.y - lastPoint.y) / CGFloat(dt)
+            currentVelocityY = currentVelocityY * 0.35 + instantVy * 0.65
+        } else if dt >= 0.15 {
+            currentVelocityY = 0
+        }
+        let durationMs = max(0, Int64((touch.timestamp - startTime) * 1000.0))
+        let dx = pt.x - startPoint.x
+        let dy = pt.y - startPoint.y
+        let finalVelY = currentVelocityY
+
+        activeTouch = nil
+        currentVelocityY = 0
+        onTouchEnded?(dx, dy, finalVelY, durationMs, cancelled)
+    }
+}
+
+private struct HoleCardTouchOverlayView: UIViewRepresentable {
+    let onTouchDown: (_ localX: CGFloat, _ containerWidth: CGFloat) -> Void
+    let onTouchMoved: (_ dx: CGFloat, _ dy: CGFloat, _ velocityY: CGFloat) -> Void
+    let onTouchEnded: (_ dx: CGFloat, _ dy: CGFloat, _ velocityY: CGFloat, _ durationMs: Int64, _ cancelled: Bool) -> Void
+
+    func makeUIView(context: Context) -> HoleCardTouchUIView {
+        let view = HoleCardTouchUIView()
+        view.onTouchDown = onTouchDown
+        view.onTouchMoved = onTouchMoved
+        view.onTouchEnded = onTouchEnded
+        return view
+    }
+
+    func updateUIView(_ uiView: HoleCardTouchUIView, context: Context) {
+        uiView.onTouchDown = onTouchDown
+        uiView.onTouchMoved = onTouchMoved
+        uiView.onTouchEnded = onTouchEnded
     }
 }
 
@@ -447,23 +561,31 @@ private struct PeelableHoleCardView: View {
         let dealScale: CGFloat = 0.78 + (0.22 * deal)
         let liftScale: CGFloat = 1.0 + (0.055 * p)
         let cornerRadius: CGFloat = 9
+        let isPeelInFlight = p >= 0.005 && p < 0.995
 
         ZStack {
-            HeroCardFaceView(
-                card: card,
-                dimmed: dimmed,
-                fourColorDeck: fourColorDeck,
-                compact: width < 58,
-                medium: width >= 76 && width <= 109,
-                large: width >= 110,
-                showTopRightIndex: showTopRightIndex
-            )
-
-            PeelingCardBackCanvas(
-                peekProgress: p,
-                peelCorner: peelCorner,
-                showCornerCue: showCornerCue
-            )
+            if p >= 0.995 {
+                HeroCardFaceView(
+                    card: card,
+                    dimmed: dimmed,
+                    fourColorDeck: fourColorDeck,
+                    compact: width < 58,
+                    medium: width >= 76 && width <= 109,
+                    large: width >= 110,
+                    showTopRightIndex: showTopRightIndex
+                )
+            } else {
+                AnimatableCardPeelView(
+                    card: card,
+                    peekProgress: p,
+                    peelCorner: peelCorner,
+                    showCornerCue: showCornerCue,
+                    width: width,
+                    height: height,
+                    dimmed: dimmed,
+                    fourColorDeck: fourColorDeck
+                )
+            }
         }
         .frame(width: width, height: height)
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
@@ -471,12 +593,17 @@ private struct PeelableHoleCardView: View {
             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                 .strokeBorder(highlighted ? PokerColors.gold : Color.clear, lineWidth: highlighted ? 2.5 : 0)
         )
-        .shadow(color: Color.black.opacity(dimmed ? 0.22 : 0.42), radius: dimmed ? 2 : 5, x: 0, y: 2)
+        .shadow(
+            color: Color.black.opacity(isPeelInFlight ? 0 : (dimmed ? 0.22 : 0.42)),
+            radius: isPeelInFlight ? 0 : (dimmed ? 2 : 5),
+            x: 0,
+            y: isPeelInFlight ? 0 : 2
+        )
         .scaleEffect(dealScale * liftScale)
         .opacity(deal)
-        .offset(y: ((1.0 - deal) * -14.0) - (p * 7.0))
+        .offset(y: ((1.0 - deal) * -14.0) - (p * 5.0))
         .rotationEffect(.degrees(rotationDeg * Double(deal) * (1.0 - 0.35 * Double(p))))
-        .rotation3DEffect(.degrees(Double(p) * 9.0), axis: (x: 1, y: 0, z: 0), perspective: 0.5)
+        .rotation3DEffect(.degrees(Double(p) * 6.0), axis: (x: 1, y: 0, z: 0), perspective: 0.5)
         .onAppear {
             guard !appeared else { return }
             let delay = Double(max(0, delayMs)) / 1000.0
@@ -563,6 +690,216 @@ private struct HeroCardFaceView: View {
     }
 }
 
+private struct CardPeelGeometry {
+    let isPeeling: Bool
+    let isRight: Bool
+    let effectiveP: CGFloat
+    let backPath: Path
+    let flapPath: Path
+    let edgeA: CGPoint
+    let edgeB: CGPoint
+    let projPt: CGPoint
+    let tipPt: CGPoint
+    let anchorPt: CGPoint
+
+    init(size: CGSize, peekProgress: CGFloat, peelCorner: PeelCorner, showCornerCue: Bool) {
+        let w = max(1, size.width)
+        let h = max(1, size.height)
+        let p = max(0, min(1, peekProgress))
+        let isRight = peelCorner == .bottomRight
+        self.isRight = isRight
+
+        if p >= 0.995 {
+            self.isPeeling = false
+            self.effectiveP = p
+            self.backPath = Path()
+            self.flapPath = Path()
+            self.edgeA = .zero
+            self.edgeB = .zero
+            self.projPt = .zero
+            self.tipPt = .zero
+            self.anchorPt = .zero
+            return
+        }
+
+        let effP: CGFloat = (p < 0.005 && showCornerCue) ? 0.09 : p
+        self.effectiveP = effP
+        self.isPeeling = effP >= 0.005
+
+        if !self.isPeeling {
+            self.backPath = Path(CGRect(x: 0, y: 0, width: w, height: h))
+            self.flapPath = Path()
+            self.edgeA = .zero
+            self.edgeB = .zero
+            self.projPt = .zero
+            self.tipPt = .zero
+            self.anchorPt = .zero
+            return
+        }
+
+        let maxPeelD = min(w * 1.02, h * 0.84)
+        let d = min(effP / 0.88, 1.0) * maxPeelD
+
+        let cornerPt: CGPoint
+        let edgeA: CGPoint
+        let edgeB: CGPoint
+        var backPath = Path()
+
+        if isRight {
+            cornerPt = CGPoint(x: w, y: h)
+            edgeA = d <= w ? CGPoint(x: w - d, y: h) : CGPoint(x: 0, y: h - (d - w))
+            edgeB = d <= h ? CGPoint(x: w, y: h - d) : CGPoint(x: w - (d - h), y: 0)
+
+            backPath.move(to: CGPoint(x: 0, y: 0))
+            if d <= h {
+                backPath.addLine(to: CGPoint(x: w, y: 0))
+                backPath.addLine(to: edgeB)
+            } else {
+                backPath.addLine(to: CGPoint(x: edgeB.x, y: 0))
+            }
+            backPath.addLine(to: edgeA)
+            if d <= w {
+                backPath.addLine(to: CGPoint(x: 0, y: h))
+            }
+            backPath.closeSubpath()
+        } else {
+            cornerPt = CGPoint(x: 0, y: h)
+            edgeA = d <= w ? CGPoint(x: d, y: h) : CGPoint(x: w, y: h - (d - w))
+            edgeB = d <= h ? CGPoint(x: 0, y: h - d) : CGPoint(x: d - h, y: 0)
+
+            backPath.move(to: CGPoint(x: w, y: 0))
+            if d <= h {
+                backPath.addLine(to: CGPoint(x: 0, y: 0))
+                backPath.addLine(to: edgeB)
+            } else {
+                backPath.addLine(to: CGPoint(x: edgeB.x, y: 0))
+            }
+            backPath.addLine(to: edgeA)
+            if d <= w {
+                backPath.addLine(to: CGPoint(x: w, y: h))
+            }
+            backPath.closeSubpath()
+        }
+
+        let vx = edgeB.x - edgeA.x
+        let vy = edgeB.y - edgeA.y
+        let lenSq = vx * vx + vy * vy
+
+        func reflect(_ pt: CGPoint) -> (proj: CGPoint, refl: CGPoint) {
+            guard lenSq > 1 else { return (edgeA, edgeA) }
+            let t = ((pt.x - edgeA.x) * vx + (pt.y - edgeA.y) * vy) / lenSq
+            let px = edgeA.x + t * vx
+            let py = edgeA.y + t * vy
+            return (
+                CGPoint(x: px, y: py),
+                CGPoint(x: px + (px - pt.x) * 0.85, y: py + (py - pt.y) * 0.85)
+            )
+        }
+
+        let (proj, tip) = reflect(cornerPt)
+        var flapPath = Path()
+        flapPath.move(to: edgeA)
+        if d > w {
+            let secondCorner = isRight ? CGPoint(x: 0, y: h) : CGPoint(x: w, y: h)
+            let (_, reflSecond) = reflect(secondCorner)
+            flapPath.addLine(to: reflSecond)
+        }
+        flapPath.addLine(to: tip)
+        flapPath.addLine(to: edgeB)
+        flapPath.closeSubpath()
+
+        self.backPath = backPath
+        self.flapPath = flapPath
+        self.edgeA = edgeA
+        self.edgeB = edgeB
+        self.projPt = proj
+        self.tipPt = tip
+        self.anchorPt = CGPoint(
+            x: 0.25 * edgeA.x + 0.25 * edgeB.x + 0.50 * tip.x,
+            y: 0.25 * edgeA.y + 0.25 * edgeB.y + 0.50 * tip.y
+        )
+    }
+}
+
+private struct CardPeelFlapShape: Shape {
+    var peekProgress: CGFloat
+    let peelCorner: PeelCorner
+    let showCornerCue: Bool
+
+    var animatableData: CGFloat {
+        get { peekProgress }
+        set { peekProgress = newValue }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        CardPeelGeometry(
+            size: rect.size,
+            peekProgress: peekProgress,
+            peelCorner: peelCorner,
+            showCornerCue: showCornerCue
+        ).flapPath
+    }
+}
+
+private struct AnimatableCardPeelView: View, Animatable {
+    let card: PokerCard
+    var peekProgress: CGFloat
+    let peelCorner: PeelCorner
+    let showCornerCue: Bool
+    let width: CGFloat
+    let height: CGFloat
+    let dimmed: Bool
+    let fourColorDeck: Bool
+
+    var animatableData: CGFloat {
+        get { peekProgress }
+        set { peekProgress = newValue }
+    }
+
+    var body: some View {
+        let geo = CardPeelGeometry(
+            size: CGSize(width: width, height: height),
+            peekProgress: peekProgress,
+            peelCorner: peelCorner,
+            showCornerCue: showCornerCue
+        )
+        let rankAlpha = Double(max(0, min(1, (geo.effectiveP - 0.14) / 0.28)))
+        let fg = cardForegroundColor(for: card, fourColorDeck: fourColorDeck)
+        let rankFontSize = min(max(13, width * 0.21), 30)
+        let suitSize = min(max(11, width * 0.17), 24)
+
+        ZStack(alignment: .topLeading) {
+            PeelingCardBackCanvas(
+                peekProgress: peekProgress,
+                peelCorner: peelCorner,
+                showCornerCue: showCornerCue
+            )
+
+            if geo.isPeeling && rankAlpha > 0.01 {
+                VStack(spacing: 1) {
+                    Text(card.rankText)
+                        .font(.system(size: rankFontSize, weight: .black))
+                        .foregroundStyle(fg)
+                        .lineLimit(1)
+                    SuitIconView(suitIndex: card.suitIndex, color: fg, size: suitSize)
+                }
+                .rotationEffect(.degrees(geo.isRight ? 8 : -8))
+                .position(geo.anchorPt)
+                .opacity(rankAlpha * (dimmed ? 0.65 : 1.0))
+                .clipShape(
+                    CardPeelFlapShape(
+                        peekProgress: peekProgress,
+                        peelCorner: peelCorner,
+                        showCornerCue: showCornerCue
+                    )
+                )
+            }
+        }
+        .frame(width: width, height: height)
+        .allowsHitTesting(false)
+    }
+}
+
 private struct PeelingCardBackCanvas: View {
     let peekProgress: CGFloat
     let peelCorner: PeelCorner
@@ -572,79 +909,25 @@ private struct PeelingCardBackCanvas: View {
         Canvas { context, size in
             let w = size.width
             let h = size.height
-            let p = max(0, min(1, peekProgress))
-            if p >= 0.995 { return }
+            let geo = CardPeelGeometry(
+                size: size,
+                peekProgress: peekProgress,
+                peelCorner: peelCorner,
+                showCornerCue: showCornerCue
+            )
+            if geo.effectiveP >= 0.995 { return }
 
-            let effectiveP: CGFloat = (p < 0.005 && showCornerCue) ? 0.09 : p
-            let d = effectiveP * (w + h)
-            let isRight = peelCorner == .bottomRight
-
-            var backPath = Path()
-            let edgeA: CGPoint
-            let edgeB: CGPoint
-            let cornerPt: CGPoint
-
-            if isRight {
-                cornerPt = CGPoint(x: w, y: h)
-                edgeA = d <= w ? CGPoint(x: w - d, y: h) : CGPoint(x: 0, y: h - (d - w))
-                edgeB = d <= h ? CGPoint(x: w, y: h - d) : CGPoint(x: w - (d - h), y: 0)
-
-                backPath.move(to: CGPoint(x: 0, y: 0))
-                if d <= h {
-                    backPath.addLine(to: CGPoint(x: w, y: 0))
-                    backPath.addLine(to: edgeB)
-                } else {
-                    backPath.addLine(to: CGPoint(x: edgeB.x, y: 0))
+            // 1. Soft shadow under the unpeeled card back against the felt
+            if geo.isPeeling {
+                context.drawLayer { shadowLayer in
+                    shadowLayer.addFilter(.shadow(color: Color.black.opacity(0.36), radius: 4, x: 0, y: 2))
+                    shadowLayer.fill(geo.backPath, with: .color(Color.black.opacity(0.08)))
                 }
-                backPath.addLine(to: edgeA)
-                if d <= w {
-                    backPath.addLine(to: CGPoint(x: 0, y: h))
-                }
-                backPath.closeSubpath()
-            } else {
-                cornerPt = CGPoint(x: 0, y: h)
-                edgeA = d <= w ? CGPoint(x: d, y: h) : CGPoint(x: w, y: h - (d - w))
-                edgeB = d <= h ? CGPoint(x: 0, y: h - d) : CGPoint(x: d - h, y: 0)
-
-                backPath.move(to: CGPoint(x: w, y: 0))
-                if d <= h {
-                    backPath.addLine(to: CGPoint(x: 0, y: 0))
-                    backPath.addLine(to: edgeB)
-                } else {
-                    backPath.addLine(to: CGPoint(x: edgeB.x, y: 0))
-                }
-                backPath.addLine(to: edgeA)
-                if d <= w {
-                    backPath.addLine(to: CGPoint(x: w, y: h))
-                }
-                backPath.closeSubpath()
-            }
-
-            // 1. Cast shadow onto exposed card face behind fold line
-            if effectiveP > 0.01 {
-                let shadowDir = isRight ? CGPoint(x: 1, y: 1) : CGPoint(x: -1, y: 1)
-                let shadowWidth = max(3.0, 10.0 * (0.4 + 0.6 * p))
-                var shadowPath = Path()
-                shadowPath.move(to: edgeA)
-                shadowPath.addLine(to: edgeB)
-                shadowPath.addLine(to: CGPoint(x: edgeB.x + shadowDir.x * shadowWidth, y: edgeB.y + shadowDir.y * shadowWidth))
-                shadowPath.addLine(to: CGPoint(x: edgeA.x + shadowDir.x * shadowWidth, y: edgeA.y + shadowDir.y * shadowWidth))
-                shadowPath.closeSubpath()
-
-                let mid = CGPoint(x: (edgeA.x + edgeB.x) / 2, y: (edgeA.y + edgeB.y) / 2)
-                context.fill(
-                    shadowPath,
-                    with: .linearGradient(
-                        Gradient(colors: [Color.black.opacity(0.40), .clear]),
-                        startPoint: mid,
-                        endPoint: CGPoint(x: mid.x + shadowDir.x * shadowWidth, y: mid.y + shadowDir.y * shadowWidth)
-                    )
-                )
             }
 
             // 2. Royal Casino Navy & Gold card back clipped to unpeeled region
             context.drawLayer { layer in
-                layer.clip(to: backPath)
+                layer.clip(to: geo.backPath)
 
                 // Ivory outer margin
                 layer.fill(Path(CGRect(x: 0, y: 0, width: w, height: h)), with: .color(Color(hex: 0xF5F0E4)))
@@ -698,40 +981,30 @@ private struct PeelingCardBackCanvas: View {
                     with: .color(Color.black.opacity(0.33)),
                     lineWidth: 1.0
                 )
+
+                // Soft crease / flap shadow cast onto the card back behind the folded flap
+                if geo.isPeeling {
+                    var flapShadow = Path()
+                    flapShadow.addPath(geo.flapPath, transform: CGAffineTransform(translationX: geo.isRight ? -2.5 : 2.5, y: -3.0))
+                    layer.fill(flapShadow, with: .color(Color.black.opacity(0.30)))
+                }
             }
 
             // 3. Curled underside paper flap folded over the unpeeled back along the crease
-            if effectiveP > 0.01 && effectiveP < 0.96 {
-                let vx = edgeB.x - edgeA.x
-                let vy = edgeB.y - edgeA.y
-                let lenSq = vx * vx + vy * vy
-                if lenSq > 1 {
-                    let t = ((cornerPt.x - edgeA.x) * vx + (cornerPt.y - edgeA.y) * vy) / lenSq
-                    let projX = edgeA.x + t * vx
-                    let projY = edgeA.y + t * vy
-                    let tipX = projX + (projX - cornerPt.x) * 0.62
-                    let tipY = projY + (projY - cornerPt.y) * 0.62
-
-                    var flapPath = Path()
-                    flapPath.move(to: edgeA)
-                    flapPath.addLine(to: edgeB)
-                    flapPath.addLine(to: CGPoint(x: tipX, y: tipY))
-                    flapPath.closeSubpath()
-
-                    context.fill(
-                        flapPath,
-                        with: .linearGradient(
-                            Gradient(colors: [Color(hex: 0xE8ECEA), Color(hex: 0xCBD5D0), Color(hex: 0x9FB3AA)]),
-                            startPoint: CGPoint(x: projX, y: projY),
-                            endPoint: CGPoint(x: tipX, y: tipY)
-                        )
+            if geo.isPeeling && geo.effectiveP < 0.96 {
+                context.fill(
+                    geo.flapPath,
+                    with: .linearGradient(
+                        Gradient(colors: [Color(hex: 0xFFFFFF), Color(hex: 0xF1F5F3), Color(hex: 0xD8E0DC)]),
+                        startPoint: geo.tipPt,
+                        endPoint: geo.projPt
                     )
-                    context.stroke(
-                        flapPath,
-                        with: .color(PokerColors.gold.opacity(0.65)),
-                        lineWidth: 0.9
-                    )
-                }
+                )
+                context.stroke(
+                    geo.flapPath,
+                    with: .color(Color(hex: 0xCBD5D0)),
+                    lineWidth: 1.0
+                )
             }
         }
         .allowsHitTesting(false)

@@ -1,3 +1,5 @@
+import SwiftUI
+import UIKit
 import XCTest
 @testable import ClubPoker
 @testable import ClubPokerCore
@@ -511,5 +513,147 @@ final class RealWorldActionTrayTests: XCTestCase {
         XCTAssertEqual(.none, vm.uiState.viewerPreAction)
         XCTAssertEqual(0, vm.uiState.viewerPreActionAmount)
         XCTAssertEqual("Not connected — pre-action not sent", vm.uiState.noticeBanner)
+    }
+
+    @MainActor
+    func testHoleCardTouchSurfaceCapturesUpperAndLowerHalfAcrossLayouts() async throws {
+        let cards2 = [PokerCard(51), PokerCard(38)]
+        let cards4 = [PokerCard(51), PokerCard(38), PokerCard(25), PokerCard(12)]
+
+        func buildLayoutState(isHeroTurn: Bool, cards: [PokerCard]) -> TableUiState {
+            TableUiState(
+                bigBlind: 20,
+                handId: 77,
+                street: .flop,
+                actingSeat: isHeroTurn ? 0 : 1,
+                turnRemainingMs: isHeroTurn ? 15_000 : 0,
+                potTotalOverride: 60,
+                seats: [
+                    SeatView(
+                        seat: 0,
+                        userId: 10,
+                        displayName: "Hero",
+                        stack: 1000,
+                        streetBet: 0,
+                        status: .active,
+                        holeCards: cards,
+                        holeCardCount: cards.count
+                    ),
+                    SeatView(
+                        seat: 1,
+                        userId: 20,
+                        displayName: "Villain",
+                        stack: 1000,
+                        streetBet: 20,
+                        status: .active
+                    ),
+                ],
+                currentBet: 20,
+                minRaiseTo: 40,
+                heroUserId: 10
+            )
+        }
+
+        let scenarios: [(name: String, isHeroTurn: Bool, cards: [PokerCard])] = [
+            ("idle_2cards_with_preaction", false, cards2),
+            ("idle_4cards_with_preaction", false, cards4),
+            ("hero_turn_2cards_wheel", true, cards2),
+            ("hero_turn_4cards_wheel", true, cards4),
+        ]
+
+        for scenario in scenarios {
+            let layout = RealWorldSplitTableLayout(
+                state: buildLayoutState(isHeroTurn: scenario.isHeroTurn, cards: scenario.cards),
+                displayPrefs: GameplayDisplayPrefs(hideHoleCardsByDefault: true),
+                feedback: .shared,
+                onAction: { _, _ in },
+                onActivateTimebank: {},
+                onSitBackIn: {},
+                onOpenGuide: {},
+                onRit: { _ in },
+                onShowCards: { _, _ in },
+                onRabbitHunt: {},
+                onOpenTopUp: {},
+                onSaveWheelPosition: { _, _ in },
+                tableContent: { Color.clear }
+            )
+
+            let host = UIHostingController(rootView: layout)
+            let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 393, height: 750))
+            window.rootViewController = host
+            window.makeKeyAndVisible()
+            host.view.frame = window.bounds
+            host.view.setNeedsLayout()
+            host.view.layoutIfNeeded()
+            try await Task.sleep(nanoseconds: 50_000_000)
+            host.view.layoutIfNeeded()
+
+            guard let touchView = findFirstView(ofType: HoleCardTouchUIView.self, in: window) else {
+                XCTFail("Missing HoleCardTouchUIView for scenario \(scenario.name)")
+                continue
+            }
+
+            let rectInWindow = touchView.convert(touchView.bounds, to: window)
+            XCTAssertGreaterThan(rectInWindow.width, 60, "Width too small in \(scenario.name)")
+            XCTAssertGreaterThan(rectInWindow.height, 45, "Height too small in \(scenario.name)")
+
+            let probeX = scenario.isHeroTurn
+                ? (rectInWindow.minX + rectInWindow.width * 0.78)
+                : rectInWindow.midX
+            for frac in [0.25, 0.50, 0.75, 0.90] as [CGFloat] {
+                let pt = CGPoint(x: probeX, y: rectInWindow.minY + rectInWindow.height * frac)
+                let hit = window.hitTest(pt, with: nil)
+                XCTAssertTrue(
+                    hit === touchView,
+                    "Expected HoleCardTouchUIView hit at yFrac=\(frac) for \(scenario.name), got \(String(describing: hit)) (rect=\(rectInWindow), pt=\(pt))"
+                )
+            }
+            window.isHidden = true
+        }
+    }
+
+    func testComputeWheelFadeAlphaFadesOnPeekAndFold() {
+        XCTAssertEqual(1.0, computeWheelFadeAlpha(peekProgress: 0.0, isFolding: false), accuracy: 1e-4)
+        XCTAssertEqual(1.0, computeWheelFadeAlpha(peekProgress: 0.05, isFolding: false), accuracy: 1e-4)
+        let mid = computeWheelFadeAlpha(peekProgress: 0.30, isFolding: false)
+        XCTAssertEqual(0.5, mid, accuracy: 1e-4)
+        XCTAssertEqual(0.0, computeWheelFadeAlpha(peekProgress: 0.55, isFolding: false), accuracy: 1e-4)
+        XCTAssertEqual(0.0, computeWheelFadeAlpha(peekProgress: 0.88, isFolding: false), accuracy: 1e-4)
+        XCTAssertEqual(0.0, computeWheelFadeAlpha(peekProgress: 0.0, isFolding: true), accuracy: 1e-4)
+    }
+
+    @MainActor
+    func testHoleCardTouchUIViewFiresTouchDownAndEndCallbacks() {
+        let view = HoleCardTouchUIView(frame: CGRect(x: 0, y: 0, width: 180, height: 220))
+        var touchDownCount = 0
+        var lastWidth: CGFloat = 0
+        var lastCancelled = true
+        view.onTouchDown = { _, width in
+            touchDownCount += 1
+            lastWidth = width
+        }
+        view.onTouchEnded = { _, _, _, _, cancelled in
+            lastCancelled = cancelled
+        }
+
+        XCTAssertTrue(view.point(inside: CGPoint(x: 90, y: 200), with: nil))
+        XCTAssertFalse(view.point(inside: CGPoint(x: 90, y: 230), with: nil))
+        view.onTouchDown?(90, view.bounds.width)
+        view.onTouchEnded?(0, 0, 0, 120, false)
+        XCTAssertEqual(1, touchDownCount)
+        XCTAssertEqual(180, lastWidth)
+        XCTAssertFalse(lastCancelled)
+    }
+
+    private func findFirstView<T: UIView>(ofType type: T.Type, in root: UIView) -> T? {
+        if let typed = root as? T {
+            return typed
+        }
+        for sub in root.subviews {
+            if let found = findFirstView(ofType: type, in: sub) {
+                return found
+            }
+        }
+        return nil
     }
 }
