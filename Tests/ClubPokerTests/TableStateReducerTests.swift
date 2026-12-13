@@ -1024,4 +1024,115 @@ final class TableStateReducerTests: XCTestCase {
         legacy.fairness = nil
         XCTAssertEqual(.unavailable, verifyHandFairness(legacy).status)
     }
+
+    func testSeedCeremonyProtoResponderAndLocalVerification() throws {
+        func hex(_ data: Data) -> String {
+            data.map { String(format: "%02x", $0) }.joined()
+        }
+
+        // 1. ServerEnvelope SeedCeremony round-trip
+        let serverCommit = Data((1...32).map { UInt8($0) })
+        let c0Commit = Data(repeating: 0x11, count: 32)
+        let c1Commit = Data(repeating: 0x22, count: 32)
+        let ev = SeedCeremonyEvent(
+            handId: 77,
+            phase: .reveal,
+            serverCommit: serverCommit,
+            clientCommits: [
+                SeatSeedCommit(seat: 0, clientCommit: c0Commit),
+                SeatSeedCommit(seat: 2, clientCommit: c1Commit),
+            ]
+        )
+        let encodedEv = ProtoCodec.encodeServerEnvelopeForTest(
+            ServerEnvelope(serverSeq: 99, serverTimeMs: 1234, payload: .seedCeremony(ev))
+        )
+        let decodedEv = try ProtoCodec.decodeServerEnvelope(encodedEv)
+        XCTAssertEqual(.seedCeremony(ev), decodedEv.payload)
+
+        // 2. ClientEnvelope SeedCommitCmd & SeedRevealCmd round-trip
+        let commitEnv = ClientEnvelope(
+            clientMsgId: 10,
+            payload: .seedCommit(SeedCommitCmd(handId: 77, clientCommit: c0Commit))
+        )
+        let decodedCommit = try ProtoCodec.decodeClientEnvelope(ProtoCodec.encodeClientEnvelope(commitEnv))
+        XCTAssertEqual(commitEnv, decodedCommit)
+
+        let secretRaw = Data(repeating: 0x55, count: 32)
+        let revealEnv = ClientEnvelope(
+            clientMsgId: 11,
+            payload: .seedReveal(SeedRevealCmd(handId: 77, clientSecret: secretRaw))
+        )
+        let decodedReveal = try ProtoCodec.decodeClientEnvelope(ProtoCodec.encodeClientEnvelope(revealEnv))
+        XCTAssertEqual(revealEnv, decodedReveal)
+
+        // 3. SeedCeremonyResponder generates SecRandomCopyBytes secret on Commit & reveals on Reveal
+        let responder = SeedCeremonyResponder()
+        guard case let .commit(handId: 88, clientCommit: respCommit) = responder.onEvent(
+            SeedCeremonyEvent(handId: 88, phase: .commit, serverCommit: serverCommit)
+        ) else {
+            return XCTFail("Expected commit response")
+        }
+        guard case let .reveal(handId: 88, clientSecret: respSecret) = responder.onEvent(
+            SeedCeremonyEvent(handId: 88, phase: .reveal, serverCommit: serverCommit)
+        ) else {
+            return XCTFail("Expected reveal response")
+        }
+        XCTAssertEqual(respSecret.count, 32)
+        XCTAssertEqual(Data(SHA256.hash(data: respSecret)), respCommit)
+        XCTAssertNil(responder.onEvent(SeedCeremonyEvent(handId: 88, phase: .reveal)))
+
+        // 4. Local CP_SEED_V1 verification passes valid proof & rejects tampering
+        let serverSeed = Data(repeating: 0x99, count: 32)
+        var preimage = Data("CP_SEED_V1".utf8)
+        preimage.append(serverSeed)
+        preimage.append(respSecret)
+        let finalSeed = Data(SHA256.hash(data: preimage))
+        let proof = SeedCeremonyProof(
+            serverSeed: hex(serverSeed),
+            serverCommit: hex(Data(SHA256.hash(data: serverSeed))),
+            finalSeed: hex(finalSeed),
+            contributions: [
+                SeedCeremonyContribution(
+                    seat: 0,
+                    playerId: 1,
+                    clientCommit: hex(respCommit),
+                    clientSecret: hex(respSecret),
+                    verified: true
+                ),
+                SeedCeremonyContribution(
+                    seat: 1,
+                    playerId: 2,
+                    clientCommit: String(repeating: "33", count: 32),
+                    clientSecret: nil,
+                    verified: false
+                ),
+            ],
+            serverVerified: true
+        )
+        let replay = HandReplayView(
+            handId: 88,
+            tableId: 1,
+            variant: "Nlh",
+            smallBlind: 10,
+            bigBlind: 20,
+            totalPot: 40,
+            boardA: [],
+            boardB: nil,
+            rabbitHuntCards: [],
+            participants: [],
+            anonymized: false,
+            textSummary: "",
+            seedCeremony: proof
+        )
+        let res = verifySeedCeremony(replay)
+        XCTAssertEqual(.verified, res.status)
+        XCTAssertTrue(res.serverCommitValid)
+        XCTAssertTrue(res.finalSeedValid)
+        XCTAssertEqual(1, res.verifiedContributors)
+        XCTAssertEqual(2, res.totalContributors)
+
+        var tampered = replay
+        tampered.seedCeremony?.finalSeed = String(repeating: "00", count: 32)
+        XCTAssertEqual(.mismatch, verifySeedCeremony(tampered).status)
+    }
 }

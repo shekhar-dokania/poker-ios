@@ -1890,6 +1890,37 @@ public final class PokerApiClient: @unchecked Sendable {
                     salt: salt,
                     preimage: fObj.optString("preimage") ?? ""
                 )
+            },
+            seedCeremony: obj["seed_ceremony"]?.objectValue.flatMap { scObj in
+                guard
+                    let serverSeed = scObj.optString("server_seed")?.trimmingCharacters(in: .whitespacesAndNewlines),
+                    !serverSeed.isEmpty,
+                    let serverCommit = scObj.optString("server_commit")?.trimmingCharacters(in: .whitespacesAndNewlines),
+                    !serverCommit.isEmpty,
+                    let finalSeed = scObj.optString("final_seed")?.trimmingCharacters(in: .whitespacesAndNewlines),
+                    !finalSeed.isEmpty
+                else {
+                    return nil
+                }
+                let contribs = scObj.optObjList("contributions").map { cObj in
+                    SeedCeremonyContribution(
+                        seat: cObj.optInt("seat") ?? 0,
+                        playerId: cObj.optInt64("player_id"),
+                        clientCommit: cObj.optString("client_commit") ?? "",
+                        clientSecret: cObj.optString("client_secret")?.trimmingCharacters(in: .whitespacesAndNewlines),
+                        verified: cObj.optBool("verified", default: false)
+                    )
+                }
+                let serverVerified = scObj["verification"]?.objectValue.map { vObj in
+                    vObj.optBool("verified", default: false)
+                }
+                return SeedCeremonyProof(
+                    serverSeed: serverSeed,
+                    serverCommit: serverCommit,
+                    finalSeed: finalSeed,
+                    contributions: contribs,
+                    serverVerified: serverVerified
+                )
             }
         )
     }

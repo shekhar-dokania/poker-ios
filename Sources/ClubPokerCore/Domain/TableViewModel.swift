@@ -14,6 +14,7 @@ public final class TableViewModel: ObservableObject {
 
     private var cancellables: Set<AnyCancellable> = []
     private let refillIdempotencyTracker = TopUpIdempotencyTracker()
+    private let seedCeremonyResponder = SeedCeremonyResponder()
 
     private nonisolated(unsafe) var timerTask: Task<Void, Never>?
     private nonisolated(unsafe) var noticeTask: Task<Void, Never>?
@@ -118,6 +119,17 @@ public final class TableViewModel: ObservableObject {
     }
 
     private func handleServerEnvelope(_ env: ServerEnvelope) {
+        if case let .seedCeremony(ceremonyEvent) = env.payload {
+            switch seedCeremonyResponder.onEvent(ceremonyEvent) {
+            case let .commit(handId, clientCommit):
+                ws.sendSeedCommit(handId: handId, clientCommit: clientCommit)
+            case let .reveal(handId, clientSecret):
+                ws.sendSeedReveal(handId: handId, clientSecret: clientSecret)
+            case nil:
+                break
+            }
+            return
+        }
         let prevBanner = uiState.noticeBanner
         let prevNumericId = uiState.numericTableId
         let prevPreviewId = uiState.latestChatPreview?.id

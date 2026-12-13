@@ -992,6 +992,78 @@ public struct HandFairnessVerificationResult: Sendable, Equatable {
     }
 }
 
+public struct SeedCeremonyContribution: Sendable, Equatable {
+    public var seat: Int
+    public var playerId: Int64?
+    public var clientCommit: String
+    public var clientSecret: String?
+    public var verified: Bool
+
+    public init(
+        seat: Int,
+        playerId: Int64? = nil,
+        clientCommit: String,
+        clientSecret: String? = nil,
+        verified: Bool
+    ) {
+        self.seat = seat
+        self.playerId = playerId
+        self.clientCommit = clientCommit
+        self.clientSecret = clientSecret
+        self.verified = verified
+    }
+}
+
+public struct SeedCeremonyProof: Sendable, Equatable {
+    public var serverSeed: String
+    public var serverCommit: String
+    public var finalSeed: String
+    public var contributions: [SeedCeremonyContribution]
+    public var serverVerified: Bool?
+
+    public init(
+        serverSeed: String,
+        serverCommit: String,
+        finalSeed: String,
+        contributions: [SeedCeremonyContribution] = [],
+        serverVerified: Bool? = nil
+    ) {
+        self.serverSeed = serverSeed
+        self.serverCommit = serverCommit
+        self.finalSeed = finalSeed
+        self.contributions = contributions
+        self.serverVerified = serverVerified
+    }
+}
+
+public struct SeedCeremonyVerificationResult: Sendable, Equatable {
+    public let status: HandFairnessVerificationStatus
+    public let serverCommitValid: Bool
+    public let finalSeedValid: Bool
+    public let computedFinalSeed: String?
+    public let verifiedContributors: Int
+    public let totalContributors: Int
+    public let reason: String?
+
+    public init(
+        status: HandFairnessVerificationStatus,
+        serverCommitValid: Bool = false,
+        finalSeedValid: Bool = false,
+        computedFinalSeed: String? = nil,
+        verifiedContributors: Int = 0,
+        totalContributors: Int = 0,
+        reason: String? = nil
+    ) {
+        self.status = status
+        self.serverCommitValid = serverCommitValid
+        self.finalSeedValid = finalSeedValid
+        self.computedFinalSeed = computedFinalSeed
+        self.verifiedContributors = verifiedContributors
+        self.totalContributors = totalContributors
+        self.reason = reason
+    }
+}
+
 public func verifyHandFairness(_ replay: HandReplayView) -> HandFairnessVerificationResult {
     guard let proof = replay.fairness else {
         return HandFairnessVerificationResult(
@@ -1063,6 +1135,93 @@ public func verifyHandFairness(_ replay: HandReplayView) -> HandFairnessVerifica
     )
 }
 
+public func verifySeedCeremony(_ replay: HandReplayView) -> SeedCeremonyVerificationResult {
+    guard let proof = replay.seedCeremony else {
+        return SeedCeremonyVerificationResult(
+            status: .unavailable,
+            reason: "No multi-party seed ceremony recorded for this hand."
+        )
+    }
+    guard let serverSeed = decodeHex32(proof.serverSeed) else {
+        return SeedCeremonyVerificationResult(status: .mismatch, reason: "Malformed server_seed.")
+    }
+    guard let serverCommit = decodeHex32(proof.serverCommit) else {
+        return SeedCeremonyVerificationResult(status: .mismatch, reason: "Malformed server_commit.")
+    }
+    guard let recordedFinalSeed = decodeHex32(proof.finalSeed) else {
+        return SeedCeremonyVerificationResult(status: .mismatch, reason: "Malformed final_seed.")
+    }
+
+    let serverCommitValid = Data(SHA256.hash(data: serverSeed)) == serverCommit
+    let sortedContribs = proof.contributions.sorted { $0.seat < $1.seat }
+    var verifiedSecrets: [Data] = []
+    var flagsMatch = true
+    for c in sortedContribs {
+        let commitData = decodeHex32(c.clientCommit)
+        let secretData = c.clientSecret.flatMap(decodeHex32)
+        let hashValid: Bool
+        if let cd = commitData, let sd = secretData {
+            hashValid = Data(SHA256.hash(data: sd)) == cd
+        } else {
+            hashValid = false
+        }
+        if hashValid, let sd = secretData {
+            verifiedSecrets.append(sd)
+        }
+        if c.verified != hashValid {
+            flagsMatch = false
+        }
+    }
+
+    var preimage = Data("CP_SEED_V1".utf8)
+    preimage.append(serverSeed)
+    for sec in verifiedSecrets {
+        preimage.append(sec)
+    }
+    let computedFinalData = Data(SHA256.hash(data: preimage))
+    let computedFinalHex = computedFinalData.map { String(format: "%02x", $0) }.joined()
+    let finalSeedValid = serverCommitValid && flagsMatch && (computedFinalData == recordedFinalSeed)
+
+    let status: HandFairnessVerificationStatus =
+        (serverCommitValid && finalSeedValid && (proof.serverVerified != false)) ? .verified : .mismatch
+    let reason: String?
+    if status == .verified {
+        reason = nil
+    } else if !serverCommitValid {
+        reason = "Revealed server seed does not match pre-deal commitment."
+    } else if !flagsMatch {
+        reason = "Contributor verification flag mismatch."
+    } else if computedFinalData != recordedFinalSeed {
+        reason = "Recomputed CP_SEED_V1 final seed does not match."
+    } else {
+        reason = "Server-side deck verification failed."
+    }
+
+    return SeedCeremonyVerificationResult(
+        status: status,
+        serverCommitValid: serverCommitValid,
+        finalSeedValid: finalSeedValid,
+        computedFinalSeed: computedFinalHex,
+        verifiedContributors: verifiedSecrets.count,
+        totalContributors: sortedContribs.count,
+        reason: reason
+    )
+}
+
+private func decodeHex32(_ hex: String) -> Data? {
+    let clean = hex.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard clean.count == 64 else { return nil }
+    var out = Data(capacity: 32)
+    var idx = clean.startIndex
+    for _ in 0..<32 {
+        let next = clean.index(idx, offsetBy: 2)
+        guard let byte = UInt8(clean[idx..<next], radix: 16) else { return nil }
+        out.append(byte)
+        idx = next
+    }
+    return out
+}
+
 private func isStrictSubsequence(_ needle: [Int], in haystack: [Int]) -> Bool {
     var cursor = 0
     for item in needle {
@@ -1103,6 +1262,7 @@ public struct HandReplayView: Sendable, Equatable {
     public var anonymized: Bool
     public var textSummary: String
     public var fairness: HandFairnessProof?
+    public var seedCeremony: SeedCeremonyProof?
 
     public init(
         handId: Int64,
@@ -1126,7 +1286,8 @@ public struct HandReplayView: Sendable, Equatable {
         timeline: [ReplayTimelineEvent] = [],
         anonymized: Bool,
         textSummary: String,
-        fairness: HandFairnessProof? = nil
+        fairness: HandFairnessProof? = nil,
+        seedCeremony: SeedCeremonyProof? = nil
     ) {
         self.handId = handId
         self.tableId = tableId
@@ -1150,6 +1311,7 @@ public struct HandReplayView: Sendable, Equatable {
         self.anonymized = anonymized
         self.textSummary = textSummary
         self.fairness = fairness
+        self.seedCeremony = seedCeremony
     }
 }
 

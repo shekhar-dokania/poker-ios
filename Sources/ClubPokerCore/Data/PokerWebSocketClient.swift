@@ -634,6 +634,28 @@ public final class PokerWebSocketClient: ObservableObject {
         return sendBinary(frame, on: task)
     }
 
+    @discardableResult
+    public func sendSeedCommit(handId: UInt64, clientCommit: Data) -> Bool {
+        guard let task = activeTask, isSocketOpen else { return false }
+        let frame = ProtoCodec.encodeSeedCommit(
+            clientMsgId: nextMsgId(),
+            handId: handId,
+            clientCommit: clientCommit
+        )
+        return sendBinary(frame, on: task)
+    }
+
+    @discardableResult
+    public func sendSeedReveal(handId: UInt64, clientSecret: Data) -> Bool {
+        guard let task = activeTask, isSocketOpen else { return false }
+        let frame = ProtoCodec.encodeSeedReveal(
+            clientMsgId: nextMsgId(),
+            handId: handId,
+            clientSecret: clientSecret
+        )
+        return sendBinary(frame, on: task)
+    }
+
     public nonisolated static func toWebSocketUrl(baseUrl: String, tableIdOrCode: String) -> String {
         var trimmed = baseUrl.trimmingCharacters(in: .whitespacesAndNewlines)
         while trimmed.hasSuffix("/") { trimmed.removeLast() }

@@ -1,4 +1,6 @@
+import CryptoKit
 import Foundation
+import Security
 
 // MARK: - Protobuf Wire Enums
 
@@ -243,6 +245,28 @@ public enum ClientPayload: Sendable, Equatable {
     case chat(ChatCommand)
     case activateTimebank(ActivateTimebankCmd)
     case setPreAction(SetPreActionCmd)
+    case seedCommit(SeedCommitCmd)
+    case seedReveal(SeedRevealCmd)
+}
+
+public struct SeedCommitCmd: Sendable, Equatable {
+    public var handId: UInt64
+    public var clientCommit: Data
+
+    public init(handId: UInt64 = 0, clientCommit: Data = Data()) {
+        self.handId = handId
+        self.clientCommit = clientCommit
+    }
+}
+
+public struct SeedRevealCmd: Sendable, Equatable {
+    public var handId: UInt64
+    public var clientSecret: Data
+
+    public init(handId: UInt64 = 0, clientSecret: Data = Data()) {
+        self.handId = handId
+        self.clientSecret = clientSecret
+    }
 }
 
 public struct SetPreActionCmd: Sendable, Equatable {
@@ -464,6 +488,105 @@ public enum ServerPayload: Sendable, Equatable {
     case pong(Pong)
     case signalUpdate(SignalMapUpdate)
     case notice(SessionNotice)
+    case seedCeremony(SeedCeremonyEvent)
+}
+
+public enum SeedCeremonyPhase: UInt32, Sendable, Equatable, Hashable {
+    case unspecified = 0
+    case commit = 1
+    case reveal = 2
+
+    public static func fromWire(_ raw: UInt32) -> SeedCeremonyPhase {
+        SeedCeremonyPhase(rawValue: raw) ?? .unspecified
+    }
+}
+
+public struct SeatSeedCommit: Sendable, Equatable {
+    public var seat: Int
+    public var clientCommit: Data
+
+    public init(seat: Int = 0, clientCommit: Data = Data()) {
+        self.seat = seat
+        self.clientCommit = clientCommit
+    }
+}
+
+public struct SeedCeremonyEvent: Sendable, Equatable {
+    public var handId: UInt64
+    public var phase: SeedCeremonyPhase
+    public var serverCommit: Data
+    public var clientCommits: [SeatSeedCommit]
+
+    public init(
+        handId: UInt64 = 0,
+        phase: SeedCeremonyPhase = .unspecified,
+        serverCommit: Data = Data(),
+        clientCommits: [SeatSeedCommit] = []
+    ) {
+        self.handId = handId
+        self.phase = phase
+        self.serverCommit = serverCommit
+        self.clientCommits = clientCommits
+    }
+}
+
+public enum SeedCeremonyResponse: Sendable, Equatable {
+    case commit(handId: UInt64, clientCommit: Data)
+    case reveal(handId: UInt64, clientSecret: Data)
+}
+
+public final class SeedCeremonyResponder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var secretsByHand: [UInt64: Data] = [:]
+    private var handOrder: [UInt64] = []
+    private let maxCachedHands: Int
+    private let entropyGenerator: @Sendable () -> Data?
+
+    public init(
+        maxCachedHands: Int = 16,
+        entropyGenerator: (@Sendable () -> Data?)? = nil
+    ) {
+        self.maxCachedHands = max(1, maxCachedHands)
+        self.entropyGenerator = entropyGenerator ?? {
+            var bytes = Data(count: 32)
+            let status = bytes.withUnsafeMutableBytes { buf -> OSStatus in
+                guard let base = buf.baseAddress else { return errSecAllocate }
+                return SecRandomCopyBytes(kSecRandomDefault, 32, base)
+            }
+            guard status == errSecSuccess else { return nil }
+            return bytes
+        }
+    }
+
+    public func onEvent(_ event: SeedCeremonyEvent) -> SeedCeremonyResponse? {
+        guard event.handId > 0 else { return nil }
+        switch event.phase {
+        case .commit:
+            guard let secret = entropyGenerator(), secret.count == 32 else { return nil }
+            let commit = Data(SHA256.hash(data: secret))
+            lock.lock()
+            secretsByHand[event.handId] = secret
+            handOrder.removeAll { $0 == event.handId }
+            handOrder.append(event.handId)
+            while handOrder.count > maxCachedHands {
+                let evicted = handOrder.removeFirst()
+                secretsByHand.removeValue(forKey: evicted)
+            }
+            lock.unlock()
+            return .commit(handId: event.handId, clientCommit: commit)
+
+        case .reveal:
+            lock.lock()
+            let secret = secretsByHand.removeValue(forKey: event.handId)
+            handOrder.removeAll { $0 == event.handId }
+            lock.unlock()
+            guard let secret else { return nil }
+            return .reveal(handId: event.handId, clientSecret: secret)
+
+        case .unspecified:
+            return nil
+        }
+    }
 }
 
 public struct TableSnapshot: Sendable, Equatable {

@@ -43,6 +43,13 @@ public enum ProtoCodec {
         out.append(bytes)
     }
 
+    private static func writeBytes(_ out: inout Data, field: UInt32, value: Data, always: Bool = false) {
+        if !always && value.isEmpty { return }
+        writeTag(&out, field: field, wireType: wireLen)
+        writeVarint(&out, UInt64(value.count))
+        out.append(value)
+    }
+
     private static func writeUInt64(_ out: inout Data, field: UInt32, value: UInt64, always: Bool = false) {
         if !always && value == 0 { return }
         writeTag(&out, field: field, wireType: wireVarint)
@@ -131,6 +138,18 @@ public enum ProtoCodec {
                 handId: cmd.handId,
                 kind: cmd.kind,
                 expectedBet: cmd.expectedBet
+            )
+        case let .seedCommit(cmd):
+            return encodeSeedCommit(
+                clientMsgId: env.clientMsgId,
+                handId: cmd.handId,
+                clientCommit: cmd.clientCommit
+            )
+        case let .seedReveal(cmd):
+            return encodeSeedReveal(
+                clientMsgId: env.clientMsgId,
+                handId: cmd.handId,
+                clientSecret: cmd.clientSecret
             )
         }
     }
@@ -342,6 +361,28 @@ public enum ProtoCodec {
         writeUInt32(&body, field: 2, value: kind.rawValue)
         writeInt64AsUInt64(&body, field: 3, value: expectedBet)
         return wrapClientEnvelope(clientMsgId: clientMsgId, payloadField: 12, payloadBytes: body)
+    }
+
+    public static func encodeSeedCommit(
+        clientMsgId: UInt64,
+        handId: UInt64,
+        clientCommit: Data
+    ) -> Data {
+        var body = Data()
+        writeUInt64(&body, field: 1, value: handId)
+        writeBytes(&body, field: 2, value: clientCommit)
+        return wrapClientEnvelope(clientMsgId: clientMsgId, payloadField: 13, payloadBytes: body)
+    }
+
+    public static func encodeSeedReveal(
+        clientMsgId: UInt64,
+        handId: UInt64,
+        clientSecret: Data
+    ) -> Data {
+        var body = Data()
+        writeUInt64(&body, field: 1, value: handId)
+        writeBytes(&body, field: 2, value: clientSecret)
+        return wrapClientEnvelope(clientMsgId: clientMsgId, payloadField: 14, payloadBytes: body)
     }
 
     // MARK: - Low-level Reader
@@ -610,11 +651,35 @@ public enum ProtoCodec {
                 guard wire == wireLen else { throw ProtoError.invalidWireType(wire) }
                 payload = .notice(try decodeSessionNotice(r.readSubReader()))
                 return true
+            case 9:
+                guard wire == wireLen else { throw ProtoError.invalidWireType(wire) }
+                payload = .seedCeremony(try decodeSeedCeremonyEvent(r.readSubReader()))
+                return true
             default:
                 return false
             }
         }
         return ServerEnvelope(serverSeq: seq, serverTimeMs: timeMs, payload: payload)
+    }
+
+    public static func encodeServerEnvelopeForTest(_ env: ServerEnvelope) -> Data {
+        var out = Data()
+        writeUInt64(&out, field: 1, value: env.serverSeq)
+        writeUInt64(&out, field: 2, value: env.serverTimeMs)
+        if case let .seedCeremony(ev) = env.payload {
+            var evData = Data()
+            writeUInt64(&evData, field: 1, value: ev.handId)
+            writeUInt32(&evData, field: 2, value: ev.phase.rawValue)
+            writeBytes(&evData, field: 3, value: ev.serverCommit)
+            for item in ev.clientCommits {
+                var cData = Data()
+                writeUInt32(&cData, field: 1, value: UInt32(max(0, item.seat)))
+                writeBytes(&cData, field: 2, value: item.clientCommit)
+                writeMessage(&evData, field: 4, payload: cData)
+            }
+            writeMessage(&out, field: 9, payload: evData)
+        }
+        return out
     }
 
     // MARK: - ClientEnvelope Decoder (for round-trip & contract testing)
@@ -675,6 +740,14 @@ public enum ProtoCodec {
             case 12:
                 guard wire == wireLen else { throw ProtoError.invalidWireType(wire) }
                 payload = .setPreAction(try decodeSetPreActionCmd(r.readSubReader()))
+                return true
+            case 13:
+                guard wire == wireLen else { throw ProtoError.invalidWireType(wire) }
+                payload = .seedCommit(try decodeSeedCommitCmd(r.readSubReader()))
+                return true
+            case 14:
+                guard wire == wireLen else { throw ProtoError.invalidWireType(wire) }
+                payload = .seedReveal(try decodeSeedRevealCmd(r.readSubReader()))
                 return true
             default:
                 return false
@@ -1231,5 +1304,62 @@ public enum ProtoCodec {
             }
         }
         return notice
+    }
+
+    private static func decodeSeedCeremonyEvent(_ r: Reader) throws -> SeedCeremonyEvent {
+        var out = SeedCeremonyEvent()
+        try r.forEachField { field, wire in
+            switch field {
+            case 1:
+                out.handId = try r.readVarintField(wire: wire)
+                return true
+            case 2:
+                out.phase = SeedCeremonyPhase.fromWire(try r.readU32Field(wire: wire))
+                return true
+            case 3:
+                out.serverCommit = try r.readBytesField(wire: wire)
+                return true
+            case 4:
+                let sub = try r.readSubReaderField(wire: wire)
+                var seat = 0
+                var commit = Data()
+                try sub.forEachField { f, fw in
+                    switch f {
+                    case 1: seat = try sub.readIntField(wire: fw); return true
+                    case 2: commit = try sub.readBytesField(wire: fw); return true
+                    default: return false
+                    }
+                }
+                out.clientCommits.append(SeatSeedCommit(seat: seat, clientCommit: commit))
+                return true
+            default:
+                return false
+            }
+        }
+        return out
+    }
+
+    private static func decodeSeedCommitCmd(_ r: Reader) throws -> SeedCommitCmd {
+        var out = SeedCommitCmd()
+        try r.forEachField { field, wire in
+            switch field {
+            case 1: out.handId = try r.readVarintField(wire: wire); return true
+            case 2: out.clientCommit = try r.readBytesField(wire: wire); return true
+            default: return false
+            }
+        }
+        return out
+    }
+
+    private static func decodeSeedRevealCmd(_ r: Reader) throws -> SeedRevealCmd {
+        var out = SeedRevealCmd()
+        try r.forEachField { field, wire in
+            switch field {
+            case 1: out.handId = try r.readVarintField(wire: wire); return true
+            case 2: out.clientSecret = try r.readBytesField(wire: wire); return true
+            default: return false
+            }
+        }
+        return out
     }
 }

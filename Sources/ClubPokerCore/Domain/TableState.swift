@@ -773,6 +773,9 @@ public enum TableStateReducer {
                 }
             }
             reduced = next
+
+        case .seedCeremony:
+            reduced = state
         }
 
         return clearFinishedHandIfPausedOrTerminated(reduced)
