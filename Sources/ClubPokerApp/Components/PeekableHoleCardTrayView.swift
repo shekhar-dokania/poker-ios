@@ -48,7 +48,7 @@ struct PeekableHoleCardTrayView: View {
     @State private var holdTask: Task<Void, Never>? = nil
     @State private var rowWidth: CGFloat = 180
 
-    private let quickTapSlopPx: CGFloat = 14
+    private let quickTapSlopPx: CGFloat = 20
     private let holdMoveSlopPx: CGFloat = 22
     private let muckEngagePx: CGFloat = 28
     private let muckCommitPx: CGFloat = 88
@@ -95,8 +95,9 @@ struct PeekableHoleCardTrayView: View {
                                     peekProgress: cardProgress,
                                     peelCorner: peelCorner,
                                     showCornerCue: false,
-                                    showTopRightIndex: idx == cards.count - 1,
+                                    showTopRightIndex: isTwoCard && idx == cards.count - 1,
                                     highlighted: inCombo,
+                                    isMultiCard: !isTwoCard,
                                     width: resolvedW,
                                     height: resolvedH,
                                     dimmed: dimmed,
@@ -262,7 +263,7 @@ struct PeekableHoleCardTrayView: View {
         if effectiveHide {
             holdTask?.cancel()
             holdTask = Task { @MainActor in
-                try? await Task.sleep(nanoseconds: 80_000_000)
+                try? await Task.sleep(nanoseconds: 130_000_000)
                 guard !Task.isCancelled, gestureActive, !dragging, hideByDefault && !tapToggledOpen else { return }
                 holdPeekActive = true
                 hasPeekedThisHand = true
@@ -270,8 +271,9 @@ struct PeekableHoleCardTrayView: View {
                     hapticFired = true
                     feedback.play(.cardPeek, playSound: soundEnabled, playHaptic: hapticsEnabled)
                 }
-                withAnimation(.easeOut(duration: 0.17)) {
-                    peekProgress = holdPeelTarget
+                let targetPeel: CGFloat = cards.count <= 2 ? holdPeelTarget : 1.0
+                withAnimation(.easeOut(duration: 0.16)) {
+                    peekProgress = targetPeel
                 }
             }
         }
@@ -368,6 +370,7 @@ struct PeekableHoleCardTrayView: View {
             maxTravelPx: Float(maxTravelPx),
             maxTravelThresholdPx: Float(quickTapSlopPx)
         )
+        let wasQuickTapForCheck = !shouldFold && quickTapEligible
         let wasQuickTap = !shouldFold && !wasHoldPeek && quickTapEligible
 
         muckDragging = false
@@ -387,7 +390,7 @@ struct PeekableHoleCardTrayView: View {
                 muckAlpha = 1
                 syncRestingPeek(animated: false)
             }
-        } else if wasQuickTap && canDoubleTapCheck {
+        } else if wasQuickTapForCheck && canDoubleTapCheck {
             if isDoubleTapWithinWindow(previousTapReleaseMs: lastQuickTapReleaseMs, currentTapReleaseMs: nowMs) {
                 lastQuickTapReleaseMs = 0
                 feedback.play(.checkKnock, playSound: soundEnabled, playHaptic: hapticsEnabled)
@@ -546,6 +549,7 @@ private struct PeelableHoleCardView: View {
     let showCornerCue: Bool
     var showTopRightIndex: Bool = false
     var highlighted: Bool = false
+    var isMultiCard: Bool = false
     let width: CGFloat
     let height: CGFloat
     let dimmed: Bool
@@ -559,7 +563,7 @@ private struct PeelableHoleCardView: View {
         let p = max(0, min(1, peekProgress))
         let deal: CGFloat = appeared ? 1.0 : 0.0
         let dealScale: CGFloat = 0.78 + (0.22 * deal)
-        let liftScale: CGFloat = 1.0 + (0.055 * p)
+        let liftScale: CGFloat = 1.0 + ((isMultiCard ? 0.03 : 0.055) * p)
         let cornerRadius: CGFloat = 9
         let isPeelInFlight = p >= 0.005 && p < 0.995
 
@@ -570,7 +574,7 @@ private struct PeelableHoleCardView: View {
                     dimmed: dimmed,
                     fourColorDeck: fourColorDeck,
                     compact: width < 58,
-                    medium: width >= 76 && width <= 109,
+                    medium: width >= 68 && width <= 109,
                     large: width >= 110,
                     showTopRightIndex: showTopRightIndex
                 )
@@ -601,7 +605,7 @@ private struct PeelableHoleCardView: View {
         )
         .scaleEffect(dealScale * liftScale)
         .opacity(deal)
-        .offset(y: ((1.0 - deal) * -14.0) - (p * 5.0))
+        .offset(y: ((1.0 - deal) * -14.0) - (p * (isMultiCard ? 26.0 : 6.0)))
         .rotationEffect(.degrees(rotationDeg * Double(deal) * (1.0 - 0.35 * Double(p))))
         .rotation3DEffect(.degrees(Double(p) * 6.0), axis: (x: 1, y: 0, z: 0), perspective: 0.5)
         .onAppear {

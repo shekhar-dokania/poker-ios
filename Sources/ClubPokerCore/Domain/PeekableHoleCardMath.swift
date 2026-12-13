@@ -1,7 +1,7 @@
 import Foundation
 
-public let QUICK_TAP_MAX_DURATION_MS: Int64 = 180
-public let DOUBLE_TAP_MAX_INTERVAL_MS: Int64 = 320
+public let QUICK_TAP_MAX_DURATION_MS: Int64 = 260
+public let DOUBLE_TAP_MAX_INTERVAL_MS: Int64 = 400
 
 public enum PeelCorner: Sendable, Equatable {
     case bottomRight
@@ -32,6 +32,7 @@ public func isQuickTap(
     durationMs >= 0 &&
         durationMs <= QUICK_TAP_MAX_DURATION_MS &&
         maxTravelThresholdPx > 0 &&
+        maxTravelPx >= 0 &&
         maxTravelPx <= maxTravelThresholdPx
 }
 

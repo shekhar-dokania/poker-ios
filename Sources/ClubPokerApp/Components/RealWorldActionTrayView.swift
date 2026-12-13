@@ -38,6 +38,7 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
     @State private var sliderValue: Double = 0
     @State private var matCheckRipple: CGFloat = 0
     @State private var matTapPoint: CGPoint = .zero
+    @State private var lastDoubleTapCheckMs: Int64 = 0
     @State private var wheelDragX: CGFloat = 0
     @State private var wheelDragY: CGFloat = 0
     @State private var wheelTossAlpha: Double = 1
@@ -102,6 +103,7 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
         let heroAlreadyShown = hero.map { state.showdownRevealedSeats.contains($0.seat) } ?? false
         let showMuckPending = hero != nil &&
             state.street == .showdown &&
+            hero?.status != .sittingOut &&
             hasCardsInHand &&
             !heroAlreadyShown &&
             state.showMuckDecidedHandId != state.handId
@@ -166,6 +168,12 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                     // 1. Top Poker Table Arena (~55%)
                     tableContent()
                         .frame(width: totalWidth, height: tableHeight)
+                        .contentShape(Rectangle())
+                        .simultaneousGesture(
+                            TapGesture(count: 2).onEnded {
+                                triggerDoubleTapCheck(at: nil, canDoubleTapCheck: canDoubleTapCheck)
+                            }
+                        )
 
                     // 2. Crisp Metallic Gold Rail Divider + 3. Bottom Personal Felt Mat
                     VStack(spacing: 0) {
@@ -226,29 +234,6 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                             }
                             .allowsHitTesting(false)
 
-                            // Double-tap felt surface to check
-                            if canDoubleTapCheck {
-                                Color.clear
-                                    .contentShape(Rectangle())
-                                    .onTapGesture(count: 2) { location in
-                                        matTapPoint = location
-                                        feedback.play(
-                                            .checkKnock,
-                                            playSound: displayPrefs.soundEffectsEnabled,
-                                            playHaptic: displayPrefs.hapticsEnabled
-                                        )
-                                        matCheckRipple = 0.05
-                                        withAnimation(.easeOut(duration: 0.28)) {
-                                            matCheckRipple = 1.0
-                                        }
-                                        Task { @MainActor in
-                                            try? await Task.sleep(nanoseconds: 290_000_000)
-                                            matCheckRipple = 0
-                                        }
-                                        onAction(.check, 0)
-                                    }
-                            }
-
                             // Disciplined 3-Tier Personal Felt Layout
                             VStack(spacing: 0) {
                                 // Tier 1 (Top Strip): Turn Timer / +TB / I'm Back / Contextual Prompts
@@ -308,6 +293,7 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                                             Color.clear.preference(key: Tier1MatHeightPreferenceKey.self, value: t1Geo.size.height)
                                         }
                                     )
+                                    .zIndex(20)
                                 }
 
                                 // Tier 2 (Middle Play Zone): Cards dynamically placed & sized outside resting wheel bounds
@@ -315,6 +301,17 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                                     let playW = playGeo.size.width
                                     let playH = playGeo.size.height
                                     let isTwoCard = (hero?.holeCards.count ?? 2) <= 2
+                                    let playCardGeo = computeRealWorldTier2Geometry(
+                                        totalWidth: playW,
+                                        tier2Height: playH,
+                                        tier2TopY: tier2TopY,
+                                        tier2BottomY: tier2BottomY,
+                                        normX: displayPrefs.radialWheelPosX,
+                                        normY: displayPrefs.radialWheelPosY,
+                                        cardCount: cardCount,
+                                        wheelActive: wheelActive,
+                                        targetCardSize: targetCardSize
+                                    )
 
                                     ZStack(alignment: .topLeading) {
                                         if let hero, !hero.holeCards.isEmpty {
@@ -349,13 +346,15 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                                                 canDragToFold: canDragToFold,
                                                 onFoldByMuck: { onAction(.fold, 0) },
                                                 canDoubleTapCheck: canDoubleTapCheck,
-                                                onDoubleTapCheck: { onAction(.check, 0) },
+                                                onDoubleTapCheck: {
+                                                    triggerDoubleTapCheck(at: nil, canDoubleTapCheck: canDoubleTapCheck)
+                                                },
                                                 highlightedCards: heroWinningCards,
                                                 forcedRevealedIndices: visibility.shownIndices,
-                                                cardWidth: tier2Geo.cardWidth,
-                                                cardHeight: tier2Geo.cardHeight,
-                                                cardSpacing: tier2Geo.cardSpacing,
-                                                fanAngleDeg: isTwoCard ? 4.0 : 2.5,
+                                                cardWidth: playCardGeo.cardWidth,
+                                                cardHeight: playCardGeo.cardHeight,
+                                                cardSpacing: playCardGeo.cardSpacing,
+                                                fanAngleDeg: isTwoCard ? 4.0 : 0.0,
                                                 showPeekHint: false,
                                                 showFoldCue: false,
                                                 onCardInteractionChanged: { progress, isFolding in
@@ -363,7 +362,7 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                                                     cardFoldDragging = isFolding
                                                 }
                                             )
-                                            .position(x: tier2Geo.cardsCenterX, y: playH / 2)
+                                            .position(x: playCardGeo.cardsCenterX, y: playH / 2)
                                             .animation(.easeInOut(duration: 0.18), value: hasPrompt || showPreActionBar)
                                         } else if showRebuyCta {
                                             Button(action: onOpenTopUp) {
@@ -380,6 +379,7 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                                     .frame(width: playW, height: playH, alignment: .topLeading)
                                 }
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .zIndex(1)
 
                                 // Tier 3 (Dedicated Bottom Bar, 24pt): Persistent Hints + '?' Guide Button
                                 HStack(spacing: 8) {
@@ -406,6 +406,12 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                             }
                         }
                         .frame(width: totalWidth, height: matHeight)
+                        .contentShape(Rectangle())
+                        .simultaneousGesture(
+                            SpatialTapGesture(count: 2).onEnded { value in
+                                triggerDoubleTapCheck(at: value.location, canDoubleTapCheck: canDoubleTapCheck)
+                            }
+                        )
                         .defersSystemGestures(on: .bottom)
                     }
                     .background(
@@ -416,6 +422,9 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                 }
                 .onPreferenceChange(Tier1MatHeightPreferenceKey.self) { h in
                     tier1Height = h
+                }
+                .onChange(of: hasTier1) { _, active in
+                    if !active { tier1Height = 0 }
                 }
 
                 // 4. Movable Radial Casino Betting Wheel
@@ -637,6 +646,30 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
         }
     }
 
+    private func triggerDoubleTapCheck(at location: CGPoint?, canDoubleTapCheck: Bool) {
+        guard canDoubleTapCheck else { return }
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000.0)
+        guard nowMs - lastDoubleTapCheckMs >= 400 else { return }
+        lastDoubleTapCheckMs = nowMs
+        feedback.play(
+            .checkKnock,
+            playSound: displayPrefs.soundEffectsEnabled,
+            playHaptic: displayPrefs.hapticsEnabled
+        )
+        if let location {
+            matTapPoint = location
+            matCheckRipple = 0.05
+            withAnimation(.easeOut(duration: 0.28)) {
+                matCheckRipple = 1.0
+            }
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 290_000_000)
+                matCheckRipple = 0
+            }
+        }
+        onAction(.check, 0)
+    }
+
     private func footerWhisperText(state: TableUiState, hero: SeatView?, toCall: Int64) -> String {
         if state.isHeroTurn && toCall == 0 {
             return "Double-tap to check • Wheel ↑ Bet • Cards ↑ Fold"
@@ -801,14 +834,14 @@ struct ContextualTablePromptsView: View {
             if showMuckPending {
                 let isPlo = state.variant == .plo4 || (hero?.holeCards.count ?? 0) > 2
                 let showChipsBar = HStack(spacing: 6) {
+                    showChip("Muck") { onShowCards(.muck, 0) }
+                    showChip("Show All") { onShowCards(.both, 0) }
                     showChip("Show 1") { onShowCards(.first, 0) }
                     showChip("Show 2") { onShowCards(.second, 0) }
                     if isPlo {
                         showChip("Show 3") { onShowCards(.custom, 0b0100) }
                         showChip("Show 4") { onShowCards(.custom, 0b1000) }
                     }
-                    showChip(isPlo ? "Show All" : "Show Both") { onShowCards(.both, 0) }
-                    showChip("Muck") { onShowCards(.muck, 0) }
                 }
                 .padding(.horizontal, 6)
                 .padding(.vertical, 4)
@@ -1344,6 +1377,7 @@ struct HeroZoneView: View {
             let hasCardsInHand = !hero.holeCards.isEmpty || hero.holeCardCount > 0
             let heroAlreadyShown = state.showdownRevealedSeats.contains(hero.seat)
             let showMuckPending = state.street == .showdown &&
+                hero.status != .sittingOut &&
                 hasCardsInHand &&
                 !heroAlreadyShown &&
                 state.showMuckDecidedHandId != state.handId
@@ -1828,8 +1862,8 @@ func computeRealWorldTier2Geometry(
     let safeCards = max(2, cardCount)
     let isTwoCard = safeCards <= 2
     let aspect: CGFloat = isTwoCard ? 0.72 : 0.66
-    let maxCardH = max(46, safeTier2H - (safeTier2H < 110 ? 10 : 12))
-    let cardSpacing: CGFloat = -4
+    let maxCardH = max(46, safeTier2H - (safeTier2H < 120 ? 18 : 22))
+    let cardSpacing: CGFloat = isTwoCard ? -4 : 4
     let fanSlack: CGFloat = 12
     let availableW = max(80, totalWidth - 16 - fanSlack)
     let maxWByZone = (availableW - CGFloat(safeCards - 1) * cardSpacing) / CGFloat(safeCards)

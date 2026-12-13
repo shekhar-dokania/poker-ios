@@ -567,6 +567,20 @@ final class MilestoneM3ParityTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(roomyGeo.wheelSize, 165, "Expected compact floating wheel on 393x210, got \(roomyGeo.wheelSize)")
         XCTAssertLessThanOrEqual(roomyGeo.wheelSize, 176, "Floating wheel should stay <= 176pt, got \(roomyGeo.wheelSize)")
         XCTAssertGreaterThanOrEqual(roomyGeo.cardWidth, 120, "Expected full-size centered 2-card width, got \(roomyGeo.cardWidth)")
+
+        let tightPloGeo = computeRealWorldTier2Geometry(
+            totalWidth: 393,
+            tier2Height: 130,
+            tier2TopY: 400,
+            tier2BottomY: 530,
+            normX: 0.04,
+            normY: 0.5,
+            cardCount: 4,
+            wheelActive: false,
+            targetCardSize: targetRoomy
+        )
+        XCTAssertGreaterThan(tightPloGeo.cardSpacing, 0, "Expected positive spacing for 4-card PLO4")
+        XCTAssertLessThanOrEqual(tightPloGeo.cardHeight, 112, "Expected PLO4 cards to fit comfortably inside tight Tier 2 height")
     }
 
     func testComputePreviewStepCountStopsPriorToShowdownAndPotAwardEvents() {

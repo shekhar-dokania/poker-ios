@@ -23,7 +23,9 @@ final class PeekableHoleCardTrayTests: XCTestCase {
     }
 
     func testQuickTapDisambiguatesFromHoldToPeekAndDrag() {
+        XCTAssertTrue(isQuickTap(durationMs: 80, maxTravelPx: 0, maxTravelThresholdPx: 35))
         XCTAssertTrue(isQuickTap(durationMs: 80, maxTravelPx: 4, maxTravelThresholdPx: 35))
+        XCTAssertTrue(isQuickTap(durationMs: 200, maxTravelPx: 4, maxTravelThresholdPx: 35))
         XCTAssertTrue(isQuickTap(durationMs: QUICK_TAP_MAX_DURATION_MS, maxTravelPx: 35, maxTravelThresholdPx: 35))
         XCTAssertFalse(isQuickTap(durationMs: QUICK_TAP_MAX_DURATION_MS + 1, maxTravelPx: 0, maxTravelThresholdPx: 35))
         XCTAssertFalse(isQuickTap(durationMs: 60, maxTravelPx: 40, maxTravelThresholdPx: 35))
