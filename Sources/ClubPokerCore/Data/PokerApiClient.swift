@@ -1873,7 +1873,24 @@ public final class PokerApiClient: @unchecked Sendable {
             participants: participants,
             timeline: timeline,
             anonymized: obj.optBool("anonymized", default: false),
-            textSummary: obj.optString("text_summary") ?? ""
+            textSummary: obj.optString("text_summary") ?? "",
+            fairness: obj["fairness"]?.objectValue.flatMap { fObj in
+                guard
+                    let hash = fObj.optString("hash")?.trimmingCharacters(in: .whitespacesAndNewlines),
+                    !hash.isEmpty,
+                    let salt = fObj.optString("salt")?.trimmingCharacters(in: .whitespacesAndNewlines),
+                    !salt.isEmpty
+                else {
+                    return nil
+                }
+                return HandFairnessProof(
+                    hash: hash,
+                    runout: fObj.optStringList("runout"),
+                    runoutCards: fObj.optIntList("runout_cards"),
+                    salt: salt,
+                    preimage: fObj.optString("preimage") ?? ""
+                )
+            }
         )
     }
 

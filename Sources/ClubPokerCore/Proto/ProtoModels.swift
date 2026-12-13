@@ -178,6 +178,35 @@ public struct PokerCard: Sendable, Equatable, Hashable, CustomStringConvertible 
         suitIndex == 1 || suitIndex == 2
     }
 
+    public var canonicalCode: String {
+        let rankChar: String
+        switch rankIndex {
+        case 0: rankChar = "2"
+        case 1: rankChar = "3"
+        case 2: rankChar = "4"
+        case 3: rankChar = "5"
+        case 4: rankChar = "6"
+        case 5: rankChar = "7"
+        case 6: rankChar = "8"
+        case 7: rankChar = "9"
+        case 8: rankChar = "T"
+        case 9: rankChar = "J"
+        case 10: rankChar = "Q"
+        case 11: rankChar = "K"
+        case 12: rankChar = "A"
+        default: rankChar = "?"
+        }
+        let suitChar: String
+        switch suitIndex {
+        case 0: suitChar = "c"
+        case 1: suitChar = "d"
+        case 2: suitChar = "h"
+        case 3: suitChar = "s"
+        default: suitChar = "?"
+        }
+        return "\(rankChar)\(suitChar)"
+    }
+
     public var description: String {
         "\(rankText)\(suitSymbol)"
     }
@@ -476,6 +505,7 @@ public struct TableSnapshot: Sendable, Equatable {
     public var timebankChipMs: Int
     public var viewerPreAction: PreActionKind
     public var viewerPreActionAmount: Int64
+    public var fairnessHash: String
 
     public init(
         tableId: String = "",
@@ -515,7 +545,8 @@ public struct TableSnapshot: Sendable, Equatable {
         pendingBuyinRequestCount: Int = 0,
         timebankChipMs: Int = 0,
         viewerPreAction: PreActionKind = .none,
-        viewerPreActionAmount: Int64 = 0
+        viewerPreActionAmount: Int64 = 0,
+        fairnessHash: String = ""
     ) {
         self.tableId = tableId
         self.tableName = tableName
@@ -555,6 +586,7 @@ public struct TableSnapshot: Sendable, Equatable {
         self.timebankChipMs = timebankChipMs
         self.viewerPreAction = viewerPreAction
         self.viewerPreActionAmount = viewerPreActionAmount
+        self.fairnessHash = fairnessHash
     }
 }
 
@@ -679,6 +711,7 @@ public struct DealEvent: Sendable, Equatable {
     public var isBombPot: Bool
     public var isDoubleBoard: Bool
     public var potTotal: Int64
+    public var fairnessHash: String
 
     public init(
         street: Street = .preflop,
@@ -691,7 +724,8 @@ public struct DealEvent: Sendable, Equatable {
         turnToken: UInt64 = 0,
         isBombPot: Bool = false,
         isDoubleBoard: Bool = false,
-        potTotal: Int64 = 0
+        potTotal: Int64 = 0,
+        fairnessHash: String = ""
     ) {
         self.street = street
         self.boardACards = boardACards
@@ -704,6 +738,7 @@ public struct DealEvent: Sendable, Equatable {
         self.isBombPot = isBombPot
         self.isDoubleBoard = isDoubleBoard
         self.potTotal = potTotal
+        self.fairnessHash = fairnessHash
     }
 }
 

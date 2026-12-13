@@ -194,6 +194,7 @@ public struct TableUiState: Sendable, Equatable {
     public var seatActionBadges: [Int: SeatActionBadge]
     public var viewerPreAction: PreActionKind
     public var viewerPreActionAmount: Int64
+    public var fairnessHash: String
 
     public init(
         serverUrl: String = "",
@@ -285,7 +286,8 @@ public struct TableUiState: Sendable, Equatable {
         seatReactions: [Int: SeatReactionUi] = [:],
         seatActionBadges: [Int: SeatActionBadge] = [:],
         viewerPreAction: PreActionKind = .none,
-        viewerPreActionAmount: Int64 = 0
+        viewerPreActionAmount: Int64 = 0,
+        fairnessHash: String = ""
     ) {
         self.serverUrl = serverUrl
         self.tableIdOrCode = tableIdOrCode
@@ -377,6 +379,7 @@ public struct TableUiState: Sendable, Equatable {
         self.seatActionBadges = seatActionBadges
         self.viewerPreAction = viewerPreAction
         self.viewerPreActionAmount = viewerPreActionAmount
+        self.fairnessHash = fairnessHash
     }
 
     public var statusBanner: String? { noticeBanner }
@@ -664,6 +667,7 @@ public enum TableStateReducer {
                 (heroSeatIdx != nil && s.actingSeat == heroSeatIdx)
             next.viewerPreAction = clearPreAction ? .none : s.viewerPreAction
             next.viewerPreActionAmount = clearPreAction ? 0 : s.viewerPreActionAmount
+            next.fairnessHash = isCleanIdleSnapshot ? "" : s.fairnessHash
             if clearStaleShowdown {
                 next.lastAwards = []
                 next.showdownRevealedSeats = []
@@ -826,6 +830,7 @@ public enum TableStateReducer {
         next.seatReactions = [:]
         next.viewerPreAction = .none
         next.viewerPreActionAmount = 0
+        next.fairnessHash = ""
         return next
     }
 
@@ -909,6 +914,11 @@ public enum TableStateReducer {
             if isNewHand || d.street != state.street || (heroSeatIdx != nil && d.nextActorSeat == heroSeatIdx) {
                 next.viewerPreAction = .none
                 next.viewerPreActionAmount = 0
+            }
+            if !d.fairnessHash.isEmpty {
+                next.fairnessHash = d.fairnessHash
+            } else if isNewHand {
+                next.fairnessHash = ""
             }
             return next
 

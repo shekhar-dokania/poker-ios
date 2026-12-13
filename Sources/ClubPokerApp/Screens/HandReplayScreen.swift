@@ -87,6 +87,15 @@ struct HandReplayScreen: View {
                         // Play / Pause / Step / Speed Transport Bar
                         transportBar(frame: frame)
 
+                        // Provably Fair Commit-Reveal Verification Card
+                        if let fairness = r.fairness {
+                            ReplayFairnessCardView(
+                                replay: r,
+                                proof: fairness,
+                                fourColorDeck: fourColorDeck
+                            )
+                        }
+
                         // Collapsible Text Action Log
                         Button {
                             showTextLog.toggle()
@@ -789,6 +798,160 @@ private struct ShareHandSheet: View {
             case let .failure(err):
                 errorMessage = err.localizedDescription.isEmpty ? "Failed to create share link" : err.localizedDescription
             }
+        }
+    }
+}
+
+private struct ReplayFairnessCardView: View {
+    let replay: HandReplayView
+    let proof: HandFairnessProof
+    let fourColorDeck: Bool
+
+    @State private var expanded: Bool
+    @State private var copiedKind: String?
+
+    private let result: HandFairnessVerificationResult
+
+    init(replay: HandReplayView, proof: HandFairnessProof, fourColorDeck: Bool) {
+        self.replay = replay
+        self.proof = proof
+        self.fourColorDeck = fourColorDeck
+        let check = verifyHandFairness(replay)
+        self.result = check
+        _expanded = State(initialValue: check.status != .verified)
+    }
+
+    private var verified: Bool {
+        result.status == .verified
+    }
+
+    private var accentColor: Color {
+        verified ? PokerColors.signalGood : PokerColors.crimsonFold
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.18)) {
+                    expanded.toggle()
+                }
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: verified ? "checkmark.shield.fill" : "exclamationmark.triangle.fill")
+                        .font(.system(size: 16))
+                        .foregroundStyle(accentColor)
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(verified ? "Provably Fair • Verified ✓" : "Fairness Verification Failed")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(accentColor)
+                        Text(
+                            verified
+                                ? "SHA-256 runout commitment matches dealt boards"
+                                : (result.reason ?? "Commitment check did not pass")
+                        )
+                        .font(.system(size: 11))
+                        .foregroundStyle(PokerColors.textMuted)
+                        .multilineTextAlignment(.leading)
+                    }
+
+                    Spacer()
+
+                    Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(PokerColors.textMuted)
+                }
+            }
+            .buttonStyle(.plain)
+
+            if expanded {
+                Divider().overlay(PokerColors.surfaceElevated)
+
+                if !proof.runoutCards.isEmpty {
+                    Text("Committed Post-Hole-Card Runout (\(proof.runoutCards.count) cards)")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(PokerColors.textMuted)
+
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 5) {
+                            ForEach(Array(proof.runoutCards.enumerated()), id: \.offset) { _, raw in
+                                let card = (0...51).contains(raw) ? PokerCard(raw) : nil
+                                PlayingCardView(
+                                    card: card,
+                                    width: 30,
+                                    height: 42,
+                                    fourColorDeck: fourColorDeck
+                                )
+                            }
+                        }
+                    }
+                }
+
+                fairnessMonoBlock(title: "SHA-256 Hash", value: proof.hash, color: PokerColors.gold)
+                fairnessMonoBlock(title: "Salt (256-bit)", value: proof.salt, color: PokerColors.textPrimary)
+                fairnessMonoBlock(title: "Canonical Preimage", value: proof.preimage, color: PokerColors.textPrimary)
+
+                HStack(spacing: 8) {
+                    Button {
+                        UIPasteboard.general.string = proof.hash
+                        copiedKind = "hash"
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "doc.on.doc")
+                                .foregroundStyle(PokerColors.gold)
+                            Text(copiedKind == "hash" ? "Hash Copied" : "Copy Hash")
+                                .foregroundStyle(PokerColors.textPrimary)
+                        }
+                        .font(.system(size: 12, weight: .semibold))
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 36)
+                        .background(PokerColors.surfaceElevated)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                    }
+
+                    Button {
+                        UIPasteboard.general.string = proof.preimage
+                        copiedKind = "preimage"
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "doc.on.doc")
+                                .foregroundStyle(PokerColors.gold)
+                            Text(copiedKind == "preimage" ? "Preimage Copied" : "Copy Preimage")
+                                .foregroundStyle(PokerColors.textPrimary)
+                        }
+                        .font(.system(size: 12, weight: .semibold))
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 36)
+                        .background(PokerColors.surfaceElevated)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(PokerColors.surfaceDark)
+        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14)
+                .strokeBorder(accentColor.opacity(0.4), lineWidth: 1)
+        )
+    }
+
+    @ViewBuilder
+    private func fairnessMonoBlock(title: String, value: String, color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+                .font(.system(size: 11))
+                .foregroundStyle(PokerColors.textMuted)
+            Text(value)
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundStyle(color)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(PokerColors.deepBg)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
         }
     }
 }

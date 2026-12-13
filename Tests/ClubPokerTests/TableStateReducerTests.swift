@@ -1,3 +1,4 @@
+import CryptoKit
 import XCTest
 @testable import ClubPokerCore
 
@@ -856,5 +857,171 @@ final class TableStateReducerTests: XCTestCase {
         let cleaned = TableStateReducer.clearFinishedHandIfPausedOrTerminated(pausedShowdown)
         XCTAssertEqual(.none, cleaned.viewerPreAction)
         XCTAssertEqual(0, cleaned.viewerPreActionAmount)
+    }
+
+    func testDecodeFairnessHashFieldsAndReducerPropagationAndClearing() throws {
+        func appendVarint(_ value: UInt64, to data: inout Data) {
+            var v = value
+            while (v & ~0x7F) != 0 {
+                data.append(UInt8((v & 0x7F) | 0x80))
+                v >>= 7
+            }
+            data.append(UInt8(v & 0x7F))
+        }
+        func appendTagVarint(_ field: Int, _ value: UInt64, to data: inout Data) {
+            appendVarint(UInt64(field << 3), to: &data)
+            appendVarint(value, to: &data)
+        }
+        func appendTagString(_ field: Int, _ str: String, to data: inout Data) {
+            let utf8 = Data(str.utf8)
+            appendVarint(UInt64((field << 3) | 2), to: &data)
+            appendVarint(UInt64(utf8.count), to: &data)
+            data.append(utf8)
+        }
+
+        let hash1 = String(repeating: "a", count: 64)
+        var snapData = Data()
+        appendTagVarint(8, 25, to: &snapData) // handId
+        appendTagVarint(9, UInt64(Street.flop.rawValue), to: &snapData)
+        appendTagVarint(11, 0, to: &snapData) // actingSeat = 0 (active hand)
+        appendTagString(39, hash1, to: &snapData)
+
+        var snapEnvData = Data()
+        appendTagVarint(1, 5, to: &snapEnvData)
+        appendVarint(UInt64((3 << 3) | 2), to: &snapEnvData)
+        appendVarint(UInt64(snapData.count), to: &snapEnvData)
+        snapEnvData.append(snapData)
+
+        let snapEnv = try ProtoCodec.decodeServerEnvelope(snapEnvData)
+        guard case let .snapshot(decodedSnap)? = snapEnv.payload else {
+            return XCTFail("Expected snapshot payload")
+        }
+        XCTAssertEqual(hash1, decodedSnap.fairnessHash)
+
+        var state = TableStateReducer.reduce(TableUiState(tableIdOrCode: "1", heroUserId: 1), snapEnv)
+        XCTAssertEqual(hash1, state.fairnessHash)
+
+        // Later street DealEvent without field 12 preserves current hand hash
+        var turnDealData = Data()
+        appendTagVarint(1, UInt64(Street.turn.rawValue), to: &turnDealData)
+        var turnDeltaData = Data()
+        appendTagVarint(1, 25, to: &turnDeltaData)
+        appendVarint(UInt64((3 << 3) | 2), to: &turnDeltaData)
+        appendVarint(UInt64(turnDealData.count), to: &turnDeltaData)
+        turnDeltaData.append(turnDealData)
+        var turnEnvData = Data()
+        appendTagVarint(1, 6, to: &turnEnvData)
+        appendVarint(UInt64((4 << 3) | 2), to: &turnEnvData)
+        appendVarint(UInt64(turnDeltaData.count), to: &turnEnvData)
+        turnEnvData.append(turnDeltaData)
+
+        state = TableStateReducer.reduce(state, try ProtoCodec.decodeServerEnvelope(turnEnvData))
+        XCTAssertEqual(hash1, state.fairnessHash)
+
+        // New hand DealEvent carrying field 12 replaces fairnessHash
+        let hash2 = String(repeating: "b", count: 64)
+        var newDealData = Data()
+        appendTagVarint(1, UInt64(Street.preflop.rawValue), to: &newDealData)
+        appendTagString(12, hash2, to: &newDealData)
+        var newDeltaData = Data()
+        appendTagVarint(1, 26, to: &newDeltaData)
+        appendVarint(UInt64((3 << 3) | 2), to: &newDeltaData)
+        appendVarint(UInt64(newDealData.count), to: &newDeltaData)
+        newDeltaData.append(newDealData)
+        var newEnvData = Data()
+        appendTagVarint(1, 7, to: &newEnvData)
+        appendVarint(UInt64((4 << 3) | 2), to: &newEnvData)
+        appendVarint(UInt64(newDeltaData.count), to: &newEnvData)
+        newEnvData.append(newDeltaData)
+
+        let decodedNewEnv = try ProtoCodec.decodeServerEnvelope(newEnvData)
+        if case let .delta(delta)? = decodedNewEnv.payload, case let .deal(ev)? = delta.kind {
+            XCTAssertEqual(hash2, ev.fairnessHash)
+        } else {
+            XCTFail("Expected deal delta payload")
+        }
+        state = TableStateReducer.reduce(state, decodedNewEnv)
+        XCTAssertEqual(hash2, state.fairnessHash)
+
+        // Finished & paused clears fairnessHash
+        state.isPaused = true
+        state.street = .showdown
+        let cleared = TableStateReducer.clearFinishedHandIfPausedOrTerminated(state)
+        XCTAssertEqual("", cleared.fairnessHash)
+    }
+
+    func testVerifyHandFairnessValidStandardRitDoubleBoardRabbitHuntAndTampering() {
+        func sha256Hex(_ str: String) -> String {
+            let digest = SHA256.hash(data: Data(str.utf8))
+            return digest.map { String(format: "%02x", $0) }.joined()
+        }
+        func makeReplay(
+            runoutCards: [Int],
+            boardA: [Int],
+            boardB: [Int]? = nil,
+            rabbitHunt: [Int] = []
+        ) -> HandReplayView {
+            let salt = String(repeating: "0123456789abcdef", count: 4)
+            let runoutCodes = runoutCards.map { PokerCard($0).canonicalCode }
+            let preimage = "v1:runout=\(runoutCodes.joined(separator: ",")):salt=\(salt)"
+            return HandReplayView(
+                handId: 99,
+                tableId: 1,
+                variant: "Nlh",
+                smallBlind: 10,
+                bigBlind: 20,
+                totalPot: 400,
+                boardA: boardA,
+                boardB: boardB,
+                rabbitHuntCards: rabbitHunt,
+                participants: [],
+                anonymized: false,
+                textSummary: "",
+                fairness: HandFairnessProof(
+                    hash: sha256Hex(preimage),
+                    runout: runoutCodes,
+                    runoutCards: runoutCards,
+                    salt: salt,
+                    preimage: preimage
+                )
+            )
+        }
+
+        // Canonical Ten card check: 34 = 2*13 + 8 -> 10 of Hearts = "Th"
+        XCTAssertEqual("Th", PokerCard(34).canonicalCode)
+
+        let runout = [51, 34, 0, 14, 29, 5, 19, 31, 40, 12]
+        let standardWithRabbit = makeReplay(
+            runoutCards: runout,
+            boardA: [51, 34, 0, 14],
+            rabbitHunt: [29]
+        )
+        XCTAssertEqual(.verified, verifyHandFairness(standardWithRabbit).status)
+
+        let flopRit = makeReplay(
+            runoutCards: runout,
+            boardA: [51, 34, 0, 14, 29],
+            boardB: [51, 34, 0, 5, 19]
+        )
+        XCTAssertEqual(.verified, verifyHandFairness(flopRit).status)
+
+        let doubleBoard = makeReplay(
+            runoutCards: runout,
+            boardA: [runout[0], runout[1], runout[2], runout[6], runout[8]],
+            boardB: [runout[3], runout[4], runout[5], runout[7], runout[9]]
+        )
+        XCTAssertEqual(.verified, verifyHandFairness(doubleBoard).status)
+
+        var tamperedBoard = standardWithRabbit
+        tamperedBoard.boardA = [51, 34, 0, 15]
+        XCTAssertEqual(.mismatch, verifyHandFairness(tamperedBoard).status)
+
+        var tamperedHash = standardWithRabbit
+        tamperedHash.fairness?.hash = String(repeating: "f", count: 64)
+        XCTAssertEqual(.mismatch, verifyHandFairness(tamperedHash).status)
+
+        var legacy = standardWithRabbit
+        legacy.fairness = nil
+        XCTAssertEqual(.unavailable, verifyHandFairness(legacy).status)
     }
 }

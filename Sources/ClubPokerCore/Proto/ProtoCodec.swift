@@ -934,6 +934,7 @@ public enum ProtoCodec {
             case 36: snap.timebankChipMs = try r.readIntField(wire: wire); return true
             case 37: snap.viewerPreAction = PreActionKind.fromWire(try r.readU32Field(wire: wire)); return true
             case 38: snap.viewerPreActionAmount = try r.readInt64Field(wire: wire); return true
+            case 39: snap.fairnessHash = try r.readStringField(wire: wire); return true
             default: return false
             }
         }
@@ -1026,6 +1027,7 @@ public enum ProtoCodec {
             case 9: ev.isBombPot = try r.readBoolField(wire: wire); return true
             case 10: ev.isDoubleBoard = try r.readBoolField(wire: wire); return true
             case 11: ev.potTotal = try r.readInt64Field(wire: wire); return true
+            case 12: ev.fairnessHash = try r.readStringField(wire: wire); return true
             default: return false
             }
         }

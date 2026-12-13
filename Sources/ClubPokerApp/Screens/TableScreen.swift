@@ -1,5 +1,6 @@
 import ClubPokerCore
 import SwiftUI
+import UIKit
 
 public struct TableScreen: View {
     @ObservedObject private var viewModel: TableViewModel
@@ -23,6 +24,8 @@ public struct TableScreen: View {
     @State private var floorControlsOpen = false
     @State private var buyinRequestsOpen = false
     @State private var showTerminateAlert = false
+    @State private var showFairnessSheet = false
+    @State private var fairnessCopied = false
     @State private var shareRoomSheetOpen = false
     @State private var showRealFeltGuide = false
     @State private var bottomControlsHeight: CGFloat = 0
@@ -647,6 +650,71 @@ public struct TableScreen: View {
         } message: {
             Text("If a hand is currently in progress, \"\(state.tableName)\" will finish the hand first and then close and settle all stacks to the ledger. Otherwise it will close immediately.")
         }
+        .sheet(isPresented: $showFairnessSheet) {
+            NavigationStack {
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(spacing: 10) {
+                        Image(systemName: "checkmark.shield.fill")
+                            .font(.system(size: 24))
+                            .foregroundStyle(PokerColors.signalGood)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Provably Fair Commitment")
+                                .font(.system(size: 17, weight: .bold))
+                                .foregroundStyle(PokerColors.textPrimary)
+                            Text("Hand #\(state.handId)")
+                                .font(.system(size: 12))
+                                .foregroundStyle(PokerColors.textMuted)
+                        }
+                    }
+
+                    Text("Published before the flop/runout. This SHA-256 hash locks the upcoming community card sequence for this hand without revealing any player's hole cards. After the hand finishes, open Hand Replay to verify the full preimage.")
+                        .font(.system(size: 13))
+                        .foregroundStyle(PokerColors.textMuted)
+
+                    Text(state.fairnessHash)
+                        .font(.system(size: 12, design: .monospaced))
+                        .foregroundStyle(PokerColors.gold)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(12)
+                        .background(PokerColors.deepBg)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12)
+                                .strokeBorder(PokerColors.signalGood.opacity(0.35), lineWidth: 1)
+                        )
+
+                    Button {
+                        UIPasteboard.general.string = state.fairnessHash
+                        fairnessCopied = true
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "doc.on.doc")
+                            Text(fairnessCopied ? "Hash Copied!" : "Copy Hash")
+                                .fontWeight(.bold)
+                        }
+                        .font(.system(size: 14))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 46)
+                        .background(PokerColors.emeraldAction)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                    }
+
+                    Spacer()
+                }
+                .padding(20)
+                .background(PokerColors.surfaceDark.ignoresSafeArea())
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Close") {
+                            showFairnessSheet = false
+                        }
+                        .foregroundStyle(PokerColors.textMuted)
+                    }
+                }
+            }
+            .presentationDetents([.medium])
+        }
     }
 
     private var resolvedHeroDisplayName: String {
@@ -781,6 +849,19 @@ public struct TableScreen: View {
                         )
                 }
                 .padding(.trailing, 2)
+            }
+
+            if !state.fairnessHash.isEmpty {
+                Button {
+                    fairnessCopied = false
+                    showFairnessSheet = true
+                } label: {
+                    Image(systemName: "checkmark.shield.fill")
+                        .font(.system(size: 15))
+                        .foregroundStyle(PokerColors.signalGood)
+                        .frame(width: 30, height: 34)
+                }
+                .accessibilityLabel("Provably Fair Hash")
             }
 
             Button {

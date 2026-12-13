@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 // MARK: - Auth & Profile DTOs
@@ -947,6 +948,138 @@ public struct ReplayTimelineEvent: Sendable, Equatable {
     }
 }
 
+public struct HandFairnessProof: Sendable, Equatable {
+    public var hash: String
+    public var runout: [String]
+    public var runoutCards: [Int]
+    public var salt: String
+    public var preimage: String
+
+    public init(
+        hash: String,
+        runout: [String] = [],
+        runoutCards: [Int] = [],
+        salt: String,
+        preimage: String
+    ) {
+        self.hash = hash
+        self.runout = runout
+        self.runoutCards = runoutCards
+        self.salt = salt
+        self.preimage = preimage
+    }
+}
+
+public enum HandFairnessVerificationStatus: Sendable, Equatable {
+    case verified
+    case mismatch
+    case unavailable
+}
+
+public struct HandFairnessVerificationResult: Sendable, Equatable {
+    public let status: HandFairnessVerificationStatus
+    public let computedHash: String?
+    public let reason: String?
+
+    public init(
+        status: HandFairnessVerificationStatus,
+        computedHash: String? = nil,
+        reason: String? = nil
+    ) {
+        self.status = status
+        self.computedHash = computedHash
+        self.reason = reason
+    }
+}
+
+public func verifyHandFairness(_ replay: HandReplayView) -> HandFairnessVerificationResult {
+    guard let proof = replay.fairness else {
+        return HandFairnessVerificationResult(
+            status: .unavailable,
+            computedHash: nil,
+            reason: "No fairness commitment recorded for this hand."
+        )
+    }
+    let normalizedHash = proof.hash.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    let normalizedSalt = proof.salt.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    let hexChars = CharacterSet(charactersIn: "0123456789abcdef")
+    guard normalizedHash.count == 64, normalizedHash.unicodeScalars.allSatisfy({ hexChars.contains($0) }) else {
+        return HandFairnessVerificationResult(status: .mismatch, computedHash: nil, reason: "Malformed SHA-256 hash.")
+    }
+    guard normalizedSalt.count == 64, normalizedSalt.unicodeScalars.allSatisfy({ hexChars.contains($0) }) else {
+        return HandFairnessVerificationResult(status: .mismatch, computedHash: nil, reason: "Malformed salt.")
+    }
+    guard !proof.runoutCards.isEmpty else {
+        return HandFairnessVerificationResult(status: .mismatch, computedHash: nil, reason: "Committed runout is empty.")
+    }
+    guard proof.runoutCards.allSatisfy({ (0...51).contains($0) }) else {
+        return HandFairnessVerificationResult(status: .mismatch, computedHash: nil, reason: "Runout contains an invalid card byte.")
+    }
+    guard Set(proof.runoutCards).count == proof.runoutCards.count else {
+        return HandFairnessVerificationResult(status: .mismatch, computedHash: nil, reason: "Committed runout contains duplicate cards.")
+    }
+
+    let canonicalRunout = proof.runoutCards.map { PokerCard($0).canonicalCode }
+    if !proof.runout.isEmpty && proof.runout != canonicalRunout {
+        return HandFairnessVerificationResult(status: .mismatch, computedHash: nil, reason: "Runout string list does not match card bytes.")
+    }
+    let expectedPreimage = "v1:runout=\(canonicalRunout.joined(separator: ",")):salt=\(normalizedSalt)"
+    guard proof.preimage == expectedPreimage else {
+        return HandFairnessVerificationResult(status: .mismatch, computedHash: nil, reason: "Canonical preimage mismatch.")
+    }
+
+    let digest = SHA256.hash(data: Data(proof.preimage.utf8))
+    let computedHash = digest.map { String(format: "%02x", $0) }.joined()
+    guard computedHash == normalizedHash else {
+        return HandFairnessVerificationResult(
+            status: .mismatch,
+            computedHash: computedHash,
+            reason: "SHA-256(preimage) does not match committed hash."
+        )
+    }
+
+    let boardAAndRabbit = replay.boardA + replay.rabbitHuntCards
+    guard isStrictSubsequence(boardAAndRabbit, in: proof.runoutCards) else {
+        return HandFairnessVerificationResult(
+            status: .mismatch,
+            computedHash: computedHash,
+            reason: "Dealt Board A / rabbit-hunt cards do not match committed runout sequence."
+        )
+    }
+    if let boardB = replay.boardB, !boardB.isEmpty {
+        guard isStrictSubsequence(boardB, in: proof.runoutCards) else {
+            return HandFairnessVerificationResult(
+                status: .mismatch,
+                computedHash: computedHash,
+                reason: "Dealt Board B cards do not match committed runout sequence."
+            )
+        }
+    }
+
+    return HandFairnessVerificationResult(
+        status: .verified,
+        computedHash: computedHash,
+        reason: nil
+    )
+}
+
+private func isStrictSubsequence(_ needle: [Int], in haystack: [Int]) -> Bool {
+    var cursor = 0
+    for item in needle {
+        var found = false
+        while cursor < haystack.count {
+            if haystack[cursor] == item {
+                cursor += 1
+                found = true
+                break
+            }
+            cursor += 1
+        }
+        if !found { return false }
+    }
+    return true
+}
+
 public struct HandReplayView: Sendable, Equatable {
     public var handId: Int64
     public var tableId: Int64
@@ -969,6 +1102,7 @@ public struct HandReplayView: Sendable, Equatable {
     public var timeline: [ReplayTimelineEvent]
     public var anonymized: Bool
     public var textSummary: String
+    public var fairness: HandFairnessProof?
 
     public init(
         handId: Int64,
@@ -991,7 +1125,8 @@ public struct HandReplayView: Sendable, Equatable {
         participants: [ReplayParticipant],
         timeline: [ReplayTimelineEvent] = [],
         anonymized: Bool,
-        textSummary: String
+        textSummary: String,
+        fairness: HandFairnessProof? = nil
     ) {
         self.handId = handId
         self.tableId = tableId
@@ -1014,6 +1149,7 @@ public struct HandReplayView: Sendable, Equatable {
         self.timeline = timeline
         self.anonymized = anonymized
         self.textSummary = textSummary
+        self.fairness = fairness
     }
 }
 
