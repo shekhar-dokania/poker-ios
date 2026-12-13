@@ -283,6 +283,22 @@ struct AnimatedPlayingCardView: View {
             .onChange(of: animKey) { _, _ in
                 triggerAnimation(reset: true)
             }
+            .onChange(of: dramaticFlip) { _, _ in
+                // The render mode switched for a card that is already on the felt
+                // (e.g. all-in runout ended at showdown, or a runout began after the
+                // flop was dealt). Settle both animation states to "fully shown" so
+                // the card never becomes invisible or flips back face-down.
+                settleShown()
+            }
+    }
+
+    private func settleShown() {
+        var t = Transaction()
+        t.disablesAnimations = true
+        withTransaction(t) {
+            appeared = true
+            flipProgress = 1.0
+        }
     }
 
     private func triggerAnimation(reset: Bool) {
@@ -291,6 +307,9 @@ struct AnimatedPlayingCardView: View {
             if reset || flipProgress > 0 {
                 flipProgress = 0
             }
+            // Keep the non-dramatic path's state in sync so a later switch to
+            // dramaticFlip == false still renders the card.
+            appeared = true
             withAnimation(.easeInOut(duration: flipDuration).delay(delay)) {
                 flipProgress = 1.0
             }
@@ -300,6 +319,7 @@ struct AnimatedPlayingCardView: View {
             } else if appeared {
                 return
             }
+            flipProgress = 1.0
             withAnimation(.spring(response: 0.34, dampingFraction: 0.72).delay(delay)) {
                 appeared = true
             }
