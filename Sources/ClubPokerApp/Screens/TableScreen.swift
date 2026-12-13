@@ -1874,11 +1874,10 @@ private struct SeatNodeView: View {
 
             let hasOpponentCards = !isHero && seat.status != .folded && (!seat.holeCards.isEmpty || seat.holeCardCount > 0)
             let hasRevealedOpponentCards = !isHero && seat.status != .folded && !seat.holeCards.isEmpty
-            let turnSecs = formatCountdownSeconds(turnRemainingMs)
             let visibleCardCount = hasRevealedOpponentCards
                 ? seat.holeCards.count
                 : min(4, max(0, seat.holeCardCount))
-            let hasBottomStatusLine = !(isActing && turnSecs > 0) && seatStatusTagText(seat.status) != nil
+            let hasBottomStatusLine = seatStatusTagText(seat.status) != nil
             let hasFloatingPill = reactionText != nil || wonAmount > 0 || seat.equityBps != nil
             let cardLayout = computeOpponentCardOverlayLayout(
                 seatCenterX: seatCenterX,
@@ -2015,31 +2014,6 @@ private struct SeatNodeView: View {
                     )
                     .shadow(color: isActing ? timerColor.opacity(0.42) : .clear, radius: isActing ? 6 : 0)
                     .offset(x: nameplateOffsetX, y: -4)
-                    .overlay(alignment: .bottom) {
-                        if isActing && turnSecs > 0 {
-                            let countdownText = isDisconnectGrace
-                                ? "DC \(turnSecs)s"
-                                : (isTimebankActive ? "TB \(turnSecs)s" : "\(turnSecs)s")
-                            let pillBg: Color = {
-                                if isTimebankActive { return Color(hex: 0x78350F).opacity(0.95) }
-                                if isDisconnectGrace { return Color(hex: 0x92400E).opacity(0.95) }
-                                if turnSecs <= 3 { return Color(hex: 0x7F1D1D).opacity(0.95) }
-                                if turnSecs <= 5 { return Color(hex: 0x78350F).opacity(0.95) }
-                                return Color(hex: 0x0B291E).opacity(0.95)
-                            }()
-                            Text(countdownText)
-                                .font(.system(size: compact ? 8.5 : 9, weight: .heavy, design: .monospaced))
-                                .foregroundStyle(isTimebankActive ? PokerColors.gold : Color.white)
-                                .lineLimit(1)
-                                .fixedSize()
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 1)
-                                .background(pillBg, in: Capsule())
-                                .overlay(Capsule().strokeBorder(timerColor, lineWidth: 1))
-                                .offset(x: nameplateOffsetX, y: compact ? 13 : 14)
-                                .zIndex(20)
-                        }
-                    }
                     .onTapGesture {
                         if isHero {
                             onTapHero()
@@ -2049,7 +2023,7 @@ private struct SeatNodeView: View {
                     }
 
                     HStack(spacing: 4) {
-                        if !(isActing && turnSecs > 0), let statusTag = seatStatusTagText(seat.status) {
+                        if let statusTag = seatStatusTagText(seat.status) {
                             Text(statusTag)
                                 .font(.system(size: 9, weight: .heavy))
                                 .foregroundStyle(PokerColors.gold)

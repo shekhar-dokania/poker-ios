@@ -182,7 +182,31 @@ public final class InMemoryTokenStorage: TokenStorage, @unchecked Sendable {
     }
 }
 
+public struct ActiveTableSession: Sendable, Equatable {
+    public let tableIdOrCode: String
+    public let roomCode: String?
+    public let tableName: String?
+    public let numericTableId: Int64?
+    public let savedAtMs: Int64
+
+    public init(
+        tableIdOrCode: String,
+        roomCode: String? = nil,
+        tableName: String? = nil,
+        numericTableId: Int64? = nil,
+        savedAtMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)
+    ) {
+        self.tableIdOrCode = tableIdOrCode
+        self.roomCode = roomCode
+        self.tableName = tableName
+        self.numericTableId = numericTableId
+        self.savedAtMs = savedAtMs
+    }
+}
+
 public final class SessionStore: @unchecked Sendable {
+    public static let activeTableTtlMs: Int64 = 24 * 60 * 60 * 1000
+
     private enum Keys {
         static let serverUrl = "club_poker.server_url"
         static let token = "club_poker.access_token"
@@ -195,6 +219,7 @@ public final class SessionStore: @unchecked Sendable {
         static let recentCodes = "club_poker.recent_codes"
         static let savedClubs = "club_poker.saved_clubs"
         static let recentTables = "club_poker.recent_tables"
+        static let activeTable = "club_poker.active_table"
     }
 
     private let lock = NSLock()
@@ -452,6 +477,7 @@ public final class SessionStore: @unchecked Sendable {
         tokenStorage.deleteTokens(scopeKey: scope)
 
         let clubsKey = scopedKey(Keys.savedClubs, serverUrl: current.serverUrl, userId: current.userId)
+        let activeTableKey = scopedKey(Keys.activeTable, serverUrl: current.serverUrl, userId: current.userId)
         clubsCache[clubsKey] = []
         current.accessToken = ""
         current.userId = 0
@@ -472,6 +498,7 @@ public final class SessionStore: @unchecked Sendable {
         defaults.removeObject(forKey: Keys.avatarId)
         defaults.removeObject(forKey: Keys.provider)
         defaults.removeObject(forKey: clubsKey)
+        defaults.removeObject(forKey: activeTableKey)
         defaults.removeObject(forKey: Keys.savedClubs)
         defaults.removeObject(forKey: "\(Keys.savedClubs)_\(scope)")
         defaults.removeObject(forKey: "\(Keys.recentTables)_\(scope)")
@@ -640,5 +667,95 @@ public final class SessionStore: @unchecked Sendable {
             return .object(dict)
         }
         defaults.set(MiniJson.stringify(.array(jsonArray)), forKey: key)
+    }
+
+    // MARK: - Server & User Scoped Active Table Session
+
+    public func saveActiveTable(_ entry: ActiveTableSession, serverUrl: String? = nil) {
+        lock.lock()
+        defer { lock.unlock() }
+        let current = loadLocked()
+        guard current.userId > 0 else { return }
+        let cleanId = entry.tableIdOrCode.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanId.isEmpty else { return }
+        let url = serverUrl ?? current.serverUrl
+        let key = scopedKey(Keys.activeTable, serverUrl: url, userId: current.userId)
+
+        let cleanRoomCode = entry.roomCode?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalizedRoomCode = (cleanRoomCode?.isEmpty == false) ? cleanRoomCode : nil
+        let cleanName = entry.tableName?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalizedName = (cleanName?.isEmpty == false) ? cleanName : nil
+
+        var dict: [String: MiniJsonValue] = [
+            "id": .string(cleanId),
+            "saved_at_ms": .int(entry.savedAtMs),
+        ]
+        if let normalizedRoomCode {
+            dict["room_code"] = .string(normalizedRoomCode)
+        }
+        if let normalizedName {
+            dict["name"] = .string(normalizedName)
+        }
+        if let numericId = entry.numericTableId {
+            dict["table_id"] = .int(numericId)
+        }
+        defaults.set(MiniJson.stringify(.object(dict)), forKey: key)
+    }
+
+    public func loadActiveTable(
+        serverUrl: String? = nil,
+        nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)
+    ) -> ActiveTableSession? {
+        lock.lock()
+        defer { lock.unlock() }
+        let current = loadLocked()
+        guard current.userId > 0 else { return nil }
+        let url = serverUrl ?? current.serverUrl
+        let key = scopedKey(Keys.activeTable, serverUrl: url, userId: current.userId)
+        guard let raw = defaults.string(forKey: key)?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !raw.isEmpty,
+              let obj = try? MiniJson.parseObject(raw),
+              let cleanId = obj.optString("id")?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !cleanId.isEmpty,
+              let savedAtMs = obj.optInt64("saved_at_ms"),
+              savedAtMs > 0
+        else {
+            defaults.removeObject(forKey: key)
+            return nil
+        }
+
+        let isExpired: Bool
+        if nowMs >= savedAtMs {
+            isExpired = (nowMs - savedAtMs) > Self.activeTableTtlMs
+        } else {
+            isExpired = (savedAtMs - nowMs) > 300_000
+        }
+        if isExpired {
+            defaults.removeObject(forKey: key)
+            return nil
+        }
+
+        let cleanRoomCode = obj.optString("room_code")?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalizedRoomCode = (cleanRoomCode?.isEmpty == false) ? cleanRoomCode : nil
+        let cleanName = obj.optString("name")?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalizedName = (cleanName?.isEmpty == false) ? cleanName : nil
+        let numericId = obj.optInt64("table_id")
+
+        return ActiveTableSession(
+            tableIdOrCode: cleanId,
+            roomCode: normalizedRoomCode,
+            tableName: normalizedName,
+            numericTableId: numericId,
+            savedAtMs: savedAtMs
+        )
+    }
+
+    public func clearActiveTable(serverUrl: String? = nil) {
+        lock.lock()
+        defer { lock.unlock() }
+        let current = loadLocked()
+        let url = serverUrl ?? current.serverUrl
+        let key = scopedKey(Keys.activeTable, serverUrl: url, userId: current.userId)
+        defaults.removeObject(forKey: key)
     }
 }

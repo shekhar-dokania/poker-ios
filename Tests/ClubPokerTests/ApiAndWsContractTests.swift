@@ -870,6 +870,108 @@ final class ApiAndWsContractTests: XCTestCase {
         )
     }
 
+    func testSessionStoreActiveTablePersistenceIsolationTtlAndClear() {
+        let suiteName = "clubpoker.tests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let store = SessionStore(defaults: defaults, tokenStorage: InMemoryTokenStorage())
+        let localUrl = "http://127.0.0.1:8443"
+        let remoteUrl = "https://example.com"
+        let baseNowMs: Int64 = 1_797_200_000_000
+
+        // Signed-out user (userId == 0) must not persist or load an active table
+        store.saveActiveTable(ActiveTableSession(tableIdOrCode: "ANON1", savedAtMs: baseNowMs))
+        XCTAssertNil(store.loadActiveTable(nowMs: baseNowMs))
+
+        store.save(
+            UserSession(
+                serverUrl: localUrl,
+                accessToken: "jwt-u10",
+                userId: 10,
+                displayName: "UserTen",
+                ageVerified: true
+            )
+        )
+        let saved = ActiveTableSession(
+            tableIdOrCode: "ROOM10",
+            roomCode: "ROOM10",
+            tableName: "NLH 10/20",
+            numericTableId: 5001,
+            savedAtMs: baseNowMs
+        )
+        store.saveActiveTable(saved)
+
+        // Fresh SessionStore instance reads persisted active table for same server + user
+        let reloaded = SessionStore(defaults: defaults, tokenStorage: InMemoryTokenStorage())
+        reloaded.save(
+            UserSession(
+                serverUrl: localUrl,
+                accessToken: "jwt-u10",
+                userId: 10,
+                displayName: "UserTen",
+                ageVerified: true
+            )
+        )
+        XCTAssertEqual(saved, reloaded.loadActiveTable(nowMs: baseNowMs + 60_000))
+
+        // Different server URL is isolated
+        XCTAssertNil(reloaded.loadActiveTable(serverUrl: remoteUrl, nowMs: baseNowMs + 60_000))
+
+        // Different user on same server is isolated
+        reloaded.save(
+            UserSession(
+                serverUrl: localUrl,
+                accessToken: "jwt-u20",
+                userId: 20,
+                displayName: "UserTwenty",
+                ageVerified: true
+            )
+        )
+        XCTAssertNil(reloaded.loadActiveTable(nowMs: baseNowMs + 60_000))
+
+        // Switch back to user 10 -> still valid just before 24h TTL
+        reloaded.save(
+            UserSession(
+                serverUrl: localUrl,
+                accessToken: "jwt-u10",
+                userId: 10,
+                displayName: "UserTen",
+                ageVerified: true
+            )
+        )
+        XCTAssertEqual(
+            saved,
+            reloaded.loadActiveTable(nowMs: baseNowMs + SessionStore.activeTableTtlMs)
+        )
+
+        // Expired past 24h TTL returns nil and removes stored value
+        XCTAssertNil(
+            reloaded.loadActiveTable(nowMs: baseNowMs + SessionStore.activeTableTtlMs + 1)
+        )
+        XCTAssertNil(reloaded.loadActiveTable(nowMs: baseNowMs))
+
+        // clearActiveTable removes entry
+        reloaded.saveActiveTable(saved)
+        XCTAssertEqual(saved, reloaded.loadActiveTable(nowMs: baseNowMs))
+        reloaded.clearActiveTable()
+        XCTAssertNil(reloaded.loadActiveTable(nowMs: baseNowMs))
+
+        // clearAuth also clears persisted active table for the signed-out user
+        reloaded.saveActiveTable(saved)
+        reloaded.clearAuth()
+        reloaded.save(
+            UserSession(
+                serverUrl: localUrl,
+                accessToken: "jwt-u10",
+                userId: 10,
+                displayName: "UserTen",
+                ageVerified: true
+            )
+        )
+        XCTAssertNil(reloaded.loadActiveTable(nowMs: baseNowMs))
+    }
+
     // MARK: - 11. ROE, Timebank Max Chips & Buy-in/Reload Approval Contracts
 
     func testRoeTimebankChipsAndBuyinApprovalContracts() async throws {

@@ -10,7 +10,8 @@ public final class TableViewModel: ObservableObject {
     private let session: UserSession
     private let storeBilling: (any StoreBillingPort)?
     private let ws = PokerWebSocketClient()
-    private let onResolvedTableInfo: (_ numericTableId: Int64, _ tableName: String) -> Void
+    private let onResolvedTableInfo: (_ numericTableId: Int64, _ tableName: String, _ roomCode: String?) -> Void
+    private let onTableUnavailable: () -> Void
 
     private var cancellables: Set<AnyCancellable> = []
     private let refillIdempotencyTracker = TopUpIdempotencyTracker()
@@ -32,13 +33,15 @@ public final class TableViewModel: ObservableObject {
         initialNumericTableId: Int64? = nil,
         autoConnect: Bool = true,
         storeBilling: (any StoreBillingPort)? = nil,
-        onResolvedTableInfo: @escaping (_ numericTableId: Int64, _ tableName: String) -> Void = { _, _ in }
+        onResolvedTableInfo: @escaping (_ numericTableId: Int64, _ tableName: String, _ roomCode: String?) -> Void = { _, _, _ in },
+        onTableUnavailable: @escaping () -> Void = {}
     ) {
         self.api = api
         self.session = session
         self.storeBilling = storeBilling
         self.storeProducts = storeBilling?.storeProducts ?? [:]
         self.onResolvedTableInfo = onResolvedTableInfo
+        self.onTableUnavailable = onTableUnavailable
 
         let trimmedName = initialTableName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let resolvedName = trimmedName.isEmpty ? "Private Table" : trimmedName
@@ -137,10 +140,11 @@ public final class TableViewModel: ObservableObject {
         let after = uiState
 
         if let resolvedId = after.numericTableId, prevNumericId == nil {
-            onResolvedTableInfo(resolvedId, after.tableName)
+            onResolvedTableInfo(resolvedId, after.tableName, after.roomCode)
         }
         if after.tableTerminated {
             ws.disconnect()
+            onTableUnavailable()
         }
         if after.pendingActionMsgId == nil {
             pendingActionTimeoutTask?.cancel()
@@ -226,15 +230,16 @@ public final class TableViewModel: ObservableObject {
                 self.uiState.bigBlind = detail.bigBlind
                 self.uiState.maxSeats = max(2, detail.maxSeats)
                 self.uiState.tableLoadError = nil
-                self.onResolvedTableInfo(detail.tableId, resolvedName)
+                self.onResolvedTableInfo(detail.tableId, resolvedName, self.uiState.roomCode)
 
             case let .failure(err):
                 let raw = err.localizedDescription
-                let isAuthOrMissing = raw.contains("404") ||
+                let isMissingOrForbidden = raw.contains("404") ||
                     raw.contains("403") ||
-                    raw.contains("401") ||
                     raw.localizedCaseInsensitiveContains("not_found") ||
-                    raw.localizedCaseInsensitiveContains("forbidden") ||
+                    raw.localizedCaseInsensitiveContains("forbidden")
+                let isAuthOrMissing = isMissingOrForbidden ||
+                    raw.contains("401") ||
                     raw.localizedCaseInsensitiveContains("unauthorized")
                 let friendly: String
                 if raw.contains("404") || raw.localizedCaseInsensitiveContains("not_found") {
@@ -250,6 +255,9 @@ public final class TableViewModel: ObservableObject {
                 self.uiState.tableLoadError = friendly
                 if isAuthOrMissing {
                     self.ws.disconnect()
+                }
+                if isMissingOrForbidden {
+                    self.onTableUnavailable()
                 }
             }
         }
@@ -909,6 +917,7 @@ public final class TableViewModel: ObservableObject {
             case let .success(resp):
                 if resp.terminated {
                     self.ws.disconnect()
+                    self.onTableUnavailable()
                     onTerminated()
                 } else {
                     self.uiState.isTerminating = true

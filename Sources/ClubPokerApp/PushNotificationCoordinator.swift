@@ -26,6 +26,13 @@ final class PushNotificationCoordinator: NSObject, UIApplicationDelegate, UNUser
         return true
     }
 
+    func application(
+        _ application: UIApplication,
+        supportedInterfaceOrientationsFor window: UIWindow?
+    ) -> UIInterfaceOrientationMask {
+        .portrait
+    }
+
     func requestPermissionAndSync(
         api: PokerApiClient,
         session: UserSession,

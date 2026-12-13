@@ -34,6 +34,9 @@ final class AppCoordinator: ObservableObject {
     @Published var notifClubs: [ClubSummary] = []
 
     private var tableViewModels: [String: TableViewModel] = [:]
+    private var unavailableTableInstanceIds: Set<String> = []
+    private var lastPersistedTableInstanceId: String?
+    private var autoResumedTableInstanceId: String?
 
     init(
         api: PokerApiClient = PokerApiClient(),
@@ -50,6 +53,22 @@ final class AppCoordinator: ObservableObject {
         self.session = loaded
         self.recentCodes = sessionStore.recentRoomCodes(serverUrl: loaded.serverUrl)
         self.recentTables = sessionStore.recentTableIds(serverUrl: loaded.serverUrl)
+        if loaded.isSignedIn && loaded.ageVerified,
+           let resumable = sessionStore.loadActiveTable(serverUrl: loaded.serverUrl)
+        {
+            let resumedInstanceId = UUID().uuidString
+            self.path = [
+                .table(
+                    tableIdOrCode: resumable.tableIdOrCode,
+                    roomCode: resumable.roomCode,
+                    tableName: resumable.tableName,
+                    numericTableId: resumable.numericTableId,
+                    instanceId: resumedInstanceId
+                ),
+            ]
+            self.lastPersistedTableInstanceId = resumedInstanceId
+            self.autoResumedTableInstanceId = resumedInstanceId
+        }
 
         self.api.attachSessionCoordinator(self.sessionCoordinator)
         weak let weakSelf = self
@@ -115,6 +134,7 @@ final class AppCoordinator: ObservableObject {
         if let slug = extractSharedHandSlug(url.absoluteString), !slug.isEmpty {
             if isAuthenticated {
                 pendingHandShareSlug = nil
+                dismissAutoResumedTableIfSoleRoute()
                 push(.handReplay(handId: nil, shareSlug: slug))
             } else {
                 pendingHandShareSlug = slug
@@ -124,10 +144,15 @@ final class AppCoordinator: ObservableObject {
         if let tableCode = extractTableRoomCode(url.absoluteString), !tableCode.isEmpty {
             if isAuthenticated {
                 pendingTableCode = nil
-                if case let .table(existingCode, _, _, _, _) = path.last,
-                   existingCode.caseInsensitiveCompare(tableCode) == .orderedSame {
+                if case let .table(existingIdOrCode, existingRoomCode, _, existingNumericId, _) = path.last,
+                   existingIdOrCode.caseInsensitiveCompare(tableCode) == .orderedSame ||
+                   existingRoomCode?.caseInsensitiveCompare(tableCode) == .orderedSame ||
+                   (Int64(tableCode) != nil && existingNumericId == Int64(tableCode))
+                {
+                    autoResumedTableInstanceId = nil
                     return
                 }
+                dismissAutoResumedTableIfSoleRoute()
                 openTable(
                     idOrCode: tableCode,
                     roomCode: tableCode,
@@ -142,6 +167,7 @@ final class AppCoordinator: ObservableObject {
         guard let code = extractClubInviteCode(url.absoluteString), !code.isEmpty else { return }
         pendingInviteCode = code
         if isAuthenticated && path.last != .clubs {
+            dismissAutoResumedTableIfSoleRoute()
             path.append(.clubs)
         }
     }
@@ -227,6 +253,7 @@ final class AppCoordinator: ObservableObject {
     ) {
         let cleanId = idOrCode.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanId.isEmpty else { return }
+        autoResumedTableInstanceId = nil
         let resolvedNumericId = numericTableId ?? Int64(cleanId)
         if let rc = roomCode?.trimmingCharacters(in: .whitespacesAndNewlines), !rc.isEmpty {
             sessionStore.addRecentRoomCode(rc, serverUrl: session.serverUrl)
@@ -250,6 +277,7 @@ final class AppCoordinator: ObservableObject {
             instanceId: UUID().uuidString
         )
         push(route)
+        syncActiveTablePersistence()
     }
 
     func handleSessionInvalidated() {
@@ -257,10 +285,14 @@ final class AppCoordinator: ObservableObject {
             vm.cleanup()
         }
         tableViewModels.removeAll()
+        unavailableTableInstanceIds.removeAll()
+        lastPersistedTableInstanceId = nil
+        autoResumedTableInstanceId = nil
         path.removeAll()
         showNotificationsSheet = false
         unreadNotificationsCount = 0
         notifClubs = []
+        sessionStore.clearActiveTable(serverUrl: session.serverUrl)
         let next = sessionStore.load()
         session = next
         recentCodes = sessionStore.recentRoomCodes(serverUrl: next.serverUrl)
@@ -277,6 +309,9 @@ final class AppCoordinator: ObservableObject {
             vm.cleanup()
         }
         tableViewModels.removeAll()
+        unavailableTableInstanceIds.removeAll()
+        lastPersistedTableInstanceId = nil
+        autoResumedTableInstanceId = nil
         path.removeAll()
         showNotificationsSheet = false
         unreadNotificationsCount = 0
@@ -290,6 +325,7 @@ final class AppCoordinator: ObservableObject {
             )
         }
 
+        sessionStore.clearActiveTable(serverUrl: prevServerUrl)
         sessionStore.clearAuth()
         if let targetServerUrl, !targetServerUrl.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             sessionStore.saveServerUrl(targetServerUrl)
@@ -329,7 +365,7 @@ final class AppCoordinator: ObservableObject {
             initialTableName: tableName,
             initialNumericTableId: numericTableId,
             storeBilling: storeBilling,
-            onResolvedTableInfo: { [weak self] resolvedId, resolvedName in
+            onResolvedTableInfo: { [weak self] resolvedId, resolvedName, resolvedRoomCode in
                 guard let self else { return }
                 self.sessionStore.addRecentTableId(
                     tableIdOrCode,
@@ -338,6 +374,28 @@ final class AppCoordinator: ObservableObject {
                     serverUrl: self.session.serverUrl
                 )
                 self.recentTables = self.sessionStore.recentTableIds(serverUrl: self.session.serverUrl)
+                self.unavailableTableInstanceIds.remove(instanceId)
+                let topTableInstanceId = self.path.reversed().compactMap { route -> String? in
+                    if case let .table(_, _, _, _, id) = route { return id }
+                    return nil
+                }.first
+                if topTableInstanceId == instanceId && self.isAuthenticated {
+                    self.lastPersistedTableInstanceId = instanceId
+                    self.sessionStore.saveActiveTable(
+                        ActiveTableSession(
+                            tableIdOrCode: tableIdOrCode,
+                            roomCode: resolvedRoomCode ?? roomCode,
+                            tableName: resolvedName,
+                            numericTableId: resolvedId
+                        ),
+                        serverUrl: self.session.serverUrl
+                    )
+                }
+            },
+            onTableUnavailable: { [weak self] in
+                guard let self else { return }
+                self.unavailableTableInstanceIds.insert(instanceId)
+                self.syncActiveTablePersistence()
             }
         )
         tableViewModels[instanceId] = vm
@@ -355,6 +413,53 @@ final class AppCoordinator: ObservableObject {
             tableViewModels[key]?.cleanup()
             tableViewModels.removeValue(forKey: key)
         }
+        unavailableTableInstanceIds = unavailableTableInstanceIds.intersection(activeInstanceIds)
+        if let resumedId = autoResumedTableInstanceId, !activeInstanceIds.contains(resumedId) {
+            autoResumedTableInstanceId = nil
+        }
+        syncActiveTablePersistence()
+    }
+
+    private func syncActiveTablePersistence() {
+        guard isAuthenticated else {
+            lastPersistedTableInstanceId = nil
+            return
+        }
+        let topValidTable: (tableIdOrCode: String, roomCode: String?, tableName: String?, numericTableId: Int64?, instanceId: String)? = path.reversed().compactMap { route in
+            guard case let .table(tableIdOrCode, roomCode, tableName, numericTableId, instanceId) = route,
+                  !unavailableTableInstanceIds.contains(instanceId)
+            else { return nil }
+            return (tableIdOrCode, roomCode, tableName, numericTableId, instanceId)
+        }.first
+
+        guard let active = topValidTable else {
+            lastPersistedTableInstanceId = nil
+            sessionStore.clearActiveTable(serverUrl: session.serverUrl)
+            return
+        }
+        if active.instanceId != lastPersistedTableInstanceId {
+            lastPersistedTableInstanceId = active.instanceId
+            sessionStore.saveActiveTable(
+                ActiveTableSession(
+                    tableIdOrCode: active.tableIdOrCode,
+                    roomCode: active.roomCode,
+                    tableName: active.tableName,
+                    numericTableId: active.numericTableId
+                ),
+                serverUrl: session.serverUrl
+            )
+        }
+    }
+
+    private func dismissAutoResumedTableIfSoleRoute() {
+        guard let resumedId = autoResumedTableInstanceId,
+              path.count == 1,
+              case let .table(_, _, _, _, id) = path[0],
+              id == resumedId
+        else { return }
+        autoResumedTableInstanceId = nil
+        path.removeAll()
+        pruneStaleTableViewModels()
     }
 
     func handleAppBecameActive() {
@@ -405,6 +510,13 @@ final class AppCoordinator: ObservableObject {
         guard isAuthenticated else { return }
         switch target {
         case let .openTable(tableId):
+            if case let .table(existingIdOrCode, _, _, existingNumericId, _) = path.last,
+               existingNumericId == tableId || existingIdOrCode == "\(tableId)"
+            {
+                autoResumedTableInstanceId = nil
+                return
+            }
+            dismissAutoResumedTableIfSoleRoute()
             openTable(
                 idOrCode: "\(tableId)",
                 roomCode: nil,
@@ -412,23 +524,32 @@ final class AppCoordinator: ObservableObject {
                 numericTableId: tableId
             )
         case let .openClubMembers(clubId):
+            autoResumedTableInstanceId = nil
             Task {
                 await openClubRouteFromNotification(clubId: clubId, openMembers: true, openLedger: false)
             }
         case let .openClubDetail(clubId):
+            autoResumedTableInstanceId = nil
             Task {
                 await openClubRouteFromNotification(clubId: clubId, openMembers: false, openLedger: false)
             }
         case let .openClubLedger(clubId):
+            autoResumedTableInstanceId = nil
             Task {
                 await openClubRouteFromNotification(clubId: clubId, openMembers: false, openLedger: true)
             }
         case .openBilling:
+            autoResumedTableInstanceId = nil
             path = [.billingRunway]
+            pruneStaleTableViewModels()
         case .openClubs:
+            autoResumedTableInstanceId = nil
             path = [.clubs]
+            pruneStaleTableViewModels()
         case .openLobby:
+            autoResumedTableInstanceId = nil
             path.removeAll()
+            pruneStaleTableViewModels()
         }
     }
 
@@ -447,6 +568,7 @@ final class AppCoordinator: ObservableObject {
         }
         guard let club = resolvedClub else {
             path = [.clubs]
+            pruneStaleTableViewModels()
             return
         }
         let detailRoute = AppRoute.clubDetail(
@@ -462,6 +584,7 @@ final class AppCoordinator: ObservableObject {
         } else {
             path = [.clubs, detailRoute]
         }
+        pruneStaleTableViewModels()
     }
 }
 
