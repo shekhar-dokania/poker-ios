@@ -47,32 +47,31 @@ final class PushNotificationCoordinator: NSObject, UIApplicationDelegate, UNUser
             lastSyncedTokenKey = nil
         }
 
-        UNUserNotificationCenter.current().getNotificationSettings { settings in
-            let currentStatus = settings.authorizationStatus
-            Task { @MainActor in
-                Self.shared.authorizationStatus = currentStatus
-                switch currentStatus {
-                case .notDetermined:
-                    UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .badge, .sound]) { granted, err in
-                        UNUserNotificationCenter.current().getNotificationSettings { updated in
-                            Task { @MainActor in
-                                Self.shared.authorizationStatus = updated.authorizationStatus
-                                if let err {
-                                    Self.shared.lastRegistrationError = err.localizedDescription
-                                } else if granted {
-                                    Self.shared.lastRegistrationError = nil
-                                    UIApplication.shared.registerForRemoteNotifications()
-                                }
-                            }
-                        }
+        Task { @MainActor in
+            let center = UNUserNotificationCenter.current()
+            let settings = await center.notificationSettings()
+            Self.shared.authorizationStatus = settings.authorizationStatus
+            switch settings.authorizationStatus {
+            case .notDetermined:
+                do {
+                    let granted = try await center.requestAuthorization(options: [.alert, .badge, .sound])
+                    let updated = await center.notificationSettings()
+                    Self.shared.authorizationStatus = updated.authorizationStatus
+                    if granted {
+                        Self.shared.lastRegistrationError = nil
+                        UIApplication.shared.registerForRemoteNotifications()
                     }
-                case .authorized, .provisional, .ephemeral:
-                    UIApplication.shared.registerForRemoteNotifications()
-                case .denied:
-                    break
-                @unknown default:
-                    break
+                } catch {
+                    let updated = await center.notificationSettings()
+                    Self.shared.authorizationStatus = updated.authorizationStatus
+                    Self.shared.lastRegistrationError = error.localizedDescription
                 }
+            case .authorized, .provisional, .ephemeral:
+                UIApplication.shared.registerForRemoteNotifications()
+            case .denied:
+                break
+            @unknown default:
+                break
             }
         }
         syncCachedTokenIfNeeded(force: forceResync)

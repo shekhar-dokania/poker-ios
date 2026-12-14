@@ -162,7 +162,6 @@ struct BillingRunwayScreen: View {
         let hourlyRateCenti = catalog?.hourlyRateCentiCredits ?? DEFAULT_HOURLY_RATE_CENTI_CREDITS
         let tickCostCenti = catalog?.tickCostCentiCredits ?? DEFAULT_TICK_COST_CENTI_CREDITS
         let starterClaimed = wallet?.starterGrantClaimed ?? false
-        let ownerId = runway?.ownerId ?? wallet?.ownerId ?? session.userId
 
         return VStack(alignment: .leading, spacing: 10) {
             HStack {

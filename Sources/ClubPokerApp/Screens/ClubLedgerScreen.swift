@@ -613,7 +613,7 @@ struct ClubLedgerScreen: View {
             closingCycle = false
             showEndCycleDialog = false
             switch res {
-            case let .success(resp):
+            case .success:
                 selectedPeriodId = nil
                 statusNotice = "Previous cycle archived. Fresh cycle started!"
                 await loadLedgerAsync(targetMode: mode, targetPeriodId: nil)
