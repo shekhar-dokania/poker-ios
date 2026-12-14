@@ -205,6 +205,8 @@ public struct ClubSettings: Sendable, Equatable {
     public var clubId: Int64
     public var allowMembersToHost: Bool
     public var showLedgerToAll: Bool
+    public var showMembersToAll: Bool
+    public var autoApproveJoinRequests: Bool
     public var allowStraddles: Bool
     public var allowRunItTwice: Bool
     public var allowRabbitHunt: Bool
@@ -214,6 +216,8 @@ public struct ClubSettings: Sendable, Equatable {
         clubId: Int64 = 0,
         allowMembersToHost: Bool = false,
         showLedgerToAll: Bool = false,
+        showMembersToAll: Bool = false,
+        autoApproveJoinRequests: Bool = false,
         allowStraddles: Bool = true,
         allowRunItTwice: Bool = true,
         allowRabbitHunt: Bool = true,
@@ -222,11 +226,41 @@ public struct ClubSettings: Sendable, Equatable {
         self.clubId = clubId
         self.allowMembersToHost = allowMembersToHost
         self.showLedgerToAll = showLedgerToAll
+        self.showMembersToAll = showMembersToAll
+        self.autoApproveJoinRequests = autoApproveJoinRequests
         self.allowStraddles = allowStraddles
         self.allowRunItTwice = allowRunItTwice
         self.allowRabbitHunt = allowRabbitHunt
         self.allowBombPots = allowBombPots
     }
+}
+
+public func formatPlayerDisplayName(_ raw: String) -> String {
+    let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    if trimmed.isEmpty { return "Player" }
+    if trimmed == "Deleted User" || trimmed.hasPrefix("Player #") { return trimmed }
+    let separators = CharacterSet(charactersIn: ".,_-+/\\")
+    var replaced = ""
+    for scalar in trimmed.unicodeScalars {
+        if separators.contains(scalar) {
+            replaced.append(" ")
+        } else if CharacterSet.alphanumerics.contains(scalar) || CharacterSet.whitespaces.contains(scalar) {
+            replaced.append(Character(scalar))
+        } else {
+            replaced.append(" ")
+        }
+    }
+    let words = replaced.split(whereSeparator: { $0.isWhitespace }).map { word -> String in
+        let s = String(word)
+        guard let first = s.first else { return "" }
+        let rest = String(s.dropFirst())
+        let hasLower = rest.contains(where: { $0.isLowercase })
+        let hasUpper = rest.contains(where: { $0.isUppercase })
+        let tail = (hasLower && hasUpper) ? rest : rest.lowercased()
+        return String(first).uppercased() + tail
+    }
+    if words.isEmpty { return trimmed }
+    return String(words.joined(separator: " ").prefix(32)).trimmingCharacters(in: .whitespaces)
 }
 
 public struct CreatedClub: Sendable, Equatable {

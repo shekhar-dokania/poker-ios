@@ -39,26 +39,28 @@ struct ClubDetailScreen: View {
             clubWorkspaceTabBar
             Divider().overlay(PokerColors.surfaceElevated)
 
-            if selectedClubTab == 1 && club.isAdminOrManager && club.isActive {
+            if selectedClubTab == 1 && club.isActive && (club.isAdminOrManager || clubSettings.showMembersToAll) {
                 VStack(spacing: 0) {
                     HStack {
-                        Text("Club Roster & Requests")
+                        Text(club.isAdminOrManager ? "Club Roster & Requests" : "Club Members")
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundColor(PokerColors.textMuted)
                         Spacer()
-                        Button {
-                            requestClubInvite()
-                        } label: {
-                            HStack(spacing: 5) {
-                                Image(systemName: "square.and.arrow.up")
-                                    .font(.system(size: 12, weight: .bold))
-                                Text("Invite Members")
-                                    .font(.system(size: 12.5, weight: .bold))
+                        if club.isAdminOrManager {
+                            Button {
+                                requestClubInvite()
+                            } label: {
+                                HStack(spacing: 5) {
+                                    Image(systemName: "square.and.arrow.up")
+                                        .font(.system(size: 12, weight: .bold))
+                                    Text("Invite Members")
+                                        .font(.system(size: 12.5, weight: .bold))
+                                }
+                                .foregroundColor(PokerColors.onGold)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 7)
+                                .background(PokerColors.gold, in: Capsule())
                             }
-                            .foregroundColor(PokerColors.onGold)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 7)
-                            .background(PokerColors.gold, in: Capsule())
                         }
                     }
                     .padding(.horizontal, 16)
@@ -292,23 +294,25 @@ struct ClubDetailScreen: View {
             .disabled(refreshing)
 
             if club.isOwner && club.isActive {
-                Menu {
-                    Button {
-                        showSettingsSheet = true
-                    } label: {
-                        Label("Club Settings", systemImage: "gearshape")
-                    }
-                    Button(role: .destructive) {
-                        showDeleteClubDialog = true
-                    } label: {
-                        Label("Delete Club", systemImage: "trash")
-                    }
+                Button {
+                    showSettingsSheet = true
                 } label: {
-                    Image(systemName: "ellipsis.circle")
-                        .font(.system(size: 17))
-                        .foregroundColor(PokerColors.textPrimary)
+                    Image(systemName: "gearshape")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(PokerColors.gold)
                         .frame(width: 32, height: 32)
                 }
+                .accessibilityLabel("Club Settings")
+
+                Button {
+                    showDeleteClubDialog = true
+                } label: {
+                    Image(systemName: "trash")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(PokerColors.crimsonFold)
+                        .frame(width: 32, height: 32)
+                }
+                .accessibilityLabel("Delete Club")
             } else if !club.isOwner {
                 Menu {
                     Button(role: .destructive) {
@@ -339,10 +343,10 @@ struct ClubDetailScreen: View {
             ) {
                 selectedClubTab = 0
             }
-            if club.isAdminOrManager && club.isActive {
+            if club.isActive && (club.isAdminOrManager || clubSettings.showMembersToAll) {
                 workspaceTabButton(
                     title: "Members",
-                    badge: pendingMembersCount > 0 ? "\(pendingMembersCount)" : nil,
+                    badge: (club.isAdminOrManager && pendingMembersCount > 0) ? "\(pendingMembersCount)" : nil,
                     badgeColor: PokerColors.crimsonFold,
                     selected: selectedClubTab == 1
                 ) {
@@ -687,6 +691,10 @@ private struct ClubSettingsSheet: View {
                     Toggle("Allow Members to Host Tables", isOn: $settings.allowMembersToHost)
                         .tint(PokerColors.gold)
                     Toggle("Show Club Ledger to All Members", isOn: $settings.showLedgerToAll)
+                        .tint(PokerColors.gold)
+                    Toggle("Show Members to All", isOn: $settings.showMembersToAll)
+                        .tint(PokerColors.gold)
+                    Toggle("Auto Approve Join Requests", isOn: $settings.autoApproveJoinRequests)
                         .tint(PokerColors.gold)
                 }
 

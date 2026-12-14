@@ -851,7 +851,11 @@ public final class PokerApiClient: @unchecked Sendable {
         token: String,
         clubId: Int64,
         name: String,
-        ownerNickname: String
+        ownerNickname: String,
+        allowMembersToHost: Bool = false,
+        showLedgerToAll: Bool = false,
+        showMembersToAll: Bool = false,
+        autoApproveJoinRequests: Bool = false
     ) async -> Result<CreatedClub, Error> {
         await catchResult {
             let root = try resolveBaseUrl(serverUrl)
@@ -860,6 +864,10 @@ public final class PokerApiClient: @unchecked Sendable {
                 ("club_id", .int(clubId)),
                 ("name", .string(trimmedName)),
                 ("owner_nickname", .string(ownerNickname.trimmingCharacters(in: .whitespacesAndNewlines))),
+                ("allow_members_to_host", .bool(allowMembersToHost)),
+                ("show_ledger_to_all", .bool(showLedgerToAll)),
+                ("show_members_to_all", .bool(showMembersToAll)),
+                ("auto_approve_join_requests", .bool(autoApproveJoinRequests)),
             ])
             let data = try await performRequest(
                 urlString: "\(root)/v1/clubs",
@@ -972,6 +980,8 @@ public final class PokerApiClient: @unchecked Sendable {
             let body: [String: Any] = [
                 "allow_members_to_host": settings.allowMembersToHost,
                 "show_ledger_to_all": settings.showLedgerToAll,
+                "show_members_to_all": settings.showMembersToAll,
+                "auto_approve_join_requests": settings.autoApproveJoinRequests,
                 "allow_straddles": settings.allowStraddles,
                 "allow_run_it_twice": settings.allowRunItTwice,
                 "allow_rabbit_hunt": settings.allowRabbitHunt,
@@ -1299,6 +1309,8 @@ public final class PokerApiClient: @unchecked Sendable {
             clubId: obj.optInt64("club_id") ?? clubId,
             allowMembersToHost: obj.optBool("allow_members_to_host", default: false),
             showLedgerToAll: obj.optBool("show_ledger_to_all", default: false),
+            showMembersToAll: obj.optBool("show_members_to_all", default: false),
+            autoApproveJoinRequests: obj.optBool("auto_approve_join_requests", default: false),
             allowStraddles: obj.optBool("allow_straddles", default: true),
             allowRunItTwice: obj.optBool("allow_run_it_twice", default: true),
             allowRabbitHunt: obj.optBool("allow_rabbit_hunt", default: true),

@@ -594,6 +594,10 @@ private struct CreateClubSheet: View {
     @State private var clubIdInput: String = String(Int64.random(in: 100_000...999_999))
     @State private var clubName: String = ""
     @State private var ownerNickname: String
+    @State private var allowMembersToHost: Bool = false
+    @State private var showLedgerToAll: Bool = false
+    @State private var showMembersToAll: Bool = false
+    @State private var autoApproveJoinRequests: Bool = false
     @State private var submitting: Bool = false
     @State private var errorMessage: String?
 
@@ -613,21 +617,48 @@ private struct CreateClubSheet: View {
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 14) {
-                fieldBlock(label: "Club Name (1–64 chars)", text: $clubName, keyboard: .default) { newVal in
-                    if newVal.count > 64 { clubName = String(newVal.prefix(64)) }
-                }
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        fieldBlock(label: "Club Name (1–64 chars)", text: $clubName, keyboard: .default) { newVal in
+                            if newVal.count > 64 { clubName = String(newVal.prefix(64)) }
+                        }
 
-                fieldBlock(label: "Owner Nickname (1–32 chars)", text: $ownerNickname, keyboard: .default) { newVal in
-                    if newVal.count > 32 { ownerNickname = String(newVal.prefix(32)) }
-                }
+                        fieldBlock(label: "Owner Nickname (1–32 chars)", text: $ownerNickname, keyboard: .default) { newVal in
+                            if newVal.count > 32 { ownerNickname = String(newVal.prefix(32)) }
+                        }
 
-                if let errorMessage {
-                    Text(errorMessage)
-                        .font(.system(size: 12))
-                        .foregroundColor(PokerColors.errorTint)
-                }
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Club Settings")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundColor(PokerColors.textMuted)
+                            VStack(spacing: 10) {
+                                Toggle("Allow Members to Host Tables", isOn: $allowMembersToHost)
+                                    .tint(PokerColors.gold)
+                                Toggle("Show Club Ledger to All Members", isOn: $showLedgerToAll)
+                                    .tint(PokerColors.gold)
+                                Toggle("Show Members to All", isOn: $showMembersToAll)
+                                    .tint(PokerColors.gold)
+                                Toggle("Auto Approve Join Requests", isOn: $autoApproveJoinRequests)
+                                    .tint(PokerColors.gold)
+                            }
+                            .font(.system(size: 13.5))
+                            .foregroundColor(PokerColors.textPrimary)
+                            .padding(12)
+                            .background(PokerColors.deepBg)
+                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 10)
+                                    .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
+                            )
+                        }
 
-                Spacer()
+                        if let errorMessage {
+                            Text(errorMessage)
+                                .font(.system(size: 12))
+                                .foregroundColor(PokerColors.errorTint)
+                        }
+                    }
+                }
 
                 Button {
                     submitCreate()
@@ -658,7 +689,7 @@ private struct CreateClubSheet: View {
                 }
             }
         }
-        .presentationDetents([.medium])
+        .presentationDetents([.medium, .large])
         .interactiveDismissDisabled(submitting)
     }
 
@@ -714,7 +745,11 @@ private struct CreateClubSheet: View {
                 token: session.accessToken,
                 clubId: effectiveId,
                 name: cleanName,
-                ownerNickname: cleanNick
+                ownerNickname: cleanNick,
+                allowMembersToHost: allowMembersToHost,
+                showLedgerToAll: showLedgerToAll,
+                showMembersToAll: showMembersToAll,
+                autoApproveJoinRequests: autoApproveJoinRequests
             )
             submitting = false
             switch res {
@@ -726,7 +761,9 @@ private struct CreateClubSheet: View {
                         ownerId: session.userId,
                         role: "Owner",
                         nickname: cleanNick,
-                        status: "Active"
+                        status: "Active",
+                        allowMembersToHost: allowMembersToHost,
+                        showLedgerToAll: showLedgerToAll
                     )
                 )
             case let .failure(err):
@@ -849,7 +886,7 @@ private struct JoinClubSheet: View {
                 }
             }
         }
-        .presentationDetents([.medium])
+        .presentationDetents([.medium, .large])
         .interactiveDismissDisabled(submitting)
     }
 
