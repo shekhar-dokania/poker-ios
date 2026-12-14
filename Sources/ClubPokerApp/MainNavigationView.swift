@@ -32,8 +32,12 @@ final class AppCoordinator: ObservableObject {
     @Published var unreadNotificationsCount: Int = 0
     @Published var showNotificationsSheet: Bool = false
     @Published var notifClubs: [ClubSummary] = []
+    @Published var activeSeatedBanner: SeatedTableBannerState?
 
     private var tableViewModels: [String: TableViewModel] = [:]
+    private var tableObservers: [String: AnyCancellable] = [:]
+    private var retainedTableRoutes: [String: AppRoute] = [:]
+    private var serverSeatedFallback: ActiveTableView?
     private var unavailableTableInstanceIds: Set<String> = []
     private var lastPersistedTableInstanceId: String?
     private var autoResumedTableInstanceId: String?
@@ -255,6 +259,27 @@ final class AppCoordinator: ObservableObject {
         guard !cleanId.isEmpty else { return }
         autoResumedTableInstanceId = nil
         let resolvedNumericId = numericTableId ?? Int64(cleanId)
+        if let existingPair = tableViewModels.first(where: { _, vm in
+            !vm.uiState.tableTerminated && (
+                (resolvedNumericId != nil && vm.uiState.numericTableId == resolvedNumericId) ||
+                vm.uiState.roomCode?.caseInsensitiveCompare(cleanId) == .orderedSame
+            )
+        }) {
+            let existingId = existingPair.key
+            if let idx = path.lastIndex(where: {
+                if case let .table(_, _, _, _, inst) = $0 { return inst == existingId }
+                return false
+            }) {
+                path.removeLast(path.count - 1 - idx)
+                refreshSeatedBanner()
+                return
+            }
+            if let existingRoute = retainedTableRoutes[existingId] {
+                push(existingRoute)
+                refreshSeatedBanner()
+                return
+            }
+        }
         if let rc = roomCode?.trimmingCharacters(in: .whitespacesAndNewlines), !rc.isEmpty {
             sessionStore.addRecentRoomCode(rc, serverUrl: session.serverUrl)
             recentCodes = sessionStore.recentRoomCodes(serverUrl: session.serverUrl)
@@ -285,6 +310,11 @@ final class AppCoordinator: ObservableObject {
             vm.cleanup()
         }
         tableViewModels.removeAll()
+        tableObservers.values.forEach { $0.cancel() }
+        tableObservers.removeAll()
+        retainedTableRoutes.removeAll()
+        serverSeatedFallback = nil
+        activeSeatedBanner = nil
         unavailableTableInstanceIds.removeAll()
         lastPersistedTableInstanceId = nil
         autoResumedTableInstanceId = nil
@@ -309,6 +339,11 @@ final class AppCoordinator: ObservableObject {
             vm.cleanup()
         }
         tableViewModels.removeAll()
+        tableObservers.values.forEach { $0.cancel() }
+        tableObservers.removeAll()
+        retainedTableRoutes.removeAll()
+        serverSeatedFallback = nil
+        activeSeatedBanner = nil
         unavailableTableInstanceIds.removeAll()
         lastPersistedTableInstanceId = nil
         autoResumedTableInstanceId = nil
@@ -424,6 +459,18 @@ final class AppCoordinator: ObservableObject {
             }
         )
         tableViewModels[instanceId] = vm
+        retainedTableRoutes[instanceId] = .table(
+            tableIdOrCode: tableIdOrCode,
+            roomCode: roomCode,
+            tableName: tableName,
+            numericTableId: numericTableId,
+            instanceId: instanceId
+        )
+        tableObservers[instanceId] = vm.$uiState
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                self?.refreshSeatedBanner()
+            }
         return vm
     }
 
@@ -435,14 +482,131 @@ final class AppCoordinator: ObservableObject {
             return nil
         })
         for key in Array(tableViewModels.keys) where !activeInstanceIds.contains(key) {
+            if let vm = tableViewModels[key],
+               !vm.uiState.tableTerminated,
+               vm.uiState.heroSeat != nil {
+                continue
+            }
             tableViewModels[key]?.cleanup()
             tableViewModels.removeValue(forKey: key)
+            tableObservers[key]?.cancel()
+            tableObservers.removeValue(forKey: key)
+            retainedTableRoutes.removeValue(forKey: key)
         }
         unavailableTableInstanceIds = unavailableTableInstanceIds.intersection(activeInstanceIds)
         if let resumedId = autoResumedTableInstanceId, !activeInstanceIds.contains(resumedId) {
             autoResumedTableInstanceId = nil
         }
         syncActiveTablePersistence()
+        refreshSeatedBanner()
+    }
+
+    func refreshSeatedBanner() {
+        if case .table = path.last {
+            if activeSeatedBanner != nil {
+                activeSeatedBanner = nil
+            }
+            return
+        }
+        let activeRouteIds = Set(path.compactMap { route -> String? in
+            if case let .table(_, _, _, _, instanceId) = route { return instanceId }
+            return nil
+        })
+        for key in Array(tableViewModels.keys) where !activeRouteIds.contains(key) {
+            if let vm = tableViewModels[key],
+               vm.uiState.tableTerminated || vm.uiState.heroSeat == nil {
+                vm.cleanup()
+                tableViewModels.removeValue(forKey: key)
+                tableObservers[key]?.cancel()
+                tableObservers.removeValue(forKey: key)
+                retainedTableRoutes.removeValue(forKey: key)
+            }
+        }
+        let seatedPairs = tableViewModels.filter { _, vm in
+            !vm.uiState.tableTerminated && vm.uiState.heroSeat != nil
+        }
+        if let chosen = seatedPairs.first(where: { $0.value.uiState.isHeroTurn }) ?? seatedPairs.first {
+            let st = chosen.value.uiState
+            let route = retainedTableRoutes[chosen.key]
+            let fallbackCode: String = {
+                if let route, case let .table(code, _, _, _, _) = route { return code }
+                return st.roomCode ?? st.numericTableId.map(String.init) ?? st.tableIdOrCode
+            }()
+            let fallbackRoom: String? = {
+                if let route, case let .table(_, rc, _, _, _) = route { return rc ?? st.roomCode }
+                return st.roomCode
+            }()
+            let cleanName = st.tableName.trimmingCharacters(in: .whitespacesAndNewlines)
+            let nextBanner = SeatedTableBannerState(
+                instanceId: chosen.key,
+                tableIdOrCode: fallbackCode,
+                roomCode: fallbackRoom,
+                tableName: cleanName.isEmpty ? "Poker Table" : cleanName,
+                numericTableId: st.numericTableId,
+                isHeroTurn: st.isHeroTurn,
+                turnRemainingSecs: st.isHeroTurn && st.turnRemainingMs > 0 ? (st.turnRemainingMs + 999) / 1000 : nil
+            )
+            if activeSeatedBanner != nextBanner {
+                activeSeatedBanner = nextBanner
+            }
+            return
+        }
+        if let fb = serverSeatedFallback, fb.isHeroSeated, !fb.terminating {
+            let nextBanner = SeatedTableBannerState(
+                instanceId: nil,
+                tableIdOrCode: fb.roomCode ?? String(fb.tableId),
+                roomCode: fb.roomCode,
+                tableName: fb.tableName,
+                numericTableId: fb.tableId,
+                isHeroTurn: fb.isHeroTurn,
+                turnRemainingSecs: nil
+            )
+            if activeSeatedBanner != nextBanner {
+                activeSeatedBanner = nextBanner
+            }
+            return
+        }
+        if activeSeatedBanner != nil {
+            activeSeatedBanner = nil
+        }
+    }
+
+    func returnToSeatedTable() {
+        guard let banner = activeSeatedBanner else { return }
+        if let id = banner.instanceId,
+           let idx = path.lastIndex(where: {
+               if case let .table(_, _, _, _, inst) = $0 { return inst == id }
+               return false
+           }) {
+            path.removeLast(path.count - 1 - idx)
+            refreshSeatedBanner()
+            return
+        }
+        if let id = banner.instanceId, let route = retainedTableRoutes[id] {
+            push(route)
+            refreshSeatedBanner()
+            return
+        }
+        openTable(
+            idOrCode: banner.tableIdOrCode,
+            roomCode: banner.roomCode,
+            tableName: banner.tableName,
+            numericTableId: banner.numericTableId
+        )
+    }
+
+    func refreshSeatedTableFromServer() {
+        guard isAuthenticated else { return }
+        let serverUrl = session.serverUrl
+        let token = session.accessToken
+        Task {
+            if case let .success(tables) = await api.listActiveTables(baseUrl: serverUrl, authJwt: token) {
+                await MainActor.run {
+                    self.serverSeatedFallback = tables.first(where: { $0.isHeroTurn }) ?? tables.first(where: { $0.isHeroSeated })
+                    self.refreshSeatedBanner()
+                }
+            }
+        }
     }
 
     private func syncActiveTablePersistence() {
@@ -713,6 +877,17 @@ struct MainNavigationView: View {
                 .onChange(of: coordinator.path) { _, _ in
                     coordinator.pruneStaleTableViewModels()
                 }
+                .safeAreaInset(edge: .bottom) {
+                    if let banner = coordinator.activeSeatedBanner {
+                        ReturnToTableBannerView(banner: banner) {
+                            coordinator.returnToSeatedTable()
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.bottom, 6)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
+                }
+                .animation(.easeInOut(duration: 0.2), value: coordinator.activeSeatedBanner != nil)
             }
         }
         .background(PokerColors.deepBg.ignoresSafeArea())
@@ -720,6 +895,7 @@ struct MainNavigationView: View {
         .onChange(of: scenePhase, initial: true) { _, newPhase in
             if newPhase == .active {
                 coordinator.handleAppBecameActive()
+                coordinator.refreshSeatedTableFromServer()
             }
         }
     }
@@ -891,6 +1067,101 @@ struct MainNavigationView: View {
                 initialCategory: initialCategory,
                 onBack: { coordinator.pop() }
             )
+        }
+    }
+}
+
+struct SeatedTableBannerState: Equatable {
+    let instanceId: String?
+    let tableIdOrCode: String
+    let roomCode: String?
+    let tableName: String
+    let numericTableId: Int64?
+    let isHeroTurn: Bool
+    let turnRemainingSecs: Int?
+}
+
+private struct ReturnToTableBannerView: View {
+    let banner: SeatedTableBannerState
+    let onReturn: () -> Void
+
+    var body: some View {
+        Button(action: onReturn) {
+            HStack(spacing: 10) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 8)
+                        .fill(banner.isHeroTurn ? PokerColors.gold.opacity(0.24) : PokerColors.feltCenter)
+                        .frame(width: 32, height: 32)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8)
+                                .strokeBorder(
+                                    banner.isHeroTurn ? PokerColors.gold : PokerColors.emeraldAction.opacity(0.6),
+                                    lineWidth: 1
+                                )
+                        )
+                    Image(systemName: banner.isHeroTurn ? "bolt.fill" : "suit.spade.fill")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundColor(banner.isHeroTurn ? PokerColors.gold : PokerColors.signalGood)
+                }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text(banner.isHeroTurn ? "Your Turn to Act" : "Seated at Table")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundColor(banner.isHeroTurn ? PokerColors.gold : PokerColors.textPrimary)
+                        if let remainingSecs = banner.turnRemainingSecs {
+                            Text("\(remainingSecs)s")
+                                .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                .foregroundColor(PokerColors.onGold)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 1.5)
+                                .background(PokerColors.gold, in: Capsule())
+                        }
+                    }
+                    Text(banner.tableName)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundColor(PokerColors.textMuted)
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 6)
+
+                HStack(spacing: 4) {
+                    Text(banner.isHeroTurn ? "Act Now" : "Return")
+                        .font(.system(size: 12.5, weight: .bold))
+                    Image(systemName: "arrow.right")
+                        .font(.system(size: 11, weight: .bold))
+                }
+                .foregroundColor(banner.isHeroTurn ? PokerColors.onGold : PokerColors.gold)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .background(banner.isHeroTurn ? PokerColors.gold : PokerColors.gold.opacity(0.14))
+                .clipShape(Capsule())
+                .overlay(
+                    Capsule()
+                        .strokeBorder(PokerColors.gold.opacity(banner.isHeroTurn ? 0 : 0.45), lineWidth: 1)
+                )
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background(
+                RoundedRectangle(cornerRadius: 14)
+                    .fill(PokerColors.surfaceElevated)
+                    .shadow(color: Color.black.opacity(0.45), radius: 10, x: 0, y: 4)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 14)
+                    .strokeBorder(
+                        banner.isHeroTurn ? PokerColors.gold : PokerColors.emeraldAction.opacity(0.55),
+                        lineWidth: banner.isHeroTurn ? 1.5 : 1
+                    )
+            )
+        }
+        .buttonStyle(.plain)
+        .onChange(of: banner.isHeroTurn) { _, isTurn in
+            if isTurn {
+                UINotificationFeedbackGenerator().notificationOccurred(.warning)
+            }
         }
     }
 }

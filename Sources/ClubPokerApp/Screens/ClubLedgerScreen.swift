@@ -52,7 +52,9 @@ struct ClubLedgerScreen: View {
                             Button {
                                 if mode != item {
                                     mode = item
-                                    Task { await loadLedgerAsync(targetMode: item, targetPeriodId: selectedPeriodId) }
+                                    if ledgerData == nil {
+                                        Task { await loadLedgerAsync(targetMode: item, targetPeriodId: selectedPeriodId) }
+                                    }
                                 }
                             } label: {
                                 Text(item.rawValue)
@@ -480,7 +482,16 @@ struct ClubLedgerScreen: View {
 
     @ViewBuilder
     private var shareCardContent: some View {
-        if let ledgerImage, let ledgerPngData {
+        if let ledgerData {
+            let sortedRows = ledgerData.rows.sorted { $0.netDelta > $1.netDelta }
+            let selectedCycle = cycles.first { cycle in
+                selectedPeriodId == nil ? cycle.isActive : (cycle.periodId == selectedPeriodId)
+            }
+            let cycleBadgeText = selectedCycle.map { formatCycleChipLabel($0) } ?? "Current Cycle"
+            let viewingActive = selectedCycle?.isActive ?? (selectedPeriodId == nil)
+            let namedRows = sortedRows.map { r in
+                (name: resolvePlayerName(r.userId), chipsIn: r.chipsIn, chipsOut: r.chipsOut, netDelta: r.netDelta)
+            }
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     Text("Shareable Club Scorecard")
@@ -488,7 +499,13 @@ struct ClubLedgerScreen: View {
                         .foregroundColor(PokerColors.textPrimary)
                     Spacer()
                     Button {
-                        exportPng(ledgerPngData)
+                        exportNativeScorecard(
+                            clubName: clubName,
+                            cycleLabel: cycleBadgeText,
+                            isActive: viewingActive,
+                            tableCount: cycleTables.count,
+                            rows: namedRows
+                        )
                     } label: {
                         HStack(spacing: 5) {
                             Image(systemName: "square.and.arrow.up")
@@ -504,17 +521,19 @@ struct ClubLedgerScreen: View {
                     }
                 }
 
-                Image(uiImage: ledgerImage)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(maxWidth: .infinity)
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                ClubScorecardCardView(
+                    clubName: clubName,
+                    cycleLabel: cycleBadgeText,
+                    isActive: viewingActive,
+                    tableCount: cycleTables.count,
+                    rows: namedRows
+                )
             }
             .padding(14)
             .background(PokerColors.surfaceDark)
             .clipShape(RoundedRectangle(cornerRadius: 14))
         } else if errorMessage == nil {
-            Text("No summary card image available yet.")
+            Text("No settlement data available yet.")
                 .font(.system(size: 14))
                 .foregroundColor(PokerColors.textMuted)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -562,44 +581,47 @@ struct ClubLedgerScreen: View {
             cycleTables = tList
         }
 
-        switch targetMode {
-        case .summary:
-            let csvRes = await api.getClubLedgerCsv(
-                serverUrl: session.serverUrl,
-                token: session.accessToken,
-                clubId: clubId,
-                periodId: targetPeriodId
-            )
-            switch csvRes {
-            case let .success(rawCsv):
-                ledgerData = parseClubLedgerCsv(rawCsv)
-            case let .failure(err):
-                errorMessage = err.localizedDescription.isEmpty ? "Failed to load club ledger" : err.localizedDescription
-            }
-        case .card:
-            let pngRes = await api.getClubLedgerPng(
-                serverUrl: session.serverUrl,
-                token: session.accessToken,
-                clubId: clubId,
-                periodId: targetPeriodId
-            )
-            switch pngRes {
-            case let .success(bytes):
-                if let decoded = UIImage(data: bytes) {
-                    ledgerPngData = bytes
-                    ledgerImage = decoded
-                } else {
-                    ledgerPngData = nil
-                    ledgerImage = nil
-                    errorMessage = "Unable to decode summary card image"
-                }
-            case let .failure(err):
-                ledgerPngData = nil
-                ledgerImage = nil
-                errorMessage = err.localizedDescription.isEmpty ? "Failed to load summary card" : err.localizedDescription
-            }
+        let csvRes = await api.getClubLedgerCsv(
+            serverUrl: session.serverUrl,
+            token: session.accessToken,
+            clubId: clubId,
+            periodId: targetPeriodId
+        )
+        switch csvRes {
+        case let .success(rawCsv):
+            ledgerData = parseClubLedgerCsv(rawCsv)
+        case let .failure(err):
+            errorMessage = err.localizedDescription.isEmpty ? "Failed to load club ledger" : err.localizedDescription
         }
         loading = false
+    }
+
+    @MainActor
+    private func exportNativeScorecard(
+        clubName: String,
+        cycleLabel: String,
+        isActive: Bool,
+        tableCount: Int,
+        rows: [(name: String, chipsIn: Int64, chipsOut: Int64, netDelta: Int64)]
+    ) {
+        let cardView = ClubScorecardCardView(
+            clubName: clubName,
+            cycleLabel: cycleLabel,
+            isActive: isActive,
+            tableCount: tableCount,
+            rows: rows
+        )
+        .frame(width: 380)
+        .padding(12)
+        .background(PokerColors.deepBg)
+
+        let renderer = ImageRenderer(content: cardView)
+        renderer.scale = 3.0
+        if let pngData = renderer.uiImage?.pngData() {
+            exportPng(pngData)
+        } else {
+            errorMessage = "Unable to render scorecard image."
+        }
     }
 
     private func closeSettlementCycle() {
@@ -680,6 +702,150 @@ struct ClubLedgerScreen: View {
             lines.append("\(nameFor(r.userId)) | \(r.chipsIn) | \(r.chipsOut) | \(net)")
         }
         return lines.joined(separator: "\n")
+    }
+}
+
+private struct ClubScorecardCardView: View {
+    let clubName: String
+    let cycleLabel: String
+    let isActive: Bool
+    let tableCount: Int
+    let rows: [(name: String, chipsIn: Int64, chipsOut: Int64, netDelta: Int64)]
+
+    var body: some View {
+        let totalIn = rows.reduce(Int64(0)) { $0 + $1.chipsIn }
+        let totalOut = rows.reduce(Int64(0)) { $0 + $1.chipsOut }
+        let clubInitial = String(clubName.trimmingCharacters(in: .whitespacesAndNewlines).prefix(1)).uppercased()
+
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 10) {
+                Text(clubInitial.isEmpty ? "C" : clubInitial)
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundColor(PokerColors.gold)
+                    .frame(width: 34, height: 34)
+                    .background(PokerColors.feltCenter)
+                    .clipShape(Circle())
+                    .overlay(Circle().strokeBorder(PokerColors.gold.opacity(0.6), lineWidth: 1))
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(clubName)
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundColor(PokerColors.textPrimary)
+                        .lineLimit(1)
+                    Text("Settlement Scorecard")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(PokerColors.gold)
+                }
+
+                Spacer(minLength: 4)
+
+                Text(isActive ? "ACTIVE" : "ARCHIVED")
+                    .font(.system(size: 9.5, weight: .bold))
+                    .foregroundColor(isActive ? PokerColors.signalGood : PokerColors.textMuted)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(isActive ? PokerColors.signalGood.opacity(0.16) : PokerColors.surfaceElevated)
+                    .clipShape(Capsule())
+            }
+
+            HStack {
+                scorecardStat(label: "Players", value: "\(rows.count)")
+                Spacer()
+                scorecardStat(label: "Total Buy-In", value: totalIn.formatted())
+                Spacer()
+                scorecardStat(label: "Total Cash-Out", value: totalOut.formatted())
+            }
+            .padding(12)
+            .background(Color.black.opacity(0.24))
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+
+            VStack(spacing: 0) {
+                HStack {
+                    Text("Player")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Text("In")
+                        .frame(width: 58, alignment: .trailing)
+                    Text("Out")
+                        .frame(width: 58, alignment: .trailing)
+                    Text("Net")
+                        .frame(width: 66, alignment: .trailing)
+                }
+                .font(.system(size: 10.5, weight: .bold))
+                .foregroundColor(PokerColors.gold)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .background(Color.white.opacity(0.05))
+
+                ForEach(Array(rows.enumerated()), id: \.offset) { idx, row in
+                    let netColor: Color = row.netDelta > 0
+                        ? PokerColors.signalGood
+                        : (row.netDelta < 0 ? PokerColors.signalPoor : PokerColors.textMuted)
+                    let netText = row.netDelta > 0 ? "+\(row.netDelta.formatted())" : "\(row.netDelta.formatted())"
+
+                    HStack {
+                        Text(row.name)
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundColor(PokerColors.textPrimary)
+                            .lineLimit(1)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Text(row.chipsIn.formatted())
+                            .font(.system(size: 11.5, design: .monospaced))
+                            .foregroundColor(PokerColors.textMuted)
+                            .frame(width: 58, alignment: .trailing)
+                        Text(row.chipsOut.formatted())
+                            .font(.system(size: 11.5, design: .monospaced))
+                            .foregroundColor(PokerColors.textMuted)
+                            .frame(width: 58, alignment: .trailing)
+                        Text(netText)
+                            .font(.system(size: 12.5, weight: .bold, design: .monospaced))
+                            .foregroundColor(netColor)
+                            .frame(width: 66, alignment: .trailing)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 8)
+
+                    if idx < rows.count - 1 {
+                        Divider().overlay(Color.white.opacity(0.07))
+                    }
+                }
+            }
+            .background(Color.black.opacity(0.20))
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+
+            HStack {
+                Text("\(cycleLabel) • \(tableCount) table\(tableCount == 1 ? "" : "s")")
+                Spacer()
+                Text("Club Poker")
+                    .fontWeight(.bold)
+                    .foregroundColor(PokerColors.gold.opacity(0.85))
+            }
+            .font(.system(size: 10.5))
+            .foregroundColor(PokerColors.textMuted)
+        }
+        .padding(16)
+        .background(
+            LinearGradient(
+                colors: [Color(hex: 0x0E261C), Color(hex: 0x08150F)],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16)
+                .strokeBorder(PokerColors.gold.opacity(0.75), lineWidth: 1.5)
+        )
+    }
+
+    private func scorecardStat(label: String, value: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label)
+                .font(.system(size: 10))
+                .foregroundColor(PokerColors.textMuted)
+            Text(value)
+                .font(.system(size: 14, weight: .bold, design: .monospaced))
+                .foregroundColor(PokerColors.textPrimary)
+        }
     }
 }
 

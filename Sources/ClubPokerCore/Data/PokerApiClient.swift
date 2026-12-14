@@ -1408,6 +1408,54 @@ public final class PokerApiClient: @unchecked Sendable {
         }
     }
 
+    public func getClubLeaderboard(
+        serverUrl: String,
+        token: String,
+        clubId: Int64,
+        window: ClubLeaderboardWindow
+    ) async -> Result<ClubLeaderboardResponse, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let data = try await performRequest(
+                urlString: "\(root)/v1/clubs/\(clubId)/leaderboard?window=\(window.rawValue)",
+                method: "GET",
+                token: token
+            )
+            let obj = try parseObjectResponse(data)
+            func parseEntry(_ raw: [String: MiniJsonValue]) -> ClubLeaderboardEntry {
+                ClubLeaderboardEntry(
+                    rank: raw.optInt("rank") ?? 0,
+                    userId: raw.optInt64("user_id") ?? 0,
+                    displayName: raw.optString("display_name") ?? "Player",
+                    avatarId: raw.optString("avatar_id").flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 },
+                    role: raw.optString("role") ?? "Member",
+                    netDelta: raw.optInt64("net_delta") ?? 0,
+                    chipsIn: raw.optInt64("chips_in") ?? 0,
+                    chipsOut: raw.optInt64("chips_out") ?? 0,
+                    handsPlayed: raw.optInt64("hands_played") ?? 0,
+                    sessionsCount: raw.optInt64("sessions_count") ?? 0,
+                    bestSessionDelta: raw.optInt64("best_session_delta") ?? 0
+                )
+            }
+            let entries = obj.optObjList("entries").map(parseEntry)
+            let heroEntry: ClubLeaderboardEntry? = {
+                if case let .object(h)? = obj["hero_entry"] {
+                    return parseEntry(h)
+                }
+                return nil
+            }()
+            let resolvedWindow = ClubLeaderboardWindow(rawValue: obj.optString("window") ?? "") ?? window
+            return ClubLeaderboardResponse(
+                clubId: obj.optInt64("club_id") ?? clubId,
+                window: resolvedWindow,
+                totalPlayers: obj.optInt("total_players") ?? entries.count,
+                totalHands: obj.optInt64("total_hands") ?? 0,
+                heroEntry: heroEntry,
+                entries: entries
+            )
+        }
+    }
+
     public func listClubCycleTables(
         serverUrl: String,
         token: String,
@@ -1620,7 +1668,9 @@ public final class PokerApiClient: @unchecked Sendable {
                     clubId: t.optInt64("club_id"),
                     clubName: t.optString("club_name"),
                     canTerminate: t.optBool("can_terminate", default: false),
-                    terminating: t.optBool("terminating", default: false)
+                    terminating: t.optBool("terminating", default: false),
+                    isHeroSeated: t.optBool("is_hero_seated", default: false),
+                    isHeroTurn: t.optBool("is_hero_turn", default: false)
                 )
             }
         }

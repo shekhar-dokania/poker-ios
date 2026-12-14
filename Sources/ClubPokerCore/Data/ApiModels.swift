@@ -586,6 +586,8 @@ public struct ActiveTableView: Sendable, Equatable {
     public var clubName: String?
     public var canTerminate: Bool
     public var terminating: Bool
+    public var isHeroSeated: Bool
+    public var isHeroTurn: Bool
 
     public init(
         tableId: Int64,
@@ -601,7 +603,9 @@ public struct ActiveTableView: Sendable, Equatable {
         clubId: Int64? = nil,
         clubName: String? = nil,
         canTerminate: Bool = false,
-        terminating: Bool = false
+        terminating: Bool = false,
+        isHeroSeated: Bool = false,
+        isHeroTurn: Bool = false
     ) {
         self.tableId = tableId
         self.roomCode = roomCode
@@ -617,6 +621,8 @@ public struct ActiveTableView: Sendable, Equatable {
         self.clubName = clubName
         self.canTerminate = canTerminate
         self.terminating = terminating
+        self.isHeroSeated = isHeroSeated
+        self.isHeroTurn = isHeroTurn
     }
 }
 
@@ -1709,6 +1715,91 @@ public struct CloseClubCycleResponse: Sendable, Equatable {
         self.clubId = clubId
         self.archivedPeriodId = archivedPeriodId
         self.newPeriodId = newPeriodId
+    }
+}
+
+public enum ClubLeaderboardWindow: String, CaseIterable, Sendable, Equatable {
+    case day = "24h"
+    case week = "7d"
+    case month = "30d"
+    case cycle = "cycle"
+    case allTime = "all_time"
+
+    public var shortLabel: String {
+        switch self {
+        case .day: return "24H"
+        case .week: return "7D"
+        case .month: return "30D"
+        case .cycle: return "Cycle"
+        case .allTime: return "All Time"
+        }
+    }
+}
+
+public struct ClubLeaderboardEntry: Sendable, Equatable, Identifiable {
+    public var rank: Int
+    public var userId: Int64
+    public var displayName: String
+    public var avatarId: String?
+    public var role: String
+    public var netDelta: Int64
+    public var chipsIn: Int64
+    public var chipsOut: Int64
+    public var handsPlayed: Int64
+    public var sessionsCount: Int64
+    public var bestSessionDelta: Int64
+
+    public var id: Int64 { userId }
+
+    public init(
+        rank: Int,
+        userId: Int64,
+        displayName: String,
+        avatarId: String?,
+        role: String,
+        netDelta: Int64,
+        chipsIn: Int64,
+        chipsOut: Int64,
+        handsPlayed: Int64,
+        sessionsCount: Int64,
+        bestSessionDelta: Int64
+    ) {
+        self.rank = rank
+        self.userId = userId
+        self.displayName = displayName
+        self.avatarId = avatarId
+        self.role = role
+        self.netDelta = netDelta
+        self.chipsIn = chipsIn
+        self.chipsOut = chipsOut
+        self.handsPlayed = handsPlayed
+        self.sessionsCount = sessionsCount
+        self.bestSessionDelta = bestSessionDelta
+    }
+}
+
+public struct ClubLeaderboardResponse: Sendable, Equatable {
+    public var clubId: Int64
+    public var window: ClubLeaderboardWindow
+    public var totalPlayers: Int
+    public var totalHands: Int64
+    public var heroEntry: ClubLeaderboardEntry?
+    public var entries: [ClubLeaderboardEntry]
+
+    public init(
+        clubId: Int64,
+        window: ClubLeaderboardWindow,
+        totalPlayers: Int,
+        totalHands: Int64,
+        heroEntry: ClubLeaderboardEntry?,
+        entries: [ClubLeaderboardEntry]
+    ) {
+        self.clubId = clubId
+        self.window = window
+        self.totalPlayers = totalPlayers
+        self.totalHands = totalHands
+        self.heroEntry = heroEntry
+        self.entries = entries
     }
 }
 

@@ -39,7 +39,13 @@ struct ClubDetailScreen: View {
             clubWorkspaceTabBar
             Divider().overlay(PokerColors.surfaceElevated)
 
-            if selectedClubTab == 1 && club.isActive && (club.isAdminOrManager || clubSettings.showMembersToAll) {
+            if selectedClubTab == 2 && club.isActive {
+                ClubLeaderboardView(
+                    api: api,
+                    session: session,
+                    clubId: club.clubId
+                )
+            } else if selectedClubTab == 1 && club.isActive && (club.isAdminOrManager || clubSettings.showMembersToAll) {
                 VStack(spacing: 0) {
                     HStack {
                         Text(club.isAdminOrManager ? "Club Roster & Requests" : "Club Members")
@@ -341,6 +347,16 @@ struct ClubDetailScreen: View {
                 selected: selectedClubTab == 0
             ) {
                 selectedClubTab = 0
+            }
+            if club.isActive {
+                workspaceTabButton(
+                    title: "Ranks",
+                    badge: nil,
+                    badgeColor: PokerColors.gold,
+                    selected: selectedClubTab == 2
+                ) {
+                    selectedClubTab = 2
+                }
             }
             if club.isActive && (club.isAdminOrManager || clubSettings.showMembersToAll) {
                 workspaceTabButton(
@@ -786,6 +802,330 @@ private struct ClubSettingsSheet: View {
         case let .success(updated):
             onSaved(updated)
             onDismiss()
+        case let .failure(err):
+            errorMessage = err.localizedDescription
+        }
+    }
+}
+
+private enum LeaderboardSortMetric: String, CaseIterable {
+    case netProfit = "Net Profit"
+    case handsPlayed = "Hands"
+}
+
+private struct ClubLeaderboardView: View {
+    let api: PokerApiClient
+    let session: UserSession
+    let clubId: Int64
+
+    @State private var selectedWindow: ClubLeaderboardWindow = .week
+    @State private var sortMetric: LeaderboardSortMetric = .netProfit
+    @State private var response: ClubLeaderboardResponse?
+    @State private var loading: Bool = false
+    @State private var errorMessage: String?
+
+    private var sortedEntries: [ClubLeaderboardEntry] {
+        guard let entries = response?.entries else { return [] }
+        switch sortMetric {
+        case .netProfit:
+            return entries
+        case .handsPlayed:
+            return entries
+                .sorted { lhs, rhs in
+                    if lhs.handsPlayed != rhs.handsPlayed {
+                        return lhs.handsPlayed > rhs.handsPlayed
+                    }
+                    return lhs.netDelta > rhs.netDelta
+                }
+                .enumerated()
+                .map { idx, item in
+                    var copy = item
+                    copy.rank = idx + 1
+                    return copy
+                }
+        }
+    }
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(spacing: 12) {
+                // Window selector
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(ClubLeaderboardWindow.allCases, id: \.rawValue) { win in
+                            let selected = selectedWindow == win
+                            Button {
+                                if selectedWindow != win {
+                                    selectedWindow = win
+                                    Task { await fetchLeaderboard(win) }
+                                }
+                            } label: {
+                                Text(win.shortLabel)
+                                    .font(.system(size: 12.5, weight: selected ? .bold : .semibold))
+                                    .foregroundColor(selected ? PokerColors.onGold : PokerColors.textPrimary)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 7)
+                                    .background(selected ? PokerColors.gold : PokerColors.surfaceDark, in: Capsule())
+                                    .overlay(
+                                        Capsule().strokeBorder(
+                                            selected ? Color.clear : PokerColors.surfaceElevated,
+                                            lineWidth: 1
+                                        )
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+
+                // Sort metric & summary strip
+                HStack {
+                    HStack(spacing: 6) {
+                        ForEach(LeaderboardSortMetric.allCases, id: \.rawValue) { metric in
+                            let active = sortMetric == metric
+                            Button {
+                                sortMetric = metric
+                            } label: {
+                                Text(metric.rawValue)
+                                    .font(.system(size: 11.5, weight: .bold))
+                                    .foregroundColor(active ? PokerColors.gold : PokerColors.textMuted)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 5)
+                                    .background(
+                                        active ? PokerColors.gold.opacity(0.14) : PokerColors.surfaceDark,
+                                        in: Capsule()
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    Spacer()
+                    if let response {
+                        Text("\(response.totalPlayers) players • \(response.totalHands) hands")
+                            .font(.system(size: 11))
+                            .foregroundColor(PokerColors.textMuted)
+                    }
+                }
+
+                if loading && response == nil {
+                    ProgressView()
+                        .tint(PokerColors.gold)
+                        .padding(.vertical, 40)
+                } else if let errorMessage {
+                    VStack(spacing: 10) {
+                        Text(errorMessage)
+                            .font(.system(size: 13))
+                            .foregroundColor(PokerColors.crimsonFold)
+                        Button("Retry") {
+                            Task { await fetchLeaderboard(selectedWindow) }
+                        }
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundColor(PokerColors.gold)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(20)
+                    .background(PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 14))
+                } else if sortedEntries.isEmpty {
+                    VStack(spacing: 8) {
+                        Image(systemName: "trophy")
+                            .font(.system(size: 28))
+                            .foregroundColor(PokerColors.gold.opacity(0.7))
+                        Text("No settled sessions in \(selectedWindow.shortLabel)")
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundColor(PokerColors.textPrimary)
+                        Text("Rankings update when players stand up or a club table closes.")
+                            .font(.system(size: 12.5))
+                            .foregroundColor(PokerColors.textMuted)
+                            .multilineTextAlignment(.center)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(24)
+                    .background(PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 14))
+                } else {
+                    if sortedEntries.count >= 2 {
+                        podiumCard(entries: Array(sortedEntries.prefix(3)))
+                    }
+
+                    if let hero = sortedEntries.first(where: { $0.userId == session.userId }) {
+                        HStack {
+                            Text("Your Rank: #\(hero.rank)")
+                                .font(.system(size: 12.5, weight: .bold))
+                                .foregroundColor(PokerColors.gold)
+                            Spacer()
+                            Text(formattedMetric(hero))
+                                .font(.system(size: 13, weight: .bold, design: .monospaced))
+                                .foregroundColor(metricColor(hero))
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .background(PokerColors.gold.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12)
+                                .strokeBorder(PokerColors.gold.opacity(0.35), lineWidth: 1)
+                        )
+                    }
+
+                    VStack(spacing: 0) {
+                        ForEach(Array(sortedEntries.enumerated()), id: \.element.userId) { idx, entry in
+                            leaderboardRow(entry)
+                            if idx < sortedEntries.count - 1 {
+                                Divider().overlay(PokerColors.surfaceElevated.opacity(0.6))
+                            }
+                        }
+                    }
+                    .background(PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 14))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14)
+                            .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
+                    )
+
+                    Text("Based on settled table sessions (excludes manual adjustments).")
+                        .font(.system(size: 11))
+                        .foregroundColor(PokerColors.textMuted)
+                        .padding(.top, 2)
+                }
+            }
+            .padding(16)
+        }
+        .refreshable {
+            await fetchLeaderboard(selectedWindow)
+        }
+        .task(id: clubId) {
+            await fetchLeaderboard(selectedWindow)
+        }
+    }
+
+    private func podiumCard(entries: [ClubLeaderboardEntry]) -> some View {
+        HStack(alignment: .bottom, spacing: 10) {
+            if entries.count > 1 {
+                podiumSlot(entry: entries[1], medalColor: Color(red: 0.78, green: 0.82, blue: 0.86), height: 74)
+            }
+            podiumSlot(entry: entries[0], medalColor: PokerColors.gold, height: 92)
+            if entries.count > 2 {
+                podiumSlot(entry: entries[2], medalColor: Color(red: 0.80, green: 0.50, blue: 0.25), height: 64)
+            }
+        }
+        .padding(14)
+        .background(PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 14))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14)
+                .strokeBorder(PokerColors.gold.opacity(0.28), lineWidth: 1)
+        )
+    }
+
+    private func podiumSlot(entry: ClubLeaderboardEntry, medalColor: Color, height: CGFloat) -> some View {
+        let initial = String(entry.displayName.trimmingCharacters(in: .whitespacesAndNewlines).prefix(1)).uppercased()
+        return VStack(spacing: 6) {
+            Text("#\(entry.rank)")
+                .font(.system(size: 11, weight: .bold))
+                .foregroundColor(medalColor)
+            Text(initial.isEmpty ? "P" : initial)
+                .font(.system(size: 14, weight: .bold))
+                .foregroundColor(medalColor)
+                .frame(width: 34, height: 34)
+                .background(PokerColors.feltCenter, in: Circle())
+                .overlay(Circle().strokeBorder(medalColor.opacity(0.75), lineWidth: 1.5))
+            Text(entry.displayName)
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundColor(PokerColors.textPrimary)
+                .lineLimit(1)
+            Text(formattedMetric(entry))
+                .font(.system(size: 11.5, weight: .bold, design: .monospaced))
+                .foregroundColor(metricColor(entry))
+        }
+        .frame(maxWidth: .infinity)
+        .frame(minHeight: height)
+        .padding(.vertical, 8)
+        .padding(.horizontal, 4)
+        .background(PokerColors.surfaceElevated.opacity(0.55), in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private func leaderboardRow(_ entry: ClubLeaderboardEntry) -> some View {
+        let isHero = entry.userId == session.userId
+        let initial = String(entry.displayName.trimmingCharacters(in: .whitespacesAndNewlines).prefix(1)).uppercased()
+        return HStack(spacing: 10) {
+            Text("#\(entry.rank)")
+                .font(.system(size: 12.5, weight: .bold, design: .monospaced))
+                .foregroundColor(entry.rank <= 3 ? PokerColors.gold : PokerColors.textMuted)
+                .frame(width: 28, alignment: .leading)
+
+            Text(initial.isEmpty ? "P" : initial)
+                .font(.system(size: 12, weight: .bold))
+                .foregroundColor(PokerColors.gold)
+                .frame(width: 28, height: 28)
+                .background(PokerColors.feltCenter, in: Circle())
+
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 5) {
+                    Text(entry.displayName)
+                        .font(.system(size: 13.5, weight: isHero ? .bold : .semibold))
+                        .foregroundColor(PokerColors.textPrimary)
+                        .lineLimit(1)
+                    if isHero {
+                        Text("YOU")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundColor(PokerColors.onGold)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1.5)
+                            .background(PokerColors.gold, in: Capsule())
+                    }
+                }
+                Text("\(entry.handsPlayed) hands • \(entry.sessionsCount) sessions")
+                    .font(.system(size: 11))
+                    .foregroundColor(PokerColors.textMuted)
+            }
+
+            Spacer()
+
+            VStack(alignment: .trailing, spacing: 2) {
+                Text(formattedMetric(entry))
+                    .font(.system(size: 13.5, weight: .bold, design: .monospaced))
+                    .foregroundColor(metricColor(entry))
+                if sortMetric == .netProfit && entry.bestSessionDelta > 0 {
+                    Text("Best +\(entry.bestSessionDelta)")
+                        .font(.system(size: 10))
+                        .foregroundColor(PokerColors.textMuted)
+                }
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+        .background(isHero ? PokerColors.gold.opacity(0.06) : Color.clear)
+    }
+
+    private func formattedMetric(_ entry: ClubLeaderboardEntry) -> String {
+        switch sortMetric {
+        case .netProfit:
+            return entry.netDelta > 0 ? "+\(entry.netDelta)" : "\(entry.netDelta)"
+        case .handsPlayed:
+            return "\(entry.handsPlayed) h"
+        }
+    }
+
+    private func metricColor(_ entry: ClubLeaderboardEntry) -> Color {
+        switch sortMetric {
+        case .netProfit:
+            if entry.netDelta > 0 { return PokerColors.signalGood }
+            if entry.netDelta < 0 { return PokerColors.crimsonFold }
+            return PokerColors.textPrimary
+        case .handsPlayed:
+            return PokerColors.gold
+        }
+    }
+
+    private func fetchLeaderboard(_ window: ClubLeaderboardWindow) async {
+        loading = true
+        errorMessage = nil
+        let res = await api.getClubLeaderboard(
+            serverUrl: session.serverUrl,
+            token: session.accessToken,
+            clubId: clubId,
+            window: window
+        )
+        loading = false
+        switch res {
+        case let .success(data):
+            response = data
         case let .failure(err):
             errorMessage = err.localizedDescription
         }
