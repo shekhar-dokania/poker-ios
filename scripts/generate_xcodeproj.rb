@@ -179,14 +179,9 @@ app_scheme.add_build_target(app_target)
 app_scheme.add_test_target(tests_target)
 app_scheme.set_launch_target(app_target)
 
-storekit_file = ROOT.join('Sources/ClubPokerApp/ClubPoker.storekit')
-if storekit_file.exist?
-  storekit_rel = '../../Sources/ClubPokerApp/ClubPoker.storekit'
-  app_scheme.launch_action.xml_element.delete_element('StoreKitConfigurationFileReference')
-  ref = REXML::Element.new('StoreKitConfigurationFileReference')
-  ref.attributes['identifier'] = storekit_rel
-  app_scheme.launch_action.xml_element.add_element(ref)
-end
+# ClubPoker.storekit is loaded explicitly by SKTestSession in StoreKitBillingServiceTests;
+# do not attach StoreKitConfigurationFileReference to LaunchAction so device/Xcode runs hit real App Store Sandbox.
+app_scheme.launch_action.xml_element.delete_element('StoreKitConfigurationFileReference')
 
 app_scheme.save_as(PROJECT_PATH.to_s, 'ClubPoker', true)
 
