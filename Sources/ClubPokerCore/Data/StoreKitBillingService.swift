@@ -209,6 +209,28 @@ public final class StoreKitBillingService: ObservableObject, StoreBillingPort {
             && !session.accessToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    private static func isLocalTestServer(_ serverUrl: String) -> Bool {
+        let lower = serverUrl.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return lower.contains("127.0.0.1") || lower.contains("localhost")
+    }
+
+    private static func jwsEnvironment(_ jws: String) -> String? {
+        let parts = jws.split(separator: ".")
+        guard parts.count == 3 else { return nil }
+        var b64 = String(parts[1])
+            .replacingOccurrences(of: "-", with: "+")
+            .replacingOccurrences(of: "_", with: "/")
+        while b64.count % 4 != 0 {
+            b64.append("=")
+        }
+        guard let data = Data(base64Encoded: b64),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else {
+            return nil
+        }
+        return obj["environment"] as? String
+    }
+
     private func processVerificationResult(
         _ verificationResult: VerificationResult<Transaction>,
         session: UserSession
@@ -248,6 +270,12 @@ public final class StoreKitBillingService: ObservableObject, StoreBillingPort {
 
             if isRevoked {
                 return .failed("This StoreKit transaction was revoked.")
+            }
+
+            if !Self.isLocalTestServer(session.serverUrl),
+               Self.jwsEnvironment(jwsRepresentation)?.lowercased() == "xcode" {
+                await finish()
+                return .failed("Xcode local StoreKit test mode is still active on this device. Launch the freshly reinstalled app (not an old Xcode session) to use Apple Sandbox.")
             }
 
             if let cached = recentlyFinishedResponses[transactionId] {
