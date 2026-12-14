@@ -636,23 +636,20 @@ struct LobbyScreen: View {
                 )
             } label: {
                 HStack(spacing: 10) {
-                    VStack(alignment: .leading, spacing: 4) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        if let clubId = table.clubId {
+                            let cleanClub = table.clubName?.trimmingCharacters(in: .whitespacesAndNewlines)
+                            let clubLabel = (cleanClub?.isEmpty == false) ? cleanClub! : (clubNameById[clubId] ?? "Club")
+                            Text(clubLabel)
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundColor(PokerColors.gold)
+                                .lineLimit(1)
+                        }
                         HStack(spacing: 6) {
                             Text(table.tableName)
-                                .font(.system(size: 16, weight: .semibold))
+                                .font(.system(size: 15.5, weight: .semibold))
                                 .foregroundColor(PokerColors.textPrimary)
                                 .lineLimit(1)
-                            if let clubId = table.clubId {
-                                let cleanClub = table.clubName?.trimmingCharacters(in: .whitespacesAndNewlines)
-                                let clubLabel = (cleanClub?.isEmpty == false) ? cleanClub! : (clubNameById[clubId] ?? "Club")
-                                Text(clubLabel)
-                                    .font(.system(size: 10, weight: .bold))
-                                    .foregroundColor(PokerColors.gold)
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 2)
-                                    .background(PokerColors.goldSoft)
-                                    .clipShape(RoundedRectangle(cornerRadius: 6))
-                            }
                             if table.terminating {
                                 Text("Closing")
                                     .font(.system(size: 10, weight: .bold))
@@ -721,25 +718,20 @@ struct LobbyScreen: View {
             Button {
                 onOpenTableLedger(String(table.tableId), table.tableName)
             } label: {
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 6) {
-                        Text(table.tableName)
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundColor(PokerColors.textPrimary)
+                VStack(alignment: .leading, spacing: 3) {
+                    if let clubId = table.clubId {
+                        let cleanClub = table.clubName?.trimmingCharacters(in: .whitespacesAndNewlines)
+                        let clubLabel = (cleanClub?.isEmpty == false) ? cleanClub! : (clubNameById[clubId] ?? "Club")
+                        Text(clubLabel)
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(PokerColors.gold)
                             .lineLimit(1)
-                        if let clubId = table.clubId {
-                            let cleanClub = table.clubName?.trimmingCharacters(in: .whitespacesAndNewlines)
-                            let clubLabel = (cleanClub?.isEmpty == false) ? cleanClub! : (clubNameById[clubId] ?? "Club")
-                            Text(clubLabel)
-                                .font(.system(size: 10, weight: .bold))
-                                .foregroundColor(PokerColors.gold)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(PokerColors.goldSoft)
-                                .clipShape(RoundedRectangle(cornerRadius: 6))
-                        }
                     }
-                    Text("\(table.variant.uppercased()) • \(table.smallBlind)/\(table.bigBlind) • Terminated")
+                    Text(table.tableName)
+                        .font(.system(size: 15.5, weight: .semibold))
+                        .foregroundColor(PokerColors.textPrimary)
+                        .lineLimit(1)
+                    Text("\(table.variant.uppercased()) • \(table.smallBlind)/\(table.bigBlind) • Ended")
                         .font(.system(size: 12))
                         .foregroundColor(PokerColors.textMuted)
                 }
