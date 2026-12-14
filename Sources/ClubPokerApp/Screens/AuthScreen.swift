@@ -14,6 +14,8 @@ struct AuthScreen: View {
     @State private var displayNameError: String?
     @State private var gateState = AuthGateState()
     @State private var showServerPicker = false
+    @State private var logoTapCount = 0
+    @State private var lastLogoTapAt: Date = .distantPast
     @State private var providers = AuthProvidersResponse()
     @State private var providersLoaded = false
     @State private var providerFetchFailed = false
@@ -27,11 +29,7 @@ struct AuthScreen: View {
         onAuthenticated: @escaping (UserSession) -> Void
     ) {
         self.api = api
-        #if DEBUG
-        let resolvedInitialUrl = initialServerUrl
-        #else
-        let resolvedInitialUrl = ServerEnvironment.defaultServerUrl
-        #endif
+        let resolvedInitialUrl = ServerEnvironment.resolveAllowedServerUrl(initialServerUrl)
         self.initialServerUrl = resolvedInitialUrl
         self.onServerUrlChanged = onServerUrlChanged
         self.onAuthenticated = onAuthenticated
@@ -121,6 +119,20 @@ struct AuthScreen: View {
                                                 )
                                         )
                                         .shadow(color: Color.black.opacity(0.45), radius: 16, x: 0, y: 10)
+                                        .onTapGesture {
+                                            guard ServerEnvironment.allowsSandboxProdSwitch else { return }
+                                            let now = Date()
+                                            if now.timeIntervalSince(lastLogoTapAt) > 2.0 {
+                                                logoTapCount = 1
+                                            } else {
+                                                logoTapCount += 1
+                                            }
+                                            lastLogoTapAt = now
+                                            if logoTapCount >= 5 {
+                                                logoTapCount = 0
+                                                showServerPicker = true
+                                            }
+                                        }
                                 }
                                 .frame(height: 116)
 
@@ -133,6 +145,12 @@ struct AuthScreen: View {
                                         .font(.system(size: 14))
                                         .foregroundColor(PokerColors.textMuted)
                                         .multilineTextAlignment(.center)
+                                    if !isDebugBuild && ServerEnvironment.allowsSandboxProdSwitch && activePreset == .fly {
+                                        ProdWarningPill {
+                                            showServerPicker = true
+                                        }
+                                        .padding(.top, 4)
+                                    }
                                 }
                             }
 
@@ -496,13 +514,16 @@ struct AuthScreen: View {
         .onDisappear {
             providerFetchTask?.cancel()
         }
-        #if DEBUG
+        #if DEBUG || CLUBPOKER_SANDBOX_BUILD
         .sheet(isPresented: $showServerPicker) {
             ServerEnvironmentPickerView(
-                title: "Select Server",
-                subtitle: "Choose Localhost, Mac LAN Wi-Fi, or enter a custom server URL.",
+                title: isDebugBuild ? "Select Server" : "Switch Environment",
+                subtitle: isDebugBuild
+                    ? "Choose Localhost, Mac LAN Wi-Fi, or enter a custom server URL."
+                    : "TestFlight defaults to Fly Sandbox. Switch to Production only to debug live issues.",
                 confirmLabel: "Use Server",
                 initialServerUrl: serverUrl,
+                restrictedToSandboxAndProd: !isDebugBuild,
                 onConfirm: { normalized in
                     selectPreset(normalized)
                     showServerPicker = false

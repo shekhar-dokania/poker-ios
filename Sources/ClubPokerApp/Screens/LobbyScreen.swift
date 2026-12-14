@@ -31,6 +31,8 @@ struct LobbyScreen: View {
     @State private var showCreateSheet: Bool = false
     @State private var showJoinSheet: Bool = false
     @State private var showSwitchServerSheet: Bool = false
+    @State private var nameTapCount: Int = 0
+    @State private var lastNameTapAt: Date = .distantPast
     @State private var showAvatarPicker: Bool = false
     @State private var statusError: String?
     @State private var refreshing: Bool = false
@@ -102,13 +104,14 @@ struct LobbyScreen: View {
         .sheet(isPresented: $showJoinSheet) {
             joinByCodeSheet
         }
-        #if DEBUG
+        #if DEBUG || CLUBPOKER_SANDBOX_BUILD
         .sheet(isPresented: $showSwitchServerSheet) {
             ServerEnvironmentPickerView(
-                title: "Switch Server",
+                title: ServerEnvironment.allowsFullServerPicker ? "Switch Server" : "Switch Environment",
                 subtitle: "Switching servers signs you out so you can re-authenticate on the selected server.",
                 confirmLabel: "Switch & Sign Out",
                 initialServerUrl: session.serverUrl,
+                restrictedToSandboxAndProd: !ServerEnvironment.allowsFullServerPicker,
                 onConfirm: { targetUrl in
                     showSwitchServerSheet = false
                     onSwitchServer(targetUrl)
@@ -177,6 +180,21 @@ struct LobbyScreen: View {
                     .font(.system(size: 16, weight: .bold))
                     .foregroundColor(PokerColors.textPrimary)
                     .lineLimit(1)
+                    #if CLUBPOKER_SANDBOX_BUILD
+                    .onTapGesture {
+                        let now = Date()
+                        if now.timeIntervalSince(lastNameTapAt) > 2.0 {
+                            nameTapCount = 1
+                        } else {
+                            nameTapCount += 1
+                        }
+                        lastNameTapAt = now
+                        if nameTapCount >= 5 {
+                            nameTapCount = 0
+                            showSwitchServerSheet = true
+                        }
+                    }
+                    #endif
                 Button(action: onOpenBilling) {
                     Text(formatLobbyWalletLabel(walletCenti))
                         .font(.system(size: 12, weight: .semibold))
@@ -191,6 +209,12 @@ struct LobbyScreen: View {
             #if DEBUG
             ActiveServerPill(serverUrl: session.serverUrl) {
                 showSwitchServerSheet = true
+            }
+            #elseif CLUBPOKER_SANDBOX_BUILD
+            if ServerEnvironment.presetFor(session.serverUrl) == .fly {
+                ProdWarningPill {
+                    showSwitchServerSheet = true
+                }
             }
             #endif
 

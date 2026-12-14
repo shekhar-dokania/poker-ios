@@ -92,11 +92,39 @@ struct ActiveServerTag: View {
     }
 }
 
+struct ProdWarningPill: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Circle()
+                    .fill(PokerColors.crimsonFold)
+                    .frame(width: 7, height: 7)
+                Text("PROD")
+                    .font(.system(size: 11, weight: .heavy, design: .monospaced))
+                    .foregroundColor(Color(hex: 0xFFB4AB))
+            }
+            .padding(.horizontal, 9)
+            .padding(.vertical, 5)
+            .background(PokerColors.crimsonFold.opacity(0.24))
+            .clipShape(Capsule())
+            .overlay(
+                Capsule()
+                    .strokeBorder(PokerColors.crimsonFold.opacity(0.75), lineWidth: 1)
+            )
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Connected to Production. Tap to switch environment.")
+    }
+}
+
 struct ServerEnvironmentPickerView: View {
     let title: String
     let subtitle: String?
     let confirmLabel: String
     let initialServerUrl: String
+    let restrictedToSandboxAndProd: Bool
     let onConfirm: (String) -> Void
     let onDismiss: () -> Void
 
@@ -109,6 +137,7 @@ struct ServerEnvironmentPickerView: View {
         subtitle: String? = nil,
         confirmLabel: String = "Apply Server",
         initialServerUrl: String,
+        restrictedToSandboxAndProd: Bool = false,
         onConfirm: @escaping (String) -> Void,
         onDismiss: @escaping () -> Void
     ) {
@@ -116,6 +145,7 @@ struct ServerEnvironmentPickerView: View {
         self.subtitle = subtitle
         self.confirmLabel = confirmLabel
         self.initialServerUrl = initialServerUrl
+        self.restrictedToSandboxAndProd = restrictedToSandboxAndProd
         self.onConfirm = onConfirm
         self.onDismiss = onDismiss
         _candidateUrl = State(initialValue: initialServerUrl)
@@ -136,7 +166,53 @@ struct ServerEnvironmentPickerView: View {
                     }
                 }
 
-                // Presets: .fly, .local, .lan, .custom
+                // Presets
+                if restrictedToSandboxAndProd {
+                    VStack(spacing: 10) {
+                        ForEach([ServerPreset.flySandbox, ServerPreset.fly], id: \.self) { preset in
+                            let isSelected = selectedPreset == preset
+                            let isProd = preset == .fly
+                            Button {
+                                selectedPreset = preset
+                                urlError = nil
+                                if let presetUrl = preset.url {
+                                    candidateUrl = presetUrl
+                                }
+                            } label: {
+                                HStack(spacing: 12) {
+                                    Circle()
+                                        .fill(isProd ? PokerColors.crimsonFold : PokerColors.signalFair)
+                                        .frame(width: 10, height: 10)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(isProd ? "Fly Production" : "Fly Sandbox (Default)")
+                                            .font(.system(size: 14, weight: .bold))
+                                            .foregroundColor(isSelected ? PokerColors.gold : PokerColors.textPrimary)
+                                        Text(isProd ? "Live production servers — use with care" : "TestFlight & QA sandbox environment")
+                                            .font(.system(size: 12))
+                                            .foregroundColor(PokerColors.textMuted)
+                                    }
+                                    Spacer()
+                                    if isSelected {
+                                        Image(systemName: "checkmark.circle.fill")
+                                            .font(.system(size: 18))
+                                            .foregroundColor(PokerColors.gold)
+                                    }
+                                }
+                                .padding(14)
+                                .background(isSelected ? PokerColors.goldSoft : PokerColors.deepBg)
+                                .clipShape(RoundedRectangle(cornerRadius: 12))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 12)
+                                        .strokeBorder(
+                                            isSelected ? PokerColors.gold : PokerColors.surfaceElevated,
+                                            lineWidth: isSelected ? 1.5 : 1
+                                        )
+                                )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                } else {
                 LazyVGrid(
                     columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)],
                     spacing: 8
@@ -226,6 +302,7 @@ struct ServerEnvironmentPickerView: View {
                             .font(.system(size: 11))
                             .foregroundColor(PokerColors.textMuted)
                     }
+                }
                 }
 
                 Spacer()

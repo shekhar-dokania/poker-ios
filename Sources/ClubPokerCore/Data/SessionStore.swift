@@ -279,13 +279,7 @@ public final class SessionStore: @unchecked Sendable {
 
     private func loadLocked() -> UserSession {
         if let cachedSession { return cachedSession }
-        #if DEBUG
-        var rawUrl = defaults.string(forKey: Keys.serverUrl)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        while rawUrl.hasSuffix("/") { rawUrl.removeLast() }
-        let serverUrl = rawUrl.isEmpty ? ServerEnvironment.defaultServerUrl : rawUrl
-        #else
-        let serverUrl = ServerEnvironment.defaultServerUrl
-        #endif
+        let serverUrl = ServerEnvironment.resolveAllowedServerUrl(defaults.string(forKey: Keys.serverUrl))
         let scope = serverScopeKey(serverUrl)
 
         // One-time migration of legacy plain UserDefaults access token into Keychain
@@ -334,13 +328,7 @@ public final class SessionStore: @unchecked Sendable {
 
     private func saveLocked(_ session: UserSession) {
         _generation &+= 1
-        #if DEBUG
-        var cleanUrl = session.serverUrl.trimmingCharacters(in: .whitespacesAndNewlines)
-        while cleanUrl.hasSuffix("/") { cleanUrl.removeLast() }
-        if cleanUrl.isEmpty { cleanUrl = ServerEnvironment.defaultServerUrl }
-        #else
-        let cleanUrl = ServerEnvironment.defaultServerUrl
-        #endif
+        let cleanUrl = ServerEnvironment.resolveAllowedServerUrl(session.serverUrl)
 
         let cleanAvatar = session.avatarId?.trimmingCharacters(in: .whitespacesAndNewlines)
         let normalizedAvatar = (cleanAvatar?.isEmpty == false) ? cleanAvatar : nil

@@ -141,6 +141,46 @@ final class UiLogicAndValidationTests: XCTestCase {
         #else
         XCTAssertEqual(ServerEnvironment.flyUrl, ServerEnvironment.defaultServerUrl)
         #endif
+
+        // Debug allows any valid server URL
+        XCTAssertEqual(
+            "https://custom.example.com",
+            ServerEnvironment.resolveAllowedServerUrl(
+                "https://custom.example.com/",
+                allowsFullPicker: true,
+                allowsSandboxProdSwitch: true,
+                defaultUrl: ServerEnvironment.localUrl
+            )
+        )
+        // TestFlight sandbox build allows only Fly Sandbox or Fly Prod (defaults to Sandbox)
+        XCTAssertEqual(
+            ServerEnvironment.flyUrl,
+            ServerEnvironment.resolveAllowedServerUrl(
+                "https://club-poker-backend.fly.dev/",
+                allowsFullPicker: false,
+                allowsSandboxProdSwitch: true,
+                defaultUrl: ServerEnvironment.flySandboxUrl
+            )
+        )
+        XCTAssertEqual(
+            ServerEnvironment.flySandboxUrl,
+            ServerEnvironment.resolveAllowedServerUrl(
+                "http://127.0.0.1:8443",
+                allowsFullPicker: false,
+                allowsSandboxProdSwitch: true,
+                defaultUrl: ServerEnvironment.flySandboxUrl
+            )
+        )
+        // App Store release build stays strictly locked to Fly Prod
+        XCTAssertEqual(
+            ServerEnvironment.flyUrl,
+            ServerEnvironment.resolveAllowedServerUrl(
+                ServerEnvironment.flySandboxUrl,
+                allowsFullPicker: false,
+                allowsSandboxProdSwitch: false,
+                defaultUrl: ServerEnvironment.flyUrl
+            )
+        )
     }
 
     func testTableStateReducerPopulatesNumericTableIdAndCompactTopBarCodeFormatsLongIds() {

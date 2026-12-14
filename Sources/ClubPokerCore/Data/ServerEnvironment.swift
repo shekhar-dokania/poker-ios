@@ -60,11 +60,39 @@ public enum ServerEnvironment {
     public static let macLanUrl = "http://192.168.1.169:8443"
     #if DEBUG
     public static let defaultServerUrl = localUrl
+    public static let allowsFullServerPicker = true
+    public static let allowsSandboxProdSwitch = true
     #elseif CLUBPOKER_SANDBOX_BUILD
     public static let defaultServerUrl = flySandboxUrl
+    public static let allowsFullServerPicker = false
+    public static let allowsSandboxProdSwitch = true
     #else
     public static let defaultServerUrl = flyUrl
+    public static let allowsFullServerPicker = false
+    public static let allowsSandboxProdSwitch = false
     #endif
+
+    /// Validates and resolves a persisted or requested server URL for the active build flavor.
+    public static func resolveAllowedServerUrl(
+        _ rawUrl: String?,
+        allowsFullPicker: Bool = allowsFullServerPicker,
+        allowsSandboxProdSwitch: Bool = allowsSandboxProdSwitch,
+        defaultUrl: String = defaultServerUrl
+    ) -> String {
+        var clean = (rawUrl ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        while clean.hasSuffix("/") { clean.removeLast() }
+        if allowsFullPicker {
+            return clean.isEmpty ? defaultUrl : clean
+        }
+        if allowsSandboxProdSwitch {
+            let norm = normalizeKey(clean)
+            if norm == normalizeKey(flyUrl) {
+                return flyUrl
+            }
+            return flySandboxUrl
+        }
+        return flyUrl
+    }
 
     public static func normalizeKey(_ rawUrl: String) -> String {
         var s = rawUrl.trimmingCharacters(in: .whitespacesAndNewlines)
