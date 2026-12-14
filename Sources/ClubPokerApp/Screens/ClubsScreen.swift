@@ -279,9 +279,15 @@ struct ClubsScreen: View {
                 Text("Private Clubs")
                     .font(.system(size: 20, weight: .bold))
                     .foregroundColor(PokerColors.textPrimary)
+                #if DEBUG
                 Text("Create, join & manage • \(ServerEnvironment.shortLabel(session.serverUrl))")
                     .font(.system(size: 11))
                     .foregroundColor(PokerColors.textMuted)
+                #else
+                Text("Create, join & manage")
+                    .font(.system(size: 11))
+                    .foregroundColor(PokerColors.textMuted)
+                #endif
             }
             Spacer()
             ActiveServerTag(serverUrl: session.serverUrl)

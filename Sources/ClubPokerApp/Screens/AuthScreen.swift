@@ -64,33 +64,77 @@ struct AuthScreen: View {
             )
             .ignoresSafeArea()
 
-            ScrollView {
-                VStack(spacing: 18) {
-                    Spacer().frame(height: 18)
+            // Subtle ambient felt & gold radial glow behind the brand emblem
+            RadialGradient(
+                colors: [
+                    PokerColors.gold.opacity(0.10),
+                    PokerColors.feltCenter.opacity(0.24),
+                    Color.clear
+                ],
+                center: UnitPoint(x: 0.5, y: 0.28),
+                startRadius: 12,
+                endRadius: 280
+            )
+            .ignoresSafeArea()
 
-                    // Brand emblem
-                    ZStack {
-                        Circle()
-                            .fill(PokerColors.feltCenter)
-                            .frame(width: 78, height: 78)
-                            .overlay(
-                                Circle()
-                                    .strokeBorder(PokerColors.gold, lineWidth: 2)
-                            )
-                        Text("♠♥")
-                            .font(.system(size: 28, weight: .bold))
-                            .foregroundColor(PokerColors.gold)
-                    }
+            GeometryReader { geo in
+                ScrollView(showsIndicators: false) {
+                    VStack(spacing: 0) {
+                        Spacer(minLength: 24)
 
-                    VStack(spacing: 4) {
-                        Text("Club Poker")
-                            .font(.system(size: 32, weight: .heavy))
-                            .foregroundColor(PokerColors.textPrimary)
-                        Text("Private home games • Low-latency NLH & PLO4")
-                            .font(.system(size: 14))
-                            .foregroundColor(PokerColors.textMuted)
-                            .multilineTextAlignment(.center)
-                    }
+                        VStack(spacing: 22) {
+                            // Brand emblem using the actual app icon artwork
+                            VStack(spacing: 14) {
+                                ZStack {
+                                    Circle()
+                                        .fill(
+                                            RadialGradient(
+                                                colors: [
+                                                    PokerColors.gold.opacity(0.26),
+                                                    PokerColors.gold.opacity(0.06),
+                                                    Color.clear
+                                                ],
+                                                center: .center,
+                                                startRadius: 18,
+                                                endRadius: 82
+                                            )
+                                        )
+                                        .frame(width: 156, height: 156)
+
+                                    Image("LaunchLogo")
+                                        .resizable()
+                                        .scaledToFill()
+                                        .frame(width: 104, height: 104)
+                                        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                                                .strokeBorder(
+                                                    LinearGradient(
+                                                        colors: [
+                                                            PokerColors.gold.opacity(0.85),
+                                                            PokerColors.gold.opacity(0.35)
+                                                        ],
+                                                        startPoint: .topLeading,
+                                                        endPoint: .bottomTrailing
+                                                    ),
+                                                    lineWidth: 1.5
+                                                )
+                                        )
+                                        .shadow(color: Color.black.opacity(0.45), radius: 16, x: 0, y: 10)
+                                }
+                                .frame(height: 116)
+
+                                VStack(spacing: 6) {
+                                    Text("Club Poker")
+                                        .font(.system(size: 34, weight: .heavy))
+                                        .tracking(0.3)
+                                        .foregroundColor(PokerColors.textPrimary)
+                                    Text("Private home games • Low-latency NLH & PLO4")
+                                        .font(.system(size: 14))
+                                        .foregroundColor(PokerColors.textMuted)
+                                        .multilineTextAlignment(.center)
+                                }
+                            }
 
                     #if DEBUG
                     // Server Environment card (Debug-only; TestFlight/Release always uses Fly.io)
@@ -227,18 +271,6 @@ struct AuthScreen: View {
                     let showFacebook = isDebugBuild && providers.facebook.enabled
                     if providers.apple.enabled || providers.google.enabled || showFacebook {
                         VStack(alignment: .leading, spacing: 12) {
-                            HStack {
-                                Text("Sign In")
-                                    .font(.system(size: 15, weight: .bold))
-                                    .foregroundColor(PokerColors.gold)
-                                Spacer()
-                                #if DEBUG
-                                Text(activeLabel)
-                                    .font(.system(size: 11, design: .monospaced))
-                                    .foregroundColor(PokerColors.textMuted)
-                                #endif
-                            }
-
                             if providers.apple.enabled {
                                 Button {
                                     submitSocialSignIn { normalizedUrl in
@@ -442,11 +474,21 @@ struct AuthScreen: View {
                             .background(PokerColors.surfaceDark)
                             .clipShape(RoundedRectangle(cornerRadius: 14))
                     }
+
+                            Text("Play-money home games • 18+")
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundColor(PokerColors.textMuted.opacity(0.7))
+                                .padding(.top, 2)
+                        }
+                        .frame(maxWidth: 420)
+                        .padding(.horizontal, 24)
+
+                        Spacer(minLength: 24)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: geo.size.height)
                 }
-                .padding(.horizontal, 24)
-                .padding(.vertical, 24)
+                .scrollDismissesKeyboard(.interactively)
             }
-            .scrollDismissesKeyboard(.interactively)
         }
         .onAppear {
             scheduleProviderDiscovery(debounceMs: 0)

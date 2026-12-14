@@ -64,6 +64,7 @@ struct ActiveServerTag: View {
     let serverUrl: String
 
     var body: some View {
+        #if DEBUG
         let preset = ServerEnvironment.presetFor(serverUrl)
         let label = ServerEnvironment.shortLabel(serverUrl)
         let dotColor = presetDotColor(for: preset)
@@ -85,6 +86,9 @@ struct ActiveServerTag: View {
             RoundedRectangle(cornerRadius: 6)
                 .strokeBorder(PokerColors.goldSoft.opacity(0.6), lineWidth: 1)
         )
+        #else
+        EmptyView()
+        #endif
     }
 }
 

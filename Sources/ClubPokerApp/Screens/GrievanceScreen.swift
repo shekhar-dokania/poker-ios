@@ -55,9 +55,15 @@ struct GrievanceScreen: View {
                     Text("Support & Grievance")
                         .font(.system(size: 17, weight: .bold))
                         .foregroundColor(PokerColors.textPrimary)
+                    #if DEBUG
                     Text("Compliance & reporting • \(ServerEnvironment.shortLabel(session.serverUrl))")
                         .font(.system(size: 11))
                         .foregroundColor(PokerColors.textMuted)
+                    #else
+                    Text("Compliance & reporting")
+                        .font(.system(size: 11))
+                        .foregroundColor(PokerColors.textMuted)
+                    #endif
                 }
                 Spacer()
                 ActiveServerTag(serverUrl: session.serverUrl)

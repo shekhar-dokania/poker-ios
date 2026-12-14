@@ -135,9 +135,15 @@ struct BillingRunwayScreen: View {
                     .font(.system(size: 17, weight: .bold))
                     .foregroundColor(PokerColors.textPrimary)
                     .lineLimit(1)
+                #if DEBUG
                 Text("Table hosting meter • \(ServerEnvironment.shortLabel(session.serverUrl))")
                     .font(.system(size: 11))
                     .foregroundColor(PokerColors.textMuted)
+                #else
+                Text("Table hosting meter")
+                    .font(.system(size: 11))
+                    .foregroundColor(PokerColors.textMuted)
+                #endif
             }
             Spacer()
             ActiveServerTag(serverUrl: session.serverUrl)

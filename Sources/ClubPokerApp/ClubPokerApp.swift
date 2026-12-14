@@ -5,14 +5,186 @@ import SwiftUI
 struct ClubPokerApp: App {
     @UIApplicationDelegateAdaptor(PushNotificationCoordinator.self) private var pushCoordinator
     @StateObject private var coordinator = AppCoordinator()
+    @State private var showSplash = true
 
     var body: some Scene {
         WindowGroup {
-            MainNavigationView(coordinator: coordinator)
-                .preferredColorScheme(.dark)
-                .onOpenURL { url in
-                    coordinator.handleIncomingURL(url)
+            ZStack {
+                MainNavigationView(coordinator: coordinator)
+
+                if showSplash {
+                    AnimatedSplashOverlay {
+                        showSplash = false
+                    }
+                    .zIndex(100)
                 }
+            }
+            .preferredColorScheme(.dark)
+            .onOpenURL { url in
+                coordinator.handleIncomingURL(url)
+            }
+        }
+    }
+}
+
+/// Seamless animated handoff from iOS's static `UILaunchScreen` (`LaunchBg` + centered `LaunchLogo`).
+/// Runs non-blockingly over `MainNavigationView` while session restore happens underneath.
+private struct AnimatedSplashOverlay: View {
+    let onFinished: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var glowOpacity: Double = 0
+    @State private var glowScale: CGFloat = 0.82
+    @State private var logoScale: CGFloat = 1.0
+    @State private var logoBorderOpacity: Double = 0
+    @State private var ring1Scale: CGFloat = 0.92
+    @State private var ring1Opacity: Double = 0
+    @State private var ring2Scale: CGFloat = 0.92
+    @State private var ring2Opacity: Double = 0
+    @State private var textOpacity: Double = 0
+    @State private var textOffsetY: CGFloat = 14
+    @State private var dismissOpacity: Double = 1
+    @State private var dismissScale: CGFloat = 1.0
+
+    var body: some View {
+        ZStack {
+            // Exact base color from LaunchBg.colorset for zero-flash handoff from UILaunchScreen
+            Color("LaunchBg")
+                .ignoresSafeArea()
+
+            // Radial felt + gold ambient bloom
+            RadialGradient(
+                colors: [
+                    PokerColors.gold.opacity(0.18),
+                    PokerColors.feltCenter.opacity(0.45),
+                    Color.clear
+                ],
+                center: .center,
+                startRadius: 16,
+                endRadius: 260
+            )
+            .scaleEffect(glowScale)
+            .opacity(glowOpacity)
+            .ignoresSafeArea()
+
+            // Expanding gold chip-ring ripples centered on the logo
+            Circle()
+                .strokeBorder(PokerColors.gold.opacity(0.55), lineWidth: 2)
+                .frame(width: 132, height: 132)
+                .scaleEffect(ring1Scale)
+                .opacity(ring1Opacity)
+
+            Circle()
+                .strokeBorder(PokerColors.gold.opacity(0.32), lineWidth: 1.5)
+                .frame(width: 132, height: 132)
+                .scaleEffect(ring2Scale)
+                .opacity(ring2Opacity)
+
+            // Exact 120×120 centered LaunchLogo matching UILaunchScreen
+            Image("LaunchLogo")
+                .resizable()
+                .scaledToFill()
+                .frame(width: 120, height: 120)
+                .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 28, style: .continuous)
+                        .strokeBorder(
+                            LinearGradient(
+                                colors: [
+                                    PokerColors.gold.opacity(0.9),
+                                    PokerColors.gold.opacity(0.25)
+                                ],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            ),
+                            lineWidth: 1.75
+                        )
+                        .opacity(logoBorderOpacity)
+                )
+                .shadow(color: PokerColors.gold.opacity(0.22 * glowOpacity), radius: 22, x: 0, y: 6)
+                .shadow(color: Color.black.opacity(0.45), radius: 14, x: 0, y: 8)
+                .scaleEffect(logoScale)
+
+            // Title & suit pips positioned cleanly below the centered logo without shifting the logo
+            VStack(spacing: 6) {
+                Text("Club Poker")
+                    .font(.system(size: 30, weight: .heavy))
+                    .tracking(0.4)
+                    .foregroundColor(PokerColors.textPrimary)
+
+                Text("Private Home Games")
+                    .font(.system(size: 13, weight: .medium))
+                    .tracking(0.6)
+                    .foregroundColor(PokerColors.textMuted)
+
+                Text("♠   ♥   ♦   ♣")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(PokerColors.gold.opacity(0.85))
+                    .padding(.top, 4)
+            }
+            .offset(y: 118 + textOffsetY)
+            .opacity(textOpacity)
+        }
+        .scaleEffect(dismissScale)
+        .opacity(dismissOpacity)
+        .allowsHitTesting(dismissOpacity > 0.1)
+        .task {
+            if reduceMotion {
+                withAnimation(.easeOut(duration: 0.25)) {
+                    glowOpacity = 1
+                    logoBorderOpacity = 1
+                    textOpacity = 1
+                    textOffsetY = 0
+                }
+                try? await Task.sleep(nanoseconds: 550_000_000)
+                withAnimation(.easeInOut(duration: 0.25)) {
+                    dismissOpacity = 0
+                }
+                try? await Task.sleep(nanoseconds: 260_000_000)
+                onFinished()
+                return
+            }
+
+            // Phase 1: Ambient glow + logo spring pulse + expanding gold chip rings
+            withAnimation(.easeOut(duration: 0.55)) {
+                glowOpacity = 1
+                glowScale = 1.15
+                logoBorderOpacity = 1
+            }
+
+            withAnimation(.spring(response: 0.42, dampingFraction: 0.62)) {
+                logoScale = 1.07
+            }
+
+            ring1Opacity = 0.85
+            withAnimation(.easeOut(duration: 0.75)) {
+                ring1Scale = 1.85
+                ring1Opacity = 0
+            }
+
+            // Phase 2: Second gold ripple + title reveal + logo settles
+            try? await Task.sleep(nanoseconds: 150_000_000)
+            ring2Opacity = 0.65
+            withAnimation(.easeOut(duration: 0.82)) {
+                ring2Scale = 2.25
+                ring2Opacity = 0
+            }
+
+            withAnimation(.spring(response: 0.48, dampingFraction: 0.78)) {
+                logoScale = 1.0
+                textOpacity = 1
+                textOffsetY = 0
+            }
+
+            // Phase 3: Hold briefly so brand reads cleanly, then dissolve into the live app
+            try? await Task.sleep(nanoseconds: 780_000_000)
+            withAnimation(.easeInOut(duration: 0.30)) {
+                dismissOpacity = 0
+                dismissScale = 1.04
+            }
+
+            try? await Task.sleep(nanoseconds: 310_000_000)
+            onFinished()
         }
     }
 }
