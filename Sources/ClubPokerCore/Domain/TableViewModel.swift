@@ -4,6 +4,7 @@ import Foundation
 @MainActor
 public final class TableViewModel: ObservableObject {
     @Published public private(set) var uiState: TableUiState
+    @Published public private(set) var blockedUserIds: Set<Int64> = []
     @Published public private(set) var storeProducts: [String: StoreProductInfo] = [:]
 
     private let api: PokerApiClient
@@ -652,6 +653,54 @@ public final class TableViewModel: ObservableObject {
         chatPreviewTask?.cancel()
         chatPreviewTask = nil
         uiState.latestChatPreview = nil
+    }
+
+    public func loadBlockedUsers() {
+        Task {
+            let res = await api.listBlockedUsers(baseUrl: session.serverUrl, authJwt: session.accessToken)
+            if case let .success(ids) = res {
+                self.blockedUserIds = Set(ids)
+            }
+        }
+    }
+
+    public func blockUser(_ targetUserId: Int64) async -> Result<Void, Error> {
+        guard targetUserId > 0, targetUserId != session.userId else { return .success(()) }
+        let res = await api.blockUser(
+            baseUrl: session.serverUrl,
+            authJwt: session.accessToken,
+            targetUserId: targetUserId
+        )
+        if case .success = res {
+            blockedUserIds.insert(targetUserId)
+            if uiState.latestChatPreview?.senderUserId == targetUserId {
+                dismissChatPreview()
+            }
+        }
+        return res
+    }
+
+    public func unblockAllUsers() async {
+        let targets = Array(blockedUserIds)
+        for uid in targets {
+            _ = await api.unblockUser(
+                baseUrl: session.serverUrl,
+                authJwt: session.accessToken,
+                targetUserId: uid
+            )
+        }
+        blockedUserIds.removeAll()
+    }
+
+    public func reportChatMessage(_ message: ChatMessageUi) async -> Result<Int64, Error> {
+        await api.submitAbuseReport(
+            baseUrl: session.serverUrl,
+            authJwt: session.accessToken,
+            targetUserId: message.senderUserId,
+            tableId: uiState.numericTableId,
+            category: "abusive_chat",
+            details: "Chat message from \(message.senderName): \(message.text)"
+        )
     }
 
     public func sendFloorCommand(_ command: FloorCommand) {

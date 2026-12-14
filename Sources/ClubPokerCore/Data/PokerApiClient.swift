@@ -537,6 +537,73 @@ public final class PokerApiClient: @unchecked Sendable {
         }
     }
 
+    public func listBlockedUsers(baseUrl: String, authJwt: String) async -> Result<[Int64], Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(baseUrl)
+            let data = try await performRequest(
+                urlString: "\(root)/v1/moderation/blocks",
+                method: "GET",
+                token: authJwt
+            )
+            let obj = try parseObjectResponse(data)
+            return obj.optIntList("blocked_user_ids").map { Int64($0) }
+        }
+    }
+
+    public func blockUser(baseUrl: String, authJwt: String, targetUserId: Int64) async -> Result<Void, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(baseUrl)
+            let payload = MiniJson.stringifyObject([("target_user_id", .int(targetUserId))])
+            _ = try await performRequest(
+                urlString: "\(root)/v1/moderation/blocks",
+                method: "POST",
+                token: authJwt,
+                jsonBody: payload
+            )
+        }
+    }
+
+    public func unblockUser(baseUrl: String, authJwt: String, targetUserId: Int64) async -> Result<Void, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(baseUrl)
+            _ = try await performRequest(
+                urlString: "\(root)/v1/moderation/blocks/\(targetUserId)",
+                method: "DELETE",
+                token: authJwt
+            )
+        }
+    }
+
+    public func submitAbuseReport(
+        baseUrl: String,
+        authJwt: String,
+        targetUserId: Int64,
+        tableId: Int64?,
+        category: String = "abusive_chat",
+        details: String
+    ) async -> Result<Int64, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(baseUrl)
+            var pairs: [(String, MiniJsonValue)] = [
+                ("target_user_id", .int(targetUserId)),
+                ("category", .string(category)),
+                ("details", .string(details)),
+            ]
+            if let tableId {
+                pairs.append(("table_id", .int(tableId)))
+            }
+            let payload = MiniJson.stringifyObject(pairs)
+            let data = try await performRequest(
+                urlString: "\(root)/v1/moderation/reports",
+                method: "POST",
+                token: authJwt,
+                jsonBody: payload
+            )
+            let obj = try parseObjectResponse(data)
+            return obj.optInt64("report_id") ?? 0
+        }
+    }
+
     public func confirmAge18Plus(baseUrl: String, authJwt: String) async -> Result<Void, Error> {
         await catchResult {
             let root = try resolveBaseUrl(baseUrl)

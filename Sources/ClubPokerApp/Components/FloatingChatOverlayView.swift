@@ -284,13 +284,18 @@ struct OneHandedChatSheetView: View {
     let isHeroTurn: Bool
     let chatMuted: Bool
     let hapticsEnabled: Bool
+    let blockedCount: Int
     let onToggleMute: (Bool) -> Void
     let onDismiss: () -> Void
     let onSendText: (String) -> Void
     let onSendReaction: (PresetReaction) -> Void
+    let onReportMessage: (ChatMessageUi) async -> Result<Int64, Error>
+    let onBlockUser: (Int64) async -> Result<Void, Error>
+    let onUnblockAll: () async -> Void
 
     @State private var draft = ""
     @State private var turnPulse = false
+    @State private var moderationFeedback: String? = nil
 
     var body: some View {
         VStack(spacing: 8) {
@@ -334,6 +339,33 @@ struct OneHandedChatSheetView: View {
                 .accessibilityLabel(chatMuted ? "Unmute Chat" : "Mute Chat")
             }
 
+            if blockedCount > 0 || moderationFeedback != nil {
+                HStack(spacing: 8) {
+                    if let feedback = moderationFeedback {
+                        Text(feedback)
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(PokerColors.signalGood)
+                            .lineLimit(1)
+                    }
+                    Spacer()
+                    if blockedCount > 0 {
+                        Button {
+                            Task {
+                                await onUnblockAll()
+                                moderationFeedback = "Unblocked all players."
+                            }
+                        } label: {
+                            Text("\(blockedCount) blocked • Unblock")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(PokerColors.gold)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(PokerColors.goldSoft, in: Capsule())
+                        }
+                    }
+                }
+            }
+
             // Middle: Bubble message feed (auto-scrolls to newest)
             ScrollViewReader { proxy in
                 ScrollView {
@@ -347,8 +379,27 @@ struct OneHandedChatSheetView: View {
                         } else {
                             ForEach(messages) { msg in
                                 let isHero = heroUserId != 0 && msg.senderUserId == heroUserId
-                                ChatBubbleRowView(message: msg, isHero: isHero)
-                                    .id(msg.id)
+                                ChatBubbleRowView(
+                                    message: msg,
+                                    isHero: isHero,
+                                    onReport: {
+                                        Task {
+                                            let res = await onReportMessage(msg)
+                                            if case .success = res {
+                                                moderationFeedback = "Reported \(msg.senderName). Thank you."
+                                            }
+                                        }
+                                    },
+                                    onBlock: {
+                                        Task {
+                                            let res = await onBlockUser(msg.senderUserId)
+                                            if case .success = res {
+                                                moderationFeedback = "Blocked \(msg.senderName)."
+                                            }
+                                        }
+                                    }
+                                )
+                                .id(msg.id)
                             }
                         }
                     }
@@ -460,6 +511,8 @@ private struct QuickChatChipView: View {
 private struct ChatBubbleRowView: View {
     let message: ChatMessageUi
     let isHero: Bool
+    let onReport: () -> Void
+    let onBlock: () -> Void
 
     private static let timeFormatter: DateFormatter = {
         let f = DateFormatter()
@@ -488,6 +541,28 @@ private struct ChatBubbleRowView: View {
                             Text(timeText)
                                 .font(.system(size: 10))
                                 .foregroundStyle(PokerColors.textMuted)
+                        }
+                        if !isHero && message.senderUserId > 0 {
+                            Spacer(minLength: 4)
+                            Menu {
+                                Button {
+                                    onReport()
+                                } label: {
+                                    Label("Report Message", systemImage: "flag")
+                                }
+                                Button(role: .destructive) {
+                                    onBlock()
+                                } label: {
+                                    Label("Block \(message.senderName)", systemImage: "hand.raised.slash")
+                                }
+                            } label: {
+                                Image(systemName: "ellipsis")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(PokerColors.textMuted)
+                                    .padding(.horizontal, 4)
+                                    .padding(.vertical, 2)
+                            }
+                            .accessibilityLabel("Message options")
                         }
                     }
                 }

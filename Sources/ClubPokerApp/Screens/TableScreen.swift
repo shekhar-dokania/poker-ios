@@ -422,12 +422,14 @@ public struct TableScreen: View {
             }
         }
         .sheet(isPresented: $chatOpen) {
+            let visibleChat = state.chatMessages.filter { !viewModel.blockedUserIds.contains($0.senderUserId) }
             OneHandedChatSheetView(
-                messages: state.chatMessages,
+                messages: visibleChat,
                 heroUserId: state.heroUserId,
                 isHeroTurn: state.isHeroTurn,
                 chatMuted: displayPrefs.chatMuted,
                 hapticsEnabled: displayPrefs.hapticsEnabled,
+                blockedCount: viewModel.blockedUserIds.count,
                 onToggleMute: { muted in
                     prefsStore.setChatMuted(muted)
                     displayPrefs.chatMuted = muted
@@ -435,8 +437,20 @@ public struct TableScreen: View {
                 },
                 onDismiss: { chatOpen = false },
                 onSendText: { viewModel.sendChatText($0) },
-                onSendReaction: { viewModel.sendChatReaction($0) }
+                onSendReaction: { viewModel.sendChatReaction($0) },
+                onReportMessage: { msg in
+                    await viewModel.reportChatMessage(msg)
+                },
+                onBlockUser: { targetId in
+                    await viewModel.blockUser(targetId)
+                },
+                onUnblockAll: {
+                    await viewModel.unblockAllUsers()
+                }
             )
+            .onAppear {
+                viewModel.loadBlockedUsers()
+            }
             .presentationDetents([.fraction(0.48), .large])
             .presentationDragIndicator(.visible)
             .presentationBackground(PokerColors.surfaceDark)
