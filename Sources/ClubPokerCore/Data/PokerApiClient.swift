@@ -526,6 +526,17 @@ public final class PokerApiClient: @unchecked Sendable {
         }
     }
 
+    public func deleteMyAccount(baseUrl: String, authJwt: String) async -> Result<Void, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(baseUrl)
+            _ = try await performRequest(
+                urlString: "\(root)/v1/users/me",
+                method: "DELETE",
+                token: authJwt
+            )
+        }
+    }
+
     public func confirmAge18Plus(baseUrl: String, authJwt: String) async -> Result<Void, Error> {
         await catchResult {
             let root = try resolveBaseUrl(baseUrl)

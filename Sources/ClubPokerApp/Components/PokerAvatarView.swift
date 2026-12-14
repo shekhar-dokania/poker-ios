@@ -76,22 +76,27 @@ struct PokerAvatarPickerSheet: View {
     let currentAvatarId: String?
     let displayName: String
     let onSave: (String, String?) async -> Result<UserProfileUpdateResult, Error>
+    let onDeleteAccount: (() async -> Result<Void, Error>)?
     let onDismiss: () -> Void
 
     @State private var editedName: String
     @State private var selectedId: String?
     @State private var saving: Bool = false
+    @State private var deleting: Bool = false
+    @State private var showDeleteConfirm: Bool = false
     @State private var errorMessage: String?
 
     init(
         currentAvatarId: String?,
         displayName: String,
         onSave: @escaping (String, String?) async -> Result<UserProfileUpdateResult, Error>,
+        onDeleteAccount: (() async -> Result<Void, Error>)? = nil,
         onDismiss: @escaping () -> Void
     ) {
         self.currentAvatarId = currentAvatarId
         self.displayName = displayName
         self.onSave = onSave
+        self.onDeleteAccount = onDeleteAccount
         self.onDismiss = onDismiss
         _editedName = State(initialValue: displayName)
         _selectedId = State(initialValue: PokerAvatarCatalog.find(currentAvatarId)?.id)
@@ -276,7 +281,60 @@ struct PokerAvatarPickerSheet: View {
                             .background(PokerColors.gold)
                             .clipShape(RoundedRectangle(cornerRadius: 12))
                         }
-                        .disabled(saving || !nameValid)
+                        .disabled(saving || deleting || !nameValid)
+                    }
+
+                    if let onDeleteAccount {
+                        Divider()
+                            .overlay(PokerColors.surfaceElevated)
+                            .padding(.top, 6)
+
+                        Button(role: .destructive) {
+                            showDeleteConfirm = true
+                        } label: {
+                            HStack(spacing: 8) {
+                                if deleting {
+                                    ProgressView()
+                                        .tint(PokerColors.errorTint)
+                                } else {
+                                    Image(systemName: "trash")
+                                        .font(.system(size: 14, weight: .semibold))
+                                    Text("Delete Account")
+                                        .font(.system(size: 14, weight: .semibold))
+                                }
+                            }
+                            .foregroundColor(PokerColors.errorTint)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 44)
+                            .background(PokerColors.crimsonFold.opacity(0.14))
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 12)
+                                    .strokeBorder(PokerColors.crimsonFold.opacity(0.45), lineWidth: 1)
+                            )
+                        }
+                        .disabled(saving || deleting)
+                        .alert("Delete Account?", isPresented: $showDeleteConfirm) {
+                            Button("Cancel", role: .cancel) {}
+                            Button("Delete Permanently", role: .destructive) {
+                                Task {
+                                    deleting = true
+                                    errorMessage = nil
+                                    let res = await onDeleteAccount()
+                                    deleting = false
+                                    switch res {
+                                    case .success:
+                                        onDismiss()
+                                    case let .failure(err):
+                                        errorMessage = err.localizedDescription.isEmpty
+                                            ? "Failed to delete account"
+                                            : err.localizedDescription
+                                    }
+                                }
+                            }
+                        } message: {
+                            Text("This permanently deactivates your account, deletes your email, Google/Apple sign-in links, avatar, and push tokens, and signs you out immediately. Your display name may remain visible on past club ledgers and hand histories. This action cannot be undone.")
+                        }
                     }
                 }
                 .padding(20)
@@ -286,13 +344,13 @@ struct PokerAvatarPickerSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close") {
-                        if !saving { onDismiss() }
+                        if !saving && !deleting { onDismiss() }
                     }
                     .foregroundColor(PokerColors.textMuted)
                 }
             }
         }
         .presentationDetents([.large])
-        .interactiveDismissDisabled(saving)
+        .interactiveDismissDisabled(saving || deleting)
     }
 }

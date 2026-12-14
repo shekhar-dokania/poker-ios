@@ -36,7 +36,7 @@ project.build_configurations.each do |config|
 end
 
 # Helper to recursively add files into groups sorted deterministically
-def add_files_to_group(group, dir_path, target, resource_extensions: ['.xcassets', '.png', '.wav'])
+def add_files_to_group(group, dir_path, target, resource_extensions: ['.xcassets', '.png', '.wav', '.xcprivacy'])
   return unless dir_path.exist?
 
   dir_path.children.sort_by(&:to_s).each do |child|

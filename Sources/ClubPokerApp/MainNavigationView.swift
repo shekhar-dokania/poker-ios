@@ -347,6 +347,31 @@ final class AppCoordinator: ObservableObject {
         }
     }
 
+    func deleteMyAccount() async -> Result<Void, Error> {
+        let current = session
+        let res = await api.deleteMyAccount(baseUrl: current.serverUrl, authJwt: current.accessToken)
+        if case .success = res {
+            for vm in tableViewModels.values {
+                vm.cleanup()
+            }
+            tableViewModels.removeAll()
+            unavailableTableInstanceIds.removeAll()
+            lastPersistedTableInstanceId = nil
+            autoResumedTableInstanceId = nil
+            path.removeAll()
+            showNotificationsSheet = false
+            unreadNotificationsCount = 0
+            notifClubs = []
+            sessionStore.clearActiveTable(serverUrl: current.serverUrl)
+            sessionStore.clearAuth()
+            let next = sessionStore.load()
+            session = next
+            recentCodes = sessionStore.recentRoomCodes(serverUrl: next.serverUrl)
+            recentTables = sessionStore.recentTableIds(serverUrl: next.serverUrl)
+        }
+        return res
+    }
+
     func tableViewModel(
         instanceId: String,
         tableIdOrCode: String,
@@ -645,6 +670,9 @@ struct MainNavigationView: View {
                         },
                         onSignOut: {
                             coordinator.performSignOutAndSwitchServer(targetServerUrl: nil)
+                        },
+                        onDeleteAccount: {
+                            await coordinator.deleteMyAccount()
                         }
                     )
                     .toolbar(.hidden, for: .navigationBar)

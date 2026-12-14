@@ -20,6 +20,7 @@ struct LobbyScreen: View {
     let onOpenTableLedger: (_ tableIdOrCode: String, _ tableName: String) -> Void
     let onSwitchServer: (_ targetServerUrl: String) -> Void
     let onSignOut: () -> Void
+    let onDeleteAccount: () async -> Result<Void, Error>
 
     @State private var walletCenti: Int64?
     @State private var activeTables: [ActiveTableView] = []
@@ -83,6 +84,9 @@ struct LobbyScreen: View {
                 displayName: session.displayName,
                 onSave: { nextName, chosenAvatar in
                     await onSaveProfile(nextName, chosenAvatar)
+                },
+                onDeleteAccount: {
+                    await onDeleteAccount()
                 },
                 onDismiss: { showAvatarPicker = false }
             )
