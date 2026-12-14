@@ -444,7 +444,7 @@ public final class PokerApiClient: @unchecked Sendable {
         AuthResponse(
             accessToken: try obj.reqString("access_token"),
             userId: try obj.reqInt64("user_id"),
-            displayName: obj.optString("display_name") ?? "Player",
+            displayName: formatPlayerDisplayName(obj.optString("display_name") ?? "Player"),
             ageVerified: obj.optBool("age_verified_18_plus", default: false),
             isNewUser: obj.optBool("is_new_user", default: false),
             avatarId: obj.optString("avatar_id"),
@@ -463,7 +463,7 @@ public final class PokerApiClient: @unchecked Sendable {
             let obj = try parseObjectResponse(data)
             return UserProfileResponse(
                 userId: try obj.reqInt64("user_id"),
-                displayName: obj.optString("display_name") ?? "Player",
+                displayName: formatPlayerDisplayName(obj.optString("display_name") ?? "Player"),
                 ageVerified: obj.optBool("age_verified_18_plus", default: false),
                 avatarId: obj.optString("avatar_id")
             )
@@ -520,7 +520,7 @@ public final class PokerApiClient: @unchecked Sendable {
             )
             let obj = try parseObjectResponse(data)
             return UserProfileUpdateResult(
-                displayName: obj.optString("display_name") ?? cleanName,
+                displayName: formatPlayerDisplayName(obj.optString("display_name") ?? cleanName),
                 avatarId: obj.optString("avatar_id")
             )
         }
@@ -1039,7 +1039,7 @@ public final class PokerApiClient: @unchecked Sendable {
             func parseMember(_ m: [String: MiniJsonValue]) throws -> ClubMemberView {
                 ClubMemberView(
                     userId: try m.reqInt64("user_id"),
-                    nickname: m.optString("nickname") ?? "Player",
+                    nickname: formatPlayerDisplayName(m.optString("nickname") ?? "Player"),
                     role: m.optString("role") ?? "Member",
                     status: m.optString("status") ?? "Active",
                     joinedAtSecs: m.optInt64("joined_at_secs") ?? 0,
@@ -1297,7 +1297,7 @@ public final class PokerApiClient: @unchecked Sendable {
             name: obj.optString("name") ?? "Club",
             ownerId: obj.optInt64("owner_id") ?? 0,
             role: obj.optString("role") ?? "Member",
-            nickname: obj.optString("nickname") ?? "",
+            nickname: formatPlayerDisplayName(obj.optString("nickname") ?? ""),
             status: obj.optString("status") ?? "Active",
             allowMembersToHost: obj.optBool("allow_members_to_host", default: false),
             showLedgerToAll: obj.optBool("show_ledger_to_all", default: false)
@@ -1761,7 +1761,7 @@ public final class PokerApiClient: @unchecked Sendable {
                 let uid = try r.reqInt64("user_id")
                 return TableLedgerPlayerRow(
                     userId: uid,
-                    displayName: r.optString("display_name") ?? "Player",
+                    displayName: formatPlayerDisplayName(r.optString("display_name") ?? "Player"),
                     chipsIn: r.optInt64("chips_in") ?? 0,
                     chipsOut: r.optInt64("chips_out") ?? 0,
                     netDelta: r.optInt64("net_delta") ?? 0,
@@ -1803,7 +1803,7 @@ public final class PokerApiClient: @unchecked Sendable {
             let payload = MiniJson.stringifyObject([
                 ("seat", .int(Int64(seat))),
                 ("buyin", .int(buyin)),
-                ("display_name", .string(displayName)),
+                ("display_name", .string(formatPlayerDisplayName(displayName))),
             ])
             let data = try await performRequest(
                 urlString: "\(root)/v1/tables/\(encodeSegment(tableIdOrCode))/seat",
@@ -1888,7 +1888,7 @@ public final class PokerApiClient: @unchecked Sendable {
                     requestId: try r.reqInt64("request_id"),
                     kind: r.optString("kind") ?? "buy_in",
                     userId: r.optInt64("user_id") ?? 0,
-                    displayName: r.optString("display_name") ?? "Player",
+                    displayName: formatPlayerDisplayName(r.optString("display_name") ?? "Player"),
                     seat: r.optInt("seat") ?? 0,
                     amount: r.optInt64("amount") ?? 0,
                     createdAtMs: r.optInt64("created_at_ms") ?? 0
@@ -2030,7 +2030,7 @@ public final class PokerApiClient: @unchecked Sendable {
             ReplayParticipant(
                 seat: p.optInt("seat") ?? 0,
                 userId: p.optInt64("user_id"),
-                displayName: p.optString("display_name") ?? "Player",
+                displayName: formatPlayerDisplayName(p.optString("display_name") ?? "Player"),
                 avatarId: p.optString("avatar_id"),
                 startingStack: p.optInt64("starting_stack") ?? 0,
                 endingStack: p.optInt64("ending_stack") ?? 0,
@@ -2059,9 +2059,9 @@ public final class PokerApiClient: @unchecked Sendable {
             bigBlind: obj.optInt64("big_blind") ?? 0,
             dealerSeat: obj.optInt("dealer_seat") ?? 0,
             totalPot: obj.optInt64("total_pot") ?? 0,
-            winnerNames: obj.optStringList("winner_names"),
-            boardAWinnerNames: obj.optStringList("board_a_winner_names"),
-            boardBWinnerNames: obj.optStringList("board_b_winner_names"),
+            winnerNames: obj.optStringList("winner_names").map(formatPlayerDisplayName),
+            boardAWinnerNames: obj.optStringList("board_a_winner_names").map(formatPlayerDisplayName),
+            boardBWinnerNames: obj.optStringList("board_b_winner_names").map(formatPlayerDisplayName),
             winningHand: obj.optString("winning_hand") ?? "",
             winningCards: obj.optIntList("winning_cards"),
             winningHandB: obj.optString("winning_hand_b"),

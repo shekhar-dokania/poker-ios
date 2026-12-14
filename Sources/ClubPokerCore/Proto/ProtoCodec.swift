@@ -1035,7 +1035,10 @@ public enum ProtoCodec {
             switch field {
             case 1: seat.seat = try r.readIntField(wire: wire); return true
             case 2: seat.userId = try r.readInt64Field(wire: wire); return true
-            case 3: seat.displayName = try r.readStringField(wire: wire); return true
+            case 3:
+                let rawName = try r.readStringField(wire: wire)
+                seat.displayName = rawName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" : formatPlayerDisplayName(rawName)
+                return true
             case 4: seat.stack = try r.readInt64Field(wire: wire); return true
             case 5: seat.streetBet = try r.readInt64Field(wire: wire); return true
             case 6: seat.status = SeatStatus.fromWire(try r.readU32Field(wire: wire)); return true

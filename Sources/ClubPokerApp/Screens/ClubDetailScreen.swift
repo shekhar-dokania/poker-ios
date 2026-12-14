@@ -86,16 +86,16 @@ struct ClubDetailScreen: View {
                                 showLaunchSheet = true
                             } label: {
                                 HStack(spacing: 6) {
-                                    Image(systemName: "play.fill")
+                                    Image(systemName: "plus")
+                                        .font(.system(size: 15, weight: .bold))
                                     Text("Launch Club Table")
-                                        .fontWeight(.bold)
+                                        .font(.system(size: 15, weight: .bold))
                                 }
-                                .font(.system(size: 15))
-                                .foregroundColor(.white)
+                                .foregroundColor(PokerColors.onGold)
                                 .frame(maxWidth: .infinity)
-                                .frame(height: 46)
-                                .background(PokerColors.emeraldAction)
-                                .clipShape(RoundedRectangle(cornerRadius: 12))
+                                .frame(height: 48)
+                                .background(PokerColors.gold)
+                                .clipShape(RoundedRectangle(cornerRadius: 14))
                             }
                         }
 
@@ -131,13 +131,13 @@ struct ClubDetailScreen: View {
                             .clipShape(RoundedRectangle(cornerRadius: 12))
                         }
 
-                        // Live / Past tabs
+                        // Live / History tabs
                         HStack {
                             HStack(spacing: 8) {
                                 tabChip(title: "Live (\(runningTables.count))", selected: !showTerminatedTab) {
                                     showTerminatedTab = false
                                 }
-                                tabChip(title: "Past (\(terminatedTables.count))", selected: showTerminatedTab) {
+                                tabChip(title: "History (\(terminatedTables.count))", selected: showTerminatedTab) {
                                     showTerminatedTab = true
                                 }
                             }
@@ -255,13 +255,24 @@ struct ClubDetailScreen: View {
     }
 
     private var topHeaderBar: some View {
-        HStack(spacing: 10) {
+        let clubInitial = String(club.name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(1)).uppercased()
+        return HStack(spacing: 10) {
             Button(action: onBack) {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundColor(PokerColors.textPrimary)
                     .frame(width: 34, height: 34)
             }
+            Text(clubInitial.isEmpty ? "C" : clubInitial)
+                .font(.system(size: 14, weight: .bold))
+                .foregroundColor(PokerColors.gold)
+                .frame(width: 32, height: 32)
+                .background(PokerColors.feltCenter)
+                .clipShape(Circle())
+                .overlay(
+                    Circle()
+                        .strokeBorder(PokerColors.gold.opacity(0.5), lineWidth: 1)
+                )
             VStack(alignment: .leading, spacing: 2) {
                 Text(club.name)
                     .font(.system(size: 17, weight: .bold))
@@ -283,15 +294,6 @@ struct ClubDetailScreen: View {
                 }
                 .accessibilityLabel("Invite Members")
             }
-            Button {
-                Task { await refreshClubTablesAsync() }
-            } label: {
-                Image(systemName: "arrow.clockwise")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundColor(PokerColors.gold)
-                    .frame(width: 32, height: 32)
-            }
-            .disabled(refreshing)
 
             if club.isOwner && club.isActive {
                 Button {
@@ -314,18 +316,15 @@ struct ClubDetailScreen: View {
                 }
                 .accessibilityLabel("Delete Club")
             } else if !club.isOwner {
-                Menu {
-                    Button(role: .destructive) {
-                        showLeaveClubDialog = true
-                    } label: {
-                        Label("Leave Club", systemImage: "rectangle.portrait.and.arrow.right")
-                    }
+                Button {
+                    showLeaveClubDialog = true
                 } label: {
-                    Image(systemName: "ellipsis.circle")
-                        .font(.system(size: 17))
-                        .foregroundColor(PokerColors.textPrimary)
+                    Image(systemName: "rectangle.portrait.and.arrow.right")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(PokerColors.crimsonFold)
                         .frame(width: 32, height: 32)
                 }
+                .accessibilityLabel("Leave Club")
             }
         }
         .padding(.horizontal, 14)
@@ -440,60 +439,76 @@ struct ClubDetailScreen: View {
                 emptyCard("No terminated tables in this club yet.")
             } else {
                 ForEach(terminatedTables, id: \.tableId) { table in
-                    HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 8) {
                         Button {
                             onOpenTableLedger(String(table.tableId), table.tableName)
                         } label: {
-                            VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 8) {
                                 Text(table.tableName)
-                                    .font(.system(size: 16, weight: .semibold))
+                                    .font(.system(size: 16, weight: .bold))
                                     .foregroundColor(PokerColors.textPrimary)
                                     .lineLimit(1)
-                                Text("\(table.variant.uppercased()) • \(table.smallBlind)/\(table.bigBlind) • Terminated")
-                                    .font(.system(size: 12))
+                                Spacer(minLength: 4)
+                                Text("Ended")
+                                    .font(.system(size: 11, weight: .semibold))
                                     .foregroundColor(PokerColors.textMuted)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 3)
+                                    .background(PokerColors.surfaceElevated.opacity(0.55))
+                                    .clipShape(Capsule())
                             }
-                            .frame(maxWidth: .infinity, alignment: .leading)
                         }
                         .buttonStyle(.plain)
 
-                        HStack(spacing: 6) {
-                            Button {
-                                onOpenHandHistory(String(table.tableId), table.tableName)
-                            } label: {
-                                HStack(spacing: 4) {
-                                    Image(systemName: "clock.arrow.circlepath")
-                                        .font(.system(size: 11))
-                                    Text("Hands")
-                                        .font(.system(size: 12, weight: .semibold))
-                                }
-                                .foregroundColor(PokerColors.textPrimary)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 6)
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 10)
-                                        .strokeBorder(Color.white.opacity(0.25), lineWidth: 1)
-                                )
-                            }
+                        HStack(spacing: 8) {
+                            Text("\(table.variant.uppercased()) • \(table.smallBlind)/\(table.bigBlind)")
+                                .font(.system(size: 12))
+                                .foregroundColor(PokerColors.textMuted)
 
-                            Button {
-                                onOpenTableLedger(String(table.tableId), table.tableName)
-                            } label: {
-                                Text("Ledger")
-                                    .font(.system(size: 12, weight: .semibold))
-                                    .foregroundColor(PokerColors.gold)
+                            Spacer(minLength: 4)
+
+                            HStack(spacing: 6) {
+                                Button {
+                                    onOpenHandHistory(String(table.tableId), table.tableName)
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        Image(systemName: "clock.arrow.circlepath")
+                                            .font(.system(size: 11))
+                                        Text("Hands")
+                                            .font(.system(size: 12, weight: .semibold))
+                                    }
+                                    .foregroundColor(PokerColors.textPrimary)
                                     .padding(.horizontal, 10)
-                                    .padding(.vertical, 6)
+                                    .padding(.vertical, 5)
                                     .overlay(
-                                        RoundedRectangle(cornerRadius: 10)
-                                            .strokeBorder(PokerColors.gold.opacity(0.65), lineWidth: 1)
+                                        RoundedRectangle(cornerRadius: 9)
+                                            .strokeBorder(Color.white.opacity(0.25), lineWidth: 1)
                                     )
+                                }
+
+                                Button {
+                                    onOpenTableLedger(String(table.tableId), table.tableName)
+                                } label: {
+                                    Text("Ledger")
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .foregroundColor(PokerColors.gold)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 5)
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 9)
+                                                .strokeBorder(PokerColors.gold.opacity(0.65), lineWidth: 1)
+                                        )
+                                }
                             }
                         }
                     }
                     .padding(14)
                     .background(PokerColors.surfaceDark)
                     .clipShape(RoundedRectangle(cornerRadius: 14))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14)
+                            .strokeBorder(PokerColors.surfaceElevated.opacity(0.8), lineWidth: 1)
+                    )
                 }
             }
         } else if runningTables.isEmpty {
@@ -504,14 +519,14 @@ struct ClubDetailScreen: View {
             )
         } else {
             ForEach(runningTables, id: \.tableId) { table in
-                HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 8) {
                     Button {
                         onOpenTable(table.tableId, table.tableName)
                     } label: {
-                        VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 8) {
                             HStack(spacing: 6) {
                                 Text(table.tableName)
-                                    .font(.system(size: 16, weight: .semibold))
+                                    .font(.system(size: 16, weight: .bold))
                                     .foregroundColor(PokerColors.textPrimary)
                                     .lineLimit(1)
                                 if table.terminating {
@@ -524,24 +539,39 @@ struct ClubDetailScreen: View {
                                         .clipShape(RoundedRectangle(cornerRadius: 6))
                                 }
                             }
-                            Text("\(table.variant.uppercased()) • \(table.smallBlind)/\(table.bigBlind) • Buy-in \(table.minBuyin)-\(table.maxBuyin)")
-                                .font(.system(size: 12))
-                                .foregroundColor(PokerColors.textMuted)
-                                .lineLimit(1)
+                            Spacer(minLength: 4)
+                            HStack(spacing: 4) {
+                                if table.seatedPlayers > 0 {
+                                    Circle()
+                                        .fill(PokerColors.signalGood)
+                                        .frame(width: 6, height: 6)
+                                } else {
+                                    Image(systemName: "person.2.fill")
+                                        .font(.system(size: 10))
+                                        .foregroundColor(PokerColors.textMuted)
+                                }
+                                Text("\(table.seatedPlayers)/\(table.maxSeats)")
+                                    .font(.system(size: 11.5, weight: .bold))
+                                    .foregroundColor(table.seatedPlayers > 0 ? PokerColors.signalGood : PokerColors.textMuted)
+                            }
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(PokerColors.surfaceElevated.opacity(0.65))
+                            .clipShape(Capsule())
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .buttonStyle(.plain)
 
-                    HStack(spacing: 6) {
-                        HStack(spacing: 3) {
-                            Image(systemName: "person.2.fill")
-                                .font(.system(size: 11))
-                                .foregroundColor(PokerColors.textMuted)
-                            Text("\(table.seatedPlayers)/\(table.maxSeats)")
-                                .font(.system(size: 12, weight: .semibold, design: .monospaced))
-                                .foregroundColor(PokerColors.textPrimary)
-                        }
+                    HStack(spacing: 8) {
+                        Text("\(table.variant.uppercased()) • \(table.smallBlind)/\(table.bigBlind) • Buy-in \(table.minBuyin.formatted())–\(table.maxBuyin.formatted())")
+                            .font(.system(size: 12))
+                            .foregroundColor(PokerColors.textMuted)
+                            .lineLimit(1)
+                            .onTapGesture {
+                                onOpenTable(table.tableId, table.tableName)
+                            }
+
+                        Spacer(minLength: 4)
 
                         Button {
                             onOpenTableLedger(String(table.tableId), table.tableName)
@@ -550,9 +580,9 @@ struct ClubDetailScreen: View {
                                 .font(.system(size: 12, weight: .semibold))
                                 .foregroundColor(PokerColors.gold)
                                 .padding(.horizontal, 10)
-                                .padding(.vertical, 6)
+                                .padding(.vertical, 5)
                                 .overlay(
-                                    RoundedRectangle(cornerRadius: 10)
+                                    RoundedRectangle(cornerRadius: 9)
                                         .strokeBorder(PokerColors.gold.opacity(0.65), lineWidth: 1)
                                 )
                         }
@@ -562,7 +592,7 @@ struct ClubDetailScreen: View {
                                 terminateTarget = table
                             } label: {
                                 Image(systemName: "trash.fill")
-                                    .font(.system(size: 14))
+                                    .font(.system(size: 13.5))
                                     .foregroundColor(PokerColors.crimsonFold)
                                     .frame(width: 28, height: 28)
                             }
@@ -572,6 +602,10 @@ struct ClubDetailScreen: View {
                 .padding(14)
                 .background(PokerColors.surfaceDark)
                 .clipShape(RoundedRectangle(cornerRadius: 14))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14)
+                        .strokeBorder(PokerColors.surfaceElevated.opacity(0.8), lineWidth: 1)
+                )
             }
         }
     }

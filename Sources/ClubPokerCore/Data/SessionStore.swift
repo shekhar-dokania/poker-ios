@@ -294,11 +294,12 @@ public final class SessionStore: @unchecked Sendable {
         let tokens = tokenStorage.loadTokens(scopeKey: scope)
         let avatarRaw = defaults.string(forKey: Keys.avatarId)?.trimmingCharacters(in: .whitespacesAndNewlines)
         let providerRaw = defaults.string(forKey: Keys.provider)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let rawDisplayName = defaults.string(forKey: Keys.displayName) ?? ""
         let loaded = UserSession(
             serverUrl: serverUrl,
             accessToken: tokens?.accessToken ?? "",
             userId: defaults.object(forKey: Keys.userId) as? Int64 ?? Int64(defaults.integer(forKey: Keys.userId)),
-            displayName: defaults.string(forKey: Keys.displayName) ?? "",
+            displayName: rawDisplayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" : formatPlayerDisplayName(rawDisplayName),
             ageVerified: defaults.bool(forKey: Keys.ageVerified),
             avatarId: (avatarRaw?.isEmpty == false) ? avatarRaw : nil,
             refreshToken: tokens?.refreshToken,
@@ -344,6 +345,8 @@ public final class SessionStore: @unchecked Sendable {
 
         var normalized = session
         normalized.serverUrl = cleanUrl
+        let cleanDisplay = session.displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        normalized.displayName = cleanDisplay.isEmpty ? "" : formatPlayerDisplayName(cleanDisplay)
         normalized.avatarId = normalizedAvatar
         normalized.refreshToken = normalizedRefresh
         normalized.sessionId = normalizedSessionId
@@ -429,8 +432,9 @@ public final class SessionStore: @unchecked Sendable {
         var current = loadLocked()
         let trimmedName = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmedName.isEmpty {
-            current.displayName = trimmedName
-            defaults.set(trimmedName, forKey: Keys.displayName)
+            let formattedName = formatPlayerDisplayName(trimmedName)
+            current.displayName = formattedName
+            defaults.set(formattedName, forKey: Keys.displayName)
         }
         let trimmedAvatar = avatarId?.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanAvatar = (trimmedAvatar?.isEmpty == false) ? trimmedAvatar : nil
@@ -550,7 +554,7 @@ public final class SessionStore: @unchecked Sendable {
                     name: obj.optString("name") ?? "Club",
                     ownerId: obj.optInt64("owner_id") ?? 0,
                     role: obj.optString("role") ?? "Member",
-                    nickname: obj.optString("nickname") ?? "",
+                    nickname: formatPlayerDisplayName(obj.optString("nickname") ?? ""),
                     status: obj.optString("status") ?? "Active"
                 )
             }
