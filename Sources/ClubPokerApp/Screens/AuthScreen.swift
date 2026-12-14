@@ -30,7 +30,7 @@ struct AuthScreen: View {
         #if DEBUG
         let resolvedInitialUrl = initialServerUrl
         #else
-        let resolvedInitialUrl = ServerEnvironment.flyUrl
+        let resolvedInitialUrl = ServerEnvironment.defaultServerUrl
         #endif
         self.initialServerUrl = resolvedInitialUrl
         self.onServerUrlChanged = onServerUrlChanged

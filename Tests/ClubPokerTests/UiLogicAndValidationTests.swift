@@ -114,22 +114,30 @@ final class UiLogicAndValidationTests: XCTestCase {
 
     func testServerEnvironmentMatchesPresetsAndFormatsShortLabels() {
         XCTAssertEqual("https://club-poker-backend.fly.dev", ServerEnvironment.flyUrl)
+        XCTAssertEqual("https://club-poker-sandbox.fly.dev", ServerEnvironment.flySandboxUrl)
         XCTAssertEqual(.fly, ServerEnvironment.presetFor(ServerEnvironment.flyUrl))
         XCTAssertEqual(.fly, ServerEnvironment.presetFor("https://club-poker-backend.fly.dev/"))
+        XCTAssertEqual(.flySandbox, ServerEnvironment.presetFor(ServerEnvironment.flySandboxUrl))
+        XCTAssertEqual(.flySandbox, ServerEnvironment.presetFor("https://club-poker-sandbox.fly.dev/"))
         XCTAssertEqual(.local, ServerEnvironment.presetFor("http://127.0.0.1:8443/"))
         XCTAssertEqual(.local, ServerEnvironment.presetFor("http://localhost:8443"))
         XCTAssertEqual(.lan, ServerEnvironment.presetFor(ServerEnvironment.macLanUrl))
         XCTAssertEqual(.custom, ServerEnvironment.presetFor("https://poker.example.com:9443"))
 
-        XCTAssertEqual("Fly.io", ServerPreset.fly.label)
+        XCTAssertEqual("Fly Prod", ServerPreset.fly.label)
         XCTAssertEqual(ServerEnvironment.flyUrl, ServerPreset.fly.url)
-        XCTAssertEqual("Fly.io", ServerEnvironment.shortLabel(ServerEnvironment.flyUrl))
+        XCTAssertEqual("Fly Prod", ServerEnvironment.shortLabel(ServerEnvironment.flyUrl))
+        XCTAssertEqual("Fly Sandbox", ServerPreset.flySandbox.label)
+        XCTAssertEqual(ServerEnvironment.flySandboxUrl, ServerPreset.flySandbox.url)
+        XCTAssertEqual("Fly Sandbox", ServerEnvironment.shortLabel(ServerEnvironment.flySandboxUrl))
         XCTAssertEqual("Local :8443", ServerEnvironment.shortLabel("http://127.0.0.1:8443"))
         XCTAssertEqual("LAN :8443", ServerEnvironment.shortLabel(ServerEnvironment.macLanUrl))
         XCTAssertEqual("poker.example.com:9443", ServerEnvironment.shortLabel("https://poker.example.com:9443"))
 
         #if DEBUG
         XCTAssertEqual(ServerEnvironment.localUrl, ServerEnvironment.defaultServerUrl)
+        #elseif CLUBPOKER_SANDBOX_BUILD
+        XCTAssertEqual(ServerEnvironment.flySandboxUrl, ServerEnvironment.defaultServerUrl)
         #else
         XCTAssertEqual(ServerEnvironment.flyUrl, ServerEnvironment.defaultServerUrl)
         #endif

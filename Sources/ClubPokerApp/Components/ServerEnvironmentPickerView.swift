@@ -5,6 +5,8 @@ private func presetDotColor(for preset: ServerPreset) -> Color {
     switch preset {
     case .fly:
         return Color(hex: 0xA78BFA)
+    case .flySandbox:
+        return PokerColors.signalFair
     case .local:
         return PokerColors.signalGood
     case .lan:

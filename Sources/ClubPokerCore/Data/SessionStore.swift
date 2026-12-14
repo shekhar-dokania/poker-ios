@@ -284,7 +284,7 @@ public final class SessionStore: @unchecked Sendable {
         while rawUrl.hasSuffix("/") { rawUrl.removeLast() }
         let serverUrl = rawUrl.isEmpty ? ServerEnvironment.defaultServerUrl : rawUrl
         #else
-        let serverUrl = ServerEnvironment.flyUrl
+        let serverUrl = ServerEnvironment.defaultServerUrl
         #endif
         let scope = serverScopeKey(serverUrl)
 
@@ -339,7 +339,7 @@ public final class SessionStore: @unchecked Sendable {
         while cleanUrl.hasSuffix("/") { cleanUrl.removeLast() }
         if cleanUrl.isEmpty { cleanUrl = ServerEnvironment.defaultServerUrl }
         #else
-        let cleanUrl = ServerEnvironment.flyUrl
+        let cleanUrl = ServerEnvironment.defaultServerUrl
         #endif
 
         let cleanAvatar = session.avatarId?.trimmingCharacters(in: .whitespacesAndNewlines)
