@@ -52,6 +52,7 @@ struct LobbyScreen: View {
             ScrollView {
                 LazyVStack(spacing: 14) {
                     myClubsSection
+                    tablesSectionHeader
                     primaryActionRow
 
                     if let statusError {
@@ -123,7 +124,7 @@ struct LobbyScreen: View {
                 api: api,
                 session: session,
                 userPrefs: userPrefs,
-                hostableClubs: myClubs.filter { $0.isActive && $0.isAdminOrManager },
+                hostableClubs: myClubs.filter { $0.isActive && ($0.isAdminOrManager || $0.allowMembersToHost) },
                 onDismiss: { showCreateSheet = false },
                 onCreated: { created, name in
                     showCreateSheet = false
@@ -273,9 +274,15 @@ struct LobbyScreen: View {
     private var myClubsSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("My Clubs")
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundColor(PokerColors.textPrimary)
+                HStack(spacing: 5) {
+                    Image(systemName: "person.3.fill")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(PokerColors.gold)
+                    Text("CLUBS")
+                        .font(.system(size: 11.5, weight: .bold))
+                        .tracking(0.8)
+                        .foregroundColor(PokerColors.textMuted)
+                }
                 Spacer()
                 Button(action: onOpenClubs) {
                     HStack(spacing: 3) {
@@ -413,6 +420,22 @@ struct LobbyScreen: View {
                 }
             }
         }
+    }
+
+    private var tablesSectionHeader: some View {
+        HStack {
+            HStack(spacing: 5) {
+                Image(systemName: "suit.spade.fill")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(PokerColors.gold)
+                Text("TABLES")
+                    .font(.system(size: 11.5, weight: .bold))
+                    .tracking(0.8)
+                    .foregroundColor(PokerColors.textMuted)
+            }
+            Spacer()
+        }
+        .padding(.top, 4)
     }
 
     private var primaryActionRow: some View {

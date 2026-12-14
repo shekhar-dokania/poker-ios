@@ -24,7 +24,10 @@ struct ClubDetailScreen: View {
     @State private var errorMessage: String?
 
     @State private var showLaunchSheet: Bool = false
+    @State private var showSettingsSheet: Bool = false
     @State private var showDeleteClubDialog: Bool = false
+    @State private var showLeaveClubDialog: Bool = false
+    @State private var clubSettings: ClubSettings = ClubSettings()
     @State private var inviteData: ClubInviteResponse?
     @State private var terminateTarget: ActiveTableView?
     @State private var terminating: Bool = false
@@ -76,7 +79,7 @@ struct ClubDetailScreen: View {
             } else {
                 ScrollView {
                     LazyVStack(spacing: 12) {
-                        if club.isAdminOrManager && club.isActive {
+                        if club.isActive && (club.isAdminOrManager || clubSettings.allowMembersToHost) {
                             Button {
                                 showLaunchSheet = true
                             } label: {
@@ -178,6 +181,19 @@ struct ClubDetailScreen: View {
                 }
             )
         }
+        .sheet(isPresented: $showSettingsSheet) {
+            ClubSettingsSheet(
+                api: api,
+                session: session,
+                club: club,
+                initialSettings: clubSettings,
+                onSaved: { updated in
+                    clubSettings = updated
+                    statusNotice = "Club settings updated."
+                },
+                onDismiss: { showSettingsSheet = false }
+            )
+        }
         .sheet(
             isPresented: Binding(
                 get: { inviteData != nil },
@@ -205,6 +221,14 @@ struct ClubDetailScreen: View {
             }
         } message: {
             Text("This will permanently delete the club, close any active club tables, and remove all memberships and ledger history.")
+        }
+        .alert("Leave \(club.name)?", isPresented: $showLeaveClubDialog) {
+            Button("Cancel", role: .cancel) {}
+            Button("Leave Club", role: .destructive) {
+                leaveClub()
+            }
+        } message: {
+            Text("Leaving will remove you from \(club.name) and stand you up from any active club tables. You can rejoin later via invite.")
         }
         .alert(
             "Terminate Table?",
@@ -269,10 +293,28 @@ struct ClubDetailScreen: View {
 
             if club.isOwner && club.isActive {
                 Menu {
+                    Button {
+                        showSettingsSheet = true
+                    } label: {
+                        Label("Club Settings", systemImage: "gearshape")
+                    }
                     Button(role: .destructive) {
                         showDeleteClubDialog = true
                     } label: {
                         Label("Delete Club", systemImage: "trash")
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                        .font(.system(size: 17))
+                        .foregroundColor(PokerColors.textPrimary)
+                        .frame(width: 32, height: 32)
+                }
+            } else if !club.isOwner {
+                Menu {
+                    Button(role: .destructive) {
+                        showLeaveClubDialog = true
+                    } label: {
+                        Label("Leave Club", systemImage: "rectangle.portrait.and.arrow.right")
                     }
                 } label: {
                     Image(systemName: "ellipsis.circle")
@@ -307,13 +349,15 @@ struct ClubDetailScreen: View {
                     selectedClubTab = 1
                 }
             }
-            workspaceTabButton(
-                title: "Ledger",
-                badge: nil,
-                badgeColor: PokerColors.gold,
-                selected: false
-            ) {
-                onOpenClubLedger(club.clubId, club.name)
+            if club.isAdminOrManager || clubSettings.showLedgerToAll {
+                workspaceTabButton(
+                    title: "Ledger",
+                    badge: nil,
+                    badgeColor: PokerColors.gold,
+                    selected: false
+                ) {
+                    onOpenClubLedger(club.clubId, club.name)
+                }
             }
         }
         .background(PokerColors.surfaceDark)
@@ -543,7 +587,8 @@ struct ClubDetailScreen: View {
         errorMessage = nil
         async let activeTask = api.listActiveTables(baseUrl: session.serverUrl, authJwt: session.accessToken)
         async let termTask = api.listTerminatedTables(baseUrl: session.serverUrl, authJwt: session.accessToken)
-        let (activeRes, termRes) = await (activeTask, termTask)
+        async let settingsTask = api.getClubSettings(serverUrl: session.serverUrl, token: session.accessToken, clubId: club.clubId)
+        let (activeRes, termRes, settingsRes) = await (activeTask, termTask, settingsTask)
         switch activeRes {
         case let .success(all):
             runningTables = all.filter { $0.clubId == club.clubId }
@@ -552,6 +597,9 @@ struct ClubDetailScreen: View {
         }
         if case let .success(allTerm) = termRes {
             terminatedTables = allTerm.filter { $0.clubId == club.clubId }
+        }
+        if case let .success(loadedSettings) = settingsRes {
+            clubSettings = loadedSettings
         }
         refreshing = false
     }
@@ -564,6 +612,18 @@ struct ClubDetailScreen: View {
                 onClubDeleted()
             case let .failure(err):
                 errorMessage = err.localizedDescription.isEmpty ? "Failed to delete club" : err.localizedDescription
+            }
+        }
+    }
+
+    private func leaveClub() {
+        Task {
+            let res = await api.leaveClub(serverUrl: session.serverUrl, token: session.accessToken, clubId: club.clubId)
+            switch res {
+            case .success:
+                onClubDeleted()
+            case let .failure(err):
+                errorMessage = err.localizedDescription.isEmpty ? "Failed to leave club" : err.localizedDescription
             }
         }
     }
@@ -589,6 +649,103 @@ struct ClubDetailScreen: View {
             case let .failure(err):
                 errorMessage = err.localizedDescription.isEmpty ? "Failed to terminate table" : err.localizedDescription
             }
+        }
+    }
+}
+
+private struct ClubSettingsSheet: View {
+    let api: PokerApiClient
+    let session: UserSession
+    let club: ClubSummary
+    let onSaved: (ClubSettings) -> Void
+    let onDismiss: () -> Void
+
+    @State private var settings: ClubSettings
+    @State private var saving: Bool = false
+    @State private var errorMessage: String?
+
+    init(
+        api: PokerApiClient,
+        session: UserSession,
+        club: ClubSummary,
+        initialSettings: ClubSettings,
+        onSaved: @escaping (ClubSettings) -> Void,
+        onDismiss: @escaping () -> Void
+    ) {
+        self.api = api
+        self.session = session
+        self.club = club
+        self.onSaved = onSaved
+        self.onDismiss = onDismiss
+        _settings = State(initialValue: initialSettings)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Member Permissions") {
+                    Toggle("Allow Members to Host Tables", isOn: $settings.allowMembersToHost)
+                        .tint(PokerColors.gold)
+                    Toggle("Show Club Ledger to All Members", isOn: $settings.showLedgerToAll)
+                        .tint(PokerColors.gold)
+                }
+
+                Section("Table Rule Guardrails") {
+                    Toggle("Allow Straddles", isOn: $settings.allowStraddles)
+                        .tint(PokerColors.gold)
+                    Toggle("Allow Run It Twice", isOn: $settings.allowRunItTwice)
+                        .tint(PokerColors.gold)
+                    Toggle("Allow Rabbit Hunt", isOn: $settings.allowRabbitHunt)
+                        .tint(PokerColors.gold)
+                    Toggle("Allow Bomb Pots", isOn: $settings.allowBombPots)
+                        .tint(PokerColors.gold)
+                }
+
+                if let errorMessage {
+                    Section {
+                        Text(errorMessage)
+                            .font(.caption)
+                            .foregroundStyle(PokerColors.errorTint)
+                    }
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(PokerColors.deepBg.ignoresSafeArea())
+            .navigationTitle("Club Settings")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel", action: onDismiss)
+                        .foregroundStyle(PokerColors.textMuted)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(saving ? "Saving..." : "Save") {
+                        Task { await saveSettings() }
+                    }
+                    .disabled(saving)
+                    .foregroundStyle(PokerColors.gold)
+                    .fontWeight(.bold)
+                }
+            }
+        }
+    }
+
+    private func saveSettings() async {
+        saving = true
+        errorMessage = nil
+        let res = await api.updateClubSettings(
+            serverUrl: session.serverUrl,
+            token: session.accessToken,
+            clubId: club.clubId,
+            settings: settings
+        )
+        saving = false
+        switch res {
+        case let .success(updated):
+            onSaved(updated)
+            onDismiss()
+        case let .failure(err):
+            errorMessage = err.localizedDescription
         }
     }
 }

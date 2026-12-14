@@ -937,6 +937,57 @@ public final class PokerApiClient: @unchecked Sendable {
         }
     }
 
+    public func leaveClub(serverUrl: String, token: String, clubId: Int64) async -> Result<Void, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            _ = try await performRequest(
+                urlString: "\(root)/v1/clubs/\(clubId)/leave",
+                method: "POST",
+                token: token,
+                jsonBody: "{}"
+            )
+        }
+    }
+
+    public func getClubSettings(serverUrl: String, token: String, clubId: Int64) async -> Result<ClubSettings, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let data = try await performRequest(
+                urlString: "\(root)/v1/clubs/\(clubId)/settings",
+                method: "GET",
+                token: token
+            )
+            return parseClubSettings(try parseObjectResponse(data), clubId: clubId)
+        }
+    }
+
+    public func updateClubSettings(
+        serverUrl: String,
+        token: String,
+        clubId: Int64,
+        settings: ClubSettings
+    ) async -> Result<ClubSettings, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let body: [String: Any] = [
+                "allow_members_to_host": settings.allowMembersToHost,
+                "show_ledger_to_all": settings.showLedgerToAll,
+                "allow_straddles": settings.allowStraddles,
+                "allow_run_it_twice": settings.allowRunItTwice,
+                "allow_rabbit_hunt": settings.allowRabbitHunt,
+                "allow_bomb_pots": settings.allowBombPots,
+            ]
+            let payload = String(decoding: try JSONSerialization.data(withJSONObject: body), as: UTF8.self)
+            let data = try await performRequest(
+                urlString: "\(root)/v1/clubs/\(clubId)/settings",
+                method: "PUT",
+                token: token,
+                jsonBody: payload
+            )
+            return parseClubSettings(try parseObjectResponse(data), clubId: clubId)
+        }
+    }
+
     public func createClubInvite(
         serverUrl: String,
         token: String,
@@ -1237,7 +1288,21 @@ public final class PokerApiClient: @unchecked Sendable {
             ownerId: obj.optInt64("owner_id") ?? 0,
             role: obj.optString("role") ?? "Member",
             nickname: obj.optString("nickname") ?? "",
-            status: obj.optString("status") ?? "Active"
+            status: obj.optString("status") ?? "Active",
+            allowMembersToHost: obj.optBool("allow_members_to_host", default: false),
+            showLedgerToAll: obj.optBool("show_ledger_to_all", default: false)
+        )
+    }
+
+    private func parseClubSettings(_ obj: [String: MiniJsonValue], clubId: Int64) -> ClubSettings {
+        ClubSettings(
+            clubId: obj.optInt64("club_id") ?? clubId,
+            allowMembersToHost: obj.optBool("allow_members_to_host", default: false),
+            showLedgerToAll: obj.optBool("show_ledger_to_all", default: false),
+            allowStraddles: obj.optBool("allow_straddles", default: true),
+            allowRunItTwice: obj.optBool("allow_run_it_twice", default: true),
+            allowRabbitHunt: obj.optBool("allow_rabbit_hunt", default: true),
+            allowBombPots: obj.optBool("allow_bomb_pots", default: true)
         )
     }
 

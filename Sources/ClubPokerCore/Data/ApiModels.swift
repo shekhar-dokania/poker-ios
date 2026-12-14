@@ -177,6 +177,8 @@ public struct ClubSummary: Sendable, Equatable {
     public var role: String
     public var nickname: String
     public var status: String
+    public var allowMembersToHost: Bool
+    public var showLedgerToAll: Bool
 
     public init(
         clubId: Int64,
@@ -184,7 +186,9 @@ public struct ClubSummary: Sendable, Equatable {
         ownerId: Int64 = 0,
         role: String = "Member",
         nickname: String = "",
-        status: String = "Active"
+        status: String = "Active",
+        allowMembersToHost: Bool = false,
+        showLedgerToAll: Bool = false
     ) {
         self.clubId = clubId
         self.name = name
@@ -192,6 +196,36 @@ public struct ClubSummary: Sendable, Equatable {
         self.role = role
         self.nickname = nickname
         self.status = status
+        self.allowMembersToHost = allowMembersToHost
+        self.showLedgerToAll = showLedgerToAll
+    }
+}
+
+public struct ClubSettings: Sendable, Equatable {
+    public var clubId: Int64
+    public var allowMembersToHost: Bool
+    public var showLedgerToAll: Bool
+    public var allowStraddles: Bool
+    public var allowRunItTwice: Bool
+    public var allowRabbitHunt: Bool
+    public var allowBombPots: Bool
+
+    public init(
+        clubId: Int64 = 0,
+        allowMembersToHost: Bool = false,
+        showLedgerToAll: Bool = false,
+        allowStraddles: Bool = true,
+        allowRunItTwice: Bool = true,
+        allowRabbitHunt: Bool = true,
+        allowBombPots: Bool = true
+    ) {
+        self.clubId = clubId
+        self.allowMembersToHost = allowMembersToHost
+        self.showLedgerToAll = showLedgerToAll
+        self.allowStraddles = allowStraddles
+        self.allowRunItTwice = allowRunItTwice
+        self.allowRabbitHunt = allowRabbitHunt
+        self.allowBombPots = allowBombPots
     }
 }
 
