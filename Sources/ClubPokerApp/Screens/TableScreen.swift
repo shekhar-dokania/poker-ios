@@ -17,11 +17,13 @@ public struct TableScreen: View {
 
     @State private var displayPrefs: GameplayDisplayPrefs
     @State private var settingsOpen = false
+    @State private var tableMenuOpen = false
     @State private var avatarPickerOpen = false
     @State private var buyInSeatTarget: Int? = nil
     @State private var topUpOpen = false
     @State private var chatOpen = false
     @State private var floorControlsOpen = false
+    @State private var gameSettingsOpen = false
     @State private var buyinRequestsOpen = false
     @State private var showTerminateAlert = false
     @State private var showFairnessSheet = false
@@ -379,8 +381,12 @@ public struct TableScreen: View {
             set: { if !$0 { buyInSeatTarget = nil } }
         )) {
             if let seatIdx = buyInSeatTarget {
-                let safeMin = max(1, state.minBuyin)
-                let safeMax = max(safeMin, state.maxBuyin)
+                let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+                let ratholeActive = state.viewerRatholeMinBuyin > 0 && state.viewerRatholeExpiresAtMs > nowMs
+                let ratholeMin = ratholeActive ? state.viewerRatholeMinBuyin : 0
+                let safeMin = max(1, max(state.minBuyin, ratholeMin))
+                let safeMax = max(safeMin, max(state.maxBuyin, ratholeMin))
+                let ratholeRemMins = ratholeActive ? max(1, Int((state.viewerRatholeExpiresAtMs - nowMs + 59_999) / 60_000)) : nil
                 BuyInSheet(
                     seatIndex: seatIdx,
                     minBuyin: safeMin,
@@ -389,6 +395,7 @@ public struct TableScreen: View {
                     initialBuyIn: prefsStore.computeDefaultBuyIn(minBuyin: safeMin, maxBuyin: safeMax),
                     initialPref: prefsStore.loadBuyInPreference(),
                     requireApproval: state.requireBuyinApproval && !state.canManageTable,
+                    ratholeRemainingMinutes: ratholeRemMins,
                     onConfirm: { amount, chosenPref in
                         if let chosenPref {
                             prefsStore.saveBuyInPreference(chosenPref)
@@ -455,6 +462,75 @@ public struct TableScreen: View {
             .presentationDragIndicator(.visible)
             .presentationBackground(PokerColors.surfaceDark)
             .presentationBackgroundInteraction(.enabled(upThrough: .fraction(0.48)))
+        }
+        .sheet(isPresented: $tableMenuOpen) {
+            let canManage = state.canManageTable
+            let displayCode = formatCompactTableCode(roomCode: state.roomCode, tableIdOrCode: state.tableIdOrCode)
+            let isSittingOut = state.heroSeat?.status == .sittingOut
+            TableActionsSheet(
+                displayCode: displayCode,
+                tableShareText: tableShareText,
+                isSeated: state.heroSeat != nil,
+                isSittingOut: isSittingOut,
+                isFundingOwner: state.isFundingOwner,
+                canManage: canManage,
+                isPaused: state.isPaused,
+                canTogglePause: !(state.isPaused && state.pausedZeroBalance && !state.isFundingOwner),
+                onOpenSettings: {
+                    tableMenuOpen = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { settingsOpen = true }
+                },
+                onOpenTableLedger: {
+                    tableMenuOpen = false
+                    let target = state.numericTableId.map(String.init) ?? state.tableIdOrCode
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                        onOpenTableLedger(target, state.tableName)
+                    }
+                },
+                onOpenTopUp: {
+                    tableMenuOpen = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { topUpOpen = true }
+                },
+                onToggleSitOut: {
+                    tableMenuOpen = false
+                    viewModel.toggleSitOut(!isSittingOut)
+                },
+                onStandUp: {
+                    tableMenuOpen = false
+                    viewModel.standUp()
+                },
+                onReportIssue: {
+                    tableMenuOpen = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { onOpenGrievance() }
+                },
+                onOpenRefill: {
+                    tableMenuOpen = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { viewModel.openRefillSheet() }
+                },
+                onTogglePause: {
+                    tableMenuOpen = false
+                    viewModel.togglePause()
+                },
+                onQueueBombPot: {
+                    tableMenuOpen = false
+                    viewModel.queueBombPot()
+                },
+                onOpenFloorControls: {
+                    tableMenuOpen = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { floorControlsOpen = true }
+                },
+                onOpenGameSettings: {
+                    tableMenuOpen = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { gameSettingsOpen = true }
+                },
+                onTerminateTable: {
+                    tableMenuOpen = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { showTerminateAlert = true }
+                },
+                onDismiss: { tableMenuOpen = false }
+            )
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $settingsOpen) {
             let canManage = state.canManageTable
@@ -540,6 +616,35 @@ public struct TableScreen: View {
 
     private func attachSecondarySheetsAndAlerts<Content: View>(to content: Content) -> some View {
         content
+        .sheet(isPresented: $gameSettingsOpen) {
+            TableGameSettingsSheet(
+                initialVariant: state.isRoe ? "roe" : (state.variant == .plo4 ? "plo4" : "nlh"),
+                initialSmallBlind: state.smallBlind,
+                initialBigBlind: state.bigBlind,
+                initialAnte: state.ante,
+                initialMinBuyin: state.minBuyin,
+                initialMaxBuyin: state.maxBuyin,
+                initialAllowUtgStraddle: state.allowUtgStraddle,
+                initialAllowMississippiStraddle: state.allowMississippiStraddle,
+                initialRequireBuyinApproval: state.requireBuyinApproval,
+                onSave: { variant, sb, bb, ante, minB, maxB, utg, miss, reqApproval in
+                    await viewModel.updateTableRules(
+                        variant: variant,
+                        smallBlind: sb,
+                        bigBlind: bb,
+                        ante: ante,
+                        minBuyin: minB,
+                        maxBuyin: maxB,
+                        allowUtgStraddle: utg,
+                        allowMississippiStraddle: miss,
+                        requireBuyinApproval: reqApproval
+                    )
+                },
+                onDismiss: { gameSettingsOpen = false }
+            )
+            .presentationDetents([.large])
+            .presentationDragIndicator(.visible)
+        }
         .sheet(isPresented: $floorControlsOpen) {
             FloorControlsSheet(
                 state: state,
@@ -809,16 +914,28 @@ public struct TableScreen: View {
                         .fill(sigColor)
                         .frame(width: 7, height: 7)
 
+                    let handSuffix = state.handId > 0 ? " • #\(state.handId)" : ""
+                    let elapsedSuffix: String = {
+                        guard state.tableCreatedAtMs > 0 else { return "" }
+                        let nowMs = Int64(Date().timeIntervalSince1970 * 1000.0)
+                        let diffSec = max(0, (nowMs - state.tableCreatedAtMs) / 1000)
+                        let hours = diffSec / 3600
+                        let mins = (diffSec % 3600) / 60
+                        if hours > 0 {
+                            return " • \(hours)h \(mins)m"
+                        }
+                        return " • \(max(1, mins))m"
+                    }()
                     let connSuffix: String = {
                         switch state.connectionState {
-                        case .connected: return state.rttMs > 0 ? " • \(state.rttMs)ms" : ""
+                        case .connected: return state.rttMs > 0 && state.tableCreatedAtMs == 0 ? " • \(state.rttMs)ms" : ""
                         case .reconnecting: return " • Reconnecting..."
                         case .connecting: return " • Connecting..."
                         case .disconnected: return " • Offline"
                         }
                     }()
 
-                    Text("\(variantLabel) • \(state.smallBlind)/\(state.bigBlind)\(connSuffix)")
+                    Text("\(variantLabel) • \(state.smallBlind)/\(state.bigBlind)\(handSuffix)\(elapsedSuffix)\(connSuffix)")
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(PokerColors.textMuted)
                         .lineLimit(1)
@@ -899,85 +1016,8 @@ public struct TableScreen: View {
             }
             .accessibilityLabel("Table Settings")
 
-            Menu {
-                ShareLink(item: tableShareText) {
-                    Label("Share Table Link (\(displayCode))", systemImage: "square.and.arrow.up")
-                }
-                Button {
-                    settingsOpen = true
-                } label: {
-                    Label("Table Settings", systemImage: "gearshape")
-                }
-                Button {
-                    let target = state.numericTableId.map(String.init) ?? state.tableIdOrCode
-                    onOpenTableLedger(target, state.tableName)
-                } label: {
-                    Label("Table Ledger", systemImage: "list.bullet.rectangle")
-                }
-
-                if let hero = state.heroSeat {
-                    Divider()
-                    Button {
-                        topUpOpen = true
-                    } label: {
-                        Label("Add Chips / Top Up", systemImage: "plus.circle")
-                    }
-                    let isSittingOut = hero.status == .sittingOut
-                    Button {
-                        viewModel.toggleSitOut(!isSittingOut)
-                    } label: {
-                        Label(isSittingOut ? "I'm Back" : "Sit Out Next Hand", systemImage: "pause.circle")
-                    }
-                    Button {
-                        viewModel.standUp()
-                    } label: {
-                        Label("Stand Up", systemImage: "figure.walk")
-                    }
-                }
-
-                Divider()
-                Button {
-                    onOpenGrievance()
-                } label: {
-                    Label("Report Issue", systemImage: "exclamationmark.bubble")
-                }
-
-                if state.isFundingOwner {
-                    Button {
-                        viewModel.openRefillSheet()
-                    } label: {
-                        Label("Hosting Credits / Refill", systemImage: "creditcard")
-                    }
-                }
-
-                if canManage {
-                    Divider()
-                    if !(state.isPaused && state.pausedZeroBalance && !state.isFundingOwner) {
-                        Button {
-                            viewModel.togglePause()
-                        } label: {
-                            Label(
-                                state.isPaused ? "Resume Table (Floor)" : "Pause Table (Floor)",
-                                systemImage: state.isPaused ? "play.circle" : "pause.circle"
-                            )
-                        }
-                    }
-                    Button {
-                        viewModel.queueBombPot()
-                    } label: {
-                        Label("Queue Bomb Pot (Floor)", systemImage: "flame")
-                    }
-                    Button {
-                        floorControlsOpen = true
-                    } label: {
-                        Label("Floor Player Controls", systemImage: "shield.lefthalf.filled")
-                    }
-                    Button(role: .destructive) {
-                        showTerminateAlert = true
-                    } label: {
-                        Label("Terminate Table", systemImage: "xmark.octagon")
-                    }
-                }
+            Button {
+                tableMenuOpen = true
             } label: {
                 Image(systemName: "ellipsis")
                     .font(.system(size: 16, weight: .bold))
@@ -2514,6 +2554,7 @@ private struct BuyInSheet: View {
     let initialBuyIn: Int64
     let initialPref: BuyInPreference
     let requireApproval: Bool
+    let ratholeRemainingMinutes: Int?
     let onConfirm: (Int64, BuyInPreference?) -> Void
     let onDismiss: () -> Void
 
@@ -2528,6 +2569,7 @@ private struct BuyInSheet: View {
         initialBuyIn: Int64,
         initialPref: BuyInPreference,
         requireApproval: Bool = false,
+        ratholeRemainingMinutes: Int? = nil,
         onConfirm: @escaping (Int64, BuyInPreference?) -> Void,
         onDismiss: @escaping () -> Void
     ) {
@@ -2538,6 +2580,7 @@ private struct BuyInSheet: View {
         self.initialBuyIn = initialBuyIn
         self.initialPref = initialPref
         self.requireApproval = requireApproval
+        self.ratholeRemainingMinutes = ratholeRemainingMinutes
         self.onConfirm = onConfirm
         self.onDismiss = onDismiss
         let clamped = min(maxBuyin, max(minBuyin, initialBuyIn))
@@ -2565,6 +2608,20 @@ private struct BuyInSheet: View {
                     Text("(\(bbEquiv))")
                         .font(PokerTypography.bodyMedium)
                         .foregroundStyle(PokerColors.textMuted)
+                }
+
+                if let remMins = ratholeRemainingMinutes {
+                    HStack(spacing: 8) {
+                        Image(systemName: "clock.badge.exclamationmark")
+                            .foregroundStyle(PokerColors.gold)
+                        Text("Cooldown active: returning within \(remMins)m requires at least your previous stack (\(safeMin) chips).")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(PokerColors.gold)
+                    }
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(PokerColors.goldSoft)
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
                 }
 
                 if safeMax > safeMin {
@@ -3513,6 +3570,340 @@ private struct ManagerSeatActionSheet: View {
                         .foregroundStyle(PokerColors.textMuted)
                 }
             }
+        }
+    }
+}
+
+private struct TableActionsSheet: View {
+    let displayCode: String
+    let tableShareText: String
+    let isSeated: Bool
+    let isSittingOut: Bool
+    let isFundingOwner: Bool
+    let canManage: Bool
+    let isPaused: Bool
+    let canTogglePause: Bool
+    let onOpenSettings: () -> Void
+    let onOpenTableLedger: () -> Void
+    let onOpenTopUp: () -> Void
+    let onToggleSitOut: () -> Void
+    let onStandUp: () -> Void
+    let onReportIssue: () -> Void
+    let onOpenRefill: () -> Void
+    let onTogglePause: () -> Void
+    let onQueueBombPot: () -> Void
+    let onOpenFloorControls: () -> Void
+    let onOpenGameSettings: () -> Void
+    let onTerminateTable: () -> Void
+    let onDismiss: () -> Void
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 10) {
+                    ShareLink(item: tableShareText) {
+                        menuRowLabel("Share Table Link (\(displayCode))", systemImage: "square.and.arrow.up", tint: PokerColors.gold)
+                    }
+                    .buttonStyle(.plain)
+
+                    menuButton("Table Settings", systemImage: "gearshape", action: onOpenSettings)
+                    menuButton("Table Ledger", systemImage: "list.bullet.rectangle", action: onOpenTableLedger)
+
+                    if isSeated {
+                        Divider().overlay(PokerColors.surfaceElevated)
+                        menuButton("Add Chips / Top Up", systemImage: "plus.circle", tint: PokerColors.gold, action: onOpenTopUp)
+                        menuButton(
+                            isSittingOut ? "I'm Back" : "Sit Out Next Hand",
+                            systemImage: "pause.circle",
+                            action: onToggleSitOut
+                        )
+                        menuButton("Stand Up", systemImage: "figure.walk", action: onStandUp)
+                    }
+
+                    Divider().overlay(PokerColors.surfaceElevated)
+                    menuButton("Report Issue", systemImage: "exclamationmark.bubble", action: onReportIssue)
+
+                    if isFundingOwner {
+                        menuButton("Hosting Credits / Refill", systemImage: "creditcard", tint: PokerColors.gold, action: onOpenRefill)
+                    }
+
+                    if canManage {
+                        Divider().overlay(PokerColors.surfaceElevated)
+                        if canTogglePause {
+                            menuButton(
+                                isPaused ? "Resume Table (Floor)" : "Pause Table (Floor)",
+                                systemImage: isPaused ? "play.circle" : "pause.circle",
+                                action: onTogglePause
+                            )
+                        }
+                        menuButton("Game Settings (Floor)", systemImage: "slider.horizontal.3", tint: PokerColors.gold, action: onOpenGameSettings)
+                        menuButton("Queue Bomb Pot (Floor)", systemImage: "flame", tint: PokerColors.gold, action: onQueueBombPot)
+                        menuButton("Floor Player Controls", systemImage: "shield.lefthalf.filled", action: onOpenFloorControls)
+                        menuButton("Terminate Table", systemImage: "xmark.octagon", tint: PokerColors.errorTint, destructive: true, action: onTerminateTable)
+                    }
+                }
+                .padding(16)
+            }
+            .background(PokerColors.surfaceDark.ignoresSafeArea())
+            .navigationTitle("Table Menu")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Done", action: onDismiss)
+                        .foregroundStyle(PokerColors.gold)
+                }
+            }
+        }
+    }
+
+    private func menuButton(
+        _ title: String,
+        systemImage: String,
+        tint: Color = PokerColors.textPrimary,
+        destructive: Bool = false,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            menuRowLabel(title, systemImage: systemImage, tint: tint, destructive: destructive)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func menuRowLabel(
+        _ title: String,
+        systemImage: String,
+        tint: Color = PokerColors.textPrimary,
+        destructive: Bool = false
+    ) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: systemImage)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(tint)
+                .frame(width: 24)
+            Text(title)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(destructive ? PokerColors.errorTint : PokerColors.textPrimary)
+            Spacer()
+            Image(systemName: "chevron.right")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(PokerColors.textMuted.opacity(0.6))
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 13)
+        .background(destructive ? PokerColors.crimsonFold.opacity(0.14) : PokerColors.deepBg)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
+                .strokeBorder(
+                    destructive ? PokerColors.crimsonFold.opacity(0.45) : PokerColors.surfaceElevated,
+                    lineWidth: 1
+                )
+        )
+    }
+}
+
+private struct TableGameSettingsSheet: View {
+    let onSave: (
+        _ variant: String,
+        _ smallBlind: Int64,
+        _ bigBlind: Int64,
+        _ ante: Int64,
+        _ minBuyin: Int64,
+        _ maxBuyin: Int64,
+        _ allowUtgStraddle: Bool,
+        _ allowMississippiStraddle: Bool,
+        _ requireBuyinApproval: Bool
+    ) async -> Result<String, Error>
+    let onDismiss: () -> Void
+
+    @State private var variant: String
+    @State private var smallBlindText: String
+    @State private var bigBlindText: String
+    @State private var anteText: String
+    @State private var minBuyinText: String
+    @State private var maxBuyinText: String
+    @State private var allowUtgStraddle: Bool
+    @State private var allowMississippiStraddle: Bool
+    @State private var requireBuyinApproval: Bool
+    @State private var saving = false
+    @State private var errorMessage: String? = nil
+    @State private var statusMessage: String? = nil
+
+    init(
+        initialVariant: String,
+        initialSmallBlind: Int64,
+        initialBigBlind: Int64,
+        initialAnte: Int64,
+        initialMinBuyin: Int64,
+        initialMaxBuyin: Int64,
+        initialAllowUtgStraddle: Bool,
+        initialAllowMississippiStraddle: Bool,
+        initialRequireBuyinApproval: Bool,
+        onSave: @escaping (
+            _ variant: String,
+            _ smallBlind: Int64,
+            _ bigBlind: Int64,
+            _ ante: Int64,
+            _ minBuyin: Int64,
+            _ maxBuyin: Int64,
+            _ allowUtgStraddle: Bool,
+            _ allowMississippiStraddle: Bool,
+            _ requireBuyinApproval: Bool
+        ) async -> Result<String, Error>,
+        onDismiss: @escaping () -> Void
+    ) {
+        self.onSave = onSave
+        self.onDismiss = onDismiss
+        _variant = State(initialValue: initialVariant)
+        _smallBlindText = State(initialValue: String(max(1, initialSmallBlind)))
+        _bigBlindText = State(initialValue: String(max(2, initialBigBlind)))
+        _anteText = State(initialValue: String(max(0, initialAnte)))
+        _minBuyinText = State(initialValue: String(max(1, initialMinBuyin)))
+        _maxBuyinText = State(initialValue: String(max(1, initialMaxBuyin)))
+        _allowUtgStraddle = State(initialValue: initialAllowUtgStraddle)
+        _allowMississippiStraddle = State(initialValue: initialAllowMississippiStraddle)
+        _requireBuyinApproval = State(initialValue: initialRequireBuyinApproval)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Game Variant") {
+                    Picker("Variant", selection: $variant) {
+                        Text("NLH").tag("nlh")
+                        Text("PLO4").tag("plo4")
+                        Text("ROE").tag("roe")
+                    }
+                    .pickerStyle(.segmented)
+                }
+
+                Section("Blinds & Buy-In") {
+                    HStack {
+                        Text("Small Blind")
+                        Spacer()
+                        TextField("SB", text: $smallBlindText)
+                            .keyboardType(.numberPad)
+                            .multilineTextAlignment(.trailing)
+                            .frame(width: 110)
+                    }
+                    HStack {
+                        Text("Big Blind")
+                        Spacer()
+                        TextField("BB", text: $bigBlindText)
+                            .keyboardType(.numberPad)
+                            .multilineTextAlignment(.trailing)
+                            .frame(width: 110)
+                    }
+                    HStack {
+                        Text("Ante")
+                        Spacer()
+                        TextField("0", text: $anteText)
+                            .keyboardType(.numberPad)
+                            .multilineTextAlignment(.trailing)
+                            .frame(width: 110)
+                    }
+                    HStack {
+                        Text("Min Buy-In")
+                        Spacer()
+                        TextField("Min", text: $minBuyinText)
+                            .keyboardType(.numberPad)
+                            .multilineTextAlignment(.trailing)
+                            .frame(width: 110)
+                    }
+                    HStack {
+                        Text("Max Buy-In")
+                        Spacer()
+                        TextField("Max", text: $maxBuyinText)
+                            .keyboardType(.numberPad)
+                            .multilineTextAlignment(.trailing)
+                            .frame(width: 110)
+                    }
+                }
+
+                Section("Table Rules") {
+                    Toggle("UTG Straddle", isOn: $allowUtgStraddle)
+                        .tint(PokerColors.gold)
+                    Toggle("Mississippi Straddle", isOn: $allowMississippiStraddle)
+                        .tint(PokerColors.gold)
+                    Toggle("Require Buy-In Approval", isOn: $requireBuyinApproval)
+                        .tint(PokerColors.gold)
+                }
+
+                if let errorMessage {
+                    Section {
+                        Text(errorMessage)
+                            .font(.caption)
+                            .foregroundStyle(PokerColors.errorTint)
+                    }
+                }
+
+                if let statusMessage {
+                    Section {
+                        Text(statusMessage)
+                            .font(.caption)
+                            .foregroundStyle(PokerColors.signalGood)
+                    }
+                }
+
+                Section {
+                    Text("Changes apply immediately between hands, or on the next hand if a hand is currently in progress.")
+                        .font(.caption)
+                        .foregroundStyle(PokerColors.textMuted)
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(PokerColors.deepBg.ignoresSafeArea())
+            .navigationTitle("Game Settings")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel", action: onDismiss)
+                        .foregroundStyle(PokerColors.textMuted)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(saving ? "Saving..." : "Save") {
+                        Task { await saveRules() }
+                    }
+                    .disabled(saving)
+                    .foregroundStyle(PokerColors.gold)
+                    .fontWeight(.bold)
+                }
+            }
+        }
+    }
+
+    private func saveRules() async {
+        guard let sb = Int64(smallBlindText.trimmingCharacters(in: .whitespaces)), sb > 0,
+              let bb = Int64(bigBlindText.trimmingCharacters(in: .whitespaces)), bb >= sb,
+              let ante = Int64(anteText.trimmingCharacters(in: .whitespaces)), ante >= 0,
+              let minB = Int64(minBuyinText.trimmingCharacters(in: .whitespaces)), minB > 0,
+              let maxB = Int64(maxBuyinText.trimmingCharacters(in: .whitespaces)), maxB >= minB else {
+            errorMessage = "Please enter valid blinds and buy-in limits."
+            return
+        }
+        saving = true
+        errorMessage = nil
+        statusMessage = nil
+        let res = await onSave(
+            variant,
+            sb,
+            bb,
+            ante,
+            minB,
+            maxB,
+            allowUtgStraddle,
+            allowMississippiStraddle,
+            requireBuyinApproval
+        )
+        saving = false
+        switch res {
+        case let .success(msg):
+            statusMessage = msg
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
+                onDismiss()
+            }
+        case let .failure(err):
+            errorMessage = err.localizedDescription
         }
     }
 }

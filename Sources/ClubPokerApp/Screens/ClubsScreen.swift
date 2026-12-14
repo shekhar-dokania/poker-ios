@@ -877,7 +877,6 @@ struct LaunchClubTableSheet: View {
     @State private var allowUtgStraddle: Bool
     @State private var allowMissStraddle: Bool
     @State private var requireBuyinApproval: Bool
-    @State private var proTier: Bool = false
     @State private var launching: Bool = false
     @State private var errorMessage: String?
 
@@ -1035,7 +1034,6 @@ struct LaunchClubTableSheet: View {
                         Toggle("UTG Straddle (2×BB)", isOn: $allowUtgStraddle)
                         Toggle("Button Straddle (2×BB)", isOn: $allowMissStraddle)
                         Toggle("Buy-in & Reload Approval", isOn: $requireBuyinApproval)
-                        Toggle("Pro Tier Table", isOn: $proTier)
                     }
                     .tint(PokerColors.gold)
                     .font(.system(size: 14))
@@ -1166,7 +1164,7 @@ struct LaunchClubTableSheet: View {
                 allowUtgStraddle: allowUtgStraddle,
                 allowMississippiStraddle: allowMissStraddle,
                 requireBuyinApproval: requireBuyinApproval,
-                proTier: proTier
+                proTier: false
             )
             launching = false
             switch res {

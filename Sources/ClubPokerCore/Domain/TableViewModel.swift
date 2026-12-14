@@ -978,4 +978,36 @@ public final class TableViewModel: ObservableObject {
             }
         }
     }
+
+    public func updateTableRules(
+        variant: String,
+        smallBlind: Int64,
+        bigBlind: Int64,
+        ante: Int64,
+        minBuyin: Int64,
+        maxBuyin: Int64,
+        allowUtgStraddle: Bool,
+        allowMississippiStraddle: Bool,
+        requireBuyinApproval: Bool
+    ) async -> Result<String, Error> {
+        let target = uiState.numericTableId.map(String.init) ?? uiState.tableIdOrCode
+        let res = await api.updateTableRules(
+            serverUrl: session.serverUrl,
+            token: session.accessToken,
+            tableIdOrCode: target,
+            variant: variant,
+            smallBlind: smallBlind,
+            bigBlind: bigBlind,
+            ante: ante,
+            minBuyin: minBuyin,
+            maxBuyin: maxBuyin,
+            allowUtgStraddle: allowUtgStraddle,
+            allowMississippiStraddle: allowMississippiStraddle,
+            requireBuyinApproval: requireBuyinApproval
+        )
+        if case let .success(msg) = res {
+            showNotice(msg)
+        }
+        return res
+    }
 }

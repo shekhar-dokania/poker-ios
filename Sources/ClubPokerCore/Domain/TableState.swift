@@ -195,6 +195,9 @@ public struct TableUiState: Sendable, Equatable {
     public var viewerPreAction: PreActionKind
     public var viewerPreActionAmount: Int64
     public var fairnessHash: String
+    public var viewerRatholeMinBuyin: Int64
+    public var viewerRatholeExpiresAtMs: Int64
+    public var tableCreatedAtMs: Int64
 
     public init(
         serverUrl: String = "",
@@ -287,7 +290,10 @@ public struct TableUiState: Sendable, Equatable {
         seatActionBadges: [Int: SeatActionBadge] = [:],
         viewerPreAction: PreActionKind = .none,
         viewerPreActionAmount: Int64 = 0,
-        fairnessHash: String = ""
+        fairnessHash: String = "",
+        viewerRatholeMinBuyin: Int64 = 0,
+        viewerRatholeExpiresAtMs: Int64 = 0,
+        tableCreatedAtMs: Int64 = 0
     ) {
         self.serverUrl = serverUrl
         self.tableIdOrCode = tableIdOrCode
@@ -380,6 +386,9 @@ public struct TableUiState: Sendable, Equatable {
         self.viewerPreAction = viewerPreAction
         self.viewerPreActionAmount = viewerPreActionAmount
         self.fairnessHash = fairnessHash
+        self.viewerRatholeMinBuyin = viewerRatholeMinBuyin
+        self.viewerRatholeExpiresAtMs = viewerRatholeExpiresAtMs
+        self.tableCreatedAtMs = tableCreatedAtMs
     }
 
     public var statusBanner: String? { noticeBanner }
@@ -668,6 +677,9 @@ public enum TableStateReducer {
             next.viewerPreAction = clearPreAction ? .none : s.viewerPreAction
             next.viewerPreActionAmount = clearPreAction ? 0 : s.viewerPreActionAmount
             next.fairnessHash = isCleanIdleSnapshot ? "" : s.fairnessHash
+            next.viewerRatholeMinBuyin = s.viewerRatholeMinBuyin
+            next.viewerRatholeExpiresAtMs = s.viewerRatholeExpiresAtMs
+            next.tableCreatedAtMs = s.tableCreatedAtMs
             if clearStaleShowdown {
                 next.lastAwards = []
                 next.showdownRevealedSeats = []

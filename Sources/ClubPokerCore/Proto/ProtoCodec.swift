@@ -1008,6 +1008,9 @@ public enum ProtoCodec {
             case 37: snap.viewerPreAction = PreActionKind.fromWire(try r.readU32Field(wire: wire)); return true
             case 38: snap.viewerPreActionAmount = try r.readInt64Field(wire: wire); return true
             case 39: snap.fairnessHash = try r.readStringField(wire: wire); return true
+            case 40: snap.viewerRatholeMinBuyin = try r.readInt64Field(wire: wire); return true
+            case 41: snap.viewerRatholeExpiresAtMs = try r.readInt64Field(wire: wire); return true
+            case 42: snap.tableCreatedAtMs = try r.readInt64Field(wire: wire); return true
             default: return false
             }
         }

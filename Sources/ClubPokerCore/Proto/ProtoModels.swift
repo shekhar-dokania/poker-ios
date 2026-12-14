@@ -629,6 +629,9 @@ public struct TableSnapshot: Sendable, Equatable {
     public var viewerPreAction: PreActionKind
     public var viewerPreActionAmount: Int64
     public var fairnessHash: String
+    public var viewerRatholeMinBuyin: Int64
+    public var viewerRatholeExpiresAtMs: Int64
+    public var tableCreatedAtMs: Int64
 
     public init(
         tableId: String = "",
@@ -669,7 +672,10 @@ public struct TableSnapshot: Sendable, Equatable {
         timebankChipMs: Int = 0,
         viewerPreAction: PreActionKind = .none,
         viewerPreActionAmount: Int64 = 0,
-        fairnessHash: String = ""
+        fairnessHash: String = "",
+        viewerRatholeMinBuyin: Int64 = 0,
+        viewerRatholeExpiresAtMs: Int64 = 0,
+        tableCreatedAtMs: Int64 = 0
     ) {
         self.tableId = tableId
         self.tableName = tableName
@@ -710,6 +716,9 @@ public struct TableSnapshot: Sendable, Equatable {
         self.viewerPreAction = viewerPreAction
         self.viewerPreActionAmount = viewerPreActionAmount
         self.fairnessHash = fairnessHash
+        self.viewerRatholeMinBuyin = viewerRatholeMinBuyin
+        self.viewerRatholeExpiresAtMs = viewerRatholeExpiresAtMs
+        self.tableCreatedAtMs = tableCreatedAtMs
     }
 }
 

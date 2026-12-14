@@ -1628,6 +1628,45 @@ public final class PokerApiClient: @unchecked Sendable {
         }
     }
 
+    public func updateTableRules(
+        serverUrl: String,
+        token: String,
+        tableIdOrCode: String,
+        variant: String,
+        smallBlind: Int64,
+        bigBlind: Int64,
+        ante: Int64,
+        minBuyin: Int64,
+        maxBuyin: Int64,
+        allowUtgStraddle: Bool,
+        allowMississippiStraddle: Bool,
+        requireBuyinApproval: Bool
+    ) async -> Result<String, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let body: [String: Any] = [
+                "variant": variant,
+                "small_blind": smallBlind,
+                "big_blind": bigBlind,
+                "ante": ante,
+                "min_buyin": minBuyin,
+                "max_buyin": maxBuyin,
+                "allow_utg_straddle": allowUtgStraddle,
+                "allow_mississippi_straddle": allowMississippiStraddle,
+                "require_buyin_approval": requireBuyinApproval,
+            ]
+            let payload = String(decoding: try JSONSerialization.data(withJSONObject: body), as: UTF8.self)
+            let data = try await performRequest(
+                urlString: "\(root)/v1/tables/\(encodeSegment(tableIdOrCode))/rules",
+                method: "POST",
+                token: token,
+                jsonBody: payload
+            )
+            let obj = try parseObjectResponse(data)
+            return obj.optString("message") ?? "Game settings updated."
+        }
+    }
+
     public func getTableLedger(
         serverUrl: String,
         token: String,
@@ -1859,15 +1898,20 @@ public final class PokerApiClient: @unchecked Sendable {
                 token: token
             )
             let obj = try parseObjectResponse(data)
+            let tableCreatedAtMs = obj.optInt64("table_created_at_ms")
+            let tableTerminatedAtMs = obj.optInt64("table_terminated_at_ms")
             return try obj.optObjList("hands").map { h in
                 HandHistorySummary(
                     handId: try h.reqInt64("hand_id"),
+                    handNumber: h.optInt64("hand_number") ?? 0,
                     timestampMs: h.optInt64("timestamp_ms") ?? 0,
                     totalPot: h.optInt64("total_pot") ?? 0,
                     viewerNetDelta: h.optInt64("viewer_net_delta"),
                     wentToShowdown: h.optBool("went_to_showdown", default: false),
                     hasRabbitHunt: h.optBool("has_rabbit_hunt", default: false),
-                    bookmarked: h.optBool("bookmarked", default: false)
+                    bookmarked: h.optBool("bookmarked", default: false),
+                    tableCreatedAtMs: tableCreatedAtMs,
+                    tableTerminatedAtMs: tableTerminatedAtMs
                 )
             }
         }

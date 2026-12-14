@@ -855,29 +855,38 @@ public struct TableLedgerResponse: Sendable, Equatable {
 
 public struct HandHistorySummary: Sendable, Equatable {
     public var handId: Int64
+    public var handNumber: Int64
     public var timestampMs: Int64
     public var totalPot: Int64
     public var viewerNetDelta: Int64?
     public var wentToShowdown: Bool
     public var hasRabbitHunt: Bool
     public var bookmarked: Bool
+    public var tableCreatedAtMs: Int64?
+    public var tableTerminatedAtMs: Int64?
 
     public init(
         handId: Int64,
+        handNumber: Int64 = 0,
         timestampMs: Int64,
         totalPot: Int64,
         viewerNetDelta: Int64?,
         wentToShowdown: Bool,
         hasRabbitHunt: Bool,
-        bookmarked: Bool
+        bookmarked: Bool,
+        tableCreatedAtMs: Int64? = nil,
+        tableTerminatedAtMs: Int64? = nil
     ) {
         self.handId = handId
+        self.handNumber = handNumber
         self.timestampMs = timestampMs
         self.totalPot = totalPot
         self.viewerNetDelta = viewerNetDelta
         self.wentToShowdown = wentToShowdown
         self.hasRabbitHunt = hasRabbitHunt
         self.bookmarked = bookmarked
+        self.tableCreatedAtMs = tableCreatedAtMs
+        self.tableTerminatedAtMs = tableTerminatedAtMs
     }
 }
 

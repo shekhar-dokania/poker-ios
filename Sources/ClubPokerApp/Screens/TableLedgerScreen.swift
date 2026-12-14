@@ -164,13 +164,28 @@ struct TableLedgerScreen: View {
         let isTerminated = data.status.caseInsensitiveCompare("Terminated") == .orderedSame
 
         VStack(spacing: 12) {
-            HStack {
+            HStack(spacing: 8) {
                 Text(statusLabel)
                     .font(.system(size: 11, weight: .bold))
                     .foregroundStyle(statusColor)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 4)
                     .background(statusColor.opacity(0.18), in: Capsule())
+
+                if data.createdAtMs > 0 {
+                    let endMs = data.terminatedAtMs ?? Int64(Date().timeIntervalSince1970 * 1000.0)
+                    let diffSec = max(0, (endMs - data.createdAtMs) / 1000)
+                    let hours = diffSec / 3600
+                    let mins = (diffSec % 3600) / 60
+                    let durLabel = hours > 0 ? "\(hours)h \(mins)m" : "\(max(1, mins))m"
+                    HStack(spacing: 3) {
+                        Image(systemName: "clock")
+                            .font(.system(size: 10, weight: .semibold))
+                        Text(durLabel)
+                            .font(.system(size: 11, weight: .semibold))
+                    }
+                    .foregroundStyle(PokerColors.textMuted)
+                }
 
                 Spacer()
 

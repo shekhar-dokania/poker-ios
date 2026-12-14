@@ -97,7 +97,12 @@ struct HandHistoryScreen: View {
                 Text("Hand History")
                     .font(.system(size: 20, weight: .bold))
                     .foregroundColor(PokerColors.textPrimary)
-                Text(tableName)
+                let durationSuffix: String = {
+                    guard let created = hands.first?.tableCreatedAtMs, created > 0 else { return "" }
+                    let endMs = hands.first?.tableTerminatedAtMs ?? Int64(Date().timeIntervalSince1970 * 1000.0)
+                    return " • \(formatTableDuration(fromMs: created, toMs: endMs))"
+                }()
+                Text("\(tableName)\(durationSuffix)")
                     .font(.system(size: 11))
                     .foregroundColor(PokerColors.textMuted)
                     .lineLimit(1)
@@ -127,10 +132,15 @@ struct HandHistoryScreen: View {
         let activeItem = hands.first { $0.handId == activeId } ?? hands.first
         let activeReplay = activeId.flatMap { replayCache[$0] }
         let previewTitle: String = {
+            let numPrefix: String = {
+                guard let item = activeItem else { return "" }
+                let num = item.handNumber > 0 ? item.handNumber : item.handId
+                return num > 0 ? "Hand #\(num)" : ""
+            }()
             if let ts = activeItem?.timestampMs, ts > 0 {
-                return formatHandTimestamp(ts)
+                return numPrefix.isEmpty ? formatHandTimestamp(ts) : "\(numPrefix) • \(formatHandTimestamp(ts))"
             }
-            return "Hand Preview"
+            return numPrefix.isEmpty ? "Hand Preview" : numPrefix
         }()
 
         VStack(spacing: 6) {
@@ -444,7 +454,14 @@ private struct HandSummaryCardView: View {
             return delta > 0 ? PokerColors.signalGood : PokerColors.signalPoor
         }()
 
-        let handTitle = item.timestampMs > 0 ? formatHandTimestamp(item.timestampMs) : "Hand"
+        let displayNum = item.handNumber > 0 ? item.handNumber : item.handId
+        let handTitle: String = {
+            let numLabel = displayNum > 0 ? "Hand #\(displayNum)" : "Hand"
+            if item.timestampMs > 0 {
+                return "\(numLabel) • \(formatHandTimestamp(item.timestampMs))"
+            }
+            return numLabel
+        }()
 
         HStack(spacing: 10) {
             Button(action: onSelect) {
@@ -537,4 +554,14 @@ private func formatHandTimestamp(_ ms: Int64) -> String {
     let fmt = DateFormatter()
     fmt.dateFormat = "MMM d, HH:mm"
     return fmt.string(from: Date(timeIntervalSince1970: Double(ms) / 1000.0))
+}
+
+private func formatTableDuration(fromMs: Int64, toMs: Int64) -> String {
+    let diffSec = max(0, (toMs - fromMs) / 1000)
+    let hours = diffSec / 3600
+    let mins = (diffSec % 3600) / 60
+    if hours > 0 {
+        return "\(hours)h \(mins)m"
+    }
+    return "\(max(1, mins))m"
 }
