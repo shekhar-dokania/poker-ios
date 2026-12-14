@@ -493,10 +493,23 @@ struct AuthScreen: View {
                             .clipShape(RoundedRectangle(cornerRadius: 14))
                     }
 
-                            Text("Play-money home games • 18+")
-                                .font(.system(size: 12, weight: .medium))
-                                .foregroundColor(PokerColors.textMuted.opacity(0.7))
-                                .padding(.top, 2)
+                            VStack(spacing: 6) {
+                                Text("Play-money home games • 18+")
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundColor(PokerColors.textMuted.opacity(0.7))
+                                HStack(spacing: 8) {
+                                    if let termsUrl = URL(string: "\(ServerEnvironment.flyUrl)/terms") {
+                                        Link("Terms of Service", destination: termsUrl)
+                                    }
+                                    Text("•")
+                                    if let privacyUrl = URL(string: "\(ServerEnvironment.flyUrl)/privacy") {
+                                        Link("Privacy Policy", destination: privacyUrl)
+                                    }
+                                }
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundColor(PokerColors.gold.opacity(0.8))
+                            }
+                            .padding(.top, 2)
                         }
                         .frame(maxWidth: 420)
                         .padding(.horizontal, 24)
@@ -719,14 +732,27 @@ private struct AgeVerificationSheet: View {
                     .foregroundColor(PokerColors.gold)
             }
 
-            Text("18+ Age Confirmation")
+            Text("18+ Age & Terms Confirmation")
                 .font(.system(size: 20, weight: .bold))
                 .foregroundColor(PokerColors.textPrimary)
 
-            Text("Club Poker hosts private play-chip poker games. Please confirm that you are at least 18 years old to continue.")
+            Text("Club Poker hosts private play-chip poker games with zero real-world cash value. By continuing, you confirm you are at least 18 years old and agree to our Terms of Service and Privacy Policy, including zero tolerance for objectionable content or abusive behavior.")
                 .font(.system(size: 14))
                 .foregroundColor(PokerColors.textMuted)
                 .multilineTextAlignment(.center)
+
+            HStack(spacing: 12) {
+                if let termsUrl = URL(string: "\(ServerEnvironment.flyUrl)/terms") {
+                    Link("Terms of Service", destination: termsUrl)
+                }
+                Text("•")
+                    .foregroundColor(PokerColors.textMuted)
+                if let privacyUrl = URL(string: "\(ServerEnvironment.flyUrl)/privacy") {
+                    Link("Privacy Policy", destination: privacyUrl)
+                }
+            }
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundColor(PokerColors.gold)
 
             if let err = gateState.ageDialogError {
                 Text(err)
