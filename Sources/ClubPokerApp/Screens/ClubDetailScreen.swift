@@ -16,13 +16,14 @@ struct ClubDetailScreen: View {
 
     @State private var runningTables: [ActiveTableView] = []
     @State private var terminatedTables: [TerminatedTableView] = []
+    @State private var selectedClubTab: Int = 0 // 0 = Tables, 1 = Members
+    @State private var pendingMembersCount: Int = 0
     @State private var showTerminatedTab: Bool = false
     @State private var refreshing: Bool = false
     @State private var statusNotice: String?
     @State private var errorMessage: String?
 
     @State private var showLaunchSheet: Bool = false
-    @State private var showMembersSheet: Bool = false
     @State private var showDeleteClubDialog: Bool = false
     @State private var inviteData: ClubInviteResponse?
     @State private var terminateTarget: ActiveTableView?
@@ -32,72 +33,127 @@ struct ClubDetailScreen: View {
         VStack(spacing: 0) {
             topHeaderBar
             Divider().overlay(PokerColors.surfaceElevated)
+            clubWorkspaceTabBar
+            Divider().overlay(PokerColors.surfaceElevated)
 
-            ScrollView {
-                LazyVStack(spacing: 12) {
-                    if club.isAdminOrManager && club.isActive {
-                        adminControlsSection
+            if selectedClubTab == 1 && club.isAdminOrManager && club.isActive {
+                VStack(spacing: 0) {
+                    HStack {
+                        Text("Club Roster & Requests")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundColor(PokerColors.textMuted)
+                        Spacer()
+                        Button {
+                            requestClubInvite()
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: "square.and.arrow.up")
+                                    .font(.system(size: 12, weight: .bold))
+                                Text("Invite Members")
+                                    .font(.system(size: 12.5, weight: .bold))
+                            }
+                            .foregroundColor(PokerColors.onGold)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 7)
+                            .background(PokerColors.gold, in: Capsule())
+                        }
                     }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 12)
+                    .padding(.bottom, 4)
 
-                    if let statusNotice {
-                        HStack {
-                            Text(statusNotice)
-                                .font(.system(size: 13))
-                                .foregroundColor(PokerColors.signalGood)
-                            Spacer()
-                            Button("OK") { self.statusNotice = nil }
+                    ClubMembersSheet(
+                        api: api,
+                        session: session,
+                        club: club,
+                        embedded: true,
+                        onPendingCountChanged: { count in
+                            pendingMembersCount = count
+                        },
+                        onDismiss: {}
+                    )
+                }
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 12) {
+                        if club.isAdminOrManager && club.isActive {
+                            Button {
+                                showLaunchSheet = true
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "play.fill")
+                                    Text("Launch Club Table")
+                                        .fontWeight(.bold)
+                                }
+                                .font(.system(size: 15))
+                                .foregroundColor(.white)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 46)
+                                .background(PokerColors.emeraldAction)
+                                .clipShape(RoundedRectangle(cornerRadius: 12))
+                            }
+                        }
+
+                        if let statusNotice {
+                            HStack {
+                                Text(statusNotice)
+                                    .font(.system(size: 13))
+                                    .foregroundColor(PokerColors.signalGood)
+                                Spacer()
+                                Button("OK") { self.statusNotice = nil }
+                                    .font(.system(size: 13, weight: .bold))
+                                    .foregroundColor(PokerColors.gold)
+                            }
+                            .padding(12)
+                            .background(PokerColors.emeraldAction.opacity(0.2))
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                        }
+
+                        if let errorMessage {
+                            HStack {
+                                Text(errorMessage)
+                                    .font(.system(size: 13))
+                                    .foregroundColor(PokerColors.errorTint)
+                                Spacer()
+                                Button("Retry") {
+                                    Task { await refreshClubTablesAsync() }
+                                }
                                 .font(.system(size: 13, weight: .bold))
                                 .foregroundColor(PokerColors.gold)
+                            }
+                            .padding(12)
+                            .background(PokerColors.crimsonFold.opacity(0.2))
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
                         }
-                        .padding(12)
-                        .background(PokerColors.emeraldAction.opacity(0.2))
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                    }
 
-                    if let errorMessage {
+                        // Live / Past tabs
                         HStack {
-                            Text(errorMessage)
-                                .font(.system(size: 13))
-                                .foregroundColor(PokerColors.errorTint)
+                            HStack(spacing: 8) {
+                                tabChip(title: "Live (\(runningTables.count))", selected: !showTerminatedTab) {
+                                    showTerminatedTab = false
+                                }
+                                tabChip(title: "Past (\(terminatedTables.count))", selected: showTerminatedTab) {
+                                    showTerminatedTab = true
+                                }
+                            }
                             Spacer()
-                            Button("Retry") {
-                                Task { await refreshClubTablesAsync() }
+                            if refreshing {
+                                Text("Syncing…")
+                                    .font(.system(size: 11))
+                                    .foregroundColor(PokerColors.textMuted)
                             }
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundColor(PokerColors.gold)
                         }
-                        .padding(12)
-                        .background(PokerColors.crimsonFold.opacity(0.2))
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
+
+                        tablesSection
+
+                        Spacer().frame(height: 16)
                     }
-
-                    // Running / Terminated tabs
-                    HStack {
-                        HStack(spacing: 8) {
-                            tabChip(title: "Running (\(runningTables.count))", selected: !showTerminatedTab) {
-                                showTerminatedTab = false
-                            }
-                            tabChip(title: "Terminated (\(terminatedTables.count))", selected: showTerminatedTab) {
-                                showTerminatedTab = true
-                            }
-                        }
-                        Spacer()
-                        if refreshing {
-                            Text("Syncing…")
-                                .font(.system(size: 11))
-                                .foregroundColor(PokerColors.textMuted)
-                        }
-                    }
-
-                    tablesSection
-
-                    Spacer().frame(height: 16)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 12)
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 12)
-            }
-            .refreshable {
-                await refreshClubTablesAsync()
+                .refreshable {
+                    await refreshClubTablesAsync()
+                }
             }
         }
         .background(PokerColors.deepBg.ignoresSafeArea())
@@ -106,7 +162,7 @@ struct ClubDetailScreen: View {
         }
         .task(id: "\(club.clubId)|\(initialOpenMembers)") {
             if initialOpenMembers && club.isAdminOrManager {
-                showMembersSheet = true
+                selectedClubTab = 1
             }
         }
         .sheet(isPresented: $showLaunchSheet) {
@@ -120,14 +176,6 @@ struct ClubDetailScreen: View {
                     showLaunchSheet = false
                     onOpenTable(tableId, tableName)
                 }
-            )
-        }
-        .sheet(isPresented: $showMembersSheet) {
-            ClubMembersSheet(
-                api: api,
-                session: session,
-                club: club,
-                onDismiss: { showMembersSheet = false }
             )
         }
         .sheet(
@@ -198,6 +246,17 @@ struct ClubDetailScreen: View {
                     .foregroundColor(PokerColors.gold)
             }
             Spacer()
+            if club.isAdminOrManager && club.isActive {
+                Button {
+                    requestClubInvite()
+                } label: {
+                    Image(systemName: "square.and.arrow.up")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(PokerColors.gold)
+                        .frame(width: 32, height: 32)
+                }
+                .accessibilityLabel("Invite Members")
+            }
             Button {
                 Task { await refreshClubTablesAsync() }
             } label: {
@@ -228,72 +287,85 @@ struct ClubDetailScreen: View {
         .background(PokerColors.surfaceDark)
     }
 
-    private var adminControlsSection: some View {
-        VStack(spacing: 8) {
-            Button {
-                showLaunchSheet = true
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "play.fill")
-                    Text("Launch Club Table")
-                        .fontWeight(.bold)
-                }
-                .font(.system(size: 15))
-                .foregroundColor(.white)
-                .frame(maxWidth: .infinity)
-                .frame(height: 46)
-                .background(PokerColors.emeraldAction)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
+    private var clubWorkspaceTabBar: some View {
+        HStack(spacing: 0) {
+            workspaceTabButton(
+                title: "Tables",
+                badge: runningTables.count > 0 ? "\(runningTables.count)" : nil,
+                badgeColor: PokerColors.emeraldAction,
+                selected: selectedClubTab == 0
+            ) {
+                selectedClubTab = 0
             }
-
-            HStack(spacing: 8) {
-                adminActionButton(icon: "person.badge.shield.checkmark", title: "Members") {
-                    showMembersSheet = true
+            if club.isAdminOrManager && club.isActive {
+                workspaceTabButton(
+                    title: "Members",
+                    badge: pendingMembersCount > 0 ? "\(pendingMembersCount)" : nil,
+                    badgeColor: PokerColors.crimsonFold,
+                    selected: selectedClubTab == 1
+                ) {
+                    selectedClubTab = 1
                 }
-                adminActionButton(icon: "square.and.arrow.up", title: "Invite") {
-                    Task {
-                        errorMessage = nil
-                        let res = await api.createClubInvite(
-                            serverUrl: session.serverUrl,
-                            token: session.accessToken,
-                            clubId: club.clubId
-                        )
-                        switch res {
-                        case let .success(inv):
-                            inviteData = inv
-                        case let .failure(err):
-                            errorMessage = err.localizedDescription
-                        }
-                    }
-                }
-                adminActionButton(icon: "list.bullet.rectangle", title: "Ledger") {
-                    onOpenClubLedger(club.clubId, club.name)
-                }
+            }
+            workspaceTabButton(
+                title: "Ledger",
+                badge: nil,
+                badgeColor: PokerColors.gold,
+                selected: false
+            ) {
+                onOpenClubLedger(club.clubId, club.name)
             }
         }
+        .background(PokerColors.surfaceDark)
     }
 
-    private func adminActionButton(icon: String, title: String, action: @escaping () -> Void) -> some View {
+    private func workspaceTabButton(
+        title: String,
+        badge: String?,
+        badgeColor: Color,
+        selected: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
         Button(action: action) {
-            HStack(spacing: 4) {
-                Image(systemName: icon)
-                    .font(.system(size: 12))
-                    .foregroundColor(PokerColors.gold)
-                Text(title)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundColor(PokerColors.textPrimary)
-                    .lineLimit(1)
+            VStack(spacing: 6) {
+                HStack(spacing: 5) {
+                    Text(title)
+                        .font(.system(size: 13.5, weight: selected ? .bold : .semibold))
+                        .foregroundColor(selected ? PokerColors.gold : PokerColors.textMuted)
+                    if let badge {
+                        Text(badge)
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1.5)
+                            .background(badgeColor, in: Capsule())
+                    }
+                }
+                .padding(.top, 10)
+                Rectangle()
+                    .fill(selected ? PokerColors.gold : Color.clear)
+                    .frame(height: 2.5)
             }
             .frame(maxWidth: .infinity)
-            .frame(height: 38)
-            .background(PokerColors.surfaceDark)
-            .clipShape(RoundedRectangle(cornerRadius: 10))
-            .overlay(
-                RoundedRectangle(cornerRadius: 10)
-                    .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
-            )
         }
         .buttonStyle(.plain)
+    }
+
+    private func requestClubInvite() {
+        Task {
+            errorMessage = nil
+            let res = await api.createClubInvite(
+                serverUrl: session.serverUrl,
+                token: session.accessToken,
+                clubId: club.clubId
+            )
+            switch res {
+            case let .success(inv):
+                inviteData = inv
+            case let .failure(err):
+                errorMessage = err.localizedDescription
+            }
+        }
     }
 
     private func tabChip(title: String, selected: Bool, action: @escaping () -> Void) -> some View {

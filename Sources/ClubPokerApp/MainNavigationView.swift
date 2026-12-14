@@ -657,6 +657,18 @@ struct MainNavigationView: View {
                             )
                         },
                         onOpenClubs: { coordinator.push(.clubs) },
+                        onSelectClub: { club in
+                            coordinator.push(
+                                .clubDetail(
+                                    clubId: club.clubId,
+                                    clubName: club.name,
+                                    role: club.role,
+                                    status: club.status,
+                                    nickname: club.nickname,
+                                    initialOpenMembers: false
+                                )
+                            )
+                        },
                         onOpenBilling: { coordinator.push(.billingRunway) },
                         onOpenGrievance: { coordinator.push(.grievance(initialCategory: "Gameplay")) },
                         onOpenHandHistory: { idOrCode, tableName in

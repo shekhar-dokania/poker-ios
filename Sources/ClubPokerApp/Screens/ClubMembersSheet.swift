@@ -5,6 +5,8 @@ struct ClubMembersSheet: View {
     let api: PokerApiClient
     let session: UserSession
     let club: ClubSummary
+    var embedded: Bool = false
+    var onPendingCountChanged: (Int) -> Void = { _ in }
     let onDismiss: () -> Void
 
     @State private var loading: Bool = true
@@ -16,70 +18,39 @@ struct ClubMembersSheet: View {
     @State private var roleChangeTarget: ClubMemberView?
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                if let errorMessage {
-                    Text(errorMessage)
-                        .font(.system(size: 12))
-                        .foregroundColor(PokerColors.errorTint)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(12)
-                        .background(PokerColors.crimsonFold.opacity(0.2))
-                }
-
-                if loading && members.isEmpty && pendingRequests.isEmpty {
-                    Spacer()
-                    ProgressView()
-                        .tint(PokerColors.gold)
-                    Spacer()
-                } else {
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 10) {
-                            if !pendingRequests.isEmpty {
-                                Text("Pending Join Requests (\(pendingRequests.count))")
-                                    .font(.system(size: 14, weight: .bold))
-                                    .foregroundColor(PokerColors.gold)
-                                    .padding(.top, 4)
-
-                                ForEach(pendingRequests, id: \.userId) { req in
-                                    pendingRequestRow(req)
-                                }
+        Group {
+            if embedded {
+                membersContent
+            } else {
+                NavigationStack {
+                    membersContent
+                        .navigationTitle("\(club.name) — Members")
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button("Close", action: onDismiss)
+                                    .foregroundColor(PokerColors.textMuted)
                             }
-
-                            Text("Active Members (\(members.count))")
-                                .font(.system(size: 14, weight: .bold))
-                                .foregroundColor(PokerColors.textPrimary)
-                                .padding(.top, 4)
-
-                            ForEach(members, id: \.userId) { member in
-                                activeMemberRow(member)
+                            ToolbarItem(placement: .topBarTrailing) {
+                                Button {
+                                    Task { await loadRosterAsync() }
+                                } label: {
+                                    Image(systemName: "arrow.clockwise")
+                                        .foregroundColor(PokerColors.gold)
+                                }
+                                .disabled(loading)
                             }
                         }
-                        .padding(16)
-                    }
                 }
+                .presentationDetents([.large])
             }
-            .background(PokerColors.surfaceDark.ignoresSafeArea())
-            .navigationTitle("\(club.name) — Members")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close", action: onDismiss)
-                        .foregroundColor(PokerColors.textMuted)
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        Task { await loadRosterAsync() }
-                    } label: {
-                        Image(systemName: "arrow.clockwise")
-                            .foregroundColor(PokerColors.gold)
-                    }
-                    .disabled(loading)
-                }
-            }
-            .task(id: club.clubId) {
-                await loadRosterAsync()
-            }
+        }
+        .task(id: club.clubId) {
+            await loadRosterAsync()
+        }
+        .onChange(of: pendingRequests.count) { _, newCount in
+            onPendingCountChanged(newCount)
+        }
             .alert(
                 "Remove \(removeTarget?.nickname ?? "Member")?",
                 isPresented: Binding(
@@ -129,8 +100,52 @@ struct ClubMembersSheet: View {
                         : "Managers can launch and moderate tables (using owner credits), approve or remove regular members, and view the club ledger. They cannot delete the club, appoint other managers, fund hosting credits, or close ledger cycles."
                 )
             }
+    }
+
+    private var membersContent: some View {
+        VStack(spacing: 0) {
+            if let errorMessage {
+                Text(errorMessage)
+                    .font(.system(size: 12))
+                    .foregroundColor(PokerColors.errorTint)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(12)
+                    .background(PokerColors.crimsonFold.opacity(0.2))
+            }
+
+            if loading && members.isEmpty && pendingRequests.isEmpty {
+                Spacer()
+                ProgressView()
+                    .tint(PokerColors.gold)
+                Spacer()
+            } else {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 10) {
+                        if !pendingRequests.isEmpty {
+                            Text("Pending Join Requests (\(pendingRequests.count))")
+                                .font(.system(size: 14, weight: .bold))
+                                .foregroundColor(PokerColors.gold)
+                                .padding(.top, 4)
+
+                            ForEach(pendingRequests, id: \.userId) { req in
+                                pendingRequestRow(req)
+                            }
+                        }
+
+                        Text("Active Members (\(members.count))")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundColor(PokerColors.textPrimary)
+                            .padding(.top, 4)
+
+                        ForEach(members, id: \.userId) { member in
+                            activeMemberRow(member)
+                        }
+                    }
+                    .padding(16)
+                }
+            }
         }
-        .presentationDetents([.large])
+        .background((embedded ? PokerColors.deepBg : PokerColors.surfaceDark).ignoresSafeArea())
     }
 
     private func pendingRequestRow(_ req: ClubMemberView) -> some View {

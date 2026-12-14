@@ -14,6 +14,7 @@ struct LobbyScreen: View {
     let onSaveProfile: (String, String?) async -> Result<UserProfileUpdateResult, Error>
     let onOpenTable: (_ tableIdOrCode: String, _ roomCode: String?, _ tableName: String?, _ numericTableId: Int64?) -> Void
     let onOpenClubs: () -> Void
+    var onSelectClub: (ClubSummary) -> Void = { _ in }
     let onOpenBilling: () -> Void
     let onOpenGrievance: () -> Void
     let onOpenHandHistory: (_ tableIdOrCode: String, _ tableName: String) -> Void
@@ -23,9 +24,11 @@ struct LobbyScreen: View {
     let onDeleteAccount: () async -> Result<Void, Error>
 
     @State private var walletCenti: Int64?
+    @State private var myClubs: [ClubSummary] = []
     @State private var activeTables: [ActiveTableView] = []
     @State private var terminatedTables: [TerminatedTableView] = []
     @State private var showTerminatedTab: Bool = false
+    @State private var showAccountMenu: Bool = false
     @State private var joinCode: String = ""
     @State private var joinError: String?
     @State private var joining: Bool = false
@@ -47,10 +50,9 @@ struct LobbyScreen: View {
             Divider().overlay(PokerColors.surfaceElevated)
 
             ScrollView {
-                LazyVStack(spacing: 12) {
-                    quickNavRow
+                LazyVStack(spacing: 14) {
+                    myClubsSection
                     primaryActionRow
-                    recentTablesSection
 
                     if let statusError {
                         Text(statusError)
@@ -78,6 +80,31 @@ struct LobbyScreen: View {
         .task(id: "\(session.accessToken)|\(session.serverUrl)") {
             await refreshLobbyAsync()
         }
+        .sheet(isPresented: $showAccountMenu) {
+            LobbyAccountMenuSheet(
+                displayName: session.displayName,
+                walletLabel: formatLobbyWalletLabel(walletCenti),
+                onOpenWallet: {
+                    showAccountMenu = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { onOpenBilling() }
+                },
+                onOpenProfile: {
+                    showAccountMenu = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { showAvatarPicker = true }
+                },
+                onOpenSupport: {
+                    showAccountMenu = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { onOpenGrievance() }
+                },
+                onSignOut: {
+                    showAccountMenu = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { onSignOut() }
+                },
+                onDismiss: { showAccountMenu = false }
+            )
+            .presentationDetents([.height(320), .medium])
+            .presentationDragIndicator(.visible)
+        }
         .sheet(isPresented: $showAvatarPicker) {
             PokerAvatarPickerSheet(
                 currentAvatarId: session.avatarId,
@@ -96,6 +123,7 @@ struct LobbyScreen: View {
                 api: api,
                 session: session,
                 userPrefs: userPrefs,
+                hostableClubs: myClubs.filter { $0.isActive && $0.isAdminOrManager },
                 onDismiss: { showCreateSheet = false },
                 onCreated: { created, name in
                     showCreateSheet = false
@@ -227,48 +255,164 @@ struct LobbyScreen: View {
                 action: onOpenNotifications
             )
 
-            Button(action: onSignOut) {
-                Image(systemName: "rectangle.portrait.and.arrow.right")
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundColor(PokerColors.textMuted)
-                    .frame(width: 32, height: 32)
+            Button {
+                showAccountMenu = true
+            } label: {
+                Image(systemName: "ellipsis.circle")
+                    .font(.system(size: 19, weight: .medium))
+                    .foregroundColor(PokerColors.textPrimary)
+                    .frame(width: 34, height: 34)
             }
-            .accessibilityLabel("Sign Out")
+            .accessibilityLabel("Account Menu")
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .background(PokerColors.surfaceDark)
     }
 
-    private var quickNavRow: some View {
-        HStack(spacing: 8) {
-            quickNavButton(icon: "person.3.fill", title: "Clubs", action: onOpenClubs)
-            quickNavButton(icon: "wallet.pass.fill", title: "Wallet", action: onOpenBilling)
-            quickNavButton(icon: "lifepreserver.fill", title: "Support", action: onOpenGrievance)
-        }
-    }
-
-    private func quickNavButton(icon: String, title: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 5) {
-                Image(systemName: icon)
-                    .font(.system(size: 13))
-                    .foregroundColor(PokerColors.gold)
-                Text(title)
-                    .font(.system(size: 12, weight: .semibold))
+    private var myClubsSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("My Clubs")
+                    .font(.system(size: 16, weight: .bold))
                     .foregroundColor(PokerColors.textPrimary)
-                    .lineLimit(1)
+                Spacer()
+                Button(action: onOpenClubs) {
+                    HStack(spacing: 3) {
+                        Text(myClubs.isEmpty ? "Create / Join" : "Manage / Join")
+                            .font(.system(size: 12, weight: .semibold))
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 10, weight: .bold))
+                    }
+                    .foregroundColor(PokerColors.gold)
+                }
+                .buttonStyle(.plain)
             }
-            .frame(maxWidth: .infinity)
-            .frame(height: 38)
-            .background(PokerColors.surfaceDark)
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-            .overlay(
-                RoundedRectangle(cornerRadius: 12)
-                    .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
-            )
+
+            if myClubs.isEmpty {
+                Button(action: onOpenClubs) {
+                    HStack(spacing: 12) {
+                        Image(systemName: "person.3.fill")
+                            .font(.system(size: 20))
+                            .foregroundColor(PokerColors.gold)
+                            .frame(width: 40, height: 40)
+                            .background(PokerColors.goldSoft)
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Create or Join a Club")
+                                .font(.system(size: 14, weight: .bold))
+                                .foregroundColor(PokerColors.textPrimary)
+                            Text("Host private club games with persistent ledgers")
+                                .font(.system(size: 11.5))
+                                .foregroundColor(PokerColors.textMuted)
+                                .lineLimit(1)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundColor(PokerColors.textMuted)
+                    }
+                    .padding(12)
+                    .background(PokerColors.surfaceDark)
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14)
+                            .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
+                    )
+                }
+                .buttonStyle(.plain)
+            } else {
+                let sortedClubs = myClubs.sorted { a, b in
+                    let aLive = activeTables.filter { $0.clubId == a.clubId }.count
+                    let bLive = activeTables.filter { $0.clubId == b.clubId }.count
+                    if aLive != bLive { return aLive > bLive }
+                    if a.isActive != b.isActive { return a.isActive && !b.isActive }
+                    return a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
+                }
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 10) {
+                        ForEach(Array(sortedClubs.prefix(6)), id: \.clubId) { club in
+                            let liveCount = activeTables.filter { $0.clubId == club.clubId }.count
+                            Button {
+                                if club.isActive {
+                                    onSelectClub(club)
+                                } else {
+                                    onOpenClubs()
+                                }
+                            } label: {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    HStack(spacing: 6) {
+                                        Text(club.name)
+                                            .font(.system(size: 14, weight: .bold))
+                                            .foregroundColor(PokerColors.textPrimary)
+                                            .lineLimit(1)
+                                        Spacer(minLength: 4)
+                                        Image(systemName: "chevron.right")
+                                            .font(.system(size: 10, weight: .bold))
+                                            .foregroundColor(PokerColors.textMuted)
+                                    }
+                                    HStack(spacing: 6) {
+                                        Text(club.isPending ? "Pending" : (club.role.isEmpty ? "Member" : club.role))
+                                            .font(.system(size: 10, weight: .bold))
+                                            .foregroundColor(club.isPending ? PokerColors.signalFair : PokerColors.gold)
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 2)
+                                            .background(club.isPending ? PokerColors.signalFair.opacity(0.16) : PokerColors.goldSoft)
+                                            .clipShape(Capsule())
+                                        if liveCount > 0 {
+                                            HStack(spacing: 3) {
+                                                Circle()
+                                                    .fill(PokerColors.signalGood)
+                                                    .frame(width: 6, height: 6)
+                                                Text("\(liveCount) live")
+                                                    .font(.system(size: 10.5, weight: .semibold))
+                                                    .foregroundColor(PokerColors.signalGood)
+                                            }
+                                        } else {
+                                            Text("Idle")
+                                                .font(.system(size: 10.5))
+                                                .foregroundColor(PokerColors.textMuted)
+                                        }
+                                    }
+                                }
+                                .padding(12)
+                                .frame(width: 172, alignment: .leading)
+                                .background(PokerColors.surfaceDark)
+                                .clipShape(RoundedRectangle(cornerRadius: 14))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 14)
+                                        .strokeBorder(
+                                            liveCount > 0 ? PokerColors.emeraldAction.opacity(0.55) : PokerColors.surfaceElevated,
+                                            lineWidth: 1
+                                        )
+                                )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        if sortedClubs.count > 6 {
+                            Button(action: onOpenClubs) {
+                                VStack(spacing: 6) {
+                                    Image(systemName: "arrow.right.circle.fill")
+                                        .font(.system(size: 18))
+                                        .foregroundColor(PokerColors.gold)
+                                    Text("See All (\(sortedClubs.count))")
+                                        .font(.system(size: 12.5, weight: .bold))
+                                        .foregroundColor(PokerColors.gold)
+                                }
+                                .frame(width: 112, height: 66)
+                                .background(PokerColors.surfaceDark)
+                                .clipShape(RoundedRectangle(cornerRadius: 14))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 14)
+                                        .strokeBorder(PokerColors.gold.opacity(0.45), lineWidth: 1)
+                                )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
         }
-        .buttonStyle(.plain)
     }
 
     private var primaryActionRow: some View {
@@ -416,12 +560,12 @@ struct LobbyScreen: View {
         HStack {
             HStack(spacing: 8) {
                 tabChip(
-                    title: "Running (\(activeTables.count))",
+                    title: "Live (\(activeTables.count))",
                     selected: !showTerminatedTab,
                     action: { showTerminatedTab = false }
                 )
                 tabChip(
-                    title: "Terminated (\(terminatedTables.count))",
+                    title: "History (\(terminatedTables.count))",
                     selected: showTerminatedTab,
                     action: { showTerminatedTab = true }
                 )
@@ -758,7 +902,8 @@ struct LobbyScreen: View {
         async let activeTask = api.listActiveTables(baseUrl: session.serverUrl, authJwt: session.accessToken)
         async let termTask = api.listTerminatedTables(baseUrl: session.serverUrl, authJwt: session.accessToken)
 
-        let (walletRes, profileRes, activeRes, termRes) = await (walletTask, profileTask, activeTask, termTask)
+        async let clubsTask = api.listClubs(serverUrl: session.serverUrl, token: session.accessToken)
+        let (walletRes, profileRes, activeRes, termRes, clubsRes) = await (walletTask, profileTask, activeTask, termTask, clubsTask)
 
         if case let .success(cents) = walletRes {
             walletCenti = cents
@@ -780,8 +925,14 @@ struct LobbyScreen: View {
         if case let .success(termList) = termRes {
             terminatedTables = termList
         }
-        let savedClubs = SessionStore().savedClubs(serverUrl: session.serverUrl)
-        clubNameById = Dictionary(savedClubs.map { ($0.clubId, $0.name) }, uniquingKeysWith: { first, _ in first })
+        if case let .success(clubList) = clubsRes {
+            myClubs = clubList
+            clubNameById = Dictionary(clubList.map { ($0.clubId, $0.name) }, uniquingKeysWith: { first, _ in first })
+        } else {
+            let savedClubs = SessionStore().savedClubs(serverUrl: session.serverUrl)
+            myClubs = savedClubs
+            clubNameById = Dictionary(savedClubs.map { ($0.clubId, $0.name) }, uniquingKeysWith: { first, _ in first })
+        }
         refreshing = false
     }
 
@@ -847,9 +998,11 @@ private struct CreateStandaloneTableSheet: View {
     let api: PokerApiClient
     let session: UserSession
     let userPrefs: UserPreferencesStore
+    let hostableClubs: [ClubSummary]
     let onDismiss: () -> Void
     let onCreated: (CreatedTable, String) -> Void
 
+    @State private var selectedClubId: Int64? = nil
     @State private var variant: TableLaunchVariant
     @State private var maxSeats: Int
     @State private var smallBlind: Int64
@@ -872,12 +1025,14 @@ private struct CreateStandaloneTableSheet: View {
         api: PokerApiClient,
         session: UserSession,
         userPrefs: UserPreferencesStore,
+        hostableClubs: [ClubSummary] = [],
         onDismiss: @escaping () -> Void,
         onCreated: @escaping (CreatedTable, String) -> Void
     ) {
         self.api = api
         self.session = session
         self.userPrefs = userPrefs
+        self.hostableClubs = hostableClubs
         self.onDismiss = onDismiss
         self.onCreated = onCreated
         let saved = userPrefs.loadTableCreationDefaults()
@@ -902,6 +1057,26 @@ private struct CreateStandaloneTableSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
+                    if !hostableClubs.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Host In:")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundColor(PokerColors.textMuted)
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 8) {
+                                    chipButton(title: "Personal Table", selected: selectedClubId == nil) {
+                                        selectedClubId = nil
+                                    }
+                                    ForEach(hostableClubs, id: \.clubId) { club in
+                                        chipButton(title: club.name, selected: selectedClubId == club.clubId) {
+                                            selectedClubId = club.clubId
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     // Variant selector
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
@@ -1166,7 +1341,35 @@ private struct CreateStandaloneTableSheet: View {
                 allowMississippiStraddle: allowMissStraddle,
                 requireBuyinApproval: requireBuyinApproval
             )
-            let res = await api.createStandaloneTable(baseUrl: session.serverUrl, authJwt: session.accessToken, params: params)
+            let res: Result<CreatedTable, Error>
+            if let clubId = selectedClubId {
+                let clubRes = await api.createClubTable(
+                    serverUrl: session.serverUrl,
+                    token: session.accessToken,
+                    clubId: clubId,
+                    tableName: autoName,
+                    variant: variant.rawValue,
+                    maxSeats: maxSeats,
+                    smallBlind: smallBlind,
+                    bigBlind: bigBlind,
+                    minBuyin: minBuyin,
+                    maxBuyin: maxBuyin,
+                    actionClockMs: actionClockMs,
+                    timebankInitialMs: effectiveTbMs,
+                    timebankMaxChips: effectiveTbMs > 0 ? timebankMaxChips : 0,
+                    timebankReplenishHands: 10,
+                    disconnectGraceMs: disconnectGraceMs,
+                    allowRunItTwice: allowRit,
+                    allowRabbitHunt: allowRabbit,
+                    allowUtgStraddle: allowUtgStraddle,
+                    allowMississippiStraddle: allowMissStraddle,
+                    requireBuyinApproval: requireBuyinApproval,
+                    proTier: false
+                )
+                res = clubRes.map { CreatedTable(tableId: $0.tableId, roomCode: "") }
+            } else {
+                res = await api.createStandaloneTable(baseUrl: session.serverUrl, authJwt: session.accessToken, params: params)
+            }
             creating = false
             switch res {
             case let .success(created):
@@ -1194,5 +1397,108 @@ private struct CreateStandaloneTableSheet: View {
                 errorMessage = err.localizedDescription
             }
         }
+    }
+}
+
+private struct LobbyAccountMenuSheet: View {
+    let displayName: String
+    let walletLabel: String
+    let onOpenWallet: () -> Void
+    let onOpenProfile: () -> Void
+    let onOpenSupport: () -> Void
+    let onSignOut: () -> Void
+    let onDismiss: () -> Void
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 10) {
+                menuRow(
+                    title: "Hosting Credits & Wallet",
+                    subtitle: walletLabel,
+                    systemImage: "wallet.pass.fill",
+                    tint: PokerColors.gold,
+                    action: onOpenWallet
+                )
+                menuRow(
+                    title: "Edit Profile & Avatar",
+                    subtitle: displayName,
+                    systemImage: "person.crop.circle",
+                    tint: PokerColors.textPrimary,
+                    action: onOpenProfile
+                )
+                menuRow(
+                    title: "Support & Help",
+                    subtitle: "Report an issue or contact support",
+                    systemImage: "lifepreserver.fill",
+                    tint: PokerColors.textPrimary,
+                    action: onOpenSupport
+                )
+                Divider().overlay(PokerColors.surfaceElevated)
+                menuRow(
+                    title: "Sign Out",
+                    subtitle: nil,
+                    systemImage: "rectangle.portrait.and.arrow.right",
+                    tint: PokerColors.errorTint,
+                    destructive: true,
+                    action: onSignOut
+                )
+                Spacer()
+            }
+            .padding(16)
+            .background(PokerColors.surfaceDark.ignoresSafeArea())
+            .navigationTitle("Account")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Done", action: onDismiss)
+                        .foregroundStyle(PokerColors.gold)
+                }
+            }
+        }
+    }
+
+    private func menuRow(
+        title: String,
+        subtitle: String?,
+        systemImage: String,
+        tint: Color,
+        destructive: Bool = false,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(tint)
+                    .frame(width: 26)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(destructive ? PokerColors.errorTint : PokerColors.textPrimary)
+                    if let subtitle, !subtitle.isEmpty {
+                        Text(subtitle)
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(PokerColors.textMuted)
+                            .lineLimit(1)
+                    }
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(PokerColors.textMuted.opacity(0.6))
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .background(destructive ? PokerColors.crimsonFold.opacity(0.14) : PokerColors.deepBg)
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12)
+                    .strokeBorder(
+                        destructive ? PokerColors.crimsonFold.opacity(0.45) : PokerColors.surfaceElevated,
+                        lineWidth: 1
+                    )
+            )
+        }
+        .buttonStyle(.plain)
     }
 }

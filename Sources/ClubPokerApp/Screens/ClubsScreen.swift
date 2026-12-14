@@ -22,6 +22,7 @@ struct ClubsScreen: View {
     @State private var clubs: [ClubSummary]
     @State private var liveTableCounts: [Int64: Int] = [:]
     @State private var loading: Bool = false
+    @State private var searchQuery: String = ""
     @State private var errorMessage: String?
     @State private var statusNotice: String?
 
@@ -155,7 +156,48 @@ struct ClubsScreen: View {
                         .background(PokerColors.surfaceDark)
                         .clipShape(RoundedRectangle(cornerRadius: 16))
                     } else {
-                        ForEach(clubs, id: \.clubId) { club in
+                        if clubs.count > 5 {
+                            HStack(spacing: 8) {
+                                Image(systemName: "magnifyingglass")
+                                    .font(.system(size: 13))
+                                    .foregroundColor(PokerColors.textMuted)
+                                TextField("Search clubs…", text: $searchQuery)
+                                    .font(.system(size: 14))
+                                    .foregroundColor(PokerColors.textPrimary)
+                                    .textInputAutocapitalization(.never)
+                                    .autocorrectionDisabled()
+                                if !searchQuery.isEmpty {
+                                    Button {
+                                        searchQuery = ""
+                                    } label: {
+                                        Image(systemName: "xmark.circle.fill")
+                                            .font(.system(size: 14))
+                                            .foregroundColor(PokerColors.textMuted)
+                                    }
+                                }
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 10)
+                            .background(PokerColors.surfaceDark)
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 12)
+                                    .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
+                            )
+                        }
+
+                        let q = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+                        let sortedFilteredClubs = clubs
+                            .filter { q.isEmpty || $0.name.localizedCaseInsensitiveContains(q) }
+                            .sorted { a, b in
+                                let aLive = liveTableCounts[a.clubId] ?? 0
+                                let bLive = liveTableCounts[b.clubId] ?? 0
+                                if aLive != bLive { return aLive > bLive }
+                                if a.isActive != b.isActive { return a.isActive && !b.isActive }
+                                return a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
+                            }
+
+                        ForEach(sortedFilteredClubs, id: \.clubId) { club in
                             ClubSummaryCard(
                                 club: club,
                                 liveTableCount: liveTableCounts[club.clubId] ?? 0,
