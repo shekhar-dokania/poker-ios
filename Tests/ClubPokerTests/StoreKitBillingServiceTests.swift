@@ -230,6 +230,9 @@ final class StoreKitBillingServiceTests: XCTestCase {
 
     @MainActor
     func testPurchaseSubmitsJwsReceiptAndFinishesTransactionAfterServerAck() async throws {
+        XCTAssertEqual("pack_starter_10", StoreKitBillingService.canonicalSku(for: "com.shekhardokania.clubpoker.pack_starter_10"))
+        XCTAssertEqual("com.shekhardokania.clubpoker.pack_starter_10", StoreKitBillingService.appleProductId(for: "pack_starter_10"))
+
         let submitter = StubReceiptSubmitter { call in
             .success(
                 PurchaseCreditsResponse(
@@ -261,7 +264,13 @@ final class StoreKitBillingServiceTests: XCTestCase {
         XCTAssertEqual("apple_iap", call.provider)
         XCTAssertEqual("pack_starter_10", call.productSku)
         XCTAssertEqual("jwt-storekit-test", call.token)
-        XCTAssertEqual(3, call.payloadToken.split(separator: ".").count, "Expected 3-part JWS representation")
+        let jwsParts = call.payloadToken.split(separator: ".")
+        XCTAssertEqual(3, jwsParts.count, "Expected 3-part JWS representation")
+        var payloadB64 = String(jwsParts[1]).replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        while payloadB64.count % 4 != 0 { payloadB64.append("=") }
+        let payloadData = try XCTUnwrap(Data(base64Encoded: payloadB64))
+        let payloadJson = try XCTUnwrap(JSONSerialization.jsonObject(with: payloadData) as? [String: Any])
+        XCTAssertEqual("com.shekhardokania.clubpoker.pack_starter_10", payloadJson["productId"] as? String)
 
         let remainingUnfinished = await unfinishedTransactionCount()
         XCTAssertEqual(0, remainingUnfinished, "Transaction must be finished after server ack")

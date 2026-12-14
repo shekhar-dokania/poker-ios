@@ -56,11 +56,30 @@ enum StoreVerificationDisposition {
 
 @MainActor
 public final class StoreKitBillingService: ObservableObject, StoreBillingPort {
-    public static let productIds: [String] = [
+    public static let bundleProductPrefix = "com.shekhardokania.clubpoker."
+    public static let canonicalSkus: [String] = [
         "pack_starter_10",
         "pack_regular_45",
         "pack_club_125",
     ]
+    public static let productIds: [String] = canonicalSkus.map { bundleProductPrefix + $0 }
+
+    public static func canonicalSku(for productId: String) -> String {
+        if productId.hasPrefix(bundleProductPrefix) {
+            let stripped = String(productId.dropFirst(bundleProductPrefix.count))
+            if canonicalSkus.contains(stripped) {
+                return stripped
+            }
+        }
+        return productId
+    }
+
+    public static func appleProductId(for sku: String) -> String {
+        if sku.hasPrefix(bundleProductPrefix) {
+            return sku
+        }
+        return bundleProductPrefix + sku
+    }
 
     @Published public private(set) var storeProducts: [String: StoreProductInfo] = [:]
     @Published public private(set) var isLoadingProducts: Bool = false
@@ -102,9 +121,11 @@ public final class StoreKitBillingService: ObservableObject, StoreBillingPort {
                 var mapped: [String: StoreProductInfo] = [:]
                 var byId: [String: Product] = [:]
                 for product in products {
+                    let canonical = Self.canonicalSku(for: product.id)
+                    byId[canonical] = product
                     byId[product.id] = product
-                    mapped[product.id] = StoreProductInfo(
-                        sku: product.id,
+                    mapped[canonical] = StoreProductInfo(
+                        sku: canonical,
                         displayPrice: product.displayPrice,
                         priceLocale: product.priceFormatStyle.locale
                     )
@@ -126,10 +147,12 @@ public final class StoreKitBillingService: ObservableObject, StoreBillingPort {
             return .failed("Please sign in before completing an in-app purchase.")
         }
 
-        if productsById[sku] == nil {
+        let canonical = Self.canonicalSku(for: sku)
+        let prefixed = Self.appleProductId(for: canonical)
+        if productsById[canonical] == nil && productsById[prefixed] == nil {
             await loadProducts()
         }
-        guard let product = productsById[sku] else {
+        guard let product = productsById[canonical] ?? productsById[prefixed] else {
             return .unavailable
         }
 
@@ -197,7 +220,7 @@ public final class StoreKitBillingService: ObservableObject, StoreBillingPort {
         case let .verified(transaction):
             let disposition = StoreVerificationDisposition.verified(
                 transactionId: transaction.id,
-                productSku: transaction.productID,
+                productSku: Self.canonicalSku(for: transaction.productID),
                 jwsRepresentation: jws,
                 isRevoked: transaction.revocationDate != nil,
                 finish: {
@@ -218,6 +241,7 @@ public final class StoreKitBillingService: ObservableObject, StoreBillingPort {
             return .failed("Apple StoreKit transaction failed local verification.")
 
         case let .verified(transactionId, productSku, jwsRepresentation, isRevoked, finish):
+            let canonicalSku = Self.canonicalSku(for: productSku)
             guard Self.isSessionEligible(session) else {
                 return .failed("Authentication required to submit purchase receipt.")
             }
@@ -241,7 +265,7 @@ public final class StoreKitBillingService: ObservableObject, StoreBillingPort {
                     token: session.accessToken,
                     provider: "apple_iap",
                     externalTxId: String(transactionId),
-                    productSku: productSku,
+                    productSku: canonicalSku,
                     payloadToken: jwsRepresentation
                 )
                 switch res {
