@@ -28,7 +28,7 @@
 			<key>CFBundleTypeRole</key>
 			<string>Editor</string>
 			<key>CFBundleURLName</key>
-			<string>com.example.clubpoker</string>
+			<string>com.shekhardokania.clubpoker</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>clubpoker</string>

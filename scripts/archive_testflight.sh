@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Archive & upload Club Poker (com.example.clubpoker) to TestFlight / App Store Connect.
+# Archive & upload Club Poker (com.shekhardokania.clubpoker) to TestFlight / App Store Connect.
 # Usage:
 #   ./scripts/archive_testflight.sh                  # Archive + upload to TestFlight (uses CURRENT_PROJECT_VERSION from project)
 #   BUILD_NUMBER=2 ./scripts/archive_testflight.sh   # Override CFBundleVersion / build number

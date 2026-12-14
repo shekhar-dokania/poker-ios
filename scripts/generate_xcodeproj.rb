@@ -91,7 +91,7 @@ has_app_sources = !app_swift_files.empty?
 core_target.build_configurations.each do |config|
   s = config.build_settings
   s['PRODUCT_NAME'] = 'ClubPokerCore'
-  s['PRODUCT_BUNDLE_IDENTIFIER'] = 'com.example.clubpoker.core'
+  s['PRODUCT_BUNDLE_IDENTIFIER'] = 'com.shekhardokania.clubpoker.core'
   s['MARKETING_VERSION'] = '1.0'
   s['CURRENT_PROJECT_VERSION'] = '3'
   s['DEFINES_MODULE'] = 'YES'
@@ -110,7 +110,7 @@ end
 app_target.build_configurations.each do |config|
   s = config.build_settings
   s['PRODUCT_NAME'] = 'ClubPoker'
-  s['PRODUCT_BUNDLE_IDENTIFIER'] = 'com.example.clubpoker'
+  s['PRODUCT_BUNDLE_IDENTIFIER'] = 'com.shekhardokania.clubpoker'
   s['MARKETING_VERSION'] = '1.0'
   s['CURRENT_PROJECT_VERSION'] = '3'
   s['GENERATE_INFOPLIST_FILE'] = 'NO'
@@ -129,7 +129,7 @@ end
 tests_target.build_configurations.each do |config|
   s = config.build_settings
   s['PRODUCT_NAME'] = 'ClubPokerTests'
-  s['PRODUCT_BUNDLE_IDENTIFIER'] = 'com.example.clubpoker.tests'
+  s['PRODUCT_BUNDLE_IDENTIFIER'] = 'com.shekhardokania.clubpoker.tests'
   s['MARKETING_VERSION'] = '1.0'
   s['CURRENT_PROJECT_VERSION'] = '3'
   s['GENERATE_INFOPLIST_FILE'] = 'YES'

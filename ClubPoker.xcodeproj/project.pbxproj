@@ -709,7 +709,7 @@
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.example.clubpoker.core;
+				PRODUCT_BUNDLE_IDENTIFIER = com.shekhardokania.clubpoker.core;
 				PRODUCT_NAME = ClubPokerCore;
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;
@@ -802,7 +802,7 @@
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.example.clubpoker.tests;
+				PRODUCT_BUNDLE_IDENTIFIER = com.shekhardokania.clubpoker.tests;
 				PRODUCT_NAME = ClubPokerTests;
 				SDKROOT = iphoneos;
 				SWIFT_STRICT_CONCURRENCY = targeted;
@@ -825,7 +825,7 @@
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.example.clubpoker.tests;
+				PRODUCT_BUNDLE_IDENTIFIER = com.shekhardokania.clubpoker.tests;
 				PRODUCT_NAME = ClubPokerTests;
 				SDKROOT = iphoneos;
 				SWIFT_STRICT_CONCURRENCY = targeted;
@@ -851,7 +851,7 @@
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.example.clubpoker.core;
+				PRODUCT_BUNDLE_IDENTIFIER = com.shekhardokania.clubpoker.core;
 				PRODUCT_NAME = ClubPokerCore;
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;
@@ -879,7 +879,7 @@
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.example.clubpoker;
+				PRODUCT_BUNDLE_IDENTIFIER = com.shekhardokania.clubpoker;
 				PRODUCT_NAME = ClubPoker;
 				SDKROOT = iphoneos;
 				SWIFT_STRICT_CONCURRENCY = targeted;
@@ -963,7 +963,7 @@
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.example.clubpoker;
+				PRODUCT_BUNDLE_IDENTIFIER = com.shekhardokania.clubpoker;
 				PRODUCT_NAME = ClubPoker;
 				SDKROOT = iphoneos;
 				SWIFT_STRICT_CONCURRENCY = targeted;

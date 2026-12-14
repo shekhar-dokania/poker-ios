@@ -199,9 +199,9 @@ final class StoreKitBillingServiceTests: XCTestCase {
         await service.loadProducts()
 
         XCTAssertEqual(3, service.storeProducts.count)
-        XCTAssertEqual("$4.99", service.storeProducts["pack_starter_10"]?.displayPrice)
-        XCTAssertEqual("$14.99", service.storeProducts["pack_regular_45"]?.displayPrice)
-        XCTAssertEqual("$29.99", service.storeProducts["pack_club_125"]?.displayPrice)
+        XCTAssertEqual("$9.99", service.storeProducts["pack_starter_10"]?.displayPrice)
+        XCTAssertEqual("$29.99", service.storeProducts["pack_regular_45"]?.displayPrice)
+        XCTAssertEqual("$59.99", service.storeProducts["pack_club_125"]?.displayPrice)
     }
 
     @MainActor
@@ -223,8 +223,8 @@ final class StoreKitBillingServiceTests: XCTestCase {
         let (snap1, snap2) = await (firstSnapshot, secondSnapshot)
         XCTAssertEqual(3, snap1.count)
         XCTAssertEqual(3, snap2.count)
-        XCTAssertEqual("$4.99", snap1["pack_starter_10"]?.displayPrice)
-        XCTAssertEqual("$4.99", snap2["pack_starter_10"]?.displayPrice)
+        XCTAssertEqual("$9.99", snap1["pack_starter_10"]?.displayPrice)
+        XCTAssertEqual("$9.99", snap2["pack_starter_10"]?.displayPrice)
         XCTAssertFalse(service.isLoadingProducts)
     }
 
