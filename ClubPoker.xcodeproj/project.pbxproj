@@ -3,7 +3,7 @@
 	archiveVersion = 1;
 	classes = {
 	};
-	objectVersion = 46;
+	objectVersion = 54;
 	objects = {
 
 /* Begin PBXBuildFile section */
@@ -68,12 +68,6 @@
 		D2DDC4E7E3E74106BAB10C59 /* ServerEnvironment.swift in Sources */ = {isa = PBXBuildFile; fileRef = 219F0868B15638CD60680C88 /* ServerEnvironment.swift */; };
 		D3007BC5D447509D9C9B3900 /* PokerAvatarTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E3ECC861CC72AF11ECBC055 /* PokerAvatarTests.swift */; };
 		D6A0AB10023960CFA82B422D /* StoreKitBillingServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28C36D1B9B7C7EE58CE794C7 /* StoreKitBillingServiceTests.swift */; };
-		F10A71C04A700005AA000001 /* NotificationsSheetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10A71C04A700005AA000002 /* NotificationsSheetView.swift */; };
-		F10A71C04A700006AA000001 /* PushNotificationCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10A71C04A700006AA000002 /* PushNotificationCoordinator.swift */; };
-		F10A71C04A700001AA000001 /* FloatingChatOverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10A71C04A700001AA000002 /* FloatingChatOverlayView.swift */; };
-		F10A71C04A700002AA000001 /* RealFeltGuideOverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10A71C04A700002AA000002 /* RealFeltGuideOverlayView.swift */; };
-		F10A71C04A700003AA000001 /* ReplayPokerTableView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10A71C04A700003AA000002 /* ReplayPokerTableView.swift */; };
-		F10A71C04A700004AA000001 /* MilestoneM3ParityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10A71C04A700004AA000002 /* MilestoneM3ParityTests.swift */; };
 		DEAE9029F0301525A6A9243C /* ClubsScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D63BEA8FD8D2AA9475F840D /* ClubsScreen.swift */; };
 		DF74EC2950888E96699C9C0C /* ProtoCodec.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE166A8B12CF50D2B5E47412 /* ProtoCodec.swift */; };
 		E36F8DED1B3AE3131AC47A07 /* ClubGovernanceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7BD0A2C5D02723D052643DE6 /* ClubGovernanceTests.swift */; };
@@ -82,6 +76,12 @@
 		E92AF07FC69DE1B3B6A9D59A /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 8E5D39B8E72BEF90DD025F70 /* Assets.xcassets */; };
 		EB03C8B40E6B9BD1A5D35A2D /* PokerFeedbackEngineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FDB2D31698B6C7DD6E4373DA /* PokerFeedbackEngineTests.swift */; };
 		EFED96E3DFFEBFA4808C61C4 /* TableViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 106A3853763F0BC3D8E0E73C /* TableViewModel.swift */; };
+		F10A71C04A700001AA000001 /* FloatingChatOverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10A71C04A700001AA000002 /* FloatingChatOverlayView.swift */; };
+		F10A71C04A700002AA000001 /* RealFeltGuideOverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10A71C04A700002AA000002 /* RealFeltGuideOverlayView.swift */; };
+		F10A71C04A700003AA000001 /* ReplayPokerTableView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10A71C04A700003AA000002 /* ReplayPokerTableView.swift */; };
+		F10A71C04A700004AA000001 /* MilestoneM3ParityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10A71C04A700004AA000002 /* MilestoneM3ParityTests.swift */; };
+		F10A71C04A700005AA000001 /* NotificationsSheetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10A71C04A700005AA000002 /* NotificationsSheetView.swift */; };
+		F10A71C04A700006AA000001 /* PushNotificationCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10A71C04A700006AA000002 /* PushNotificationCoordinator.swift */; };
 		F3D8E3BED877BBE8DFDA9AA7 /* ClubPokerCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 8340E1AA780C316A5DA0FBD5 /* ClubPokerCore.framework */; };
 		F9C77A0B879117AA02C225D6 /* TopUpRangeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0EBE8DD91735A993E4DFFAA0 /* TopUpRangeTests.swift */; };
 /* End PBXBuildFile section */
@@ -190,17 +190,17 @@
 		CB77CAF536A4362444318F0E /* GrievanceScreen.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = GrievanceScreen.swift; sourceTree = "<group>"; };
 		D45C3196CB4BB1D496286C4A /* HandReplayFrame.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HandReplayFrame.swift; sourceTree = "<group>"; };
 		DCE7CDA7D368A4CAE6BBC79E /* TableScreen.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TableScreen.swift; sourceTree = "<group>"; };
-		E12FAB6D695A186CA949B034 /* ClubPoker.storekit */ = {isa = PBXFileReference; includeInIndex = 1; path = ClubPoker.storekit; sourceTree = "<group>"; };
+		E12FAB6D695A186CA949B034 /* ClubPoker.storekit */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text; path = ClubPoker.storekit; sourceTree = "<group>"; };
 		E5CDD0BF36C63BEECE6C1A82 /* BillingUiLogicTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = BillingUiLogicTests.swift; sourceTree = "<group>"; };
 		E6ADCA4C433A9C0AAC21C09F /* PokerFeedbackEngine.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PokerFeedbackEngine.swift; sourceTree = "<group>"; };
 		EAF2196920863CF9F3786A42 /* HandHistoryScreen.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HandHistoryScreen.swift; sourceTree = "<group>"; };
+		ECE3CE165B07B330ACC478B5 /* ClubPokerApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ClubPokerApp.swift; sourceTree = "<group>"; };
 		F10A71C04A700001AA000002 /* FloatingChatOverlayView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = FloatingChatOverlayView.swift; sourceTree = "<group>"; };
 		F10A71C04A700002AA000002 /* RealFeltGuideOverlayView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = RealFeltGuideOverlayView.swift; sourceTree = "<group>"; };
 		F10A71C04A700003AA000002 /* ReplayPokerTableView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ReplayPokerTableView.swift; sourceTree = "<group>"; };
 		F10A71C04A700004AA000002 /* MilestoneM3ParityTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MilestoneM3ParityTests.swift; sourceTree = "<group>"; };
 		F10A71C04A700005AA000002 /* NotificationsSheetView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = NotificationsSheetView.swift; sourceTree = "<group>"; };
 		F10A71C04A700006AA000002 /* PushNotificationCoordinator.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PushNotificationCoordinator.swift; sourceTree = "<group>"; };
-		ECE3CE165B07B330ACC478B5 /* ClubPokerApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ClubPokerApp.swift; sourceTree = "<group>"; };
 		F691FD105A960C8CE76C8BF3 /* TableStateReducerTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TableStateReducerTests.swift; sourceTree = "<group>"; };
 		FDB2D31698B6C7DD6E4373DA /* PokerFeedbackEngineTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PokerFeedbackEngineTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -248,7 +248,6 @@
 				C46C52C355CB0DC9DED03722 /* ServerEnvironmentPickerView.swift */,
 				C4E8CB61D3212D02AE1B9378 /* TableActionEffectsOverlay.swift */,
 			);
-			name = Components;
 			path = Components;
 			sourceTree = "<group>";
 		};
@@ -266,7 +265,6 @@
 				81179A5F8972C8356942517B /* StoreKitBillingService.swift */,
 				76C035D2B9F61DF9B6FE6DDA /* UserPreferencesStore.swift */,
 			);
-			name = Data;
 			path = Data;
 			sourceTree = "<group>";
 		};
@@ -287,7 +285,6 @@
 				DCE7CDA7D368A4CAE6BBC79E /* TableScreen.swift */,
 				F10A71C04A700005AA000002 /* NotificationsSheetView.swift */,
 			);
-			name = Screens;
 			path = Screens;
 			sourceTree = "<group>";
 		};
@@ -296,7 +293,6 @@
 			children = (
 				CB5EFEA3DA896FF156C13FA6 /* SocialAuthService.swift */,
 			);
-			name = Auth;
 			path = Auth;
 			sourceTree = "<group>";
 		};
@@ -318,7 +314,6 @@
 				106A3853763F0BC3D8E0E73C /* TableViewModel.swift */,
 				6E73914698199B2E591D0794 /* TopUpRange.swift */,
 			);
-			name = Domain;
 			path = Domain;
 			sourceTree = "<group>";
 		};
@@ -328,7 +323,6 @@
 				AE166A8B12CF50D2B5E47412 /* ProtoCodec.swift */,
 				4CB83FE0D3D36000FCD68B13 /* ProtoModels.swift */,
 			);
-			name = Proto;
 			path = Proto;
 			sourceTree = "<group>";
 		};
@@ -353,7 +347,6 @@
 			children = (
 				04D3385F8BA18816790E48AF /* PokerTheme.swift */,
 			);
-			name = Theme;
 			path = Theme;
 			sourceTree = "<group>";
 		};
@@ -371,7 +364,6 @@
 				F10A71C04A700006AA000002 /* PushNotificationCoordinator.swift */,
 				2B216A04E98F8512E934C364 /* Screens */,
 			);
-			name = ClubPokerApp;
 			path = ClubPokerApp;
 			sourceTree = "<group>";
 		};
@@ -381,7 +373,6 @@
 				B84A4C48D6D2FC8347B31DB1 /* ClubPokerCore */,
 				915CC36EDF6A4C25492EA3D5 /* ClubPokerApp */,
 			);
-			name = Sources;
 			path = Sources;
 			sourceTree = "<group>";
 		};
@@ -393,7 +384,6 @@
 				67C7609848E6DC4593F3A487 /* Proto */,
 				7D9FB084ECD0D58FDCCED096 /* Theme */,
 			);
-			name = ClubPokerCore;
 			path = ClubPokerCore;
 			sourceTree = "<group>";
 		};
@@ -412,7 +402,6 @@
 			children = (
 				E855AB847CC87143E9A81715 /* ClubPokerTests */,
 			);
-			name = Tests;
 			path = Tests;
 			sourceTree = "<group>";
 		};
@@ -437,7 +426,6 @@
 				0EBE8DD91735A993E4DFFAA0 /* TopUpRangeTests.swift */,
 				63EE07E786A9B27CB47F606E /* UiLogicAndValidationTests.swift */,
 			);
-			name = ClubPokerTests;
 			path = ClubPokerTests;
 			sourceTree = "<group>";
 		};
@@ -526,8 +514,9 @@
 		3416EE500300A5A9C8C49D33 /* Project object */ = {
 			isa = PBXProject;
 			attributes = {
+				BuildIndependentTargetsInParallel = YES;
 				LastSwiftUpdateCheck = 2600;
-				LastUpgradeCheck = 2600;
+				LastUpgradeCheck = 2660;
 			};
 			buildConfigurationList = D3A7ECEE69E6BA801E4D1141 /* Build configuration list for PBXProject "ClubPoker" */;
 			compatibilityVersion = "Xcode 3.2";
@@ -538,8 +527,6 @@
 				Base,
 			);
 			mainGroup = F3E8F4FA6AEED87F962D6374;
-			minimizedProjectReferenceProxies = 0;
-			preferredProjectObjectVersion = 77;
 			productRefGroup = C44327ED733363A575627F2E /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
@@ -696,19 +683,25 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_IDENTITY = "";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 18;
+				CURRENT_PROJECT_VERSION = 19;
 				DEFINES_MODULE = YES;
-				DEVELOPMENT_TEAM = RNUYCRA6B6;
 				DYLIB_COMPATIBILITY_VERSION = 1;
 				DYLIB_CURRENT_VERSION = 1;
 				DYLIB_INSTALL_NAME_BASE = "@rpath";
+				ENABLE_MODULE_VERIFIER = YES;
 				ENABLE_TESTING_SEARCH_PATHS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INSTALL_PATH = "$(LOCAL_LIBRARY_DIR)/Frameworks";
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
 				MARKETING_VERSION = 1.0;
+				MODULE_VERIFIER_SUPPORTED_LANGUAGE_STANDARDS = "gnu11 gnu++14";
 				PRODUCT_BUNDLE_IDENTIFIER = com.shekhardokania.clubpoker.core;
 				PRODUCT_NAME = ClubPokerCore;
 				SDKROOT = iphoneos;
@@ -756,8 +749,10 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
 				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = RNUYCRA6B6;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				"ENTITLEMENTS_ALLOWED[sdk=iphonesimulator*]" = YES;
 				GCC_C_LANGUAGE_STANDARD = gnu11;
 				GCC_DYNAMIC_NO_PIC = NO;
@@ -779,6 +774,7 @@
 				ONLY_ACTIVE_ARCH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
@@ -795,12 +791,15 @@
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 18;
-				DEVELOPMENT_TEAM = RNUYCRA6B6;
+				CURRENT_PROJECT_VERSION = 19;
 				ENABLE_TESTING_SEARCH_PATHS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.shekhardokania.clubpoker.tests;
 				PRODUCT_NAME = ClubPokerTests;
@@ -818,12 +817,15 @@
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 18;
-				DEVELOPMENT_TEAM = RNUYCRA6B6;
+				CURRENT_PROJECT_VERSION = 19;
 				ENABLE_TESTING_SEARCH_PATHS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.shekhardokania.clubpoker.tests;
 				PRODUCT_NAME = ClubPokerTests;
@@ -838,19 +840,25 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_IDENTITY = "";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 18;
+				CURRENT_PROJECT_VERSION = 19;
 				DEFINES_MODULE = YES;
-				DEVELOPMENT_TEAM = RNUYCRA6B6;
 				DYLIB_COMPATIBILITY_VERSION = 1;
 				DYLIB_CURRENT_VERSION = 1;
 				DYLIB_INSTALL_NAME_BASE = "@rpath";
+				ENABLE_MODULE_VERIFIER = YES;
 				ENABLE_TESTING_SEARCH_PATHS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INSTALL_PATH = "$(LOCAL_LIBRARY_DIR)/Frameworks";
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
 				MARKETING_VERSION = 1.0;
+				MODULE_VERIFIER_SUPPORTED_LANGUAGE_STANDARDS = "gnu11 gnu++14";
 				PRODUCT_BUNDLE_IDENTIFIER = com.shekhardokania.clubpoker.core;
 				PRODUCT_NAME = ClubPokerCore;
 				SDKROOT = iphoneos;
@@ -872,12 +880,15 @@
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_ENTITLEMENTS = ClubPoker.xcodeproj/ClubPokerDebug.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 18;
-				DEVELOPMENT_TEAM = RNUYCRA6B6;
+				CURRENT_PROJECT_VERSION = 19;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Sources/ClubPokerApp/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.shekhardokania.clubpoker;
 				PRODUCT_NAME = ClubPoker;
@@ -923,8 +934,10 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = RNUYCRA6B6;
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GCC_C_LANGUAGE_STANDARD = gnu11;
 				GCC_NO_COMMON_BLOCKS = YES;
 				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
@@ -938,6 +951,7 @@
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
 				SWIFT_COMPILATION_MODE = wholemodule;
@@ -956,12 +970,15 @@
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_ENTITLEMENTS = Sources/ClubPokerApp/ClubPoker.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 18;
-				DEVELOPMENT_TEAM = RNUYCRA6B6;
+				CURRENT_PROJECT_VERSION = 19;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Sources/ClubPokerApp/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.shekhardokania.clubpoker;
 				PRODUCT_NAME = ClubPoker;
