@@ -9,8 +9,8 @@ public enum ServerPreset: String, CaseIterable, Sendable, Equatable, Hashable {
 
     public var label: String {
         switch self {
-        case .fly: return "Fly Prod"
-        case .flySandbox: return "Fly Sandbox"
+        case .fly: return "Prod"
+        case .flySandbox: return "Staging"
         case .local: return "Local :8443"
         case .lan: return "LAN :8443"
         case .custom: return "Custom"
@@ -54,8 +54,8 @@ public enum ServerUrlError: Error, LocalizedError, Equatable, Sendable {
 }
 
 public enum ServerEnvironment {
-    public static let flyUrl = "https://club-poker-backend.fly.dev"
-    public static let flySandboxUrl = "https://club-poker-sandbox.fly.dev"
+    public static let flyUrl = "https://api.acekicker.app"
+    public static let flySandboxUrl = "https://staging-api.acekicker.app"
     public static let localUrl = "http://127.0.0.1:8443"
     public static let macLanUrl = "http://192.168.1.169:8443"
     #if DEBUG
@@ -154,9 +154,9 @@ public enum ServerEnvironment {
         while norm.hasSuffix("/") { norm.removeLast() }
         switch presetFor(norm) {
         case .fly:
-            return "Fly Prod"
+            return "Prod"
         case .flySandbox:
-            return "Fly Sandbox"
+            return "Staging"
         case .local:
             let lower = norm.lowercased()
             if lower.contains("localhost") { return "Localhost :8443" }

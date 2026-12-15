@@ -681,6 +681,6 @@ final class MilestoneM3ParityTests: XCTestCase {
     func testDisconnectedTimebankGuardAndFlyReleaseUrl() {
         let ws = PokerWebSocketClient()
         XCTAssertFalse(ws.sendActivateTimebank(handId: 10, turnToken: 2))
-        XCTAssertEqual("https://club-poker-backend.fly.dev", ServerEnvironment.flyUrl)
+        XCTAssertEqual("https://api.acekicker.app", ServerEnvironment.flyUrl)
     }
 }

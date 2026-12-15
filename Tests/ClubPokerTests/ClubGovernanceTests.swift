@@ -125,24 +125,24 @@ final class ClubGovernanceTests: XCTestCase {
     func testExtractTableRoomCode() {
         XCTAssertEqual("ABC123", extractTableRoomCode("clubpoker://t/abc123"))
         XCTAssertEqual("XYZ789", extractTableRoomCode("clubpoker://table/xyz789?src=sms"))
-        XCTAssertEqual("ROOM42", extractTableRoomCode("https://club-poker-backend.fly.dev/t/room42"))
+        XCTAssertEqual("ROOM42", extractTableRoomCode("https://acekicker.app/t/room42"))
         XCTAssertEqual("98765", extractTableRoomCode("http://127.0.0.1:8443/t/98765/"))
-        XCTAssertNil(extractTableRoomCode("https://club-poker-backend.fly.dev/join/ABCD1234"))
+        XCTAssertNil(extractTableRoomCode("https://acekicker.app/join/ABCD1234"))
         XCTAssertNil(extractTableRoomCode("clubpoker://join/ABCD1234"))
-        XCTAssertNil(extractTableRoomCode("https://club-poker-backend.fly.dev/t/abc/extra"))
-        XCTAssertNil(extractTableRoomCode("https://club-poker-backend.fly.dev/t/"))
+        XCTAssertNil(extractTableRoomCode("https://acekicker.app/t/abc/extra"))
+        XCTAssertNil(extractTableRoomCode("https://acekicker.app/t/"))
         XCTAssertNil(extractTableRoomCode(""))
     }
 
     func testExtractSharedHandSlug() {
         XCTAssertEqual("abc", extractSharedHandSlug("clubpoker://h/abc"))
-        XCTAssertEqual("AbC_123-xyz", extractSharedHandSlug("https://club-poker-backend.fly.dev/h/AbC_123-xyz"))
+        XCTAssertEqual("AbC_123-xyz", extractSharedHandSlug("https://acekicker.app/h/AbC_123-xyz"))
         XCTAssertEqual("abc", extractSharedHandSlug("http://127.0.0.1:8443/h/abc?src=share#top"))
         XCTAssertEqual("slug99", extractSharedHandSlug("https://example.com/h/slug99/"))
-        XCTAssertNil(extractSharedHandSlug("https://club-poker-backend.fly.dev/t/ROOM42"))
-        XCTAssertNil(extractSharedHandSlug("https://club-poker-backend.fly.dev/join/ABCD1234"))
-        XCTAssertNil(extractSharedHandSlug("https://club-poker-backend.fly.dev/h/abc/extra"))
-        XCTAssertNil(extractSharedHandSlug("https://club-poker-backend.fly.dev/h/"))
+        XCTAssertNil(extractSharedHandSlug("https://acekicker.app/t/ROOM42"))
+        XCTAssertNil(extractSharedHandSlug("https://acekicker.app/join/ABCD1234"))
+        XCTAssertNil(extractSharedHandSlug("https://acekicker.app/h/abc/extra"))
+        XCTAssertNil(extractSharedHandSlug("https://acekicker.app/h/"))
         XCTAssertNil(extractSharedHandSlug(""))
     }
 }

@@ -3,8 +3,8 @@ set -euo pipefail
 
 # Archive & upload Club Poker (com.shekhardokania.clubpoker) to TestFlight / App Store Connect.
 # Usage:
-#   ./scripts/archive_testflight.sh                      # TestFlight archive -> locked to Fly Sandbox (club-poker-sandbox.fly.dev)
-#   APP_STORE_RELEASE=1 ./scripts/archive_testflight.sh  # App Store Release archive -> locked to Fly Prod (club-poker-backend.fly.dev)
+#   ./scripts/archive_testflight.sh                      # TestFlight archive -> locked to Staging (staging-api.acekicker.app)
+#   APP_STORE_RELEASE=1 ./scripts/archive_testflight.sh  # App Store Release archive -> locked to Prod (api.acekicker.app)
 #   BUILD_NUMBER=2 ./scripts/archive_testflight.sh       # Override CFBundleVersion / build number
 #   EXPORT_ONLY=1 ./scripts/archive_testflight.sh        # Export .ipa locally instead of uploading
 
@@ -24,7 +24,7 @@ if [[ "${APP_STORE_RELEASE:-0}" != "1" ]]; then
   echo "==> Target environment: Fly Sandbox (CLUBPOKER_SANDBOX_BUILD)"
   EXTRA_BUILD_SETTINGS+=('OTHER_SWIFT_FLAGS=$(inherited) -DCLUBPOKER_SANDBOX_BUILD')
 else
-  echo "==> Target environment: Fly Production (club-poker-backend.fly.dev)"
+  echo "==> Target environment: Production (api.acekicker.app)"
 fi
 if [[ -n "${BUILD_NUMBER:-}" ]]; then
   EXTRA_BUILD_SETTINGS+=("CURRENT_PROJECT_VERSION=${BUILD_NUMBER}")

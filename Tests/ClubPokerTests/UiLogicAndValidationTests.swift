@@ -113,23 +113,23 @@ final class UiLogicAndValidationTests: XCTestCase {
     }
 
     func testServerEnvironmentMatchesPresetsAndFormatsShortLabels() {
-        XCTAssertEqual("https://club-poker-backend.fly.dev", ServerEnvironment.flyUrl)
-        XCTAssertEqual("https://club-poker-sandbox.fly.dev", ServerEnvironment.flySandboxUrl)
+        XCTAssertEqual("https://api.acekicker.app", ServerEnvironment.flyUrl)
+        XCTAssertEqual("https://staging-api.acekicker.app", ServerEnvironment.flySandboxUrl)
         XCTAssertEqual(.fly, ServerEnvironment.presetFor(ServerEnvironment.flyUrl))
-        XCTAssertEqual(.fly, ServerEnvironment.presetFor("https://club-poker-backend.fly.dev/"))
+        XCTAssertEqual(.fly, ServerEnvironment.presetFor("https://api.acekicker.app/"))
         XCTAssertEqual(.flySandbox, ServerEnvironment.presetFor(ServerEnvironment.flySandboxUrl))
-        XCTAssertEqual(.flySandbox, ServerEnvironment.presetFor("https://club-poker-sandbox.fly.dev/"))
+        XCTAssertEqual(.flySandbox, ServerEnvironment.presetFor("https://staging-api.acekicker.app/"))
         XCTAssertEqual(.local, ServerEnvironment.presetFor("http://127.0.0.1:8443/"))
         XCTAssertEqual(.local, ServerEnvironment.presetFor("http://localhost:8443"))
         XCTAssertEqual(.lan, ServerEnvironment.presetFor(ServerEnvironment.macLanUrl))
         XCTAssertEqual(.custom, ServerEnvironment.presetFor("https://poker.example.com:9443"))
 
-        XCTAssertEqual("Fly Prod", ServerPreset.fly.label)
+        XCTAssertEqual("Prod", ServerPreset.fly.label)
         XCTAssertEqual(ServerEnvironment.flyUrl, ServerPreset.fly.url)
-        XCTAssertEqual("Fly Prod", ServerEnvironment.shortLabel(ServerEnvironment.flyUrl))
-        XCTAssertEqual("Fly Sandbox", ServerPreset.flySandbox.label)
+        XCTAssertEqual("Prod", ServerEnvironment.shortLabel(ServerEnvironment.flyUrl))
+        XCTAssertEqual("Staging", ServerPreset.flySandbox.label)
         XCTAssertEqual(ServerEnvironment.flySandboxUrl, ServerPreset.flySandbox.url)
-        XCTAssertEqual("Fly Sandbox", ServerEnvironment.shortLabel(ServerEnvironment.flySandboxUrl))
+        XCTAssertEqual("Staging", ServerEnvironment.shortLabel(ServerEnvironment.flySandboxUrl))
         XCTAssertEqual("Local :8443", ServerEnvironment.shortLabel("http://127.0.0.1:8443"))
         XCTAssertEqual("LAN :8443", ServerEnvironment.shortLabel(ServerEnvironment.macLanUrl))
         XCTAssertEqual("poker.example.com:9443", ServerEnvironment.shortLabel("https://poker.example.com:9443"))
@@ -156,7 +156,7 @@ final class UiLogicAndValidationTests: XCTestCase {
         XCTAssertEqual(
             ServerEnvironment.flyUrl,
             ServerEnvironment.resolveAllowedServerUrl(
-                "https://club-poker-backend.fly.dev/",
+                "https://api.acekicker.app/",
                 allowsFullPicker: false,
                 allowsSandboxProdSwitch: true,
                 defaultUrl: ServerEnvironment.flySandboxUrl
