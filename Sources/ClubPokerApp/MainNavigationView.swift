@@ -515,6 +515,11 @@ final class AppCoordinator: ObservableObject {
         for key in Array(tableViewModels.keys) where !activeRouteIds.contains(key) {
             if let vm = tableViewModels[key],
                vm.uiState.tableTerminated || vm.uiState.heroSeat == nil {
+                let st = vm.uiState
+                if let fb = serverSeatedFallback,
+                   fb.tableId == st.numericTableId || (fb.roomCode != nil && fb.roomCode == st.roomCode) {
+                    serverSeatedFallback = nil
+                }
                 vm.cleanup()
                 tableViewModels.removeValue(forKey: key)
                 tableObservers[key]?.cancel()
