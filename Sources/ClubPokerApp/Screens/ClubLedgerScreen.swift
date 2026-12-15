@@ -815,7 +815,7 @@ private struct ClubScorecardCardView: View {
             HStack {
                 Text("\(cycleLabel) • \(tableCount) table\(tableCount == 1 ? "" : "s")")
                 Spacer()
-                Text("Club Poker")
+                Text("Ace Kicker")
                     .fontWeight(.bold)
                     .foregroundColor(PokerColors.gold.opacity(0.85))
             }

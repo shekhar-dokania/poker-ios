@@ -137,7 +137,7 @@ struct AuthScreen: View {
                                 .frame(height: 116)
 
                                 VStack(spacing: 6) {
-                                    Text("Club Poker")
+                                    Text("Ace Kicker")
                                         .font(.system(size: 34, weight: .heavy))
                                         .tracking(0.3)
                                         .foregroundColor(PokerColors.textPrimary)
@@ -736,7 +736,7 @@ private struct AgeVerificationSheet: View {
                 .font(.system(size: 20, weight: .bold))
                 .foregroundColor(PokerColors.textPrimary)
 
-            Text("Club Poker hosts private play-chip poker games with zero real-world cash value. By continuing, you confirm you are at least 18 years old and agree to our Terms of Service and Privacy Policy, including zero tolerance for objectionable content or abusive behavior.")
+            Text("Ace Kicker hosts private play-chip poker games with zero real-world cash value. By continuing, you confirm you are at least 18 years old and agree to our Terms of Service and Privacy Policy, including zero tolerance for objectionable content or abusive behavior.")
                 .font(.system(size: 14))
                 .foregroundColor(PokerColors.textMuted)
                 .multilineTextAlignment(.center)

@@ -71,7 +71,7 @@ public struct TableScreen: View {
         while base.hasSuffix("/") { base.removeLast() }
         let resolvedBase = base.isEmpty ? ServerEnvironment.defaultServerUrl : base
         let code = state.roomCode ?? state.tableIdOrCode
-        return "Join my Club Poker table: \(resolvedBase)/t/\(code)"
+        return "Join my Ace Kicker table: \(resolvedBase)/t/\(code)"
     }
 
     public var body: some View {

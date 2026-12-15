@@ -555,7 +555,7 @@ struct ClubInviteSheet: View {
                         .clipShape(RoundedRectangle(cornerRadius: 12))
                     }
 
-                    ShareLink(item: shareBody, subject: Text("Join \(clubName) on Club Poker")) {
+                    ShareLink(item: shareBody, subject: Text("Join \(clubName) on Ace Kicker")) {
                         HStack(spacing: 5) {
                             Image(systemName: "square.and.arrow.up")
                             Text("Share Link")

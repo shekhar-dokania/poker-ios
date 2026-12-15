@@ -744,7 +744,7 @@ private struct ShareHandSheet: View {
                         }
 
                         if let urlObj = URL(string: shareUrl) {
-                            ShareLink(item: urlObj, subject: Text("Club Poker Hand Replay")) {
+                            ShareLink(item: urlObj, subject: Text("Ace Kicker Hand Replay")) {
                                 HStack(spacing: 6) {
                                     Image(systemName: "square.and.arrow.up")
                                     Text("Share")

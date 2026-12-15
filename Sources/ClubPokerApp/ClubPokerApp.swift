@@ -107,7 +107,7 @@ private struct AnimatedSplashOverlay: View {
 
             // Title & suit pips positioned cleanly below the centered logo without shifting the logo
             VStack(spacing: 6) {
-                Text("Club Poker")
+                Text("Ace Kicker")
                     .font(.system(size: 30, weight: .heavy))
                     .tracking(0.4)
                     .foregroundColor(PokerColors.textPrimary)

@@ -83,5 +83,5 @@ else
     -exportOptionsPlist "${EXPORT_OPTIONS}" \
     -allowProvisioningUpdates \
     ${AUTH_FLAGS[@]+"${AUTH_FLAGS[@]}"}
-  echo "==> Upload complete! Check App Store Connect -> TestFlight for Club Poker Home Games (Apple ID 6846965652)."
+  echo "==> Upload complete! Check App Store Connect -> TestFlight for Ace Kicker: Poker with Friends (Apple ID 6846965652)."
 fi
