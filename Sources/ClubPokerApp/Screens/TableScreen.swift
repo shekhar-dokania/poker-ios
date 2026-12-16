@@ -19,6 +19,7 @@ public struct TableScreen: View {
     @State private var settingsOpen = false
     @State private var avatarPickerOpen = false
     @State private var buyInSeatTarget: Int? = nil
+    @State private var heroSeatActionsOpen = false
     @State private var topUpOpen = false
     @State private var chatOpen = false
     @State private var floorControlsOpen = false
@@ -407,6 +408,29 @@ public struct TableScreen: View {
                 .presentationDetents([.medium])
             }
         }
+        .sheet(isPresented: $heroSeatActionsOpen) {
+            if let hero = state.heroSeat {
+                HeroSeatActionSheet(
+                    seat: hero,
+                    displayName: resolvedHeroDisplayName,
+                    avatarId: currentAvatarId,
+                    onTopUp: {
+                        heroSeatActionsOpen = false
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { topUpOpen = true }
+                    },
+                    onToggleSitOut: {
+                        heroSeatActionsOpen = false
+                        viewModel.toggleSitOut(hero.status != .sittingOut)
+                    },
+                    onStandUp: {
+                        heroSeatActionsOpen = false
+                        viewModel.standUp()
+                    },
+                    onDismiss: { heroSeatActionsOpen = false }
+                )
+                .presentationDetents([.height(320)])
+            }
+        }
         .sheet(isPresented: $topUpOpen) {
             if let hero = state.heroSeat {
                 let safeMax = max(max(1, state.minBuyin), state.maxBuyin)
@@ -464,7 +488,6 @@ public struct TableScreen: View {
         }
         .sheet(isPresented: $settingsOpen) {
             let canManage = state.canManageTable
-            let isSittingOut = state.heroSeat?.status == .sittingOut
             TableSettingsSheet(
                 displayPrefs: displayPrefs,
                 currentAvatarId: currentAvatarId,
@@ -472,8 +495,6 @@ public struct TableScreen: View {
                 straddleEnabled: state.straddleEnabled && state.heroSeat != nil,
                 straddleSubtitle: straddleSubtitleText,
                 heroStraddleOptIn: state.heroStraddleOptIn,
-                isSeated: state.heroSeat != nil,
-                isSittingOut: isSittingOut,
                 isFundingOwner: state.isFundingOwner,
                 canManageFloor: canManage,
                 isPaused: state.isPaused,
@@ -510,18 +531,6 @@ public struct TableScreen: View {
                 onOpenRealFeltGuide: {
                     settingsOpen = false
                     showRealFeltGuide = true
-                },
-                onOpenTopUp: {
-                    settingsOpen = false
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { topUpOpen = true }
-                },
-                onToggleSitOut: {
-                    settingsOpen = false
-                    viewModel.toggleSitOut(!isSittingOut)
-                },
-                onStandUp: {
-                    settingsOpen = false
-                    viewModel.standUp()
                 },
                 onOpenRefill: {
                     settingsOpen = false
@@ -1073,7 +1082,7 @@ public struct TableScreen: View {
                 buyInSeatTarget = seatIdx
             },
             onTapHeroSeat: {
-                topUpOpen = true
+                heroSeatActionsOpen = true
             },
             onTapOpponentSeat: { seat in
                 if canManage {
@@ -2966,8 +2975,6 @@ private struct TableSettingsSheet: View {
     let straddleEnabled: Bool
     let straddleSubtitle: String
     let heroStraddleOptIn: Bool
-    let isSeated: Bool
-    let isSittingOut: Bool
     let isFundingOwner: Bool
     let canManageFloor: Bool
     let isPaused: Bool
@@ -2981,9 +2988,6 @@ private struct TableSettingsSheet: View {
     let onToggleSound: (Bool) -> Void
     let onToggleHaptics: (Bool) -> Void
     let onOpenRealFeltGuide: () -> Void
-    let onOpenTopUp: () -> Void
-    let onToggleSitOut: () -> Void
-    let onStandUp: () -> Void
     let onOpenRefill: () -> Void
     let onTogglePause: () -> Void
     let onOpenGameSettings: () -> Void
@@ -3038,21 +3042,6 @@ private struct TableSettingsSheet: View {
                             RoundedRectangle(cornerRadius: 12, style: .continuous)
                                 .strokeBorder(PokerColors.gold.opacity(0.35), lineWidth: 1)
                         )
-                    }
-
-                    if isSeated {
-                        sectionHeader("SEAT ACTIONS")
-                        VStack(spacing: 8) {
-                            actionLinkRow(title: "Add Chips / Top Up", icon: "plus.circle", tint: PokerColors.gold, action: onOpenTopUp)
-                            actionLinkRow(
-                                title: isSittingOut ? "I'm Back" : "Sit Out Next Hand",
-                                icon: "pause.circle",
-                                tint: PokerColors.textPrimary,
-                                action: onToggleSitOut
-                            )
-                            actionLinkRow(title: "Stand Up", icon: "figure.walk", tint: PokerColors.textPrimary, action: onStandUp)
-                        }
-                        Divider().overlay(PokerColors.textMuted.opacity(0.16))
                     }
 
                     // 1. Controls Mode
@@ -3729,6 +3718,104 @@ private struct ManagerSeatActionSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel", action: onDismiss)
+                        .foregroundStyle(PokerColors.textMuted)
+                }
+            }
+        }
+    }
+}
+
+private struct HeroSeatActionSheet: View {
+    let seat: SeatView
+    let displayName: String
+    let avatarId: String?
+    let onTopUp: () -> Void
+    let onToggleSitOut: () -> Void
+    let onStandUp: () -> Void
+    let onDismiss: () -> Void
+
+    var body: some View {
+        let isSittingOut = seat.status == .sittingOut
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 12) {
+                    PokerAvatarBadge(
+                        avatarId: avatarId ?? seat.avatarId,
+                        displayName: displayName.isEmpty ? "P" : displayName,
+                        size: 42,
+                        borderColor: PokerColors.gold
+                    )
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Text(displayName)
+                                .font(.system(size: 16, weight: .bold))
+                                .foregroundStyle(PokerColors.textPrimary)
+                            if isSittingOut {
+                                Text("SITTING OUT")
+                                    .font(.system(size: 9.5, weight: .heavy))
+                                    .foregroundStyle(PokerColors.gold)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(PokerColors.gold.opacity(0.16), in: Capsule())
+                            }
+                        }
+                        Text("Seat \(seat.seat + 1) • Stack \(seat.stack) chips")
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(PokerColors.gold)
+                    }
+                    Spacer()
+                }
+                .padding(12)
+                .background(Color(hex: 0x0E1B16), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+                Button(action: onTopUp) {
+                    HStack {
+                        Label(seat.stack == 0 ? "Rebuy Chips" : "Add Chips / Top Up", systemImage: "plus.circle.fill")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(PokerColors.gold)
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(PokerColors.textMuted)
+                    }
+                    .padding(14)
+                    .background(PokerColors.surfaceElevated, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+
+                Button(action: onToggleSitOut) {
+                    HStack {
+                        Label(
+                            isSittingOut ? "I'm Back" : "Sit Out Next Hand",
+                            systemImage: isSittingOut ? "play.circle.fill" : "pause.circle.fill"
+                        )
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(isSittingOut ? PokerColors.gold : PokerColors.textPrimary)
+                        Spacer()
+                    }
+                    .padding(14)
+                    .background(PokerColors.surfaceElevated, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+
+                Button(action: onStandUp) {
+                    HStack {
+                        Label("Stand Up", systemImage: "figure.walk")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(PokerColors.textPrimary)
+                        Spacer()
+                    }
+                    .padding(14)
+                    .background(PokerColors.surfaceElevated, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+
+                Spacer()
+            }
+            .padding(20)
+            .background(PokerColors.surfaceDark)
+            .navigationTitle("Seat Actions")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close", action: onDismiss)
                         .foregroundStyle(PokerColors.textMuted)
                 }
             }
