@@ -781,32 +781,56 @@ struct ContextualTablePromptsView: View {
 
         VStack(spacing: 6) {
             if state.ritOffered && isRitEligible {
+                let heroChoice = hero.flatMap { state.ritChoices[$0.seat] }
+                let hasHeroVoted = heroChoice != nil && heroChoice != .pending
                 VStack(spacing: 4) {
-                    HStack(spacing: 8) {
-                        Text(ritSecs > 0 ? "Run It Twice? • \(ritSecs)s" : "Run It Twice?")
-                            .font(.system(size: 11, weight: .heavy))
+                    if hasHeroVoted, let heroChoice {
+                        Text("You chose \(heroChoice == .twice ? "Twice (2x)" : "Once (1x)") • Waiting for others…")
+                            .font(.system(size: 11, weight: .bold))
                             .foregroundStyle(PokerColors.gold)
+                    } else {
+                        HStack(spacing: 8) {
+                            Text(ritSecs > 0 ? "Run It Twice? • \(ritSecs)s" : "Run It Twice?")
+                                .font(.system(size: 11, weight: .heavy))
+                                .foregroundStyle(PokerColors.gold)
 
-                        Button {
-                            onRit(true)
-                        } label: {
-                            Text("YES")
-                                .font(.system(size: 11.5, weight: .bold))
-                                .foregroundStyle(Color.white)
-                                .padding(.horizontal, 12)
-                                .frame(height: 28)
-                                .background(PokerColors.emeraldAction, in: Capsule())
+                            Button {
+                                onRit(true)
+                            } label: {
+                                Text("YES (2x)")
+                                    .font(.system(size: 11.5, weight: .bold))
+                                    .foregroundStyle(Color.white)
+                                    .padding(.horizontal, 12)
+                                    .frame(height: 28)
+                                    .background(PokerColors.emeraldAction, in: Capsule())
+                            }
+
+                            Button {
+                                onRit(false)
+                            } label: {
+                                Text("Once (1x)")
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .foregroundStyle(Color.white)
+                                    .padding(.horizontal, 12)
+                                    .frame(height: 28)
+                                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.45), lineWidth: 1))
+                            }
                         }
+                    }
 
-                        Button {
-                            onRit(false)
-                        } label: {
-                            Text("Once")
-                                .font(.system(size: 11.5, weight: .semibold))
-                                .foregroundStyle(Color.white)
-                                .padding(.horizontal, 12)
-                                .frame(height: 28)
-                                .overlay(Capsule().strokeBorder(Color.white.opacity(0.45), lineWidth: 1))
+                    if !state.ritChoices.isEmpty {
+                        let summary = state.ritEligibleSeats.compactMap { seatIdx -> String? in
+                            let seatName = state.seats.first(where: { $0.seat == seatIdx })?.displayName ?? "Seat \(seatIdx + 1)"
+                            let firstName = seatName.split(separator: " ").first.map(String.init) ?? seatName
+                            let ch = state.ritChoices[seatIdx] ?? .pending
+                            let tag = ch == .twice ? "2x" : (ch == .once ? "1x" : "…")
+                            return "\(firstName): \(tag)"
+                        }.joined(separator: " • ")
+                        if !summary.isEmpty {
+                            Text(summary)
+                                .font(.system(size: 10, weight: .medium))
+                                .foregroundStyle(PokerColors.textMuted)
+                                .lineLimit(1)
                         }
                     }
 

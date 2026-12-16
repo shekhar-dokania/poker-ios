@@ -1011,6 +1011,8 @@ public enum ProtoCodec {
             case 40: snap.viewerRatholeMinBuyin = try r.readInt64Field(wire: wire); return true
             case 41: snap.viewerRatholeExpiresAtMs = try r.readInt64Field(wire: wire); return true
             case 42: snap.tableCreatedAtMs = try r.readInt64Field(wire: wire); return true
+            case 43: snap.ritChoices.append(try decodeRitSeatChoice(r.readSubReaderField(wire: wire))); return true
+            case 44: snap.ritDecision = RitDecisionKind.fromWire(try r.readU32Field(wire: wire)); return true
             default: return false
             }
         }
@@ -1113,6 +1115,18 @@ public enum ProtoCodec {
         return ev
     }
 
+    private static func decodeRitSeatChoice(_ r: Reader) throws -> RitSeatChoice {
+        var entry = RitSeatChoice()
+        try r.forEachField { field, wire in
+            switch field {
+            case 1: entry.seat = try r.readIntField(wire: wire); return true
+            case 2: entry.choice = RitChoiceKind.fromWire(try r.readU32Field(wire: wire)); return true
+            default: return false
+            }
+        }
+        return entry
+    }
+
     private static func decodeRitOffer(_ r: Reader) throws -> RitOfferEvent {
         var ev = RitOfferEvent()
         try r.forEachField { field, wire in
@@ -1121,6 +1135,7 @@ public enum ProtoCodec {
             case 2: try r.readRepeatedU32(wire: wire, into: &ev.eligibleSeats); return true
             case 3: ev.isResolved = try r.readBoolField(wire: wire); return true
             case 4: ev.accepted = try r.readBoolField(wire: wire); return true
+            case 5: ev.choices.append(try decodeRitSeatChoice(r.readSubReaderField(wire: wire))); return true
             default: return false
             }
         }

@@ -632,6 +632,8 @@ public struct TableSnapshot: Sendable, Equatable {
     public var viewerRatholeMinBuyin: Int64
     public var viewerRatholeExpiresAtMs: Int64
     public var tableCreatedAtMs: Int64
+    public var ritChoices: [RitSeatChoice]
+    public var ritDecision: RitDecisionKind
 
     public init(
         tableId: String = "",
@@ -675,7 +677,9 @@ public struct TableSnapshot: Sendable, Equatable {
         fairnessHash: String = "",
         viewerRatholeMinBuyin: Int64 = 0,
         viewerRatholeExpiresAtMs: Int64 = 0,
-        tableCreatedAtMs: Int64 = 0
+        tableCreatedAtMs: Int64 = 0,
+        ritChoices: [RitSeatChoice] = [],
+        ritDecision: RitDecisionKind = .none
     ) {
         self.tableId = tableId
         self.tableName = tableName
@@ -719,6 +723,8 @@ public struct TableSnapshot: Sendable, Equatable {
         self.viewerRatholeMinBuyin = viewerRatholeMinBuyin
         self.viewerRatholeExpiresAtMs = viewerRatholeExpiresAtMs
         self.tableCreatedAtMs = tableCreatedAtMs
+        self.ritChoices = ritChoices
+        self.ritDecision = ritDecision
     }
 }
 
@@ -874,22 +880,55 @@ public struct DealEvent: Sendable, Equatable {
     }
 }
 
+public enum RitChoiceKind: Int, Sendable, Equatable {
+    case pending = 0
+    case twice = 1
+    case once = 2
+
+    public static func fromWire(_ raw: UInt32) -> RitChoiceKind {
+        RitChoiceKind(rawValue: Int(raw)) ?? .pending
+    }
+}
+
+public enum RitDecisionKind: Int, Sendable, Equatable {
+    case none = 0
+    case once = 1
+    case twice = 2
+
+    public static func fromWire(_ raw: UInt32) -> RitDecisionKind {
+        RitDecisionKind(rawValue: Int(raw)) ?? .none
+    }
+}
+
+public struct RitSeatChoice: Sendable, Equatable {
+    public var seat: Int
+    public var choice: RitChoiceKind
+
+    public init(seat: Int = 0, choice: RitChoiceKind = .pending) {
+        self.seat = seat
+        self.choice = choice
+    }
+}
+
 public struct RitOfferEvent: Sendable, Equatable {
     public var timeoutMs: Int
     public var eligibleSeats: [Int]
     public var isResolved: Bool
     public var accepted: Bool
+    public var choices: [RitSeatChoice]
 
     public init(
         timeoutMs: Int = 0,
         eligibleSeats: [Int] = [],
         isResolved: Bool = false,
-        accepted: Bool = false
+        accepted: Bool = false,
+        choices: [RitSeatChoice] = []
     ) {
         self.timeoutMs = timeoutMs
         self.eligibleSeats = eligibleSeats
         self.isResolved = isResolved
         self.accepted = accepted
+        self.choices = choices
     }
 }
 

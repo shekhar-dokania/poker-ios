@@ -1394,6 +1394,7 @@ private struct PortraitPokerFeltView: View {
                         bigBlind: max(1, state.bigBlind),
                         displayPrefs: displayPrefs,
                         reactionText: state.seatReactions[seat.seat],
+                        ritChoice: state.ritOffered ? state.ritChoices[seat.seat] : nil,
                         compact: geom.compact,
                         onTapEmpty: { onTapEmptySeat(seat.seat) },
                         onTapHero: onTapHeroSeat,
@@ -1538,6 +1539,25 @@ private struct PortraitPokerFeltView: View {
             : PokerColors.goldSoft
 
         VStack(spacing: boardStackSpacing) {
+            if !state.ritOffered && state.ritDecision != .none {
+                Text(state.ritDecision == .twice ? "RUNNING IT TWICE" : "RUNNING IT ONCE")
+                    .font(.system(size: 10, weight: .heavy))
+                    .tracking(0.6)
+                    .foregroundStyle(state.ritDecision == .twice ? PokerColors.gold : PokerColors.textMuted)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 3)
+                    .background(
+                        (state.ritDecision == .twice ? PokerColors.emeraldAction.opacity(0.35) : Color.black.opacity(0.55)),
+                        in: Capsule()
+                    )
+                    .overlay(
+                        Capsule().strokeBorder(
+                            state.ritDecision == .twice ? PokerColors.goldSoft : Color.white.opacity(0.22),
+                            lineWidth: 1
+                        )
+                    )
+            }
+
             // Pot Pill
             Button(action: onToggleBigBlinds) {
                 Text("POT \(formatChipAmount(chips: state.potTotal, bigBlind: state.bigBlind, displayInBigBlinds: displayPrefs.displayInBigBlinds))")
@@ -1615,7 +1635,7 @@ private struct PortraitPokerFeltView: View {
             if hasDualBoard {
                 let winCardsB = state.winningCardsBoardB
                 let hasWinComboB = !winCardsB.isEmpty
-                let boardBOffset = (state.boardB.count >= 3 || state.isDoubleBoard)
+                let boardBOffset = (state.boardB.count >= 3 || (state.isDoubleBoard && state.ritDecision != .twice))
                     ? 0
                     : max(0, 5 - state.boardB.count)
 
@@ -1870,6 +1890,7 @@ private struct SeatNodeView: View {
     let bigBlind: Int64
     let displayPrefs: GameplayDisplayPrefs
     let reactionText: String?
+    let ritChoice: RitChoiceKind?
     let compact: Bool
     let onTapEmpty: () -> Void
     let onTapHero: () -> Void
@@ -2143,6 +2164,8 @@ private struct SeatNodeView: View {
                                 .padding(.vertical, 2)
                                 .background(PokerColors.emeraldAction, in: Capsule())
                                 .overlay(Capsule().strokeBorder(PokerColors.gold, lineWidth: 1))
+                        } else if let ritChoice {
+                            RitChoiceSeatPillView(choice: ritChoice)
                         } else if let equityBps = seat.equityBps {
                             SeatEquityPillView(equityBps: equityBps)
                         }
@@ -2185,6 +2208,30 @@ private struct SeatNodeView: View {
 }
 
 // MARK: - Live All-In Equity Pill
+
+private struct RitChoiceSeatPillView: View {
+    let choice: RitChoiceKind
+
+    var body: some View {
+        let (label, bg, border, fg): (String, Color, Color, Color) = {
+            switch choice {
+            case .twice:
+                return ("2x", PokerColors.emeraldAction.opacity(0.92), PokerColors.gold, .white)
+            case .once:
+                return ("1x", Color(hex: 0x8A5A12).opacity(0.92), PokerColors.goldSoft, .white)
+            case .pending:
+                return ("...", Color.black.opacity(0.72), Color.white.opacity(0.35), PokerColors.textMuted)
+            }
+        }()
+        Text(label)
+            .font(.system(size: 10, weight: .heavy))
+            .foregroundStyle(fg)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 2)
+            .background(bg, in: Capsule())
+            .overlay(Capsule().strokeBorder(border, lineWidth: 1))
+    }
+}
 
 private struct SeatEquityPillView: View {
     let equityBps: Int

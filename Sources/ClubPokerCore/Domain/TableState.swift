@@ -161,6 +161,8 @@ public struct TableUiState: Sendable, Equatable {
     public var ritOffered: Bool
     public var ritRemainingMs: Int
     public var ritEligibleSeats: [Int]
+    public var ritChoices: [Int: RitChoiceKind]
+    public var ritDecision: RitDecisionKind
     public var ritResolvedAccepted: Bool?
     public var rabbitHuntAvailable: Bool
     public var rabbitHuntCards: [PokerCard]
@@ -257,6 +259,8 @@ public struct TableUiState: Sendable, Equatable {
         ritOffered: Bool = false,
         ritRemainingMs: Int = 0,
         ritEligibleSeats: [Int] = [],
+        ritChoices: [Int: RitChoiceKind] = [:],
+        ritDecision: RitDecisionKind = .none,
         ritResolvedAccepted: Bool? = nil,
         rabbitHuntAvailable: Bool = false,
         rabbitHuntCards: [PokerCard] = [],
@@ -352,6 +356,8 @@ public struct TableUiState: Sendable, Equatable {
         self.ritOffered = ritOffered
         self.ritRemainingMs = ritRemainingMs
         self.ritEligibleSeats = ritEligibleSeats
+        self.ritChoices = ritChoices
+        self.ritDecision = ritDecision
         self.ritResolvedAccepted = ritResolvedAccepted
         self.rabbitHuntAvailable = rabbitHuntAvailable
         self.rabbitHuntCards = rabbitHuntCards
@@ -659,7 +665,11 @@ public enum TableStateReducer {
             next.minRaiseTo = s.minRaiseTo
             next.ritOffered = s.ritOffered
             next.ritRemainingMs = s.ritRemainingMs
-            next.ritEligibleSeats = s.ritOffered ? state.ritEligibleSeats : []
+            next.ritEligibleSeats = s.ritOffered ? (s.ritChoices.isEmpty ? state.ritEligibleSeats : s.ritChoices.map(\.seat)) : []
+            next.ritChoices = s.ritOffered
+                ? Dictionary(uniqueKeysWithValues: s.ritChoices.map { ($0.seat, $0.choice) })
+                : [:]
+            next.ritDecision = s.ritDecision
             if !s.ritOffered {
                 next.ritResolvedAccepted = nil
             }
@@ -829,6 +839,8 @@ public enum TableStateReducer {
         next.ritOffered = false
         next.ritRemainingMs = 0
         next.ritEligibleSeats = []
+        next.ritChoices = [:]
+        next.ritDecision = .none
         next.ritResolvedAccepted = nil
         next.rabbitHuntAvailable = false
         next.rabbitHuntCards = []
@@ -923,7 +935,11 @@ public enum TableStateReducer {
             }
             next.ritOffered = false
             next.ritEligibleSeats = []
-            next.ritResolvedAccepted = nil
+            next.ritChoices = [:]
+            if isNewHand {
+                next.ritDecision = .none
+                next.ritResolvedAccepted = nil
+            }
             next.lastActionBanner = d.isBombPot ? "Bomb Pot!" : "\(d.street.label) dealt"
             let heroSeatIdx = updatedSeats.first { $0.userId == state.heroUserId && $0.status != .empty }?.seat
             if isNewHand || d.street != state.street || (heroSeatIdx != nil && d.nextActorSeat == heroSeatIdx) {
@@ -1037,12 +1053,18 @@ public enum TableStateReducer {
             next.ritRemainingMs = r.timeoutMs
             if r.isResolved {
                 next.ritEligibleSeats = []
+                next.ritChoices = [:]
+                next.ritDecision = r.accepted ? .twice : .once
                 next.ritResolvedAccepted = r.accepted
-                next.lastActionBanner = r.accepted ? "Run It Twice accepted!" : "Running it once"
+                next.lastActionBanner = r.accepted ? "Running It Twice!" : "Running It Once"
             } else {
                 next.ritEligibleSeats = r.eligibleSeats
+                next.ritChoices = Dictionary(uniqueKeysWithValues: r.choices.map { ($0.seat, $0.choice) })
+                next.ritDecision = .none
                 next.ritResolvedAccepted = nil
-                next.lastActionBanner = "Run It Twice offered"
+                if r.choices.allSatisfy({ $0.choice == .pending }) {
+                    next.lastActionBanner = "Run It Twice offered"
+                }
             }
             return next
 
