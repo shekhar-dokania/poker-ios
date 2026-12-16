@@ -713,84 +713,73 @@ struct LobbyScreen: View {
     }
 
     private func activeTableRow(_ table: ActiveTableView) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Button {
-                onOpenTable(
-                    table.roomCode ?? String(table.tableId),
-                    table.roomCode,
-                    table.tableName,
-                    table.tableId
-                )
-            } label: {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 8) {
-                        if let clubId = table.clubId {
-                            let cleanClub = table.clubName?.trimmingCharacters(in: .whitespacesAndNewlines)
-                            let clubLabel = (cleanClub?.isEmpty == false) ? cleanClub! : (clubNameById[clubId] ?? "Club")
-                            Text(clubLabel)
-                                .font(.system(size: 11.5, weight: .bold))
-                                .foregroundColor(PokerColors.gold)
-                                .lineLimit(1)
+        let openTable = {
+            onOpenTable(
+                table.roomCode ?? String(table.tableId),
+                table.roomCode,
+                table.tableName,
+                table.tableId
+            )
+        }
+        return VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    if let clubId = table.clubId {
+                        let cleanClub = table.clubName?.trimmingCharacters(in: .whitespacesAndNewlines)
+                        let clubLabel = (cleanClub?.isEmpty == false) ? cleanClub! : (clubNameById[clubId] ?? "Club")
+                        Text(clubLabel)
+                            .font(.system(size: 11.5, weight: .bold))
+                            .foregroundColor(PokerColors.gold)
+                            .lineLimit(1)
+                    } else {
+                        Text("Private Table")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundColor(PokerColors.textMuted)
+                    }
+                    Spacer(minLength: 4)
+                    HStack(spacing: 4) {
+                        if table.seatedPlayers > 0 {
+                            Circle()
+                                .fill(PokerColors.signalGood)
+                                .frame(width: 6, height: 6)
                         } else {
-                            Text("Private Table")
-                                .font(.system(size: 11.5, weight: .semibold))
+                            Image(systemName: "person.2.fill")
+                                .font(.system(size: 10))
                                 .foregroundColor(PokerColors.textMuted)
                         }
-                        Spacer(minLength: 4)
-                        HStack(spacing: 4) {
-                            if table.seatedPlayers > 0 {
-                                Circle()
-                                    .fill(PokerColors.signalGood)
-                                    .frame(width: 6, height: 6)
-                            } else {
-                                Image(systemName: "person.2.fill")
-                                    .font(.system(size: 10))
-                                    .foregroundColor(PokerColors.textMuted)
-                            }
-                            Text("\(table.seatedPlayers)/\(table.maxSeats)")
-                                .font(.system(size: 11.5, weight: .bold))
-                                .foregroundColor(table.seatedPlayers > 0 ? PokerColors.signalGood : PokerColors.textMuted)
-                        }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(PokerColors.surfaceElevated.opacity(0.65))
-                        .clipShape(Capsule())
+                        Text("\(table.seatedPlayers)/\(table.maxSeats)")
+                            .font(.system(size: 11.5, weight: .bold))
+                            .foregroundColor(table.seatedPlayers > 0 ? PokerColors.signalGood : PokerColors.textMuted)
                     }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(PokerColors.surfaceElevated.opacity(0.65))
+                    .clipShape(Capsule())
+                }
 
-                    HStack(spacing: 6) {
-                        Text(table.tableName)
-                            .font(.system(size: 16, weight: .bold))
-                            .foregroundColor(PokerColors.textPrimary)
-                            .lineLimit(1)
-                        if table.terminating {
-                            Text("Closing")
-                                .font(.system(size: 10, weight: .bold))
-                                .foregroundColor(PokerColors.signalPoor)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(PokerColors.crimsonFold.opacity(0.22))
-                                .clipShape(RoundedRectangle(cornerRadius: 6))
-                        }
+                HStack(spacing: 6) {
+                    Text(table.tableName)
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundColor(PokerColors.textPrimary)
+                        .lineLimit(1)
+                    if table.terminating {
+                        Text("Closing")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundColor(PokerColors.signalPoor)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(PokerColors.crimsonFold.opacity(0.22))
+                            .clipShape(RoundedRectangle(cornerRadius: 6))
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             HStack(spacing: 8) {
                 Text("\(table.variant.uppercased()) • \(table.smallBlind)/\(table.bigBlind) • Buy-in \(table.minBuyin.formatted())–\(table.maxBuyin.formatted())")
                     .font(.system(size: 12))
                     .foregroundColor(PokerColors.textMuted)
                     .lineLimit(1)
-                    .onTapGesture {
-                        onOpenTable(
-                            table.roomCode ?? String(table.tableId),
-                            table.roomCode,
-                            table.tableName,
-                            table.tableId
-                        )
-                    }
 
                 Spacer(minLength: 4)
 
@@ -807,6 +796,7 @@ struct LobbyScreen: View {
                                 .strokeBorder(PokerColors.gold.opacity(0.65), lineWidth: 1)
                         )
                 }
+                .buttonStyle(.plain)
 
                 if table.canTerminate && !table.terminating {
                     Button {
@@ -817,6 +807,7 @@ struct LobbyScreen: View {
                             .foregroundColor(PokerColors.crimsonFold)
                             .frame(width: 28, height: 28)
                     }
+                    .buttonStyle(.plain)
                     .accessibilityLabel("Terminate Table")
                 }
             }
@@ -828,6 +819,10 @@ struct LobbyScreen: View {
             RoundedRectangle(cornerRadius: 14)
                 .strokeBorder(PokerColors.surfaceElevated.opacity(0.8), lineWidth: 1)
         )
+        .contentShape(Rectangle())
+        .onTapGesture {
+            openTable()
+        }
     }
 
     private func terminatedTableRow(_ table: TerminatedTableView) -> some View {

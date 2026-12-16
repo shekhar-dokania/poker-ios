@@ -536,56 +536,48 @@ struct ClubDetailScreen: View {
         } else {
             ForEach(runningTables, id: \.tableId) { table in
                 VStack(alignment: .leading, spacing: 8) {
-                    Button {
-                        onOpenTable(table.tableId, table.tableName)
-                    } label: {
-                        HStack(spacing: 8) {
-                            HStack(spacing: 6) {
-                                Text(table.tableName)
-                                    .font(.system(size: 16, weight: .bold))
-                                    .foregroundColor(PokerColors.textPrimary)
-                                    .lineLimit(1)
-                                if table.terminating {
-                                    Text("Closing")
-                                        .font(.system(size: 10, weight: .bold))
-                                        .foregroundColor(PokerColors.signalPoor)
-                                        .padding(.horizontal, 6)
-                                        .padding(.vertical, 2)
-                                        .background(PokerColors.crimsonFold.opacity(0.22))
-                                        .clipShape(RoundedRectangle(cornerRadius: 6))
-                                }
+                    HStack(spacing: 8) {
+                        HStack(spacing: 6) {
+                            Text(table.tableName)
+                                .font(.system(size: 16, weight: .bold))
+                                .foregroundColor(PokerColors.textPrimary)
+                                .lineLimit(1)
+                            if table.terminating {
+                                Text("Closing")
+                                    .font(.system(size: 10, weight: .bold))
+                                    .foregroundColor(PokerColors.signalPoor)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(PokerColors.crimsonFold.opacity(0.22))
+                                    .clipShape(RoundedRectangle(cornerRadius: 6))
                             }
-                            Spacer(minLength: 4)
-                            HStack(spacing: 4) {
-                                if table.seatedPlayers > 0 {
-                                    Circle()
-                                        .fill(PokerColors.signalGood)
-                                        .frame(width: 6, height: 6)
-                                } else {
-                                    Image(systemName: "person.2.fill")
-                                        .font(.system(size: 10))
-                                        .foregroundColor(PokerColors.textMuted)
-                                }
-                                Text("\(table.seatedPlayers)/\(table.maxSeats)")
-                                    .font(.system(size: 11.5, weight: .bold))
-                                    .foregroundColor(table.seatedPlayers > 0 ? PokerColors.signalGood : PokerColors.textMuted)
-                            }
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(PokerColors.surfaceElevated.opacity(0.65))
-                            .clipShape(Capsule())
                         }
+                        Spacer(minLength: 4)
+                        HStack(spacing: 4) {
+                            if table.seatedPlayers > 0 {
+                                Circle()
+                                    .fill(PokerColors.signalGood)
+                                    .frame(width: 6, height: 6)
+                            } else {
+                                Image(systemName: "person.2.fill")
+                                    .font(.system(size: 10))
+                                    .foregroundColor(PokerColors.textMuted)
+                            }
+                            Text("\(table.seatedPlayers)/\(table.maxSeats)")
+                                .font(.system(size: 11.5, weight: .bold))
+                                .foregroundColor(table.seatedPlayers > 0 ? PokerColors.signalGood : PokerColors.textMuted)
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(PokerColors.surfaceElevated.opacity(0.65))
+                        .clipShape(Capsule())
                     }
-                    .buttonStyle(.plain)
 
                     HStack(spacing: 8) {
                         Text("\(table.variant.uppercased()) • \(table.smallBlind)/\(table.bigBlind) • Buy-in \(table.minBuyin.formatted())–\(table.maxBuyin.formatted())")
                             .font(.system(size: 12))
                             .foregroundColor(PokerColors.textMuted)
                             .lineLimit(1)
-                            .onTapGesture {
-                                onOpenTable(table.tableId, table.tableName)
-                            }
 
                         Spacer(minLength: 4)
 
@@ -602,6 +594,7 @@ struct ClubDetailScreen: View {
                                         .strokeBorder(PokerColors.gold.opacity(0.65), lineWidth: 1)
                                 )
                         }
+                        .buttonStyle(.plain)
 
                         if table.canTerminate && !table.terminating {
                             Button {
@@ -612,6 +605,7 @@ struct ClubDetailScreen: View {
                                     .foregroundColor(PokerColors.crimsonFold)
                                     .frame(width: 28, height: 28)
                             }
+                            .buttonStyle(.plain)
                         }
                     }
                 }
@@ -622,6 +616,10 @@ struct ClubDetailScreen: View {
                     RoundedRectangle(cornerRadius: 14)
                         .strokeBorder(PokerColors.surfaceElevated.opacity(0.8), lineWidth: 1)
                 )
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    onOpenTable(table.tableId, table.tableName)
+                }
             }
         }
     }
