@@ -81,6 +81,12 @@ public enum ServerEnvironment {
     ) -> String {
         var clean = (rawUrl ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         while clean.hasSuffix("/") { clean.removeLast() }
+        let lower = clean.lowercased()
+        if lower == "https://club-poker-backend.fly.dev" || lower == "http://club-poker-backend.fly.dev" {
+            clean = flyUrl
+        } else if lower == "https://club-poker-sandbox.fly.dev" || lower == "http://club-poker-sandbox.fly.dev" {
+            clean = flySandboxUrl
+        }
         if allowsFullPicker {
             return clean.isEmpty ? defaultUrl : clean
         }
