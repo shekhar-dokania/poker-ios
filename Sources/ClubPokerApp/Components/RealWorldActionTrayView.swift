@@ -47,6 +47,7 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
     @State private var tier1Height: CGFloat = 0
     @State private var cardPeekProgress: CGFloat = 0
     @State private var cardFoldDragging: Bool = false
+    @State private var selectedShowMask: Int = 0
 
     var body: some View {
         let hero = state.heroSeat
@@ -96,14 +97,9 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
         )
 
         let isRitEligible = hero.map { state.ritEligibleSeats.isEmpty || state.ritEligibleSeats.contains($0.seat) } ?? false
-        let hasCardsInHand = hero.map { !$0.holeCards.isEmpty || $0.holeCardCount > 0 } ?? false
         let heroAlreadyShown = hero.map { state.showdownRevealedSeats.contains($0.seat) } ?? false
-        let showMuckPending = hero != nil &&
-            state.street == .showdown &&
-            hero?.status != .sittingOut &&
-            hasCardsInHand &&
-            !heroAlreadyShown &&
-            state.showMuckDecidedHandId != state.handId
+        let showMuckPending = computeShowMuckPending(state: state, hero: hero)
+        let alreadyShownMask = computeShowMuckRevealedMask(state: state)
         let heroMucked = hero != nil &&
             state.street == .showdown &&
             state.showMuckDecidedHandId == state.handId &&
@@ -243,7 +239,8 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                                         hasPrompt: hasPrompt,
                                         hasQueuedPreAction: hasQueuedPreAction,
                                         isRitEligible: isRitEligible,
-                                        showMuckPending: showMuckPending
+                                        showMuckPending: showMuckPending,
+                                        alreadyShownMask: alreadyShownMask
                                     )
                                 }
 
@@ -316,6 +313,12 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                                                 fanAngleDeg: isTwoCard ? 4.0 : 0.0,
                                                 showPeekHint: false,
                                                 showFoldCue: false,
+                                                selectableForShow: showMuckPending,
+                                                selectedShowMask: selectedShowMask,
+                                                alreadyShownMask: alreadyShownMask,
+                                                onToggleShowCardIndex: { idx in
+                                                    selectedShowMask ^= (1 << idx)
+                                                },
                                                 onCardInteractionChanged: { progress, isFolding in
                                                     cardPeekProgress = progress
                                                     cardFoldDragging = isFolding
@@ -601,6 +604,12 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
             sliderValue = Double(minRaise)
             cardPeekProgress = 0
             cardFoldDragging = false
+            selectedShowMask = 0
+        }
+        .onChange(of: showMuckPending) { _, pending in
+            if !pending {
+                selectedShowMask = 0
+            }
         }
         .onChange(of: state.turnToken) { _, _ in
             raiseMode = (toCall == 0)
@@ -624,7 +633,8 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
         hasPrompt: Bool,
         hasQueuedPreAction: Bool,
         isRitEligible: Bool,
-        showMuckPending: Bool
+        showMuckPending: Bool,
+        alreadyShownMask: Int
     ) -> some View {
         VStack(spacing: 6) {
             if showTimerBar {
@@ -652,9 +662,14 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                     hero: hero,
                     isRitEligible: isRitEligible,
                     showMuckPending: showMuckPending,
+                    selectedShowMask: selectedShowMask,
+                    alreadyShownMask: alreadyShownMask,
                     onRit: onRit,
                     onRabbitHunt: onRabbitHunt,
-                    onShowCards: onShowCards
+                    onShowCards: { mask, customMask in
+                        onShowCards(mask, customMask)
+                        selectedShowMask = 0
+                    }
                 )
             }
 
@@ -859,6 +874,8 @@ struct ContextualTablePromptsView: View {
     let hero: SeatView?
     let isRitEligible: Bool
     let showMuckPending: Bool
+    var selectedShowMask: Int = 0
+    var alreadyShownMask: Int = 0
     let onRit: (Bool) -> Void
     let onRabbitHunt: () -> Void
     let onShowCards: (ShowMask, Int) -> Void
@@ -948,48 +965,68 @@ struct ContextualTablePromptsView: View {
             }
 
             if showMuckPending {
-                let isPlo = state.variant == .plo4 || (hero?.holeCards.count ?? 0) > 2
-                let showChipsBar = HStack(spacing: 6) {
-                    showChip("Muck") { onShowCards(.muck, 0) }
-                    showChip("Show All") { onShowCards(.both, 0) }
-                    showChip("Show 1") { onShowCards(.first, 0) }
-                    showChip("Show 2") { onShowCards(.second, 0) }
-                    if isPlo {
-                        showChip("Show 3") { onShowCards(.custom, 0b0100) }
-                        showChip("Show 4") { onShowCards(.custom, 0b1000) }
+                let cardCount = max(2, min(4, hero?.holeCards.count ?? Int(hero?.holeCardCount ?? 2)))
+                let allMask = (1 << cardCount) - 1
+                let unshownMask = allMask & ~alreadyShownMask
+                let effectiveSelection = selectedShowMask & unshownMask
+                let selectedCount = effectiveSelection.nonzeroBitCount
+                let unshownCount = unshownMask.nonzeroBitCount
+
+                let primaryTitle: String = {
+                    if selectedCount == 0 {
+                        return alreadyShownMask != 0 ? "Show Rest" : "Show All"
                     }
-                }
-                .padding(.horizontal, 6)
-                .padding(.vertical, 4)
-                .background(Color(hex: 0x091913).opacity(0.88), in: Capsule())
+                    if selectedCount == unshownCount && alreadyShownMask == 0 {
+                        return "Show All"
+                    }
+                    return selectedCount == 1 ? "Show 1 Card" : "Show \(selectedCount) Cards"
+                }()
 
                 VStack(spacing: 5) {
-                    Text(postSecs > 0 ? "Show Cards? • \(postSecs)s" : "Show Cards?")
+                    Text(postSecs > 0 ? "Tap cards to show • \(postSecs)s" : "Tap cards to show")
                         .font(.system(size: 11.5, weight: .bold))
                         .foregroundStyle(PokerColors.gold)
 
-                    ViewThatFits(in: .horizontal) {
-                        showChipsBar
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            showChipsBar
+                    HStack(spacing: 8) {
+                        showChip("Muck", accent: false) {
+                            onShowCards(.muck, 0)
+                        }
+                        showChip(primaryTitle, accent: true) {
+                            if selectedCount == 0 {
+                                if alreadyShownMask != 0 {
+                                    onShowCards(.custom, unshownMask)
+                                } else {
+                                    onShowCards(.both, 0)
+                                }
+                            } else {
+                                onShowCards(.custom, effectiveSelection)
+                            }
                         }
                     }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Color(hex: 0x091913).opacity(0.88), in: Capsule())
                 }
             }
         }
         .frame(maxWidth: .infinity)
     }
 
-    private func showChip(_ title: String, action: @escaping () -> Void) -> some View {
+    private func showChip(_ title: String, accent: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(Color.white)
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(accent ? PokerColors.onGold : Color.white)
                 .lineLimit(1)
-                .padding(.horizontal, 12)
+                .padding(.horizontal, 14)
                 .frame(height: 32)
-                .background(Color(hex: 0x132E23), in: Capsule())
-                .overlay(Capsule().strokeBorder(PokerColors.gold.opacity(0.30), lineWidth: 1))
+                .background(accent ? PokerColors.gold : Color(hex: 0x132E23), in: Capsule())
+                .overlay(
+                    Capsule().strokeBorder(
+                        accent ? PokerColors.gold : PokerColors.gold.opacity(0.30),
+                        lineWidth: 1
+                    )
+                )
         }
     }
 }
@@ -1487,16 +1524,14 @@ struct HeroZoneView: View {
     let onOpenTopUp: () -> Void
     let onSitBackIn: () -> Void
 
+    @State private var selectedShowMask: Int = 0
+
     var body: some View {
         if let hero = state.heroSeat {
             let isRitEligible = state.ritEligibleSeats.isEmpty || state.ritEligibleSeats.contains(hero.seat)
-            let hasCardsInHand = !hero.holeCards.isEmpty || hero.holeCardCount > 0
             let heroAlreadyShown = state.showdownRevealedSeats.contains(hero.seat)
-            let showMuckPending = state.street == .showdown &&
-                hero.status != .sittingOut &&
-                hasCardsInHand &&
-                !heroAlreadyShown &&
-                state.showMuckDecidedHandId != state.handId
+            let showMuckPending = computeShowMuckPending(state: state, hero: hero)
+            let alreadyShownMask = computeShowMuckRevealedMask(state: state)
             let heroMucked = state.street == .showdown &&
                 state.showMuckDecidedHandId == state.handId &&
                 state.showMuckChoice == .muck
@@ -1525,9 +1560,14 @@ struct HeroZoneView: View {
                     hero: hero,
                     isRitEligible: isRitEligible,
                     showMuckPending: showMuckPending,
+                    selectedShowMask: selectedShowMask,
+                    alreadyShownMask: alreadyShownMask,
                     onRit: onRit,
                     onRabbitHunt: onRabbitHunt,
-                    onShowCards: onShowCards
+                    onShowCards: { mask, customMask in
+                        onShowCards(mask, customMask)
+                        selectedShowMask = 0
+                    }
                 )
 
                 if showRebuy {
@@ -1577,8 +1617,22 @@ struct HeroZoneView: View {
                         forcedRevealedIndices: visibility.shownIndices,
                         cardWidth: isPloCards ? 44 : 62,
                         cardHeight: isPloCards ? 62 : 88,
-                        cardSpacing: isPloCards ? 4 : 8
+                        cardSpacing: isPloCards ? 4 : 8,
+                        selectableForShow: showMuckPending,
+                        selectedShowMask: selectedShowMask,
+                        alreadyShownMask: alreadyShownMask,
+                        onToggleShowCardIndex: { idx in
+                            selectedShowMask ^= (1 << idx)
+                        }
                     )
+                }
+            }
+            .onChange(of: state.handId) { _, _ in
+                selectedShowMask = 0
+            }
+            .onChange(of: showMuckPending) { _, pending in
+                if !pending {
+                    selectedShowMask = 0
                 }
             }
             .frame(maxWidth: .infinity)

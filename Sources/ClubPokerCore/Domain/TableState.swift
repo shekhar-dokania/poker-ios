@@ -544,6 +544,24 @@ public func formatCountdownSeconds(_ ms: Int) -> Int {
     ms > 0 ? Int(ceil(Double(ms) / 1000.0)) : 0
 }
 
+public func computeShowMuckRevealedMask(state: TableUiState) -> Int {
+    guard state.street == .showdown, state.showMuckDecidedHandId == state.handId else { return 0 }
+    return state.showMuckCustomMask
+}
+
+public func computeShowMuckPending(state: TableUiState, hero: SeatView?) -> Bool {
+    guard let hero, state.street == .showdown, hero.status != .sittingOut else { return false }
+    let cardCount = !hero.holeCards.isEmpty ? hero.holeCards.count : Int(hero.holeCardCount)
+    guard cardCount > 0 else { return false }
+    guard !state.showdownRevealedSeats.contains(hero.seat) else { return false }
+    if state.showMuckDecidedHandId == state.handId && state.showMuckChoice == .muck {
+        return false
+    }
+    let allMask = (1 << min(cardCount, 4)) - 1
+    let revealedMask = computeShowMuckRevealedMask(state: state)
+    return (revealedMask & allMask) != allMask
+}
+
 public func canHeroFold(
     isHeroTurn: Bool,
     isFolded: Bool = false,

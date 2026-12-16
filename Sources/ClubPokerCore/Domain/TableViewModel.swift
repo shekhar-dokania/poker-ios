@@ -601,10 +601,28 @@ public final class TableViewModel: ObservableObject {
     public func showCards(mask: ShowMask, customMask: Int = 0) {
         let currentHandId = uiState.handId
         ws.sendShowCards(handId: currentHandId, mask: mask, customMask: UInt32(max(0, customMask)))
+        let cardCount = max(2, min(4, uiState.heroSeat?.holeCards.count ?? 2))
+        let allMask = (1 << cardCount) - 1
+        let existingMask = (uiState.showMuckDecidedHandId == currentHandId) ? uiState.showMuckCustomMask : 0
+        let addedBits: Int = switch mask {
+        case .muck: 0
+        case .both: allMask
+        case .first: 0b0001
+        case .second: 0b0010
+        case .custom: customMask
+        }
+        let nextMask = (existingMask | addedBits) & allMask
+        let resolvedChoice: ShowMask = if mask == .muck {
+            .muck
+        } else if nextMask == allMask {
+            .both
+        } else {
+            .custom
+        }
         let suffix = uiState.isTerminating ? "Table closing..." : "Next hand dealing..."
         let banner = mask == .muck ? "You mucked • \(suffix)" : "Cards shown • \(suffix)"
-        uiState.showMuckChoice = mask
-        uiState.showMuckCustomMask = customMask
+        uiState.showMuckChoice = resolvedChoice
+        uiState.showMuckCustomMask = nextMask
         uiState.showMuckDecidedHandId = currentHandId
         uiState.lastActionBanner = banner
     }

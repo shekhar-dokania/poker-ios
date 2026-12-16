@@ -24,6 +24,10 @@ struct PeekableHoleCardTrayView: View {
     var fanAngleDeg: Double? = nil
     var showPeekHint: Bool = true
     var showFoldCue: Bool = true
+    var selectableForShow: Bool = false
+    var selectedShowMask: Int = 0
+    var alreadyShownMask: Int = 0
+    var onToggleShowCardIndex: ((Int) -> Void)? = nil
     var onCardInteractionChanged: (_ peekProgress: CGFloat, _ isFolding: Bool) -> Void = { _, _ in }
 
     @State private var peekProgress: CGFloat = 0
@@ -47,6 +51,8 @@ struct PeekableHoleCardTrayView: View {
     @State private var muckHapticFired: Bool = false
     @State private var holdTask: Task<Void, Never>? = nil
     @State private var rowWidth: CGFloat = 180
+    @State private var downLocalX: CGFloat = 0
+    @State private var downContainerWidth: CGFloat = 180
 
     private let quickTapSlopPx: CGFloat = 20
     private let holdMoveSlopPx: CGFloat = 22
@@ -87,7 +93,9 @@ struct PeekableHoleCardTrayView: View {
                                 let inCombo = hasHighlight && highlightedCards.contains(card.raw)
                                 let comboDimmed = hasHighlight && !inCombo
                                 let isForcedRevealed = forcedRevealedIndices.contains(idx)
-                                let cardProgress: CGFloat = isForcedRevealed ? 1.0 : peekProgress
+                                let isSelectedToShow = selectableForShow && ((selectedShowMask & (1 << idx)) != 0)
+                                let isAlreadyShown = selectableForShow && ((alreadyShownMask & (1 << idx)) != 0)
+                                let cardProgress: CGFloat = (isForcedRevealed || isSelectedToShow || isAlreadyShown) ? 1.0 : peekProgress
 
                                 PeelableHoleCardView(
                                     card: card,
@@ -96,7 +104,7 @@ struct PeekableHoleCardTrayView: View {
                                     peelCorner: peelCorner,
                                     showCornerCue: false,
                                     showTopRightIndex: isTwoCard && idx == cards.count - 1,
-                                    highlighted: inCombo,
+                                    highlighted: inCombo || isSelectedToShow,
                                     isMultiCard: !isTwoCard,
                                     width: resolvedW,
                                     height: resolvedH,
@@ -105,7 +113,29 @@ struct PeekableHoleCardTrayView: View {
                                     delayMs: idx * 65,
                                     rotationDeg: tilt
                                 )
-                                .offset(y: arcDropY + (inCombo ? -6 : 0))
+                                .overlay(alignment: .top) {
+                                    if isSelectedToShow {
+                                        Text("SHOW")
+                                            .font(.system(size: 8.5, weight: .black))
+                                            .foregroundStyle(PokerColors.onGold)
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 2)
+                                            .background(PokerColors.gold, in: Capsule())
+                                            .rotationEffect(.degrees(tilt))
+                                            .offset(y: -7)
+                                    } else if isAlreadyShown {
+                                        Text("SHOWN")
+                                            .font(.system(size: 8, weight: .bold))
+                                            .foregroundStyle(Color.white)
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 2)
+                                            .background(Color(hex: 0x166534), in: Capsule())
+                                            .rotationEffect(.degrees(tilt))
+                                            .offset(y: -7)
+                                    }
+                                }
+                                .offset(y: arcDropY + (inCombo ? -6 : 0) + (isSelectedToShow ? -10 : 0))
+                                .animation(.spring(response: 0.22, dampingFraction: 0.78), value: isSelectedToShow)
                                 .opacity(comboDimmed ? 0.45 : 1.0)
                             }
                         }
@@ -264,11 +294,13 @@ struct PeekableHoleCardTrayView: View {
 
     private func handleTouchDown(localX: CGFloat, containerWidth: CGFloat) {
         let effectiveHide = hideByDefault && !tapToggledOpen
-        guard effectiveHide || canDragToFold || canDoubleTapCheck || (allowQuickTapToggle && hideByDefault) else {
+        guard effectiveHide || canDragToFold || canDoubleTapCheck || selectableForShow || (allowQuickTapToggle && hideByDefault) else {
             return
         }
 
         let widthForCorner = containerWidth > 1 ? containerWidth : rowWidth
+        downLocalX = localX
+        downContainerWidth = widthForCorner
         gestureActive = true
         downDate = Date()
         maxTravelPx = 0
@@ -429,6 +461,15 @@ struct PeekableHoleCardTrayView: View {
                     try? await Task.sleep(nanoseconds: 50_000_000)
                     withAnimation(.easeOut(duration: 0.06)) { checkKnockScale = 1.0 }
                 }
+            }
+            syncRestingPeek(animated: true)
+        } else if wasQuickTap && selectableForShow {
+            lastQuickTapReleaseMs = 0
+            let w = max(1, downContainerWidth)
+            let idx = min(cards.count - 1, max(0, Int((downLocalX / w) * CGFloat(cards.count))))
+            if (alreadyShownMask & (1 << idx)) == 0 {
+                feedback.playDetent(playHaptic: hapticsEnabled)
+                onToggleShowCardIndex?(idx)
             }
             syncRestingPeek(animated: true)
         } else if wasQuickTap && allowQuickTapToggle && hideByDefault {
