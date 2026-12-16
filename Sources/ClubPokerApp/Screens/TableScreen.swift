@@ -2148,12 +2148,16 @@ private struct SeatNodeView: View {
                             }
                         } else {
                             let count = min(4, max(0, seat.holeCardCount))
-                            ForEach(0..<count, id: \.self) { _ in
+                            let fanAngles: [Double] = count > 2 ? [-9, -3, 3, 9] : [0, 0]
+                            let fanArchY: [CGFloat] = count > 2 ? [1, 0, 0, 1] : [0, 0]
+                            ForEach(0..<count, id: \.self) { idx in
                                 PlayingCardView(
                                     card: nil,
                                     width: cardLayout.cardWidth,
                                     height: cardLayout.cardHeight
                                 )
+                                .rotationEffect(.degrees(idx < fanAngles.count ? fanAngles[idx] : 0))
+                                .offset(y: idx < fanArchY.count ? fanArchY[idx] : 0)
                             }
                         }
                     }

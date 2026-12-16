@@ -558,18 +558,25 @@ public func computeOpponentCardOverlayLayout(
 ) -> OpponentCardOverlayLayout {
     let clampedCount = max(0, min(4, cardCount))
     let isMultiCard = clampedCount > 2
-    let cardSpacing: CGFloat = (compact || isMultiCard || !isRevealed) ? 2 : 3
+    let cardSpacing: CGFloat
     let cardWidth: CGFloat
     let cardHeight: CGFloat
     if isRevealed {
         if isMultiCard {
-            cardWidth = compact ? 26 : 32
-            cardHeight = compact ? 37 : 45
+            cardSpacing = compact ? -7 : -8
+            cardWidth = compact ? 26 : 30
+            cardHeight = compact ? 37 : 42
         } else {
+            cardSpacing = compact ? 2 : 3
             cardWidth = compact ? 36 : 44
             cardHeight = compact ? 50 : 62
         }
+    } else if isMultiCard {
+        cardSpacing = compact ? -10 : -11
+        cardWidth = compact ? 18 : 20
+        cardHeight = compact ? 25 : 28
     } else {
+        cardSpacing = 2
         cardWidth = compact ? 22 : 26
         cardHeight = compact ? 30 : 36
     }
