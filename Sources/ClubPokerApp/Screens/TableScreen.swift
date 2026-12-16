@@ -3038,6 +3038,21 @@ private struct TableSettingsSheet: View {
                         )
                     }
 
+                    if isSeated {
+                        sectionHeader("SEAT ACTIONS")
+                        VStack(spacing: 8) {
+                            actionLinkRow(title: "Add Chips / Top Up", icon: "plus.circle", tint: PokerColors.gold, action: onOpenTopUp)
+                            actionLinkRow(
+                                title: isSittingOut ? "I'm Back" : "Sit Out Next Hand",
+                                icon: "pause.circle",
+                                tint: PokerColors.textPrimary,
+                                action: onToggleSitOut
+                            )
+                            actionLinkRow(title: "Stand Up", icon: "figure.walk", tint: PokerColors.textPrimary, action: onStandUp)
+                        }
+                        Divider().overlay(PokerColors.textMuted.opacity(0.16))
+                    }
+
                     // 1. Controls Mode
                     sectionHeader("CONTROLS")
                     HStack(spacing: 8) {
@@ -3103,23 +3118,6 @@ private struct TableSettingsSheet: View {
                         isOn: displayPrefs.hapticsEnabled,
                         onChange: onToggleHaptics
                     )
-
-                    Divider().overlay(PokerColors.textMuted.opacity(0.16))
-
-                    if isSeated {
-                        Divider().overlay(PokerColors.textMuted.opacity(0.16))
-                        sectionHeader("SEAT ACTIONS")
-                        VStack(spacing: 8) {
-                            actionLinkRow(title: "Add Chips / Top Up", icon: "plus.circle", tint: PokerColors.gold, action: onOpenTopUp)
-                            actionLinkRow(
-                                title: isSittingOut ? "I'm Back" : "Sit Out Next Hand",
-                                icon: "pause.circle",
-                                tint: PokerColors.textPrimary,
-                                action: onToggleSitOut
-                            )
-                            actionLinkRow(title: "Stand Up", icon: "figure.walk", tint: PokerColors.textPrimary, action: onStandUp)
-                        }
-                    }
 
                     if isFundingOwner || canManageFloor {
                         Divider().overlay(PokerColors.textMuted.opacity(0.16))
