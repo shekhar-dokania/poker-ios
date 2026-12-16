@@ -1522,8 +1522,17 @@ private struct PortraitPokerFeltView: View {
             }
         }()
         let sweatSlotsB: Set<Int> = {
-            guard state.isAllInRunout,
-                  !state.boardB.isEmpty,
+            guard state.isAllInRunout else { return [] }
+            if state.ritDecision == .twice {
+                if state.boardA.count == 5 && state.boardB.count == 1 && state.street == .turn {
+                    return [4]
+                }
+                if state.boardB.count >= 3 && state.boardB.count < 5 {
+                    return state.boardB.count == 3 ? [3] : [4]
+                }
+                return []
+            }
+            guard !state.boardB.isEmpty,
                   state.boardB.count < 5,
                   state.boardA.count == 5 || state.boardA.count == state.boardB.count
             else { return [] }
@@ -1635,9 +1644,15 @@ private struct PortraitPokerFeltView: View {
             if hasDualBoard {
                 let winCardsB = state.winningCardsBoardB
                 let hasWinComboB = !winCardsB.isEmpty
-                let boardBOffset = (state.boardB.count >= 3 || (state.isDoubleBoard && state.ritDecision != .twice))
-                    ? 0
-                    : max(0, 5 - state.boardB.count)
+                let boardBOffset: Int = {
+                    if state.boardB.count >= 3 || (state.isDoubleBoard && state.ritDecision != .twice) {
+                        return 0
+                    }
+                    if state.boardB.count == 1 && state.street == .turn {
+                        return 3
+                    }
+                    return max(0, 5 - state.boardB.count)
+                }()
 
                 HStack(spacing: boardCardSpacing) {
                     Text("R2")
