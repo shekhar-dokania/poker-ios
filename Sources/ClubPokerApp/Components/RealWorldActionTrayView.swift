@@ -81,22 +81,19 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                 playerStreetBet: hero?.streetBet ?? 0
             )
             : []
-        let wedges = buildRadialPresetWedges(toCall: toCall, presets: presets)
+        let wedges = state.isHeroTurn ? buildRadialPresetWedges(toCall: toCall, presets: presets) : []
+        let preActionActive = state.canShowPreActions && hero != nil && enabled
 
-        let chipSpec: RealWorldChipActionSpec? = (hero != nil && state.isHeroTurn)
-            ? computeRealWorldChipSpec(
-                toCall: toCall,
-                currentBet: state.currentBet,
-                heroStack: hero?.stack ?? 0,
-                selectedRaise: clampedSelected,
-                maxTotal: maxTotal,
-                maxStackTotal: maxStackTotal,
-                bigBlind: bbStep,
-                raiseMode: raiseMode,
-                canRaise: canRaise,
-                displayInBigBlinds: displayPrefs.displayInBigBlinds
-            )
-            : nil
+        let chipSpec = computeTrayChipSpec(
+            hero: hero,
+            toCall: toCall,
+            preActionActive: preActionActive,
+            clampedSelected: clampedSelected,
+            maxTotal: maxTotal,
+            maxStackTotal: maxStackTotal,
+            bbStep: bbStep,
+            canRaise: canRaise
+        )
 
         let isRitEligible = hero.map { state.ritEligibleSeats.isEmpty || state.ritEligibleSeats.contains($0.seat) } ?? false
         let hasCardsInHand = hero.map { !$0.holeCards.isEmpty || $0.holeCardCount > 0 } ?? false
@@ -116,13 +113,12 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
             !state.isPaused &&
             !state.tableTerminated &&
             (state.street == .waiting || state.street == .showdown)
-        let canDoubleTapCheck = hero != nil && state.isHeroTurn && toCall == 0 && enabled
+        let canDoubleTapCheck = hero != nil && (state.isHeroTurn || preActionActive) && toCall == 0 && enabled
         let hasPrompt = (state.ritOffered && isRitEligible) || state.rabbitHuntAvailable || showMuckPending
         let showSittingOutCta = hero?.status == .sittingOut && !state.isHeroTurn
         let showTimerBar = state.isHeroTurn && state.turnRemainingMs > 0
-        let preActionOptions = computePreActionOptions(state: state, displayInBigBlinds: displayPrefs.displayInBigBlinds)
-        let showPreActionBar = !preActionOptions.isEmpty
-        let hasTier1 = showTimerBar || showSittingOutCta || showPreActionBar || hasPrompt
+        let hasQueuedPreAction = preActionActive && state.viewerPreAction != .none
+        let hasTier1 = showTimerBar || showSittingOutCta || hasQueuedPreAction || hasPrompt
 
         GeometryReader { proxy in
             let totalWidth = proxy.size.width
@@ -141,7 +137,7 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                 matWidthDp: Float(totalWidth),
                 matHeightDp: Float(rawTier2Height),
                 cardCount: cardCount,
-                hasContextualPrompt: hasPrompt || showPreActionBar
+                hasContextualPrompt: hasPrompt || hasQueuedPreAction
             )
             let wheelActive = chipSpec != nil
             let avoidWheelOverlap = !displayPrefs.hideHoleCardsByDefault
@@ -240,62 +236,15 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                             VStack(spacing: 0) {
                                 // Tier 1 (Top Strip): Turn Timer / +TB / I'm Back / Contextual Prompts
                                 if hasTier1 {
-                                    VStack(spacing: 6) {
-                                        if showTimerBar {
-                                            HeroTurnTimerBarView(
-                                                state: state,
-                                                hero: hero,
-                                                onActivateTimebank: onActivateTimebank
-                                            )
-                                        }
-
-                                        if showSittingOutCta {
-                                            Button(action: onSitBackIn) {
-                                                Text("I'm Back")
-                                                    .font(.system(size: 13, weight: .bold))
-                                                    .foregroundStyle(PokerColors.onGold)
-                                                    .padding(.horizontal, 22)
-                                                    .frame(height: 34)
-                                                    .background(PokerColors.gold, in: Capsule())
-                                            }
-                                        }
-
-                                        if hasPrompt {
-                                            ContextualTablePromptsView(
-                                                state: state,
-                                                hero: hero,
-                                                isRitEligible: isRitEligible,
-                                                showMuckPending: showMuckPending,
-                                                onRit: onRit,
-                                                onRabbitHunt: onRabbitHunt,
-                                                onShowCards: onShowCards
-                                            )
-                                        }
-
-                                        if showPreActionBar {
-                                            PreActionToggleBarView(
-                                                options: preActionOptions,
-                                                viewerPreAction: state.viewerPreAction,
-                                                viewerPreActionAmount: state.viewerPreActionAmount,
-                                                currentBet: state.currentBet,
-                                                hapticsEnabled: displayPrefs.hapticsEnabled,
-                                                feedback: feedback,
-                                                onSelect: { option in
-                                                    onSetPreAction(option.kind, option.expectedBet)
-                                                }
-                                            )
-                                        }
-                                    }
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.top, 8)
-                                    .padding(.bottom, 4)
-                                    .padding(.horizontal, 12)
-                                    .background(
-                                        GeometryReader { t1Geo in
-                                            Color.clear.preference(key: Tier1MatHeightPreferenceKey.self, value: t1Geo.size.height)
-                                        }
+                                    tier1PromptView(
+                                        hero: hero,
+                                        showTimerBar: showTimerBar,
+                                        showSittingOutCta: showSittingOutCta,
+                                        hasPrompt: hasPrompt,
+                                        hasQueuedPreAction: hasQueuedPreAction,
+                                        isRitEligible: isRitEligible,
+                                        showMuckPending: showMuckPending
                                     )
-                                    .zIndex(20)
                                 }
 
                                 // Tier 2 (Middle Play Zone): Cards dynamically placed & sized outside resting wheel bounds
@@ -335,7 +284,7 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                                                 isAllIn: hero.status == .allIn,
                                                 isSittingOut: hero.status == .sittingOut,
                                                 isPending: !enabled
-                                            )
+                                            ) || preActionActive
 
                                             PeekableHoleCardTrayView(
                                                 cards: hero.holeCards,
@@ -347,7 +296,15 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                                                 soundEnabled: displayPrefs.soundEffectsEnabled,
                                                 feedback: feedback,
                                                 canDragToFold: canDragToFold,
-                                                onFoldByMuck: { onAction(.fold, 0) },
+                                                onFoldByMuck: {
+                                                    if state.isHeroTurn {
+                                                        onAction(.fold, 0)
+                                                    } else if preActionActive {
+                                                        let targetKind: PreActionKind = (toCall == 0) ? .checkOrFold : .fold
+                                                        let nextKind: PreActionKind = (state.viewerPreAction == targetKind) ? .none : targetKind
+                                                        onSetPreAction(nextKind, 0)
+                                                    }
+                                                },
                                                 canDoubleTapCheck: canDoubleTapCheck,
                                                 onDoubleTapCheck: {
                                                     triggerDoubleTapCheck(at: nil, canDoubleTapCheck: canDoubleTapCheck)
@@ -367,7 +324,7 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                                             )
                                             .position(x: playCardGeo.cardsCenterX, y: playH / 2)
                                             .animation(.easeInOut(duration: 0.18), value: playCardGeo)
-                                            .animation(.easeInOut(duration: 0.18), value: hasPrompt || showPreActionBar)
+                                            .animation(.easeInOut(duration: 0.18), value: hasPrompt || hasQueuedPreAction)
                                         } else if showRebuyCta {
                                             Button(action: onOpenTopUp) {
                                                 Text("Rebuy Chips")
@@ -554,7 +511,12 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                                 }
                                 Task { @MainActor in
                                     try? await Task.sleep(nanoseconds: 135_000_000)
-                                    onAction(spec.actionKind, spec.commitAmount)
+                                    if state.isHeroTurn {
+                                        onAction(spec.actionKind, spec.commitAmount)
+                                    } else if preActionActive && toCall > 0 {
+                                        let isSame = state.viewerPreAction == .call && state.viewerPreActionAmount == state.currentBet
+                                        onSetPreAction(isSame ? .none : .call, isSame ? 0 : state.currentBet)
+                                    }
                                     wheelDragX = 0
                                     wheelDragY = 0
                                     wheelTossAlpha = 1
@@ -567,7 +529,12 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                                 )
                                 wheelDragX = 0
                                 wheelDragY = 0
-                                onAction(spec.actionKind, spec.commitAmount)
+                                if state.isHeroTurn {
+                                    onAction(spec.actionKind, spec.commitAmount)
+                                } else if preActionActive && toCall > 0 {
+                                    let isSame = state.viewerPreAction == .call && state.viewerPreActionAmount == state.currentBet
+                                    onSetPreAction(isSame ? .none : .call, isSame ? 0 : state.currentBet)
+                                }
                             } else {
                                 let targetX = min(maxWheelX, max(minWheelX, restingWheelX + dx))
                                 let targetY = min(maxWheelY, max(minWheelY, restingWheelY + dy))
@@ -650,6 +617,117 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
         }
     }
 
+    @ViewBuilder
+    private func tier1PromptView(
+        hero: SeatView?,
+        showTimerBar: Bool,
+        showSittingOutCta: Bool,
+        hasPrompt: Bool,
+        hasQueuedPreAction: Bool,
+        isRitEligible: Bool,
+        showMuckPending: Bool
+    ) -> some View {
+        VStack(spacing: 6) {
+            if showTimerBar {
+                HeroTurnTimerBarView(
+                    state: state,
+                    hero: hero,
+                    onActivateTimebank: onActivateTimebank
+                )
+            }
+
+            if showSittingOutCta {
+                Button(action: onSitBackIn) {
+                    Text("I'm Back")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(PokerColors.onGold)
+                        .padding(.horizontal, 22)
+                        .frame(height: 34)
+                        .background(PokerColors.gold, in: Capsule())
+                }
+            }
+
+            if hasPrompt {
+                ContextualTablePromptsView(
+                    state: state,
+                    hero: hero,
+                    isRitEligible: isRitEligible,
+                    showMuckPending: showMuckPending,
+                    onRit: onRit,
+                    onRabbitHunt: onRabbitHunt,
+                    onShowCards: onShowCards
+                )
+            }
+
+            if hasQueuedPreAction {
+                QueuedPreActionPillView(
+                    viewerPreAction: state.viewerPreAction,
+                    viewerPreActionAmount: state.viewerPreActionAmount,
+                    bigBlind: max(1, state.bigBlind),
+                    displayInBigBlinds: displayPrefs.displayInBigBlinds,
+                    onCancel: {
+                        if displayPrefs.hapticsEnabled {
+                            feedback.play(.cardPeek, playSound: false, playHaptic: true)
+                        }
+                        onSetPreAction(.none, 0)
+                    }
+                )
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 8)
+        .padding(.bottom, 4)
+        .padding(.horizontal, 12)
+        .background(
+            GeometryReader { t1Geo in
+                Color.clear.preference(key: Tier1MatHeightPreferenceKey.self, value: t1Geo.size.height)
+            }
+        )
+        .zIndex(20)
+    }
+
+    private func computeTrayChipSpec(
+        hero: SeatView?,
+        toCall: Int64,
+        preActionActive: Bool,
+        clampedSelected: Int64,
+        maxTotal: Int64,
+        maxStackTotal: Int64,
+        bbStep: Int64,
+        canRaise: Bool
+    ) -> RealWorldChipActionSpec? {
+        guard let hero else { return nil }
+        if state.isHeroTurn {
+            return computeRealWorldChipSpec(
+                toCall: toCall,
+                currentBet: state.currentBet,
+                heroStack: hero.stack,
+                selectedRaise: clampedSelected,
+                maxTotal: maxTotal,
+                maxStackTotal: maxStackTotal,
+                bigBlind: bbStep,
+                raiseMode: raiseMode,
+                canRaise: canRaise,
+                displayInBigBlinds: displayPrefs.displayInBigBlinds
+            )
+        }
+        if preActionActive && toCall > 0 {
+            return computeRealWorldChipSpec(
+                toCall: toCall,
+                currentBet: state.currentBet,
+                heroStack: hero.stack,
+                selectedRaise: clampedSelected,
+                maxTotal: maxTotal,
+                maxStackTotal: maxStackTotal,
+                bigBlind: bbStep,
+                raiseMode: false,
+                canRaise: false,
+                displayInBigBlinds: displayPrefs.displayInBigBlinds
+            )
+        }
+        return nil
+    }
+
     private func triggerDoubleTapCheck(at location: CGPoint?, canDoubleTapCheck: Bool) {
         guard canDoubleTapCheck else { return }
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000.0)
@@ -671,7 +749,13 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                 matCheckRipple = 0
             }
         }
-        onAction(.check, 0)
+        let heroToCall = state.heroSeat.map { max(0, state.currentBet - $0.streetBet) } ?? 0
+        if state.isHeroTurn {
+            onAction(.check, 0)
+        } else if state.canShowPreActions && heroToCall == 0 {
+            let nextKind: PreActionKind = (state.viewerPreAction == .check) ? .none : .check
+            onSetPreAction(nextKind, 0)
+        }
     }
 
     private func footerWhisperText(state: TableUiState, hero: SeatView?, toCall: Int64) -> String {
@@ -680,6 +764,11 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
         }
         if state.isHeroTurn && toCall > 0 {
             return "Wheel ↑ Call/Raise • Cards ↑ Fold"
+        }
+        if state.canShowPreActions {
+            return toCall == 0
+                ? "Double-tap: Auto-Check • Cards ↑: Check/Fold"
+                : "Wheel ↑: Auto-Call • Cards ↑: Fold"
         }
         if state.tableTerminated { return "Table closed" }
         if state.isPaused { return "Table paused" }
@@ -1513,6 +1602,49 @@ func isPreActionOptionSelected(
         return viewerPreAction == .fold || viewerPreAction == .checkOrFold
     default:
         return viewerPreAction == option.kind
+    }
+}
+
+private struct QueuedPreActionPillView: View {
+    let viewerPreAction: PreActionKind
+    let viewerPreActionAmount: Int64
+    let bigBlind: Int64
+    let displayInBigBlinds: Bool
+    let onCancel: () -> Void
+
+    private var labelText: String {
+        switch viewerPreAction {
+        case .none:
+            return ""
+        case .checkOrFold:
+            return "AUTO: CHECK / FOLD"
+        case .check:
+            return "AUTO: CHECK"
+        case .fold:
+            return "AUTO: FOLD"
+        case .call:
+            let amt = formatChipAmount(chips: viewerPreActionAmount, bigBlind: bigBlind, displayInBigBlinds: displayInBigBlinds)
+            return "AUTO: CALL \(amt)"
+        case .callAny:
+            return "AUTO: CALL ANY"
+        }
+    }
+
+    var body: some View {
+        Button(action: onCancel) {
+            HStack(spacing: 6) {
+                Text(labelText)
+                    .font(.system(size: 11, weight: .heavy, design: .monospaced))
+                    .foregroundStyle(PokerColors.gold)
+                Text("✕")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(PokerColors.textMuted)
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 28)
+            .background(Color(hex: 0x0B291E).opacity(0.92), in: Capsule())
+            .overlay(Capsule().strokeBorder(PokerColors.gold, lineWidth: 1.2))
+        }
     }
 }
 
