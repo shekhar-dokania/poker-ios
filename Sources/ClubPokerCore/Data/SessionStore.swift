@@ -569,10 +569,29 @@ public final class SessionStore: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         let url = serverUrl ?? activeServerUrlLocked()
-        let key = scopedKey(Keys.savedClubs, serverUrl: url)
         let updated = Array(([club] + savedClubsLocked(serverUrl: url).filter { $0.clubId != club.clubId }).prefix(20))
-        clubsCache[key] = updated
-        let jsonArray: [MiniJsonValue] = updated.map { c in
+        persistSavedClubsLocked(updated, serverUrl: url)
+    }
+
+    public func replaceSavedClubs(_ clubs: [ClubSummary], serverUrl: String? = nil) {
+        lock.lock()
+        defer { lock.unlock() }
+        let url = serverUrl ?? activeServerUrlLocked()
+        persistSavedClubsLocked(Array(clubs.prefix(20)), serverUrl: url)
+    }
+
+    public func removeSavedClub(clubId: Int64, serverUrl: String? = nil) {
+        lock.lock()
+        defer { lock.unlock() }
+        let url = serverUrl ?? activeServerUrlLocked()
+        let updated = savedClubsLocked(serverUrl: url).filter { $0.clubId != clubId }
+        persistSavedClubsLocked(updated, serverUrl: url)
+    }
+
+    private func persistSavedClubsLocked(_ clubs: [ClubSummary], serverUrl: String) {
+        let key = scopedKey(Keys.savedClubs, serverUrl: serverUrl)
+        clubsCache[key] = clubs
+        let jsonArray: [MiniJsonValue] = clubs.map { c in
             .object([
                 "club_id": .int(c.clubId),
                 "name": .string(c.name),
@@ -583,6 +602,7 @@ public final class SessionStore: @unchecked Sendable {
             ])
         }
         defaults.set(MiniJson.stringify(.array(jsonArray)), forKey: key)
+    }
     }
 
     // MARK: - Server-Scoped Recent Tables

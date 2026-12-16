@@ -362,9 +362,7 @@ struct ClubsScreen: View {
         switch clubsRes {
         case let .success(remote):
             clubs = remote
-            for c in remote {
-                sessionStore.addSavedClub(c, serverUrl: session.serverUrl)
-            }
+            sessionStore.replaceSavedClubs(remote, serverUrl: session.serverUrl)
         case let .failure(err):
             clubs = sessionStore.savedClubs(serverUrl: session.serverUrl)
             errorMessage = err.localizedDescription.isEmpty ? "Failed to load clubs" : err.localizedDescription

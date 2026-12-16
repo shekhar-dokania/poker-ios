@@ -1049,6 +1049,7 @@ struct LobbyScreen: View {
             terminatedTables = termList
         }
         if case let .success(clubList) = clubsRes {
+            SessionStore().replaceSavedClubs(clubList, serverUrl: session.serverUrl)
             myClubs = clubList
             clubNameById = Dictionary(clubList.map { ($0.clubId, $0.name) }, uniquingKeysWith: { first, _ in first })
         } else {
