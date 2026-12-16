@@ -208,7 +208,7 @@ private struct QuickReactionBarView: View {
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
-                ForEach(PresetReaction.allCases) { reaction in
+                ForEach(PresetReaction.allCases.filter { !$0.isAnimatedSticker }) { reaction in
                     Button {
                         PokerFeedbackEngine.shared.playDetent(playHaptic: hapticsEnabled)
                         onSelect(reaction)
@@ -296,6 +296,7 @@ struct OneHandedChatSheetView: View {
     @State private var draft = ""
     @State private var turnPulse = false
     @State private var moderationFeedback: String? = nil
+    @State private var pickerOpen = false
 
     var body: some View {
         VStack(spacing: 8) {
@@ -420,16 +421,16 @@ struct OneHandedChatSheetView: View {
                 }
             }
 
-            // Thumb-zone Quick-Send Strip: Preset reactions + Quick reply text chips
+            // Thumb-zone Quick-Send Strip: Compact 1-tap reactions & banter
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
-                    ForEach(PresetReaction.allCases) { reaction in
+                    ForEach(PresetReaction.allCases.filter { !$0.isAnimatedSticker }) { reaction in
                         QuickChatChipView(label: reaction.label, isAccent: true) {
                             PokerFeedbackEngine.shared.playDetent(playHaptic: hapticsEnabled)
                             onSendReaction(reaction)
                         }
                     }
-                    ForEach(ChatQuickReplies.phrases, id: \.self) { phrase in
+                    ForEach(ChatQuickReplies.banterPhrases, id: \.self) { phrase in
                         QuickChatChipView(label: phrase, isAccent: false) {
                             PokerFeedbackEngine.shared.playDetent(playHaptic: hapticsEnabled)
                             onSendText(phrase)
@@ -438,8 +439,36 @@ struct OneHandedChatSheetView: View {
                 }
             }
 
+            if pickerOpen {
+                PokerStickerGridTrayView(
+                    hapticsEnabled: hapticsEnabled,
+                    onSendReaction: { reaction in
+                        onSendReaction(reaction)
+                        withAnimation(.easeOut(duration: 0.14)) {
+                            pickerOpen = false
+                        }
+                    }
+                )
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+
             // Bottom Compose Bar
             HStack(spacing: 8) {
+                Button {
+                    PokerFeedbackEngine.shared.playDetent(playHaptic: hapticsEnabled)
+                    withAnimation(.easeOut(duration: 0.18)) {
+                        pickerOpen.toggle()
+                    }
+                } label: {
+                    Image(systemName: pickerOpen ? "keyboard" : "face.smiling.inverse")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(pickerOpen ? PokerColors.onGold : PokerColors.gold)
+                        .frame(width: 38, height: 38)
+                        .background(pickerOpen ? PokerColors.gold : Color(hex: 0x173026), in: Circle())
+                        .overlay(Circle().strokeBorder(PokerColors.gold.opacity(0.45), lineWidth: 1))
+                }
+                .accessibilityLabel("Stickers and trolling reactions")
+
                 TextField("Message table...", text: $draft)
                     .font(.system(size: 14))
                     .foregroundStyle(.white)
@@ -567,9 +596,14 @@ private struct ChatBubbleRowView: View {
                     }
                 }
 
-                Text(message.text)
-                    .font(.system(size: 13, weight: message.isReaction ? .bold : .regular))
-                    .foregroundStyle(message.isReaction ? PokerColors.gold : .white)
+                if let sticker = PresetReaction.fromLabel(message.text), sticker.isAnimatedSticker {
+                    AnimatedPokerStickerView(sticker: sticker, compact: false)
+                        .padding(.vertical, 2)
+                } else {
+                    Text(message.text)
+                        .font(.system(size: 13, weight: message.isReaction ? .bold : .regular))
+                        .foregroundStyle(message.isReaction ? PokerColors.gold : .white)
+                }
             }
             .padding(.horizontal, 11)
             .padding(.vertical, 7)
@@ -588,5 +622,119 @@ private struct ChatBubbleRowView: View {
 
             if !isHero { Spacer(minLength: 40) }
         }
+    }
+}
+
+private struct PokerStickerGridTrayView: View {
+    let hapticsEnabled: Bool
+    let onSendReaction: (PresetReaction) -> Void
+
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 6), count: 4)
+
+    var body: some View {
+        let stickers = PresetReaction.allCases.filter { $0.isAnimatedSticker }
+        LazyVGrid(columns: columns, spacing: 6) {
+            ForEach(stickers) { sticker in
+                Button {
+                    PokerFeedbackEngine.shared.playDetent(playHaptic: hapticsEnabled)
+                    onSendReaction(sticker)
+                } label: {
+                    AnimatedPokerStickerView(sticker: sticker, compact: true)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 5)
+                        .padding(.horizontal, 2)
+                        .background(Color(hex: 0x0E1D17), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .strokeBorder(PokerColors.gold.opacity(0.35), lineWidth: 1)
+                        )
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(8)
+        .background(Color(hex: 0x0B1611), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(PokerColors.gold.opacity(0.28), lineWidth: 1)
+        )
+    }
+}
+
+struct AnimatedPokerStickerView: View {
+    let sticker: PresetReaction
+    let compact: Bool
+    @State private var animate = false
+
+    var body: some View {
+        let emojiSize: CGFloat = compact ? 20 : 28
+        let titleSize: CGFloat = compact ? 8.5 : 11.5
+
+        VStack(spacing: 3) {
+            Text(sticker.label)
+                .font(.system(size: emojiSize))
+                .scaleEffect(animate ? 1.12 : 0.94)
+                .rotationEffect(.degrees(rotationAngle))
+                .offset(y: yOffset)
+                .animation(.easeInOut(duration: animDuration).repeatForever(autoreverses: true), value: animate)
+
+            if let title = sticker.stickerTitle {
+                Text(title.uppercased())
+                    .font(.system(size: titleSize, weight: .heavy))
+                    .foregroundStyle(PokerColors.gold)
+                    .tracking(0.4)
+                    .lineLimit(1)
+            }
+        }
+        .onAppear { animate = true }
+    }
+
+    private var rotationAngle: Double {
+        switch sticker {
+        case .stickerBluffBusted, .stickerTankClock, .stickerIceCold, .stickerRipStack: return animate ? 7 : -7
+        case .stickerDonation: return animate ? -6 : 6
+        default: return 0
+        }
+    }
+
+    private var yOffset: CGFloat {
+        switch sticker {
+        case .stickerShipIt, .stickerRiverMagic, .stickerOneTime: return animate ? -4 : 2
+        case .stickerHooked, .stickerDrama, .stickerDinnerTime, .stickerPrinter: return animate ? -3 : 1
+        default: return 0
+        }
+    }
+
+    private var animDuration: Double {
+        switch sticker {
+        case .stickerTankClock, .stickerIceCold: return 0.35
+        case .stickerBluffBusted, .stickerRipStack: return 0.42
+        default: return 0.65
+        }
+    }
+}
+
+struct SeatAnimatedStickerPillView: View {
+    let sticker: PresetReaction
+    @State private var pulse = false
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text(sticker.label)
+                .font(.system(size: 12))
+                .scaleEffect(pulse ? 1.18 : 0.92)
+            if let title = sticker.stickerTitle {
+                Text(title)
+                    .font(.system(size: 9.5, weight: .heavy))
+                    .foregroundStyle(Color.black)
+                    .lineLimit(1)
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .background(PokerColors.gold, in: Capsule())
+        .shadow(color: PokerColors.gold.opacity(0.55), radius: pulse ? 6 : 2)
+        .animation(.easeInOut(duration: 0.45).repeatForever(autoreverses: true), value: pulse)
+        .onAppear { pulse = true }
     }
 }

@@ -30,11 +30,39 @@ public struct ChatMessageUi: Sendable, Equatable, Identifiable {
 }
 
 public enum ChatQuickReplies {
-    public static let phrases: [String] = ["Run it twice?", "One sec", "WP!", "Unlucky"]
+    public static let banterPhrases: [String] = [
+        "Run it twice?",
+        "WP!",
+        "Unlucky",
+        "One sec",
+        "What a river!",
+        "Show one?",
+        "Dealer, one time!",
+        "Let's gamble!",
+    ]
+
+    public static let trollingPhrases: [String] = [
+        "Thanks for the chips!",
+        "Nice donation!",
+        "Did you misclick?",
+        "Don't tap the glass",
+        "Tank harder pls",
+        "I had 7-2",
+        "Call the clock!",
+        "Folded the winner",
+    ]
+
+    public static let phrases: [String] = banterPhrases + trollingPhrases
 }
 
 public typealias ChatFeedItem = ChatMessageUi
 public typealias SeatReactionUi = String
+
+public enum PresetReactionCategory: String, CaseIterable, Sendable {
+    case stickers = "Stickers"
+    case trolling = "Trolling"
+    case reactions = "Reactions"
+}
 
 public enum PresetReaction: Int, CaseIterable, Sendable, Equatable, Identifiable {
     case niceHand = 1
@@ -43,6 +71,37 @@ public enum PresetReaction: Int, CaseIterable, Sendable, Equatable, Identifiable
     case sweat = 4
     case cool = 5
     case shipIt = 6
+    case shark = 7
+    case fish = 8
+    case bomb = 9
+    case clover = 10
+    case moneyBag = 11
+    case sob = 12
+    case mindBlown = 13
+    case clap = 14
+    case sick = 15
+    case allIn = 16
+    case clown = 17
+    case hooked = 18
+    case salt = 19
+    case yawn = 20
+    case flyingCash = 21
+    case popcorn = 22
+    case bluff = 23
+    case foldCall = 24
+    // Custom animated GIF-style poker stickers
+    case stickerShipIt = 25
+    case stickerHooked = 26
+    case stickerBluffBusted = 27
+    case stickerDonation = 28
+    case stickerTankClock = 29
+    case stickerDrama = 30
+    case stickerRiverMagic = 31
+    case stickerDinnerTime = 32
+    case stickerPrinter = 33
+    case stickerIceCold = 34
+    case stickerOneTime = 35
+    case stickerRipStack = 36
 
     public var id: Int { rawValue }
 
@@ -54,11 +113,73 @@ public enum PresetReaction: Int, CaseIterable, Sendable, Equatable, Identifiable
         case .sweat: return "😅"
         case .cool: return "😎"
         case .shipIt: return "Ship it!"
+        case .shark: return "🦈"
+        case .fish: return "🐟"
+        case .bomb: return "💣"
+        case .clover: return "🍀"
+        case .moneyBag: return "💰"
+        case .sob: return "😭"
+        case .mindBlown: return "🤯"
+        case .clap: return "👏"
+        case .sick: return "Sick!"
+        case .allIn: return "All in!"
+        case .clown: return "🤡"
+        case .hooked: return "🎣"
+        case .salt: return "🧂"
+        case .yawn: return "🥱"
+        case .flyingCash: return "💸"
+        case .popcorn: return "🍿"
+        case .bluff: return "Bluff?"
+        case .foldCall: return "Fold!"
+        case .stickerShipIt: return "💰🚀"
+        case .stickerHooked: return "🎣🐟"
+        case .stickerBluffBusted: return "🤡🎪"
+        case .stickerDonation: return "💸👋"
+        case .stickerTankClock: return "⏰🥱"
+        case .stickerDrama: return "🍿🔥"
+        case .stickerRiverMagic: return "🃏✨"
+        case .stickerDinnerTime: return "🦈🍽️"
+        case .stickerPrinter: return "🤑💎"
+        case .stickerIceCold: return "🥶❄️"
+        case .stickerOneTime: return "🙏🍀"
+        case .stickerRipStack: return "💀⚰️"
         }
+    }
+
+    public var isAnimatedSticker: Bool {
+        rawValue >= 25
+    }
+
+    public var stickerTitle: String? {
+        switch self {
+        case .stickerShipIt: return "Ship It!"
+        case .stickerHooked: return "Hooked!"
+        case .stickerBluffBusted: return "Bluff Busted!"
+        case .stickerDonation: return "Donation!"
+        case .stickerTankClock: return "Tank Clock!"
+        case .stickerDrama: return "Drama!"
+        case .stickerRiverMagic: return "River Magic!"
+        case .stickerDinnerTime: return "Dinner Time!"
+        case .stickerPrinter: return "Printer!"
+        case .stickerIceCold: return "Ice Cold!"
+        case .stickerOneTime: return "One Time!"
+        case .stickerRipStack: return "R.I.P. Stack"
+        default: return nil
+        }
+    }
+
+    public var category: PresetReactionCategory {
+        if rawValue >= 25 { return .stickers }
+        if rawValue >= 17 { return .trolling }
+        return .reactions
     }
 
     public static func labelFor(_ id: Int) -> String {
         PresetReaction(rawValue: id)?.label ?? "👏"
+    }
+
+    public static func fromLabel(_ text: String) -> PresetReaction? {
+        allCases.first { $0.label == text }
     }
 }
 

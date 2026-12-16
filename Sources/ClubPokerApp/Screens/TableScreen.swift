@@ -2175,13 +2175,17 @@ private struct SeatNodeView: View {
                 if hasFloatingPill {
                     Group {
                         if let reactionText {
-                            Text(reactionText)
-                                .font(.system(size: 10, weight: .bold))
-                                .foregroundStyle(Color.black)
-                                .lineLimit(1)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 2)
-                                .background(PokerColors.gold, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            if let sticker = PresetReaction.fromLabel(reactionText), sticker.isAnimatedSticker {
+                                SeatAnimatedStickerPillView(sticker: sticker)
+                            } else {
+                                Text(reactionText)
+                                    .font(.system(size: 10, weight: .bold))
+                                    .foregroundStyle(Color.black)
+                                    .lineLimit(1)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 2)
+                                    .background(PokerColors.gold, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            }
                         } else if let ritChoice {
                             RitChoiceSeatPillView(choice: ritChoice)
                         } else if let equityBps = seat.equityBps {
