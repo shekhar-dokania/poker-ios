@@ -603,7 +603,6 @@ public final class SessionStore: @unchecked Sendable {
         }
         defaults.set(MiniJson.stringify(.array(jsonArray)), forKey: key)
     }
-    }
 
     // MARK: - Server-Scoped Recent Tables
 
