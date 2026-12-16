@@ -1567,17 +1567,19 @@ private struct PortraitPokerFeltView: View {
                     )
             }
 
-            // Pot Pill
-            Button(action: onToggleBigBlinds) {
-                Text("POT \(formatChipAmount(chips: state.potTotal, bigBlind: state.bigBlind, displayInBigBlinds: displayPrefs.displayInBigBlinds))")
-                    .font(.system(size: hasDualBoard ? 12.5 : 14, weight: .heavy))
-                    .foregroundStyle(PokerColors.gold)
-                    .padding(.horizontal, hasDualBoard ? 12 : 14)
-                    .padding(.vertical, hasDualBoard ? 3 : 4)
-                    .background(Color.black.opacity(0.60), in: Capsule())
-                    .overlay(Capsule().strokeBorder(potBorderColor, lineWidth: state.isAllInRunout ? 2.0 : 1.0))
+            // Pot Pill (hide POT 0 at showdown once all pots have been awarded)
+            if state.street != .showdown || state.potTotal > 0 {
+                Button(action: onToggleBigBlinds) {
+                    Text("POT \(formatChipAmount(chips: state.potTotal, bigBlind: state.bigBlind, displayInBigBlinds: displayPrefs.displayInBigBlinds))")
+                        .font(.system(size: hasDualBoard ? 12.5 : 14, weight: .heavy))
+                        .foregroundStyle(PokerColors.gold)
+                        .padding(.horizontal, hasDualBoard ? 12 : 14)
+                        .padding(.vertical, hasDualBoard ? 3 : 4)
+                        .background(Color.black.opacity(0.60), in: Capsule())
+                        .overlay(Capsule().strokeBorder(potBorderColor, lineWidth: state.isAllInRunout ? 2.0 : 1.0))
+                }
+                .scaleEffect(potPulse ? 1.14 : 1.0)
             }
-            .scaleEffect(potPulse ? 1.14 : 1.0)
 
             // Board A (up to 5 cards + Rabbit Hunt preview + All-In Sweat slots)
             HStack(spacing: boardCardSpacing) {
@@ -1707,24 +1709,14 @@ private struct PortraitPokerFeltView: View {
                     .background(Color.black.opacity(0.60), in: Capsule())
             }
 
-            if state.street == .showdown, let banner = state.lastActionBanner {
-                Text(banner)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Color(hex: 0xE6F4EE))
-                    .lineLimit(2)
-                    .multilineTextAlignment(.center)
-            }
-
-            if let handDesc = state.winningHandSummary {
-                Text(handDesc)
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(PokerColors.signalGood)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 2)
-                    .background(Color(hex: 0x0D2E20).opacity(0.85), in: Capsule())
-                    .overlay(Capsule().strokeBorder(PokerColors.signalGood.opacity(0.70), lineWidth: 1))
+            if state.street == .showdown {
+                ShowdownResultCardView(
+                    awards: state.lastAwards,
+                    seats: state.seats,
+                    bigBlind: max(1, state.bigBlind),
+                    displayInBigBlinds: displayPrefs.displayInBigBlinds,
+                    fallbackBanner: state.lastActionBanner
+                )
             }
 
             // Paused Table Overlay Card OR Deal Hand CTA
@@ -1968,7 +1960,7 @@ private struct SeatNodeView: View {
                 ? seat.holeCards.count
                 : min(4, max(0, seat.holeCardCount))
             let hasBottomStatusLine = seatStatusTagText(seat.status) != nil
-            let hasFloatingPill = reactionText != nil || wonAmount > 0 || seat.equityBps != nil
+            let hasFloatingPill = reactionText != nil || ritChoice != nil || seat.equityBps != nil
             let cardLayout = computeOpponentCardOverlayLayout(
                 seatCenterX: seatCenterX,
                 seatTopY: seatTopY,
@@ -2113,12 +2105,21 @@ private struct SeatNodeView: View {
                     }
 
                     HStack(spacing: 4) {
-                        if let statusTag = seatStatusTagText(seat.status) {
+                        if wonAmount > 0 {
+                            Text("+\(formatChipAmount(chips: wonAmount, bigBlind: bigBlind, displayInBigBlinds: displayPrefs.displayInBigBlinds))")
+                                .font(.system(size: 10, weight: .heavy))
+                                .foregroundStyle(Color.white)
+                                .lineLimit(1)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 1.5)
+                                .background(PokerColors.emeraldAction, in: Capsule())
+                                .overlay(Capsule().strokeBorder(PokerColors.gold, lineWidth: 1))
+                        } else if let statusTag = seatStatusTagText(seat.status) {
                             Text(statusTag)
                                 .font(.system(size: 9, weight: .heavy))
                                 .foregroundStyle(PokerColors.gold)
                         }
-                        if !isActing && isHero && showTimebankReserve && seat.timebankChips > 0 {
+                        if !isActing && isHero && showTimebankReserve && seat.timebankChips > 0 && wonAmount == 0 {
                             Text("TB ×\(seat.timebankChips)")
                                 .font(.system(size: 8.5, weight: .bold, design: .monospaced))
                                 .foregroundStyle(Color(hex: 0xFBBF24))
@@ -2170,15 +2171,6 @@ private struct SeatNodeView: View {
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 2)
                                 .background(PokerColors.gold, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        } else if wonAmount > 0 {
-                            Text("+\(formatChipAmount(chips: wonAmount, bigBlind: bigBlind, displayInBigBlinds: displayPrefs.displayInBigBlinds))")
-                                .font(.system(size: 10, weight: .heavy))
-                                .foregroundStyle(Color.white)
-                                .lineLimit(1)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 2)
-                                .background(PokerColors.emeraldAction, in: Capsule())
-                                .overlay(Capsule().strokeBorder(PokerColors.gold, lineWidth: 1))
                         } else if let ritChoice {
                             RitChoiceSeatPillView(choice: ritChoice)
                         } else if let equityBps = seat.equityBps {
@@ -2223,6 +2215,79 @@ private struct SeatNodeView: View {
 }
 
 // MARK: - Live All-In Equity Pill
+
+private struct ShowdownResultCardView: View {
+    let awards: [BoardPotAward]
+    let seats: [SeatView]
+    let bigBlind: Int64
+    let displayInBigBlinds: Bool
+    let fallbackBanner: String?
+
+    private func winnerNames(for seatIndices: [Int]) -> String {
+        seatIndices.map { idx in
+            let raw = seats.first(where: { $0.seat == idx })?.displayName ?? ""
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.isEmpty { return "Seat \(idx + 1)" }
+            return trimmed.split(separator: " ").first.map(String.init) ?? trimmed
+        }.joined(separator: ", ")
+    }
+
+    var body: some View {
+        let board0Awards = awards.filter { $0.boardIndex == 0 }
+        let board1Awards = awards.filter { $0.boardIndex == 1 }
+        let hasDual = !board0Awards.isEmpty && !board1Awards.isEmpty
+
+        if hasDual, let a0 = board0Awards.first, let a1 = board1Awards.first {
+            VStack(alignment: .leading, spacing: 3) {
+                showdownRow(runTag: "R1", award: a0)
+                showdownRow(runTag: "R2", award: a1)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(Color.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(PokerColors.goldSoft, lineWidth: 1))
+        } else if let top = awards.first {
+            showdownRow(runTag: nil, award: top)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(Color.black.opacity(0.72), in: Capsule())
+                .overlay(Capsule().strokeBorder(PokerColors.goldSoft, lineWidth: 1))
+        } else if let fallbackBanner, !fallbackBanner.isEmpty {
+            Text(fallbackBanner)
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundStyle(Color(hex: 0xE6F4EE))
+                .lineLimit(1)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 3)
+                .background(Color.black.opacity(0.65), in: Capsule())
+        }
+    }
+
+    @ViewBuilder
+    private func showdownRow(runTag: String?, award: BoardPotAward) -> some View {
+        let names = winnerNames(for: award.winnerSeats)
+        let amt = formatChipAmount(chips: award.amountEach, bigBlind: bigBlind, displayInBigBlinds: displayInBigBlinds)
+        let desc = award.handDescription.trimmingCharacters(in: .whitespacesAndNewlines)
+        HStack(spacing: 5) {
+            if let runTag {
+                Text(runTag)
+                    .font(.system(size: 9.5, weight: .heavy))
+                    .foregroundStyle(PokerColors.gold)
+            }
+            Text("\(names) +\(amt)")
+                .font(.system(size: 10.5, weight: .bold))
+                .foregroundStyle(Color.white)
+                .lineLimit(1)
+            if !desc.isEmpty {
+                Text("· \(desc)")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(PokerColors.signalGood)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+        }
+    }
+}
 
 private struct RitChoiceSeatPillView: View {
     let choice: RitChoiceKind
