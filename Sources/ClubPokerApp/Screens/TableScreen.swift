@@ -1954,8 +1954,8 @@ private struct SeatNodeView: View {
             let initialsFallback = String(seat.displayName.prefix(2)).uppercased()
             let cleanFallback = initialsFallback.isEmpty ? "P\(seat.seat + 1)" : initialsFallback
 
-            let hasOpponentCards = !isHero && seat.status != .folded && (!seat.holeCards.isEmpty || seat.holeCardCount > 0)
-            let hasRevealedOpponentCards = !isHero && seat.status != .folded && !seat.holeCards.isEmpty
+            let hasOpponentCards = !isHero && (!seat.holeCards.isEmpty || (seat.status != .folded && seat.holeCardCount > 0))
+            let hasRevealedOpponentCards = !isHero && !seat.holeCards.isEmpty
             let visibleCardCount = hasRevealedOpponentCards
                 ? seat.holeCards.count
                 : min(4, max(0, seat.holeCardCount))
