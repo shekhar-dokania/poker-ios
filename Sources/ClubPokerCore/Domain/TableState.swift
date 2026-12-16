@@ -521,6 +521,7 @@ public func computePreActionOptions(state: TableUiState, displayInBigBlinds: Boo
     let toCall = max(0, state.currentBet - hero.streetBet)
     if toCall == 0 {
         return [
+            PreActionOption(kind: .fold, label: "Fold", expectedBet: 0),
             PreActionOption(kind: .checkOrFold, label: "Check / Fold", expectedBet: 0),
             PreActionOption(kind: .check, label: "Check", expectedBet: 0),
             PreActionOption(kind: .callAny, label: "Call Any", expectedBet: 0),

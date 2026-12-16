@@ -420,9 +420,9 @@ final class RealWorldActionTrayTests: XCTestCase {
         // toCall == 0 (BB with streetBet == currentBet == 20)
         state.currentBet = 20
         let freeOpts = computePreActionOptions(state: state, displayInBigBlinds: false)
-        XCTAssertEqual([.checkOrFold, .check, .callAny], freeOpts.map(\.kind))
-        XCTAssertEqual(["Check / Fold", "Check", "Call Any"], freeOpts.map(\.label))
-        XCTAssertEqual([0, 0, 0], freeOpts.map(\.expectedBet))
+        XCTAssertEqual([.fold, .checkOrFold, .check, .callAny], freeOpts.map(\.kind))
+        XCTAssertEqual(["Fold", "Check / Fold", "Check", "Call Any"], freeOpts.map(\.label))
+        XCTAssertEqual([0, 0, 0, 0], freeOpts.map(\.expectedBet))
 
         // Eligibility exclusions
         var heroTurn = state; heroTurn.actingSeat = 0
@@ -498,6 +498,11 @@ final class RealWorldActionTrayTests: XCTestCase {
         var activeFold = stateBase; activeFold.viewerPreAction = .fold
         let checkOrFoldTogglesOffFold = TableViewModel.resolvePreActionToggleTarget(requestedKind: .checkOrFold, requestedBet: 0, state: activeFold)
         XCTAssertEqual(PreActionKind.none, checkOrFoldTogglesOffFold?.kind)
+
+        // When toCall == 0, .fold and .checkOrFold are distinct options and switch rather than toggling off
+        var freeCheckState = stateBase; freeCheckState.currentBet = 20; freeCheckState.viewerPreAction = .checkOrFold
+        let switchToFold = TableViewModel.resolvePreActionToggleTarget(requestedKind: .fold, requestedBet: 0, state: freeCheckState)
+        XCTAssertEqual(PreActionKind.fold, switchToFold?.kind)
 
         // Disconnected TableViewModel.setPreAction reverts optimistic update & displays transient notice
         let vm = TableViewModel(

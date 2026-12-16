@@ -300,8 +300,7 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                                                     if state.isHeroTurn {
                                                         onAction(.fold, 0)
                                                     } else if preActionActive {
-                                                        let targetKind: PreActionKind = (toCall == 0) ? .checkOrFold : .fold
-                                                        let nextKind: PreActionKind = (state.viewerPreAction == targetKind) ? .none : targetKind
+                                                        let nextKind: PreActionKind = (state.viewerPreAction == .fold) ? .none : .fold
                                                         onSetPreAction(nextKind, 0)
                                                     }
                                                 },
@@ -767,7 +766,7 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
         }
         if state.canShowPreActions {
             return toCall == 0
-                ? "Double-tap: Auto-Check • Cards ↑: Check/Fold"
+                ? "Double-tap: Auto-Check • Cards ↑: Fold"
                 : "Wheel ↑: Auto-Call • Cards ↑: Fold"
         }
         if state.tableTerminated { return "Table closed" }
@@ -1593,13 +1592,14 @@ func isPreActionOptionSelected(
     option: PreActionOption,
     viewerPreAction: PreActionKind,
     viewerPreActionAmount: Int64,
-    currentBet: Int64
+    currentBet: Int64,
+    allowCheckOrFoldAlias: Bool = true
 ) -> Bool {
     switch option.kind {
     case .call:
         return viewerPreAction == .call && viewerPreActionAmount >= currentBet
     case .fold:
-        return viewerPreAction == .fold || viewerPreAction == .checkOrFold
+        return viewerPreAction == .fold || (allowCheckOrFoldAlias && viewerPreAction == .checkOrFold)
     default:
         return viewerPreAction == option.kind
     }
@@ -1660,11 +1660,13 @@ struct PreActionToggleBarView: View {
     var body: some View {
         HStack(spacing: 6) {
             ForEach(Array(options.enumerated()), id: \.offset) { _, option in
+                let allowCheckOrFoldAlias = !options.contains { $0.kind == .checkOrFold }
                 let isSelected = isPreActionOptionSelected(
                     option: option,
                     viewerPreAction: viewerPreAction,
                     viewerPreActionAmount: viewerPreActionAmount,
-                    currentBet: currentBet
+                    currentBet: currentBet,
+                    allowCheckOrFoldAlias: allowCheckOrFoldAlias
                 )
                 let isFoldAccent = option.kind == .fold
                 let fillColor: Color = {

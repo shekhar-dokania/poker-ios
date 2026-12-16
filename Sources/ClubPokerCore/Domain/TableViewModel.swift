@@ -508,12 +508,16 @@ public final class TableViewModel: ObservableObject {
         requestedBet: Int64,
         state: TableUiState
     ) -> (kind: PreActionKind, expectedBet: Int64)? {
+        let toCall = max(0, state.currentBet - (state.heroSeat?.streetBet ?? 0))
         let isSameNonStaleKind = requestedKind == state.viewerPreAction &&
             (requestedKind != .call || state.viewerPreActionAmount >= state.currentBet)
-        let isToggleOff = requestedKind == .none ||
-            isSameNonStaleKind ||
+        let isFoldAliasToggleOff = toCall > 0 && (
             (requestedKind == .fold && state.viewerPreAction == .checkOrFold) ||
             (requestedKind == .checkOrFold && state.viewerPreAction == .fold)
+        )
+        let isToggleOff = requestedKind == .none ||
+            isSameNonStaleKind ||
+            isFoldAliasToggleOff
         if isToggleOff {
             return (.none, 0)
         }
