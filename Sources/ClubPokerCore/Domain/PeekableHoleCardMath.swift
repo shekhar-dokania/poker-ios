@@ -99,8 +99,11 @@ public struct OrderedHoleCard: Sendable, Equatable {
     }
 }
 
-/// Arranges PLO hole cards (> 2 cards) with pairs/trips/quads grouped first (highest rank first),
-/// followed by remaining singletons high-to-low, while preserving `originalIndex` for ShowMask bitmasks.
+/// Arranges PLO hole cards (> 2 cards) for instant comprehension:
+/// - If any pairs/trips/quads exist: groups matching ranks together (multiplicity desc, rank desc).
+/// - If all ranks are distinct (no pairs/trips): groups suited cards together (suit count desc,
+///   strongest card in suit desc, then rank desc), which also orders rainbow hands by sequence.
+/// Always preserves `originalIndex` for ShowMask bitmasks.
 public func orderHoleCardsForDisplay(_ cards: [PokerCard]) -> [OrderedHoleCard] {
     let indexed = cards.enumerated().map { OrderedHoleCard(originalIndex: $0.offset, card: $0.element) }
     guard cards.count > 2 else { return indexed }
@@ -108,12 +111,32 @@ public func orderHoleCardsForDisplay(_ cards: [PokerCard]) -> [OrderedHoleCard] 
     for c in cards {
         rankCounts[c.rankIndex, default: 0] += 1
     }
+    let hasPairs = rankCounts.values.contains { $0 >= 2 }
+    if hasPairs {
+        return indexed.sorted { a, b in
+            let ca = rankCounts[a.card.rankIndex, default: 0]
+            let cb = rankCounts[b.card.rankIndex, default: 0]
+            if ca != cb { return ca > cb }
+            if a.card.rankIndex != b.card.rankIndex { return a.card.rankIndex > b.card.rankIndex }
+            if a.card.suitIndex != b.card.suitIndex { return a.card.suitIndex > b.card.suitIndex }
+            return a.originalIndex < b.originalIndex
+        }
+    }
+    var suitCounts: [Int: Int] = [:]
+    var suitMaxRank: [Int: Int] = [:]
+    for c in cards {
+        suitCounts[c.suitIndex, default: 0] += 1
+        suitMaxRank[c.suitIndex] = max(suitMaxRank[c.suitIndex, default: -1], c.rankIndex)
+    }
     return indexed.sorted { a, b in
-        let ca = rankCounts[a.card.rankIndex, default: 0]
-        let cb = rankCounts[b.card.rankIndex, default: 0]
-        if ca != cb { return ca > cb }
-        if a.card.rankIndex != b.card.rankIndex { return a.card.rankIndex > b.card.rankIndex }
+        let sa = suitCounts[a.card.suitIndex, default: 0]
+        let sb = suitCounts[b.card.suitIndex, default: 0]
+        if sa != sb { return sa > sb }
+        let ma = suitMaxRank[a.card.suitIndex, default: -1]
+        let mb = suitMaxRank[b.card.suitIndex, default: -1]
+        if ma != mb { return ma > mb }
         if a.card.suitIndex != b.card.suitIndex { return a.card.suitIndex > b.card.suitIndex }
+        if a.card.rankIndex != b.card.rankIndex { return a.card.rankIndex > b.card.rankIndex }
         return a.originalIndex < b.originalIndex
     }
 }
