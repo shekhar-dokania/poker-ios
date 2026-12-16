@@ -17,7 +17,6 @@ public struct TableScreen: View {
 
     @State private var displayPrefs: GameplayDisplayPrefs
     @State private var settingsOpen = false
-    @State private var tableMenuOpen = false
     @State private var avatarPickerOpen = false
     @State private var buyInSeatTarget: Int? = nil
     @State private var topUpOpen = false
@@ -463,88 +462,22 @@ public struct TableScreen: View {
             .presentationBackground(PokerColors.surfaceDark)
             .presentationBackgroundInteraction(.enabled(upThrough: .fraction(0.48)))
         }
-        .sheet(isPresented: $tableMenuOpen) {
-            let canManage = state.canManageTable
-            let displayCode = formatCompactTableCode(roomCode: state.roomCode, tableIdOrCode: state.tableIdOrCode)
-            let isSittingOut = state.heroSeat?.status == .sittingOut
-            TableActionsSheet(
-                displayCode: displayCode,
-                tableShareText: tableShareText,
-                isSeated: state.heroSeat != nil,
-                isSittingOut: isSittingOut,
-                isFundingOwner: state.isFundingOwner,
-                canManage: canManage,
-                isPaused: state.isPaused,
-                canTogglePause: !(state.isPaused && state.pausedZeroBalance && !state.isFundingOwner),
-                onOpenSettings: {
-                    tableMenuOpen = false
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { settingsOpen = true }
-                },
-                onOpenTableLedger: {
-                    tableMenuOpen = false
-                    let target = state.numericTableId.map(String.init) ?? state.tableIdOrCode
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-                        onOpenTableLedger(target, state.tableName)
-                    }
-                },
-                onOpenTopUp: {
-                    tableMenuOpen = false
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { topUpOpen = true }
-                },
-                onToggleSitOut: {
-                    tableMenuOpen = false
-                    viewModel.toggleSitOut(!isSittingOut)
-                },
-                onStandUp: {
-                    tableMenuOpen = false
-                    viewModel.standUp()
-                },
-                onReportIssue: {
-                    tableMenuOpen = false
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { onOpenGrievance() }
-                },
-                onOpenRefill: {
-                    tableMenuOpen = false
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { viewModel.openRefillSheet() }
-                },
-                onTogglePause: {
-                    tableMenuOpen = false
-                    viewModel.togglePause()
-                },
-                onQueueBombPot: {
-                    tableMenuOpen = false
-                    viewModel.queueBombPot()
-                },
-                onOpenFloorControls: {
-                    tableMenuOpen = false
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { floorControlsOpen = true }
-                },
-                onOpenGameSettings: {
-                    tableMenuOpen = false
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { gameSettingsOpen = true }
-                },
-                onTerminateTable: {
-                    tableMenuOpen = false
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { showTerminateAlert = true }
-                },
-                onDismiss: { tableMenuOpen = false }
-            )
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
-        }
         .sheet(isPresented: $settingsOpen) {
             let canManage = state.canManageTable
-            let displayCode = formatCompactTableCode(roomCode: state.roomCode, tableIdOrCode: state.tableIdOrCode)
+            let isSittingOut = state.heroSeat?.status == .sittingOut
             TableSettingsSheet(
                 displayPrefs: displayPrefs,
                 currentAvatarId: currentAvatarId,
                 heroDisplayName: resolvedHeroDisplayName,
-                shareText: tableShareText,
-                compactCode: displayCode,
                 straddleEnabled: state.straddleEnabled && state.heroSeat != nil,
                 straddleSubtitle: straddleSubtitleText,
                 heroStraddleOptIn: state.heroStraddleOptIn,
+                isSeated: state.heroSeat != nil,
+                isSittingOut: isSittingOut,
+                isFundingOwner: state.isFundingOwner,
                 canManageFloor: canManage,
+                isPaused: state.isPaused,
+                canTogglePause: !(state.isPaused && state.pausedZeroBalance && !state.isFundingOwner),
                 onOpenAvatarPicker: {
                     settingsOpen = false
                     avatarPickerOpen = true
@@ -574,27 +507,49 @@ public struct TableScreen: View {
                     prefsStore.setHapticsEnabled(next)
                     displayPrefs.hapticsEnabled = next
                 },
-                onOpenTableLedger: {
-                    settingsOpen = false
-                    let target = state.numericTableId.map(String.init) ?? state.tableIdOrCode
-                    onOpenTableLedger(target, state.tableName)
-                },
-                onOpenHandHistory: {
-                    settingsOpen = false
-                    let target = state.numericTableId.map(String.init) ?? state.tableIdOrCode
-                    onOpenHandHistory(target, state.tableName)
-                },
-                onOpenFloorControls: {
-                    settingsOpen = false
-                    floorControlsOpen = true
-                },
                 onOpenRealFeltGuide: {
                     settingsOpen = false
                     showRealFeltGuide = true
                 },
+                onOpenTopUp: {
+                    settingsOpen = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { topUpOpen = true }
+                },
+                onToggleSitOut: {
+                    settingsOpen = false
+                    viewModel.toggleSitOut(!isSittingOut)
+                },
+                onStandUp: {
+                    settingsOpen = false
+                    viewModel.standUp()
+                },
+                onOpenRefill: {
+                    settingsOpen = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { viewModel.openRefillSheet() }
+                },
+                onTogglePause: {
+                    settingsOpen = false
+                    viewModel.togglePause()
+                },
+                onOpenGameSettings: {
+                    settingsOpen = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { gameSettingsOpen = true }
+                },
+                onQueueBombPot: {
+                    settingsOpen = false
+                    viewModel.queueBombPot()
+                },
+                onOpenFloorControls: {
+                    settingsOpen = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { floorControlsOpen = true }
+                },
+                onTerminateTable: {
+                    settingsOpen = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { showTerminateAlert = true }
+                },
                 onOpenGrievance: {
                     settingsOpen = false
-                    onOpenGrievance()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { onOpenGrievance() }
                 },
                 onLeaveTable: {
                     settingsOpen = false
@@ -995,11 +950,19 @@ public struct TableScreen: View {
                 .accessibilityLabel("Provably Fair Hash")
             }
 
+            ShareLink(item: tableShareText) {
+                Image(systemName: "square.and.arrow.up")
+                    .font(.system(size: 15))
+                    .foregroundStyle(PokerColors.gold)
+                    .frame(width: 30, height: 34)
+            }
+            .accessibilityLabel("Share Table")
+
             Button {
                 let target = state.numericTableId.map(String.init) ?? state.tableIdOrCode
                 onOpenTableLedger(target, state.tableName)
             } label: {
-                Image(systemName: "list.bullet.rectangle")
+                Image(systemName: "list.bullet.rectangle.portrait")
                     .font(.system(size: 15.5))
                     .foregroundStyle(PokerColors.gold)
                     .frame(width: 32, height: 34)
@@ -1013,7 +976,7 @@ public struct TableScreen: View {
                 Image(systemName: "clock.arrow.circlepath")
                     .font(.system(size: 16))
                     .foregroundStyle(PokerColors.gold)
-                    .frame(width: 34, height: 34)
+                    .frame(width: 32, height: 34)
             }
             .accessibilityLabel("Hand History")
 
@@ -1023,19 +986,9 @@ public struct TableScreen: View {
                 Image(systemName: "gearshape.fill")
                     .font(.system(size: 16))
                     .foregroundStyle(PokerColors.textPrimary)
-                    .frame(width: 34, height: 34)
-            }
-            .accessibilityLabel("Table Settings")
-
-            Button {
-                tableMenuOpen = true
-            } label: {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(PokerColors.textPrimary)
                     .frame(width: 32, height: 34)
             }
-            .accessibilityLabel("Menu")
+            .accessibilityLabel("Table Settings")
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 6)
@@ -3008,12 +2961,15 @@ private struct TableSettingsSheet: View {
     let displayPrefs: GameplayDisplayPrefs
     let currentAvatarId: String?
     let heroDisplayName: String
-    let shareText: String
-    let compactCode: String
     let straddleEnabled: Bool
     let straddleSubtitle: String
     let heroStraddleOptIn: Bool
+    let isSeated: Bool
+    let isSittingOut: Bool
+    let isFundingOwner: Bool
     let canManageFloor: Bool
+    let isPaused: Bool
+    let canTogglePause: Bool
     let onOpenAvatarPicker: () -> Void
     let onToggleStraddle: (Bool) -> Void
     let onSelectControlMode: (TableControlMode) -> Void
@@ -3022,10 +2978,16 @@ private struct TableSettingsSheet: View {
     let onToggleBigBlinds: (Bool) -> Void
     let onToggleSound: (Bool) -> Void
     let onToggleHaptics: (Bool) -> Void
-    let onOpenTableLedger: () -> Void
-    let onOpenHandHistory: () -> Void
-    let onOpenFloorControls: () -> Void
     let onOpenRealFeltGuide: () -> Void
+    let onOpenTopUp: () -> Void
+    let onToggleSitOut: () -> Void
+    let onStandUp: () -> Void
+    let onOpenRefill: () -> Void
+    let onTogglePause: () -> Void
+    let onOpenGameSettings: () -> Void
+    let onQueueBombPot: () -> Void
+    let onOpenFloorControls: () -> Void
+    let onTerminateTable: () -> Void
     let onOpenGrievance: () -> Void
     let onLeaveTable: () -> Void
     let onDismiss: () -> Void
@@ -3144,25 +3106,51 @@ private struct TableSettingsSheet: View {
 
                     Divider().overlay(PokerColors.textMuted.opacity(0.16))
 
-                    // 4. Table Actions
-                    sectionHeader("TABLE & FLOOR")
-                    VStack(spacing: 8) {
-                        if canManageFloor {
-                            actionLinkRow(title: "Floor Controls", icon: "shield.lefthalf.filled", tint: PokerColors.gold, action: onOpenFloorControls)
+                    if isSeated {
+                        Divider().overlay(PokerColors.textMuted.opacity(0.16))
+                        sectionHeader("SEAT ACTIONS")
+                        VStack(spacing: 8) {
+                            actionLinkRow(title: "Add Chips / Top Up", icon: "plus.circle", tint: PokerColors.gold, action: onOpenTopUp)
+                            actionLinkRow(
+                                title: isSittingOut ? "I'm Back" : "Sit Out Next Hand",
+                                icon: "pause.circle",
+                                tint: PokerColors.textPrimary,
+                                action: onToggleSitOut
+                            )
+                            actionLinkRow(title: "Stand Up", icon: "figure.walk", tint: PokerColors.textPrimary, action: onStandUp)
                         }
-                        actionLinkRow(title: "Real Felt Gesture Guide", icon: "questionmark.circle", tint: PokerColors.gold, action: onOpenRealFeltGuide)
-                        actionLinkRow(title: "Table Ledger", icon: "list.bullet.rectangle", tint: PokerColors.textPrimary, action: onOpenTableLedger)
-                        actionLinkRow(title: "Hand History", icon: "clock.arrow.circlepath", tint: PokerColors.textPrimary, action: onOpenHandHistory)
-                        ShareLink(item: shareText) {
-                            HStack {
-                                Label("Share Table Link (\(compactCode))", systemImage: "square.and.arrow.up")
-                                    .font(.system(size: 14, weight: .medium))
-                                    .foregroundStyle(PokerColors.gold)
-                                Spacer()
+                    }
+
+                    if isFundingOwner || canManageFloor {
+                        Divider().overlay(PokerColors.textMuted.opacity(0.16))
+                        sectionHeader("HOST & FLOOR")
+                        VStack(spacing: 8) {
+                            if isFundingOwner {
+                                actionLinkRow(title: "Hosting Credits / Refill", icon: "creditcard", tint: PokerColors.gold, action: onOpenRefill)
                             }
-                            .padding(12)
-                            .background(Color(hex: 0x0E1B16), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            if canManageFloor {
+                                if canTogglePause {
+                                    actionLinkRow(
+                                        title: isPaused ? "Resume Table (Floor)" : "Pause Table (Floor)",
+                                        icon: isPaused ? "play.circle" : "pause.circle",
+                                        tint: PokerColors.textPrimary,
+                                        action: onTogglePause
+                                    )
+                                }
+                                actionLinkRow(title: "Game Settings (Floor)", icon: "slider.horizontal.3", tint: PokerColors.gold, action: onOpenGameSettings)
+                                actionLinkRow(title: "Queue Bomb Pot (Floor)", icon: "flame", tint: PokerColors.gold, action: onQueueBombPot)
+                                actionLinkRow(title: "Floor Player Controls", icon: "shield.lefthalf.filled", tint: PokerColors.gold, action: onOpenFloorControls)
+                                actionLinkRow(title: "Terminate Table", icon: "xmark.octagon", tint: PokerColors.errorTint, action: onTerminateTable)
+                            }
                         }
+                    }
+
+                    Divider().overlay(PokerColors.textMuted.opacity(0.16))
+
+                    // Support & Exit
+                    sectionHeader("SUPPORT")
+                    VStack(spacing: 8) {
+                        actionLinkRow(title: "Real Felt Gesture Guide", icon: "questionmark.circle", tint: PokerColors.gold, action: onOpenRealFeltGuide)
                         actionLinkRow(title: "Report Issue", icon: "exclamationmark.bubble", tint: PokerColors.textPrimary, action: onOpenGrievance)
                         actionLinkRow(title: "Leave Table", icon: "rectangle.portrait.and.arrow.right", tint: PokerColors.crimsonFold, action: onLeaveTable)
                     }
@@ -3745,134 +3733,6 @@ private struct ManagerSeatActionSheet: View {
                 }
             }
         }
-    }
-}
-
-private struct TableActionsSheet: View {
-    let displayCode: String
-    let tableShareText: String
-    let isSeated: Bool
-    let isSittingOut: Bool
-    let isFundingOwner: Bool
-    let canManage: Bool
-    let isPaused: Bool
-    let canTogglePause: Bool
-    let onOpenSettings: () -> Void
-    let onOpenTableLedger: () -> Void
-    let onOpenTopUp: () -> Void
-    let onToggleSitOut: () -> Void
-    let onStandUp: () -> Void
-    let onReportIssue: () -> Void
-    let onOpenRefill: () -> Void
-    let onTogglePause: () -> Void
-    let onQueueBombPot: () -> Void
-    let onOpenFloorControls: () -> Void
-    let onOpenGameSettings: () -> Void
-    let onTerminateTable: () -> Void
-    let onDismiss: () -> Void
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 10) {
-                    ShareLink(item: tableShareText) {
-                        menuRowLabel("Share Table Link (\(displayCode))", systemImage: "square.and.arrow.up", tint: PokerColors.gold)
-                    }
-                    .buttonStyle(.plain)
-
-                    menuButton("Table Settings", systemImage: "gearshape", action: onOpenSettings)
-                    menuButton("Table Ledger", systemImage: "list.bullet.rectangle", action: onOpenTableLedger)
-
-                    if isSeated {
-                        Divider().overlay(PokerColors.surfaceElevated)
-                        menuButton("Add Chips / Top Up", systemImage: "plus.circle", tint: PokerColors.gold, action: onOpenTopUp)
-                        menuButton(
-                            isSittingOut ? "I'm Back" : "Sit Out Next Hand",
-                            systemImage: "pause.circle",
-                            action: onToggleSitOut
-                        )
-                        menuButton("Stand Up", systemImage: "figure.walk", action: onStandUp)
-                    }
-
-                    Divider().overlay(PokerColors.surfaceElevated)
-                    menuButton("Report Issue", systemImage: "exclamationmark.bubble", action: onReportIssue)
-
-                    if isFundingOwner {
-                        menuButton("Hosting Credits / Refill", systemImage: "creditcard", tint: PokerColors.gold, action: onOpenRefill)
-                    }
-
-                    if canManage {
-                        Divider().overlay(PokerColors.surfaceElevated)
-                        if canTogglePause {
-                            menuButton(
-                                isPaused ? "Resume Table (Floor)" : "Pause Table (Floor)",
-                                systemImage: isPaused ? "play.circle" : "pause.circle",
-                                action: onTogglePause
-                            )
-                        }
-                        menuButton("Game Settings (Floor)", systemImage: "slider.horizontal.3", tint: PokerColors.gold, action: onOpenGameSettings)
-                        menuButton("Queue Bomb Pot (Floor)", systemImage: "flame", tint: PokerColors.gold, action: onQueueBombPot)
-                        menuButton("Floor Player Controls", systemImage: "shield.lefthalf.filled", action: onOpenFloorControls)
-                        menuButton("Terminate Table", systemImage: "xmark.octagon", tint: PokerColors.errorTint, destructive: true, action: onTerminateTable)
-                    }
-                }
-                .padding(16)
-            }
-            .background(PokerColors.surfaceDark.ignoresSafeArea())
-            .navigationTitle("Table Menu")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Done", action: onDismiss)
-                        .foregroundStyle(PokerColors.gold)
-                }
-            }
-        }
-    }
-
-    private func menuButton(
-        _ title: String,
-        systemImage: String,
-        tint: Color = PokerColors.textPrimary,
-        destructive: Bool = false,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            menuRowLabel(title, systemImage: systemImage, tint: tint, destructive: destructive)
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func menuRowLabel(
-        _ title: String,
-        systemImage: String,
-        tint: Color = PokerColors.textPrimary,
-        destructive: Bool = false
-    ) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: systemImage)
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(tint)
-                .frame(width: 24)
-            Text(title)
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(destructive ? PokerColors.errorTint : PokerColors.textPrimary)
-            Spacer()
-            Image(systemName: "chevron.right")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(PokerColors.textMuted.opacity(0.6))
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 13)
-        .background(destructive ? PokerColors.crimsonFold.opacity(0.14) : PokerColors.deepBg)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12)
-                .strokeBorder(
-                    destructive ? PokerColors.crimsonFold.opacity(0.45) : PokerColors.surfaceElevated,
-                    lineWidth: 1
-                )
-        )
     }
 }
 
