@@ -553,7 +553,9 @@ public struct TableScreen: View {
                 },
                 onLeaveTable: {
                     settingsOpen = false
-                    onLeaveTable()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
+                        onLeaveTable()
+                    }
                 },
                 onDismiss: { settingsOpen = false }
             )

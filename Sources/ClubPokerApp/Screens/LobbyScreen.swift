@@ -81,6 +81,9 @@ struct LobbyScreen: View {
         .task(id: "\(session.accessToken)|\(session.serverUrl)") {
             await refreshLobbyAsync()
         }
+        .onAppear {
+            Task { await refreshLobbyAsync() }
+        }
         .sheet(isPresented: $showAccountMenu) {
             LobbyAccountMenuSheet(
                 displayName: session.displayName,
@@ -205,6 +208,8 @@ struct LobbyScreen: View {
                             .foregroundColor(PokerColors.onGold)
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
 
@@ -768,6 +773,8 @@ struct LobbyScreen: View {
                         }
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
 
