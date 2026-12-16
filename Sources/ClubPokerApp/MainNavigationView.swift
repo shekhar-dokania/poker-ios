@@ -467,6 +467,10 @@ final class AppCoordinator: ObservableObject {
             instanceId: instanceId
         )
         tableObservers[instanceId] = vm.$uiState
+            .map { st -> (Bool, Bool, Bool, String, Int) in
+                (st.heroSeat != nil, st.isHeroTurn, st.tableTerminated, st.tableName, st.isHeroTurn && st.turnRemainingMs > 0 ? (st.turnRemainingMs + 999) / 1000 : 0)
+            }
+            .removeDuplicates { $0 == $1 }
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
                 self?.refreshSeatedBanner()
@@ -487,7 +491,14 @@ final class AppCoordinator: ObservableObject {
                vm.uiState.heroSeat != nil {
                 continue
             }
-            tableViewModels[key]?.cleanup()
+            if let vm = tableViewModels[key] {
+                let st = vm.uiState
+                if let fb = serverSeatedFallback,
+                   fb.tableId == st.numericTableId || (fb.roomCode != nil && fb.roomCode == st.roomCode) {
+                    serverSeatedFallback = nil
+                }
+                vm.cleanup()
+            }
             tableViewModels.removeValue(forKey: key)
             tableObservers[key]?.cancel()
             tableObservers.removeValue(forKey: key)
@@ -499,6 +510,11 @@ final class AppCoordinator: ObservableObject {
         }
         syncActiveTablePersistence()
         refreshSeatedBanner()
+        if case .table = path.last {
+            // Currently viewing a table
+        } else if serverSeatedFallback != nil {
+            refreshSeatedTableFromServer()
+        }
     }
 
     func refreshSeatedBanner() {
@@ -800,7 +816,8 @@ struct MainNavigationView: View {
                     }
                 )
             } else {
-                NavigationStack(path: $coordinator.path) {
+                VStack(spacing: 0) {
+                    NavigationStack(path: $coordinator.path) {
                     LobbyScreen(
                         api: coordinator.api,
                         session: coordinator.session,
@@ -882,17 +899,16 @@ struct MainNavigationView: View {
                 .onChange(of: coordinator.path) { _, _ in
                     coordinator.pruneStaleTableViewModels()
                 }
-                .safeAreaInset(edge: .bottom) {
                     if let banner = coordinator.activeSeatedBanner {
                         ReturnToTableBannerView(banner: banner) {
                             coordinator.returnToSeatedTable()
                         }
                         .padding(.horizontal, 12)
+                        .padding(.top, 4)
                         .padding(.bottom, 6)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
                 }
-                .animation(.easeInOut(duration: 0.2), value: coordinator.activeSeatedBanner != nil)
             }
         }
         .background(PokerColors.deepBg.ignoresSafeArea())
