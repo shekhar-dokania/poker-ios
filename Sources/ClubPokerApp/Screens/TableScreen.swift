@@ -1567,18 +1567,50 @@ private struct PortraitPokerFeltView: View {
                     )
             }
 
-            // Pot Pill (hide POT 0 at showdown once all pots have been awarded)
+            // Pot Pill + Side Pots Breakdown (hide POT 0 at showdown once all pots have been awarded)
             if state.street != .showdown || state.potTotal > 0 {
-                Button(action: onToggleBigBlinds) {
-                    Text("POT \(formatChipAmount(chips: state.potTotal, bigBlind: state.bigBlind, displayInBigBlinds: displayPrefs.displayInBigBlinds))")
-                        .font(.system(size: hasDualBoard ? 12.5 : 14, weight: .heavy))
-                        .foregroundStyle(PokerColors.gold)
-                        .padding(.horizontal, hasDualBoard ? 12 : 14)
-                        .padding(.vertical, hasDualBoard ? 3 : 4)
-                        .background(Color.black.opacity(0.60), in: Capsule())
-                        .overlay(Capsule().strokeBorder(potBorderColor, lineWidth: state.isAllInRunout ? 2.0 : 1.0))
+                VStack(spacing: 3) {
+                    Button(action: onToggleBigBlinds) {
+                        Text("POT \(formatChipAmount(chips: state.potTotal, bigBlind: state.bigBlind, displayInBigBlinds: displayPrefs.displayInBigBlinds))")
+                            .font(.system(size: hasDualBoard ? 12.5 : 14, weight: .heavy))
+                            .foregroundStyle(PokerColors.gold)
+                            .padding(.horizontal, hasDualBoard ? 12 : 14)
+                            .padding(.vertical, hasDualBoard ? 3 : 4)
+                            .background(Color.black.opacity(0.60), in: Capsule())
+                            .overlay(Capsule().strokeBorder(potBorderColor, lineWidth: state.isAllInRunout ? 2.0 : 1.0))
+                    }
+                    .scaleEffect(potPulse ? 1.14 : 1.0)
+
+                    if state.pots.count > 1 {
+                        HStack(spacing: 5) {
+                            ForEach(Array(state.pots.enumerated()), id: \.offset) { idx, pot in
+                                let potLabel = idx == 0 ? "Main" : "Side \(idx)"
+                                let potAmt = formatChipAmount(
+                                    chips: pot.amount,
+                                    bigBlind: state.bigBlind,
+                                    displayInBigBlinds: displayPrefs.displayInBigBlinds
+                                )
+                                Button(action: onToggleBigBlinds) {
+                                    Text("\(potLabel) \(potAmt)")
+                                        .font(.system(size: 10, weight: .bold))
+                                        .foregroundStyle(idx == 0 ? PokerColors.gold : Color(hex: 0xFCD34D))
+                                        .padding(.horizontal, 7)
+                                        .padding(.vertical, 2)
+                                        .background(
+                                            (idx == 0 ? Color(hex: 0x0B291E) : Color(hex: 0x291E0B)).opacity(0.82),
+                                            in: Capsule()
+                                        )
+                                        .overlay(
+                                            Capsule().strokeBorder(
+                                                (idx == 0 ? PokerColors.gold : Color(hex: 0xF59E0B)).opacity(0.55),
+                                                lineWidth: 1
+                                            )
+                                        )
+                                }
+                            }
+                        }
+                    }
                 }
-                .scaleEffect(potPulse ? 1.14 : 1.0)
             }
 
             // Board A (up to 5 cards + Rabbit Hunt preview + All-In Sweat slots)

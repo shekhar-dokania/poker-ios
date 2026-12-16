@@ -73,20 +73,23 @@ struct PeekableHoleCardTrayView: View {
             let resolvedSpacing = cardSpacing ?? (isTwoCard ? 8 : 5)
             let baseFan = fanAngleDeg ?? (isTwoCard ? 3.5 : 0)
             let midIdx = Double(cards.count - 1) / 2.0
+            let orderedCards = orderHoleCardsForDisplay(cards)
 
             ZStack(alignment: .bottom) {
                 VStack(spacing: 3) {
                     ZStack {
                         HStack(spacing: resolvedSpacing) {
-                            ForEach(Array(cards.enumerated()), id: \.offset) { idx, card in
+                            ForEach(Array(orderedCards.enumerated()), id: \.offset) { displayIdx, entry in
+                                let idx = entry.originalIndex
+                                let card = entry.card
                                 let tilt: Double = {
                                     guard cards.count > 1 && baseFan > 0 else { return 0 }
-                                    let norm = (Double(idx) - midIdx) / max(1.0, midIdx)
+                                    let norm = (Double(displayIdx) - midIdx) / max(1.0, midIdx)
                                     return norm * baseFan
                                 }()
                                 let arcDropY: CGFloat = {
                                     guard cards.count > 1 && baseFan > 4 else { return 0 }
-                                    let norm = abs(Double(idx) - midIdx) / max(1.0, midIdx)
+                                    let norm = abs(Double(displayIdx) - midIdx) / max(1.0, midIdx)
                                     return CGFloat(norm * 6.0)
                                 }()
                                 let hasHighlight = !highlightedCards.isEmpty
@@ -103,7 +106,7 @@ struct PeekableHoleCardTrayView: View {
                                     peekProgress: cardProgress,
                                     peelCorner: peelCorner,
                                     showCornerCue: false,
-                                    showTopRightIndex: isTwoCard && idx == cards.count - 1,
+                                    showTopRightIndex: isTwoCard && displayIdx == cards.count - 1,
                                     highlighted: inCombo || isSelectedToShow,
                                     isMultiCard: !isTwoCard,
                                     width: resolvedW,
@@ -465,8 +468,10 @@ struct PeekableHoleCardTrayView: View {
             syncRestingPeek(animated: true)
         } else if wasQuickTap && selectableForShow {
             lastQuickTapReleaseMs = 0
+            let orderedCards = orderHoleCardsForDisplay(cards)
             let w = max(1, downContainerWidth)
-            let idx = min(cards.count - 1, max(0, Int((downLocalX / w) * CGFloat(cards.count))))
+            let displayIdx = min(orderedCards.count - 1, max(0, Int((downLocalX / w) * CGFloat(orderedCards.count))))
+            let idx = orderedCards[displayIdx].originalIndex
             if (alreadyShownMask & (1 << idx)) == 0 {
                 feedback.playDetent(playHaptic: hapticsEnabled)
                 onToggleShowCardIndex?(idx)

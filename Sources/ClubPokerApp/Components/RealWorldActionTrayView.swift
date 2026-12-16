@@ -487,17 +487,20 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                             wheelDragY = clampedDy
                         },
                         onCenterDragEnd: { dx, dy, upwardVel, wasQuickTap in
+                            let isAllInCommit = state.isHeroTurn && spec.actionKind == .allIn
                             let finalCenterY = restingWheelY + wheelSize / 2 + wheelDragY
-                            let committed = isWheelBetDraggedOntoTable(
+                            let draggedOverTable = isWheelBetDraggedOntoTable(
                                 wheelCenterY: Float(finalCenterY),
                                 dividerY: Float(dividerY)
-                            ) || isUpwardFlickCommit(
+                            )
+                            let flickCommitted = !isAllInCommit && isUpwardFlickCommit(
                                 dx: Float(dx),
                                 dy: Float(dy),
                                 upwardVelocityPxPerSec: Float(upwardVel),
                                 velocityThresholdPxPerSec: 720,
                                 minUpwardDistancePx: 24
                             )
+                            let committed = draggedOverTable || flickCommitted
                             wheelDragBanner = nil
                             wheelOverTable = false
 
@@ -522,6 +525,18 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                                     wheelDragX = 0
                                     wheelDragY = 0
                                     wheelTossAlpha = 1
+                                }
+                            } else if wasQuickTap && isAllInCommit {
+                                // Misclick safeguard: All-In requires physically dragging the wheel onto the table
+                                feedback.playDetent(playHaptic: displayPrefs.hapticsEnabled)
+                                wheelDragX = 0
+                                wheelDragY = 0
+                                wheelDragBanner = "Drag wheel onto table to go All-In"
+                                Task { @MainActor in
+                                    try? await Task.sleep(nanoseconds: 1_500_000_000)
+                                    if wheelDragBanner == "Drag wheel onto table to go All-In" {
+                                        wheelDragBanner = nil
+                                    }
                                 }
                             } else if wasQuickTap {
                                 feedback.play(

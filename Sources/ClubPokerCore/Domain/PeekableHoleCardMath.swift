@@ -88,3 +88,32 @@ public func resolveHeroShowdownCardVisibility(
         return (hideByDefaultPref, [])
     }
 }
+
+public struct OrderedHoleCard: Sendable, Equatable {
+    public let originalIndex: Int
+    public let card: PokerCard
+
+    public init(originalIndex: Int, card: PokerCard) {
+        self.originalIndex = originalIndex
+        self.card = card
+    }
+}
+
+/// Arranges PLO hole cards (> 2 cards) with pairs/trips/quads grouped first (highest rank first),
+/// followed by remaining singletons high-to-low, while preserving `originalIndex` for ShowMask bitmasks.
+public func orderHoleCardsForDisplay(_ cards: [PokerCard]) -> [OrderedHoleCard] {
+    let indexed = cards.enumerated().map { OrderedHoleCard(originalIndex: $0.offset, card: $0.element) }
+    guard cards.count > 2 else { return indexed }
+    var rankCounts: [Int: Int] = [:]
+    for c in cards {
+        rankCounts[c.rankIndex, default: 0] += 1
+    }
+    return indexed.sorted { a, b in
+        let ca = rankCounts[a.card.rankIndex, default: 0]
+        let cb = rankCounts[b.card.rankIndex, default: 0]
+        if ca != cb { return ca > cb }
+        if a.card.rankIndex != b.card.rankIndex { return a.card.rankIndex > b.card.rankIndex }
+        if a.card.suitIndex != b.card.suitIndex { return a.card.suitIndex > b.card.suitIndex }
+        return a.originalIndex < b.originalIndex
+    }
+}
