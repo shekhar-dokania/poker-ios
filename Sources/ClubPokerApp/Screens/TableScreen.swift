@@ -997,6 +997,17 @@ public struct TableScreen: View {
 
             Button {
                 let target = state.numericTableId.map(String.init) ?? state.tableIdOrCode
+                onOpenTableLedger(target, state.tableName)
+            } label: {
+                Image(systemName: "list.bullet.rectangle")
+                    .font(.system(size: 15.5))
+                    .foregroundStyle(PokerColors.gold)
+                    .frame(width: 32, height: 34)
+            }
+            .accessibilityLabel("Table Ledger")
+
+            Button {
+                let target = state.numericTableId.map(String.init) ?? state.tableIdOrCode
                 onOpenHandHistory(target, state.tableName)
             } label: {
                 Image(systemName: "clock.arrow.circlepath")
