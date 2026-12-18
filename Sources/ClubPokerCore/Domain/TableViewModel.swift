@@ -109,6 +109,12 @@ public final class TableViewModel: ObservableObject {
             }
             .store(in: &cancellables)
 
+        ws.$disconnectKind
+            .sink { [weak self] kind in
+                self?.uiState.disconnectKind = kind
+            }
+            .store(in: &cancellables)
+
         ws.$rttMs
             .sink { [weak self] rtt in
                 self?.uiState.rttMs = rtt

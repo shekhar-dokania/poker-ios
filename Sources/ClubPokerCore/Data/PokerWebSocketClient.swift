@@ -10,6 +10,12 @@ public enum WsConnectionState: String, Sendable, Equatable {
 
 public typealias WebSocketConnectionState = WsConnectionState
 
+public enum WsDisconnectKind: String, Sendable, Equatable {
+    case none
+    case localNetwork
+    case serverOutage
+}
+
 private final class WsDelegateProxy: NSObject, URLSessionWebSocketDelegate, @unchecked Sendable {
     private let onOpen: @Sendable (URLSessionWebSocketTask) -> Void
     private let onClose: @Sendable (URLSessionWebSocketTask, URLSessionWebSocketTask.CloseCode, Data?) -> Void
@@ -54,6 +60,7 @@ public final class PokerWebSocketClient: ObservableObject {
     public static let foregroundStaleThresholdSec: TimeInterval = 12.0
 
     @Published public private(set) var connectionState: WsConnectionState = .disconnected
+    @Published public private(set) var disconnectKind: WsDisconnectKind = .none
     @Published public private(set) var rttMs: Int = 0
     @Published public private(set) var disconnectReason: String?
 
@@ -280,6 +287,7 @@ public final class PokerWebSocketClient: ObservableObject {
         receivedFrameSinceOpen = false
         lastReceivedFrameAt = Date()
         isSocketOpen = true
+        disconnectKind = .none
         connectionState = .connected
 
         let joinFrame = ProtoCodec.encodeJoinOrResume(
@@ -305,12 +313,25 @@ public final class PokerWebSocketClient: ObservableObject {
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .lowercased() ?? ""
         let isKnownNonAuthClose = reasonText == "table_not_found" || reasonText == "not_a_club_member"
+        if closeCode == .goingAway || reasonText.contains("restart") || reasonText.contains("maintenance") {
+            disconnectKind = .serverOutage
+        } else if !closedByUser {
+            disconnectKind = .localNetwork
+        }
         cleanupAfterDrop(forceNonAuthDrop: isKnownNonAuthClose)
     }
 
     private func handleSocketError(_ task: URLSessionTask, error: Error) {
         guard isCurrentTask(task) else { return }
-        _ = error
+        if let httpResp = task.response as? HTTPURLResponse,
+           (502...504).contains(httpResp.statusCode) {
+            disconnectKind = .serverOutage
+        } else if let urlErr = error as? URLError,
+                  urlErr.code == .badServerResponse {
+            disconnectKind = .serverOutage
+        } else if !closedByUser {
+            disconnectKind = .localNetwork
+        }
         cleanupAfterDrop()
     }
 

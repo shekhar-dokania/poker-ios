@@ -1726,6 +1726,41 @@ private struct PortraitPokerFeltView: View {
                 )
             }
 
+            // Connection Lost / Server Unavailable Banner
+            if (state.connectionState == .reconnecting || state.connectionState == .disconnected)
+                && (state.handId > 0 || state.heroSeat != nil)
+                && !state.tableTerminated {
+                let isServerOutage = state.disconnectKind == .serverOutage
+                VStack(spacing: 4) {
+                    Text(isServerOutage ? "Server Temporarily Unavailable" : "Poor or Lost Connection")
+                        .font(.system(size: 13, weight: .heavy))
+                        .foregroundStyle(isServerOutage ? PokerColors.gold : Color(hex: 0xFCA5A5))
+                    Text(
+                        isServerOutage
+                            ? "Your seat and hand are safe. We'll notify you as soon as the table is back."
+                            : "Check your Wi-Fi or cellular connection. Reconnecting automatically — your seat is protected."
+                    )
+                    .font(PokerTypography.labelSmall)
+                    .foregroundStyle(PokerColors.textMuted)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(3)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .background(
+                    Color(hex: 0x0B1C16).opacity(0.92),
+                    in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .stroke(
+                            isServerOutage ? PokerColors.goldSoft : Color(hex: 0xEF4444).opacity(0.65),
+                            lineWidth: 1
+                        )
+                )
+                .padding(.horizontal, 20)
+            }
+
             // Paused Table Overlay Card OR Deal Hand CTA
             if state.isPaused && !state.tableTerminated {
                 let pausedAction = resolvePausedTableCardAction(state)

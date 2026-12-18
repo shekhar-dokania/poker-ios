@@ -305,6 +305,7 @@ public struct TableUiState: Sendable, Equatable {
     public var takenOverByOtherDevice: Bool
     public var pendingActionMsgId: UInt64?
     public var connectionState: WsConnectionState
+    public var disconnectKind: WsDisconnectKind
     public var rttMs: Int
     public var lastServerSeq: UInt64
     public var heroUserId: Int64
@@ -403,6 +404,7 @@ public struct TableUiState: Sendable, Equatable {
         takenOverByOtherDevice: Bool = false,
         pendingActionMsgId: UInt64? = nil,
         connectionState: WsConnectionState = .disconnected,
+        disconnectKind: WsDisconnectKind = .none,
         rttMs: Int = 0,
         lastServerSeq: UInt64 = 0,
         heroUserId: Int64 = 0,
@@ -500,6 +502,7 @@ public struct TableUiState: Sendable, Equatable {
         self.takenOverByOtherDevice = takenOverByOtherDevice
         self.pendingActionMsgId = pendingActionMsgId
         self.connectionState = connectionState
+        self.disconnectKind = disconnectKind
         self.rttMs = rttMs
         self.lastServerSeq = lastServerSeq
         self.heroUserId = heroUserId
