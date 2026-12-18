@@ -87,6 +87,7 @@ public final class PokerWebSocketClient: ObservableObject {
     private var receivedFrameSinceOpen = false
     private var lastDropWasUnacknowledged = false
     private var lastReceivedFrameAt: Date = Date()
+    private var lastHealthProbeAt: Date = .distantPast
     private var targetBaseUrl = ""
     private var targetTableId = ""
     private var targetJwt = ""
@@ -687,29 +688,51 @@ public final class PokerWebSocketClient: ObservableObject {
 
     private func probeHealthzForDisconnectKind() {
         guard let url = Self.toHealthzUrl(baseUrl: targetBaseUrl) else { return }
+        let now = Date()
+        if disconnectKind != .none && now.timeIntervalSince(lastHealthProbeAt) < 5.0 {
+            return
+        }
+        lastHealthProbeAt = now
         healthProbeTask?.cancel()
         healthProbeTask = Task { @MainActor [weak self] in
             var req = URLRequest(url: url)
             req.httpMethod = "GET"
             req.timeoutInterval = 2.5
+            let healthzFailedOrOutage: Bool
             do {
                 let (_, response) = try await URLSession.shared.data(for: req)
-                guard let self, !Task.isCancelled, !self.closedByUser, self.connectionState != .connected else { return }
                 if let httpResp = response as? HTTPURLResponse,
-                   (500...599).contains(httpResp.statusCode) {
-                    self.disconnectKind = .serverOutage
-                }
-            } catch let urlErr as URLError {
-                guard let self, !Task.isCancelled, !self.closedByUser, self.connectionState != .connected else { return }
-                if urlErr.code == .badServerResponse {
-                    self.disconnectKind = .serverOutage
+                   (200...399).contains(httpResp.statusCode) {
+                    healthzFailedOrOutage = false
                 } else {
-                    self.disconnectKind = .localNetwork
+                    healthzFailedOrOutage = true
                 }
             } catch {
-                guard let self, !Task.isCancelled, !self.closedByUser, self.connectionState != .connected else { return }
-                self.disconnectKind = .localNetwork
+                healthzFailedOrOutage = true
             }
+            guard let self, !Task.isCancelled, !self.closedByUser, self.connectionState != .connected else { return }
+            if !healthzFailedOrOutage {
+                return
+            }
+            let internetUp = await Self.isPublicInternetReachable()
+            guard !Task.isCancelled, !self.closedByUser, self.connectionState != .connected else { return }
+            self.disconnectKind = internetUp ? .serverOutage : .localNetwork
+        }
+    }
+
+    private nonisolated static func isPublicInternetReachable() async -> Bool {
+        guard let url = URL(string: "https://cp.cloudflare.com/generate_204") else { return false }
+        var req = URLRequest(url: url)
+        req.httpMethod = "GET"
+        req.timeoutInterval = 2.0
+        do {
+            let (_, response) = try await URLSession.shared.data(for: req)
+            if let httpResp = response as? HTTPURLResponse {
+                return (200...399).contains(httpResp.statusCode)
+            }
+            return false
+        } catch {
+            return false
         }
     }
 

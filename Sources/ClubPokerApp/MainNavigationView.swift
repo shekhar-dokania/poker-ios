@@ -1,6 +1,7 @@
 import ClubPokerCore
 import Combine
 import SwiftUI
+import UIKit
 
 enum AppRoute: Hashable, Sendable {
     case clubs
@@ -801,6 +802,7 @@ final class AppCoordinator: ObservableObject {
 struct MainNavigationView: View {
     @ObservedObject var coordinator: AppCoordinator
     @Environment(\.scenePhase) private var scenePhase
+    @State private var backgroundKeepaliveTaskId: UIBackgroundTaskIdentifier = .invalid
 
     var body: some View {
         Group {
@@ -915,8 +917,21 @@ struct MainNavigationView: View {
         .tint(PokerColors.gold)
         .onChange(of: scenePhase, initial: true) { _, newPhase in
             if newPhase == .active {
+                if backgroundKeepaliveTaskId != .invalid {
+                    UIApplication.shared.endBackgroundTask(backgroundKeepaliveTaskId)
+                    backgroundKeepaliveTaskId = .invalid
+                }
                 coordinator.handleAppBecameActive()
                 coordinator.refreshSeatedTableFromServer()
+            } else if newPhase == .background {
+                if backgroundKeepaliveTaskId == .invalid {
+                    backgroundKeepaliveTaskId = UIApplication.shared.beginBackgroundTask(withName: "PokerKeepalive") {
+                        if backgroundKeepaliveTaskId != .invalid {
+                            UIApplication.shared.endBackgroundTask(backgroundKeepaliveTaskId)
+                            backgroundKeepaliveTaskId = .invalid
+                        }
+                    }
+                }
             }
         }
     }
