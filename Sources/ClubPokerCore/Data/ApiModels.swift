@@ -435,7 +435,7 @@ public func resolveNotificationDeepLink(
     tableId: Int64?
 ) -> NotificationDeepLinkTarget {
     switch kind {
-    case "CLUB_TABLE_STARTED", "TABLE_RESUMED", "TABLE_BUYIN_REQUEST", "TABLE_BUYIN_DECISION":
+    case "CLUB_TABLE_STARTED", "TABLE_RESUMED", "TABLE_RECOVERED", "TABLE_BUYIN_REQUEST", "TABLE_BUYIN_DECISION":
         if let tableId, tableId > 0 {
             return .openTable(tableId: tableId)
         }
