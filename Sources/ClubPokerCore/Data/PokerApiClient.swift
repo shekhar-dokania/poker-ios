@@ -1,4 +1,5 @@
 import Foundation
+import Sentry
 
 /// Thread-safe in-memory rolling ring buffer of sanitized diagnostic breadcrumbs
 /// attached to user-submitted issue reports (`POST /v1/diagnostics/report`).
@@ -28,6 +29,9 @@ public final class DiagnosticBreadcrumbBuffer: @unchecked Sendable {
             entries.removeFirst(entries.count - maxEntries + 1)
         }
         entries.append(line)
+        let crumb = Breadcrumb(level: .info, category: category)
+        crumb.message = String(sanitized.prefix(256))
+        SentrySDK.addBreadcrumb(crumb)
     }
 
     public func snapshot() -> [String] {

@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		111111111111111111110001 /* Sentry in Frameworks */ = {isa = PBXBuildFile; productRef = 111111111111111111110003 /* Sentry */; };
+		111111111111111111110002 /* Sentry in Frameworks */ = {isa = PBXBuildFile; productRef = 111111111111111111110004 /* Sentry */; };
 		0015B822EA5E02E9A52DAE21 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F7684842F2D04282B351AD7B /* Foundation.framework */; };
 		00169AF8B2B5A44F113D4BA0 /* BillingRunwayScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = D924403E248FFF36747D0E84 /* BillingRunwayScreen.swift */; };
 		0C1FCAD511C44F510C9284D2 /* GrievanceScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = B50B08E4342E72DEA6F4B084 /* GrievanceScreen.swift */; };
@@ -213,6 +215,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				D1B1737EF3DE51649DAB3848 /* Foundation.framework in Frameworks */,
+				111111111111111111110001 /* Sentry in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -222,6 +225,7 @@
 			files = (
 				5856C898C7F69CC755B9557B /* Foundation.framework in Frameworks */,
 				C032CB1EFBF6D4924A7D3A35 /* ClubPokerCore.framework in Frameworks */,
+				111111111111111111110002 /* Sentry in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -500,6 +504,9 @@
 			dependencies = (
 			);
 			name = ClubPokerCore;
+			packageProductDependencies = (
+				111111111111111111110003 /* Sentry */,
+			);
 			productName = ClubPokerCore;
 			productReference = FD5B4EE0CF8F03F27E27A483 /* ClubPokerCore.framework */;
 			productType = "com.apple.product-type.framework";
@@ -519,6 +526,9 @@
 				417596091DDC668BF3250F8D /* PBXTargetDependency */,
 			);
 			name = ClubPoker;
+			packageProductDependencies = (
+				111111111111111111110004 /* Sentry */,
+			);
 			productName = ClubPoker;
 			productReference = 72894183C0926D21DB6D4C6A /* ClubPoker.app */;
 			productType = "com.apple.product-type.application";
@@ -542,6 +552,9 @@
 			);
 			mainGroup = 9A50996D8A1C32D0EFA9D24B;
 			minimizedProjectReferenceProxies = 0;
+			packageReferences = (
+				111111111111111111110005 /* XCRemoteSwiftPackageReference "sentry-cocoa" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = E24DFE8788FD2AE4C5165F0B /* Products */;
 			projectDirPath = "";
@@ -1017,6 +1030,30 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		111111111111111111110005 /* XCRemoteSwiftPackageReference "sentry-cocoa" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/getsentry/sentry-cocoa.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 8.40.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		111111111111111111110003 /* Sentry */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 111111111111111111110005 /* XCRemoteSwiftPackageReference "sentry-cocoa" */;
+			productName = Sentry;
+		};
+		111111111111111111110004 /* Sentry */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 111111111111111111110005 /* XCRemoteSwiftPackageReference "sentry-cocoa" */;
+			productName = Sentry;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 52FFAA158FAAC38A1275F7DF /* Project object */;
 }

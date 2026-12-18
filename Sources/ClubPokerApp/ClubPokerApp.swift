@@ -1,4 +1,5 @@
 import ClubPokerCore
+import Sentry
 import SwiftUI
 
 @main
@@ -6,6 +7,21 @@ struct ClubPokerApp: App {
     @UIApplicationDelegateAdaptor(PushNotificationCoordinator.self) private var pushCoordinator
     @StateObject private var coordinator = AppCoordinator()
     @State private var showSplash = true
+
+    init() {
+        SentrySDK.start { options in
+            options.dsn = "https://705eb36ced60f264e6fe833f33193eac@o4512620892979200.ingest.us.sentry.io/4512621804781568"
+            #if DEBUG
+            options.environment = "sandbox"
+            #else
+            options.environment = "production"
+            #endif
+            let shortVer = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
+            let buildVer = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
+            options.releaseName = "club-poker-ios@\(shortVer)+\(buildVer)"
+            options.sendDefaultPii = false
+        }
+    }
 
     var body: some Scene {
         WindowGroup {
