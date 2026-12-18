@@ -1728,7 +1728,6 @@ private struct PortraitPokerFeltView: View {
 
             // Connection Lost / Server Unavailable Banner
             if (state.connectionState == .reconnecting || state.connectionState == .disconnected)
-                && (state.handId > 0 || state.heroSeat != nil)
                 && !state.tableTerminated {
                 let isServerOutage = state.disconnectKind == .serverOutage
                 VStack(spacing: 4) {

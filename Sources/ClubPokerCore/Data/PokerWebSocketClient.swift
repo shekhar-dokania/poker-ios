@@ -319,7 +319,7 @@ public final class PokerWebSocketClient: ObservableObject {
         let isKnownNonAuthClose = reasonText == "table_not_found" || reasonText == "not_a_club_member"
         if closeCode == .goingAway || reasonText.contains("restart") || reasonText.contains("maintenance") {
             disconnectKind = .serverOutage
-        } else if !closedByUser {
+        } else if !closedByUser && disconnectKind == .none {
             disconnectKind = .localNetwork
         }
         cleanupAfterDrop(forceNonAuthDrop: isKnownNonAuthClose)
@@ -333,7 +333,7 @@ public final class PokerWebSocketClient: ObservableObject {
         } else if let urlErr = error as? URLError,
                   urlErr.code == .badServerResponse {
             disconnectKind = .serverOutage
-        } else if !closedByUser {
+        } else if !closedByUser && disconnectKind == .none {
             disconnectKind = .localNetwork
         }
         cleanupAfterDrop()
@@ -358,9 +358,7 @@ public final class PokerWebSocketClient: ObservableObject {
             healthProbeTask = nil
             connectionState = .disconnected
         } else {
-            if disconnectKind != .serverOutage {
-                probeHealthzForDisconnectKind()
-            }
+            probeHealthzForDisconnectKind()
             scheduleReconnect()
         }
     }
