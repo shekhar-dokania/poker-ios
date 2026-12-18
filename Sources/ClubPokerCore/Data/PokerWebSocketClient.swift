@@ -76,6 +76,7 @@ public final class PokerWebSocketClient: ObservableObject {
     private var receiveTask: Task<Void, Never>?
     private var heartbeatTask: Task<Void, Never>?
     private var reconnectTask: Task<Void, Never>?
+    private var healthProbeTask: Task<Void, Never>?
     private var tokenResolveTask: Task<Void, Never>?
     private var resyncTask: Task<Void, Never>?
 
@@ -287,6 +288,8 @@ public final class PokerWebSocketClient: ObservableObject {
         receivedFrameSinceOpen = false
         lastReceivedFrameAt = Date()
         isSocketOpen = true
+        healthProbeTask?.cancel()
+        healthProbeTask = nil
         disconnectKind = .none
         connectionState = .connected
 
@@ -350,8 +353,13 @@ public final class PokerWebSocketClient: ObservableObject {
         delegateProxy = nil
 
         if closedByUser {
+            healthProbeTask?.cancel()
+            healthProbeTask = nil
             connectionState = .disconnected
         } else {
+            if disconnectKind != .serverOutage {
+                probeHealthzForDisconnectKind()
+            }
             scheduleReconnect()
         }
     }
@@ -675,6 +683,52 @@ public final class PokerWebSocketClient: ObservableObject {
             clientSecret: clientSecret
         )
         return sendBinary(frame, on: task)
+    }
+
+    private func probeHealthzForDisconnectKind() {
+        guard let url = Self.toHealthzUrl(baseUrl: targetBaseUrl) else { return }
+        healthProbeTask?.cancel()
+        healthProbeTask = Task { @MainActor [weak self] in
+            var req = URLRequest(url: url)
+            req.httpMethod = "GET"
+            req.timeoutInterval = 2.5
+            do {
+                let (_, response) = try await URLSession.shared.data(for: req)
+                guard let self, !Task.isCancelled, !self.closedByUser, self.connectionState != .connected else { return }
+                if let httpResp = response as? HTTPURLResponse,
+                   (500...599).contains(httpResp.statusCode) {
+                    self.disconnectKind = .serverOutage
+                }
+            } catch let urlErr as URLError {
+                guard let self, !Task.isCancelled, !self.closedByUser, self.connectionState != .connected else { return }
+                if urlErr.code == .badServerResponse {
+                    self.disconnectKind = .serverOutage
+                } else {
+                    self.disconnectKind = .localNetwork
+                }
+            } catch {
+                guard let self, !Task.isCancelled, !self.closedByUser, self.connectionState != .connected else { return }
+                self.disconnectKind = .localNetwork
+            }
+        }
+    }
+
+    private nonisolated static func toHealthzUrl(baseUrl: String) -> URL? {
+        var trimmed = baseUrl.trimmingCharacters(in: .whitespacesAndNewlines)
+        while trimmed.hasSuffix("/") { trimmed.removeLast() }
+        guard !trimmed.isEmpty else { return nil }
+        let lower = trimmed.lowercased()
+        let httpBase: String
+        if lower.hasPrefix("https://") || lower.hasPrefix("http://") {
+            httpBase = trimmed
+        } else if lower.hasPrefix("wss://") {
+            httpBase = "https://" + String(trimmed.dropFirst(6))
+        } else if lower.hasPrefix("ws://") {
+            httpBase = "http://" + String(trimmed.dropFirst(5))
+        } else {
+            httpBase = "https://\(trimmed)"
+        }
+        return URL(string: "\(httpBase)/healthz")
     }
 
     public nonisolated static func toWebSocketUrl(baseUrl: String, tableIdOrCode: String) -> String {
