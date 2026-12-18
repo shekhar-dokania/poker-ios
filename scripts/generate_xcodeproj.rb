@@ -24,7 +24,7 @@ project.build_configurations.each do |config|
   s['SUPPORTS_MACCATALYST'] = 'NO'
   s['SWIFT_VERSION'] = '5.0'
   s['SWIFT_STRICT_CONCURRENCY'] = 'targeted'
-  s['TARGETED_DEVICE_FAMILY'] = '1'
+  s['TARGETED_DEVICE_FAMILY'] = '1,2'
   if config.name == 'Debug'
     s['ENABLE_TESTABILITY'] = 'YES'
     s['SWIFT_ACTIVE_COMPILATION_CONDITIONS'] = 'DEBUG'
@@ -121,7 +121,7 @@ app_target.build_configurations.each do |config|
   s['SWIFT_VERSION'] = '5.0'
   s['SWIFT_STRICT_CONCURRENCY'] = 'targeted'
   s['IPHONEOS_DEPLOYMENT_TARGET'] = '17.0'
-  s['TARGETED_DEVICE_FAMILY'] = '1'
+  s['TARGETED_DEVICE_FAMILY'] = '1,2'
   s['CODE_SIGN_STYLE'] = 'Automatic'
   s['DEVELOPMENT_TEAM'] = 'RNUYCRA6B6'
 end
