@@ -315,6 +315,15 @@ struct GrievanceScreen: View {
             switch res {
             case let .success(receipt):
                 submittedTicketId = receipt.ticketId
+                let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
+                Task.detached {
+                    _ = await api.submitDiagnosticReport(
+                        serverUrl: session.serverUrl,
+                        token: session.accessToken,
+                        summary: "[\(selectedCategory)] \(cleanSubject) (#\(receipt.ticketId))",
+                        appVersion: appVersion
+                    )
+                }
             case let .failure(err):
                 errorMessage = err.localizedDescription.isEmpty ? "Failed to submit grievance" : err.localizedDescription
             }

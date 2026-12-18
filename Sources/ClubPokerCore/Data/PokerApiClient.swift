@@ -1,5 +1,58 @@
 import Foundation
 
+/// Thread-safe in-memory rolling ring buffer of sanitized diagnostic breadcrumbs
+/// attached to user-submitted issue reports (`POST /v1/diagnostics/report`).
+/// Never stores hole cards, JWTs, or secret tokens.
+public final class DiagnosticBreadcrumbBuffer: @unchecked Sendable {
+    public static let shared = DiagnosticBreadcrumbBuffer(maxEntries: 100)
+
+    private let lock = NSLock()
+    private let maxEntries: Int
+    private var entries: [String] = []
+    private let formatter: ISO8601DateFormatter
+
+    public init(maxEntries: Int = 100) {
+        self.maxEntries = max(1, maxEntries)
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        self.formatter = f
+    }
+
+    public func record(category: String, message: String) {
+        let sanitized = Self.sanitize(message)
+        let ts = formatter.string(from: Date())
+        let line = String("[\(ts)] \(category): \(sanitized)".prefix(256))
+        lock.lock()
+        defer { lock.unlock() }
+        if entries.count >= maxEntries {
+            entries.removeFirst(entries.count - maxEntries + 1)
+        }
+        entries.append(line)
+    }
+
+    public func snapshot() -> [String] {
+        lock.lock()
+        defer { lock.unlock() }
+        return entries
+    }
+
+    public func clear() {
+        lock.lock()
+        defer { lock.unlock() }
+        entries.removeAll()
+    }
+
+    static func sanitize(_ raw: String) -> String {
+        var text = raw.replacingOccurrences(of: "\n", with: " ")
+            .replacingOccurrences(of: "\r", with: " ")
+        if let regex = try? NSRegularExpression(pattern: "(Bearer\\s+[A-Za-z0-9._-]+|eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9._-]+)", options: [.caseInsensitive]) {
+            let range = NSRange(text.startIndex..<text.endIndex, in: text)
+            text = regex.stringByReplacingMatches(in: text, options: [], range: range, withTemplate: "[REDACTED]")
+        }
+        return text
+    }
+}
+
 public enum PokerApiError: Error, LocalizedError, Equatable, Sendable {
     case invalidUrl(ServerUrlError)
     case http(statusCode: Int, message: String)
@@ -177,12 +230,22 @@ public final class PokerApiClient: @unchecked Sendable {
                 jsonBody: jsonBody
             )
             guard (200...299).contains(retryResp.statusCode) else {
+                let reqId = retryResp.value(forHTTPHeaderField: "X-Request-Id") ?? "-"
+                DiagnosticBreadcrumbBuffer.shared.record(
+                    category: "http",
+                    message: "\(method) \(url.path) -> \(retryResp.statusCode) req_id=\(reqId)"
+                )
                 throw parseError(statusCode: retryResp.statusCode, data: retryData)
             }
             return retryData
         }
 
         guard (200...299).contains(httpResp.statusCode) else {
+            let reqId = httpResp.value(forHTTPHeaderField: "X-Request-Id") ?? "-"
+            DiagnosticBreadcrumbBuffer.shared.record(
+                category: "http",
+                message: "\(method) \(url.path) -> \(httpResp.statusCode) req_id=\(reqId)"
+            )
             throw parseError(statusCode: httpResp.statusCode, data: data)
         }
         return data
@@ -639,6 +702,42 @@ public final class PokerApiClient: @unchecked Sendable {
             )
             let obj = try parseObjectResponse(data)
             return GrievanceReceipt(ticketId: try obj.reqInt64("ticket_id"))
+        }
+    }
+
+    public func submitDiagnosticReport(
+        serverUrl: String,
+        token: String,
+        summary: String,
+        platform: String = "ios",
+        appVersion: String,
+        tableId: Int64? = nil,
+        handId: Int64? = nil,
+        recentEvents: [String] = DiagnosticBreadcrumbBuffer.shared.snapshot()
+    ) async -> Result<String, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            var fields: [(String, MiniJsonValue)] = [
+                ("summary", .string(String(summary.trimmingCharacters(in: .whitespacesAndNewlines).prefix(500)))),
+                ("platform", .string(platform)),
+                ("app_version", .string(appVersion)),
+                ("recent_events", .array(recentEvents.suffix(100).map { .string($0) })),
+            ]
+            if let tableId {
+                fields.append(("table_id", .int(tableId)))
+            }
+            if let handId {
+                fields.append(("hand_id", .int(handId)))
+            }
+            let payload = MiniJson.stringifyObject(fields)
+            let data = try await performRequest(
+                urlString: "\(root)/v1/diagnostics/report",
+                method: "POST",
+                token: token,
+                jsonBody: payload
+            )
+            let obj = try parseObjectResponse(data)
+            return obj.optString("report_id") ?? ""
         }
     }
 

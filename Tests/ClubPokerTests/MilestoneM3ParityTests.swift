@@ -262,16 +262,16 @@ final class MilestoneM3ParityTests: XCTestCase {
         )
         defer { vm.cleanup() }
 
-        vm.setUiStateForTesting(
-            TableUiState(
-                actingSeat: 0,
-                turnRemainingMs: 1_000,
-                postHandRemainingMs: 1_000,
-                isPaused: false,
-                ritOffered: true,
-                ritRemainingMs: 1_000
-            )
+        var st = TableUiState(
+            actingSeat: 0,
+            turnRemainingMs: 1_000,
+            postHandRemainingMs: 1_000,
+            isPaused: false,
+            ritOffered: true,
+            ritRemainingMs: 1_000
         )
+        st.connectionState = .connected
+        vm.setUiStateForTesting(st)
 
         try await Task.sleep(nanoseconds: 350_000_000)
         XCTAssertLessThan(vm.uiState.turnRemainingMs, 1_000)
