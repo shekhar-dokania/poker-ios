@@ -12,7 +12,15 @@ final class PushNotificationCoordinator: NSObject, UIApplicationDelegate, UNUser
     @Published private(set) var lastSyncedAt: Date?
     @Published private(set) var lastSyncError: String?
 
-    var onNotificationTap: ((NotificationDeepLinkTarget) -> Void)?
+    var onNotificationTap: ((NotificationDeepLinkTarget) -> Void)? {
+        didSet {
+            if let onNotificationTap, let pending = pendingTapTarget {
+                pendingTapTarget = nil
+                onNotificationTap(pending)
+            }
+        }
+    }
+    private var pendingTapTarget: NotificationDeepLinkTarget?
     private weak var boundApi: PokerApiClient?
     private var currentSession: UserSession?
     private var lastSyncedTokenKey: String?
@@ -116,15 +124,19 @@ final class PushNotificationCoordinator: NSObject, UIApplicationDelegate, UNUser
 
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
-        willPresent notification: UNNotification
-    ) async -> UNNotificationPresentationOptions {
-        [.banner, .sound, .badge]
+        willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+    ) {
+        DispatchQueue.main.async {
+            completionHandler([.banner, .sound, .badge])
+        }
     }
 
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
-        didReceive response: UNNotificationResponse
-    ) async {
+        didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping () -> Void
+    ) {
         let userInfo = response.notification.request.content.userInfo
         let kind = (userInfo["kind"] as? String) ?? "GENERAL"
         let clubId = (userInfo["club_id"] as? NSNumber)?.int64Value
@@ -132,8 +144,19 @@ final class PushNotificationCoordinator: NSObject, UIApplicationDelegate, UNUser
         let tableId = (userInfo["table_id"] as? NSNumber)?.int64Value
             ?? (userInfo["table_id"] as? String).flatMap(Int64.init)
         let target = resolveNotificationDeepLink(kind: kind, clubId: clubId, tableId: tableId)
-        await MainActor.run {
-            Self.shared.onNotificationTap?(target)
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated {
+                Self.shared.deliverOrQueueNotificationTap(target)
+            }
+            completionHandler()
+        }
+    }
+
+    private func deliverOrQueueNotificationTap(_ target: NotificationDeepLinkTarget) {
+        if let handler = onNotificationTap {
+            handler(target)
+        } else {
+            pendingTapTarget = target
         }
     }
 
