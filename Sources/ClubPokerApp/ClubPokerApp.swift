@@ -11,7 +11,7 @@ struct ClubPokerApp: App {
     init() {
         SentrySDK.start { options in
             options.dsn = "https://705eb36ced60f264e6fe833f33193eac@o4512620892979200.ingest.us.sentry.io/4512621804781568"
-            #if DEBUG
+            #if DEBUG || CLUBPOKER_SANDBOX_BUILD
             options.environment = "sandbox"
             #else
             options.environment = "production"
