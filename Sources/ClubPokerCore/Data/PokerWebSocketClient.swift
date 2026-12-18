@@ -59,8 +59,26 @@ public final class PokerWebSocketClient: ObservableObject {
     public static let staleConnectionTimeoutSec: TimeInterval = 20.0
     public static let foregroundStaleThresholdSec: TimeInterval = 12.0
 
-    @Published public private(set) var connectionState: WsConnectionState = .disconnected
-    @Published public private(set) var disconnectKind: WsDisconnectKind = .none
+    @Published public private(set) var connectionState: WsConnectionState = .disconnected {
+        didSet {
+            if oldValue != connectionState {
+                DiagnosticBreadcrumbBuffer.shared.record(
+                    category: "ws",
+                    message: "state=\(connectionState) table=\(targetTableId) seq=\(lastSeenSeq)"
+                )
+            }
+        }
+    }
+    @Published public private(set) var disconnectKind: WsDisconnectKind = .none {
+        didSet {
+            if oldValue != disconnectKind, disconnectKind != .none {
+                DiagnosticBreadcrumbBuffer.shared.record(
+                    category: "ws",
+                    message: "disconnectKind=\(disconnectKind) table=\(targetTableId)"
+                )
+            }
+        }
+    }
     @Published public private(set) var rttMs: Int = 0
     @Published public private(set) var disconnectReason: String?
 
