@@ -221,6 +221,9 @@ public final class PokerWebSocketClient: ObservableObject {
                 let resolved = await provider(failedJwt)
                 guard let self, !Task.isCancelled, !self.closedByUser else { return }
                 guard let resolved else {
+                    if isReconnect {
+                        self.probeHealthzForDisconnectKind()
+                    }
                     self.connectionState = .disconnected
                     return
                 }
@@ -687,7 +690,7 @@ public final class PokerWebSocketClient: ObservableObject {
     private func probeHealthzForDisconnectKind() {
         guard let url = Self.toHealthzUrl(baseUrl: targetBaseUrl) else { return }
         let now = Date()
-        if disconnectKind != .none && now.timeIntervalSince(lastHealthProbeAt) < 5.0 {
+        if disconnectKind == .serverOutage && now.timeIntervalSince(lastHealthProbeAt) < 5.0 {
             return
         }
         lastHealthProbeAt = now

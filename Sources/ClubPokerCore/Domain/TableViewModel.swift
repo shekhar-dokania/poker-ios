@@ -315,7 +315,9 @@ public final class TableViewModel: ObservableObject {
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 100_000_000)
                 guard !Task.isCancelled, let self else { break }
-                self.tickCountdownsForTesting(deltaMs: 100)
+                if self.uiState.connectionState == .connected {
+                    self.tickCountdownsForTesting(deltaMs: 100)
+                }
             }
         }
     }
