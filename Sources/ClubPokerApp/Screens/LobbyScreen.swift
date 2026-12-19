@@ -208,7 +208,6 @@ struct LobbyScreen: View {
                             .foregroundColor(PokerColors.onGold)
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
