@@ -1290,9 +1290,7 @@ public enum TableStateReducer {
             )
             var next = state
             next.chatMessages = Array((state.chatMessages + [item]).suffix(50))
-            if isReaction {
-                next.seatReactions[c.senderSeat] = text
-            }
+            next.seatReactions[c.senderSeat] = text
             let isFromOther: Bool
             if state.heroUserId != 0 {
                 isFromOther = c.senderUserId != state.heroUserId

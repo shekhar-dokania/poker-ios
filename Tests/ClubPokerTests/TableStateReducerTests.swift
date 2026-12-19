@@ -272,7 +272,7 @@ final class TableStateReducerTests: XCTestCase {
         XCTAssertEqual(1, afterText.chatMessages.count)
         XCTAssertFalse(afterText.chatMessages[0].isReaction)
         XCTAssertEqual("Nice call!", afterText.chatMessages[0].text)
-        XCTAssertTrue(afterText.seatReactions.isEmpty)
+        XCTAssertEqual("Nice call!", afterText.seatReactions[2])
 
         let afterReaction = TableStateReducer.reduce(
             afterText,

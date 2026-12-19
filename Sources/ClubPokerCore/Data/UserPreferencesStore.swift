@@ -88,6 +88,11 @@ public struct GameplayDisplayPrefs: Sendable, Equatable {
     public var radialWheelPosY: Float
     public var chatFabOnLeft: Bool
     public var chatMuted: Bool
+    public var chatFloatingEnabled: Bool
+    public var chatFloatingPosX: Float
+    public var chatFloatingPosY: Float
+    public var chatFloatingWidth: Float
+    public var chatFloatingHeight: Float
     public var hasSeenRealFeltGuide: Bool
 
     public init(
@@ -101,6 +106,11 @@ public struct GameplayDisplayPrefs: Sendable, Equatable {
         radialWheelPosY: Float = 0.08,
         chatFabOnLeft: Bool = false,
         chatMuted: Bool = false,
+        chatFloatingEnabled: Bool = false,
+        chatFloatingPosX: Float = 0.98,
+        chatFloatingPosY: Float = 0.02,
+        chatFloatingWidth: Float = 0,
+        chatFloatingHeight: Float = 0,
         hasSeenRealFeltGuide: Bool = false
     ) {
         self.fourColorDeck = fourColorDeck
@@ -113,6 +123,11 @@ public struct GameplayDisplayPrefs: Sendable, Equatable {
         self.radialWheelPosY = radialWheelPosY
         self.chatFabOnLeft = chatFabOnLeft
         self.chatMuted = chatMuted
+        self.chatFloatingEnabled = chatFloatingEnabled
+        self.chatFloatingPosX = chatFloatingPosX
+        self.chatFloatingPosY = chatFloatingPosY
+        self.chatFloatingWidth = chatFloatingWidth
+        self.chatFloatingHeight = chatFloatingHeight
         self.hasSeenRealFeltGuide = hasSeenRealFeltGuide
     }
 }
@@ -129,6 +144,11 @@ public final class UserPreferencesStore {
         static let radialWheelY = "club_poker.prefs.radial_wheel_pos_y"
         static let chatFabOnLeft = "club_poker.prefs.chat_fab_on_left"
         static let chatMuted = "club_poker.prefs.chat_muted"
+        static let chatFloatingEnabled = "club_poker.prefs.chat_floating_enabled_v3"
+        static let chatFloatingPosX = "club_poker.prefs.chat_floating_pos_x_v2"
+        static let chatFloatingPosY = "club_poker.prefs.chat_floating_pos_y_v2"
+        static let chatFloatingWidth = "club_poker.prefs.chat_floating_width"
+        static let chatFloatingHeight = "club_poker.prefs.chat_floating_height"
         static let hasSeenRealFeltGuide = "has_seen_real_felt_guide"
         static let buyInPref = "club_poker.prefs.buyin_pref"
 
@@ -182,6 +202,11 @@ public final class UserPreferencesStore {
             radialWheelPosY: min(1, max(0, floatOrDefault(Keys.radialWheelY, defaultValue: 0.08))),
             chatFabOnLeft: boolOrDefault(Keys.chatFabOnLeft, defaultValue: false),
             chatMuted: boolOrDefault(Keys.chatMuted, defaultValue: false),
+            chatFloatingEnabled: boolOrDefault(Keys.chatFloatingEnabled, defaultValue: false),
+            chatFloatingPosX: min(1, max(0, floatOrDefault(Keys.chatFloatingPosX, defaultValue: 0.98))),
+            chatFloatingPosY: min(1, max(0, floatOrDefault(Keys.chatFloatingPosY, defaultValue: 0.02))),
+            chatFloatingWidth: max(0, floatOrDefault(Keys.chatFloatingWidth, defaultValue: 0)),
+            chatFloatingHeight: max(0, floatOrDefault(Keys.chatFloatingHeight, defaultValue: 0)),
             hasSeenRealFeltGuide: boolOrDefault(Keys.hasSeenRealFeltGuide, defaultValue: false)
         )
     }
@@ -221,6 +246,20 @@ public final class UserPreferencesStore {
 
     public func setChatMuted(_ muted: Bool) {
         defaults.set(muted, forKey: Keys.chatMuted)
+    }
+
+    public func setChatFloatingEnabled(_ enabled: Bool) {
+        defaults.set(enabled, forKey: Keys.chatFloatingEnabled)
+    }
+
+    public func setChatFloatingPosition(normX: Float, normY: Float) {
+        defaults.set(min(1, max(0, normX)), forKey: Keys.chatFloatingPosX)
+        defaults.set(min(1, max(0, normY)), forKey: Keys.chatFloatingPosY)
+    }
+
+    public func setChatFloatingSize(width: Float, height: Float) {
+        defaults.set(max(0, width), forKey: Keys.chatFloatingWidth)
+        defaults.set(max(0, height), forKey: Keys.chatFloatingHeight)
     }
 
     public func markRealFeltGuideSeen() {

@@ -233,6 +233,17 @@ private struct QuickReactionBarView: View {
     }
 }
 
+func isEmojiOnlyText(_ raw: String) -> Bool {
+    let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty, trimmed.count <= 3 else { return false }
+    return trimmed.unicodeScalars.allSatisfy { scalar in
+        scalar.properties.isEmojiPresentation
+            || scalar.value == 0xFE0F
+            || scalar.value == 0x200D
+            || (scalar.properties.isEmoji && scalar.value > 0x238C)
+    }
+}
+
 private struct ChatPreviewPillView: View {
     let message: ChatMessageUi
     let maxWidth: CGFloat
@@ -242,25 +253,54 @@ private struct ChatPreviewPillView: View {
     @State private var swipeX: CGFloat = 0
 
     var body: some View {
+        let isEmoji = isEmojiOnlyText(message.text)
+        let isSticker = PresetReaction.fromLabel(message.text)?.isAnimatedSticker == true
+
         Button(action: onTap) {
-            (
-                Text("\(message.senderName): ")
-                    .fontWeight(.bold)
-                    .foregroundColor(PokerColors.gold) +
-                Text(message.text)
-                    .foregroundColor(.white)
-            )
-            .font(.system(size: 12))
-            .lineLimit(1)
-            .truncationMode(.tail)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 7)
-            .frame(maxWidth: maxWidth, alignment: .leading)
-            .background(Color(argb: 0xEA0D211A), in: Capsule())
-            .overlay(Capsule().strokeBorder(PokerColors.gold.opacity(0.85), lineWidth: 1))
-            .shadow(color: .black.opacity(0.4), radius: 6, y: 3)
+            if isEmoji || isSticker {
+                HStack(spacing: 6) {
+                    Text(message.senderName)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(PokerColors.gold)
+                    Text(message.text)
+                        .font(.system(size: isEmoji ? 18 : 12, weight: .bold))
+                        .foregroundStyle(.white)
+                }
+                .lineLimit(1)
+                .shadow(color: .black.opacity(0.75), radius: 5, y: 2)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 3)
+            } else {
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(PokerColors.gold)
+                        .frame(width: 6, height: 6)
+                    (
+                        Text("\(message.senderName): ")
+                            .fontWeight(.semibold)
+                            .foregroundColor(PokerColors.gold) +
+                        Text(message.text)
+                            .foregroundColor(.white.opacity(0.95))
+                    )
+                    .font(.system(size: 12))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                }
+                .padding(.horizontal, 11)
+                .padding(.vertical, 7)
+                .background(
+                    Color(argb: 0xDC0C1814),
+                    in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.75)
+                )
+                .shadow(color: .black.opacity(0.45), radius: 8, y: 3)
+            }
         }
         .buttonStyle(.plain)
+        .frame(maxWidth: maxWidth, alignment: .trailing)
         .offset(x: swipeX)
         .simultaneousGesture(
             DragGesture(minimumDistance: 12)
@@ -292,22 +332,52 @@ struct OneHandedChatSheetView: View {
     let onReportMessage: (ChatMessageUi) async -> Result<Int64, Error>
     let onBlockUser: (Int64) async -> Result<Void, Error>
     let onUnblockAll: () async -> Void
+    var isFloating: Bool = false
+    var canFloat: Bool = false
+    var onToggleFloating: (() -> Void)? = nil
+    var onDragChanged: ((CGSize) -> Void)? = nil
+    var onDragEnded: ((CGSize) -> Void)? = nil
 
     @State private var draft = ""
     @State private var turnPulse = false
     @State private var moderationFeedback: String? = nil
     @State private var pickerOpen = false
 
+    private var headerDragGesture: some Gesture {
+        DragGesture(minimumDistance: 4)
+            .onChanged { value in
+                onDragChanged?(value.translation)
+            }
+            .onEnded { value in
+                onDragEnded?(value.translation)
+            }
+    }
+
     var body: some View {
         VStack(spacing: 8) {
-            // Header: Title + "Your turn • Tap to act" guard + Mute toggle
-            HStack(spacing: 8) {
-                Text("Table Chat")
-                    .font(PokerTypography.titleMedium)
-                    .fontWeight(.bold)
-                    .foregroundStyle(PokerColors.textPrimary)
+            if isFloating {
+                Capsule()
+                    .fill(Color.white.opacity(0.28))
+                    .frame(width: 40, height: 4)
+                    .padding(.vertical, 4)
+                    .frame(maxWidth: .infinity)
+                    .contentShape(Rectangle())
+                    .gesture(headerDragGesture)
+                    .accessibilityHidden(true)
+            }
 
-                Spacer()
+            // Header: Draggable title/spacer + "Your turn • Tap to act" guard + Pin/Float + Mute + Close
+            HStack(spacing: 4) {
+                HStack(spacing: 8) {
+                    Text("Table Chat")
+                        .font(PokerTypography.titleMedium)
+                        .fontWeight(.bold)
+                        .foregroundStyle(PokerColors.textPrimary)
+
+                    Spacer(minLength: 8)
+                }
+                .contentShape(Rectangle())
+                .gesture(isFloating ? headerDragGesture : nil)
 
                 if isHeroTurn {
                     Button(action: onDismiss) {
@@ -329,22 +399,38 @@ struct OneHandedChatSheetView: View {
                     }
                 }
 
+                if canFloat, let onToggleFloating {
+                    Button(action: onToggleFloating) {
+                        Image(systemName: isFloating ? "pin.slash.fill" : "pin.fill")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(isFloating ? PokerColors.gold : PokerColors.textMuted)
+                            .frame(width: 36, height: 36)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(isFloating ? "Dock Chat to Side" : "Float Chat Panel")
+                }
+
                 Button {
                     onToggleMute(!chatMuted)
                 } label: {
                     Image(systemName: chatMuted ? "bell.slash.fill" : "bell.fill")
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(chatMuted ? PokerColors.crimsonFold : PokerColors.gold)
-                        .frame(width: 34, height: 34)
+                        .frame(width: 36, height: 36)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
                 .accessibilityLabel(chatMuted ? "Unmute Chat" : "Mute Chat")
 
                 Button(action: onDismiss) {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 20, weight: .semibold))
                         .foregroundStyle(PokerColors.textMuted)
-                        .frame(width: 34, height: 34)
+                        .frame(width: 36, height: 36)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
                 .accessibilityLabel("Close Chat")
             }
 
@@ -375,10 +461,10 @@ struct OneHandedChatSheetView: View {
                 }
             }
 
-            // Middle: Bubble message feed (auto-scrolls to newest)
+            // Middle: Grouped bubble message feed (auto-scrolls to newest)
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 6) {
+                    LazyVStack(alignment: .leading, spacing: 0) {
                         if messages.isEmpty {
                             Text("No messages yet. Say hi to the table!")
                                 .font(.system(size: 13))
@@ -386,11 +472,16 @@ struct OneHandedChatSheetView: View {
                                 .frame(maxWidth: .infinity, alignment: .center)
                                 .padding(.top, 36)
                         } else {
-                            ForEach(messages) { msg in
+                            ForEach(Array(messages.enumerated()), id: \.element.id) { idx, msg in
                                 let isHero = heroUserId != 0 && msg.senderUserId == heroUserId
+                                let prev = idx > 0 ? messages[idx - 1] : nil
+                                let isSameGroup = prev != nil
+                                    && prev?.senderUserId == msg.senderUserId
+                                    && (msg.timestampMs <= 0 || (prev?.timestampMs ?? 0) <= 0 || (msg.timestampMs - (prev?.timestampMs ?? 0)) <= 120_000)
                                 ChatBubbleRowView(
                                     message: msg,
                                     isHero: isHero,
+                                    showHeader: !isSameGroup,
                                     onReport: {
                                         Task {
                                             let res = await onReportMessage(msg)
@@ -408,6 +499,7 @@ struct OneHandedChatSheetView: View {
                                         }
                                     }
                                 )
+                                .padding(.top, idx == 0 ? 0 : (isSameGroup ? 3 : 10))
                                 .id(msg.id)
                             }
                         }
@@ -429,19 +521,34 @@ struct OneHandedChatSheetView: View {
                 }
             }
 
-            // Thumb-zone Quick-Send Strip: Compact 1-tap reactions & banter
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    ForEach(PresetReaction.allCases.filter { !$0.isAnimatedSticker }) { reaction in
-                        QuickChatChipView(label: reaction.label, isAccent: true) {
-                            PokerFeedbackEngine.shared.playDetent(playHaptic: hapticsEnabled)
-                            onSendReaction(reaction)
+            // Thumb-zone Quick-Send Selectors: Strictly separate rows for emojis and quick text replies
+            let nonStickerReactions = PresetReaction.allCases.filter { !$0.isAnimatedSticker }
+            let emojiReactions = nonStickerReactions.filter { isEmojiOnlyText($0.label) }
+            let textReactions = nonStickerReactions.filter { !isEmojiOnlyText($0.label) }
+            VStack(alignment: .leading, spacing: 6) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(emojiReactions) { reaction in
+                            QuickChatChipView(label: reaction.label, isAccent: true) {
+                                PokerFeedbackEngine.shared.playDetent(playHaptic: hapticsEnabled)
+                                onSendReaction(reaction)
+                            }
                         }
                     }
-                    ForEach(ChatQuickReplies.banterPhrases, id: \.self) { phrase in
-                        QuickChatChipView(label: phrase, isAccent: false) {
-                            PokerFeedbackEngine.shared.playDetent(playHaptic: hapticsEnabled)
-                            onSendText(phrase)
+                }
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(textReactions) { reaction in
+                            QuickChatChipView(label: reaction.label, isAccent: false) {
+                                PokerFeedbackEngine.shared.playDetent(playHaptic: hapticsEnabled)
+                                onSendReaction(reaction)
+                            }
+                        }
+                        ForEach(ChatQuickReplies.banterPhrases, id: \.self) { phrase in
+                            QuickChatChipView(label: phrase, isAccent: false) {
+                                PokerFeedbackEngine.shared.playDetent(playHaptic: hapticsEnabled)
+                                onSendText(phrase)
+                            }
                         }
                     }
                 }
@@ -519,6 +626,165 @@ struct OneHandedChatSheetView: View {
     }
 }
 
+/// Non-blocking, freely draggable & resizable floating chat container for iPad regular width.
+/// Exposes drag callbacks so only the chat grip pill and title/spacer area drag, keeping header buttons 100% tappable.
+struct FloatingChatPanelView<Content: View>: View {
+    let initialNormX: Float
+    let initialNormY: Float
+    let initialWidth: Float
+    let initialHeight: Float
+    let onPositionChanged: (Float, Float) -> Void
+    let onSizeChanged: (Float, Float) -> Void
+    @ViewBuilder let content: (_ onDragChanged: @escaping (CGSize) -> Void, _ onDragEnded: @escaping (CGSize) -> Void) -> Content
+
+    @State private var dragTranslation: CGSize = .zero
+    @State private var resizeTranslation: CGSize = .zero
+    @State private var normX: Float
+    @State private var normY: Float
+    @State private var storedWidth: CGFloat
+    @State private var storedHeight: CGFloat
+
+    private let edgePadding: CGFloat = 12
+    private let topEdgePadding: CGFloat = 62
+    private let minPanelWidth: CGFloat = 260
+    private let minPanelHeight: CGFloat = 260
+
+    init(
+        initialNormX: Float,
+        initialNormY: Float,
+        initialWidth: Float,
+        initialHeight: Float,
+        onPositionChanged: @escaping (Float, Float) -> Void,
+        onSizeChanged: @escaping (Float, Float) -> Void,
+        @ViewBuilder content: @escaping (_ onDragChanged: @escaping (CGSize) -> Void, _ onDragEnded: @escaping (CGSize) -> Void) -> Content
+    ) {
+        self.initialNormX = initialNormX
+        self.initialNormY = initialNormY
+        self.initialWidth = initialWidth
+        self.initialHeight = initialHeight
+        self.onPositionChanged = onPositionChanged
+        self.onSizeChanged = onSizeChanged
+        self.content = content
+        _normX = State(initialValue: min(1, max(0, initialNormX)))
+        _normY = State(initialValue: min(1, max(0, initialNormY)))
+        _storedWidth = State(initialValue: CGFloat(max(0, initialWidth)))
+        _storedHeight = State(initialValue: CGFloat(max(0, initialHeight)))
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            let maxPanelWidth = min(560, max(minPanelWidth, geo.size.width - edgePadding * 2))
+            let maxPanelHeight = min(720, max(minPanelHeight, geo.size.height - topEdgePadding - edgePadding))
+
+            let defaultWidth = min(300, max(260, geo.size.width * 0.28))
+            let defaultHeight = min(380, max(280, geo.size.height * 0.44))
+            let baseWidth = min(maxPanelWidth, max(minPanelWidth, storedWidth > 0 ? storedWidth : defaultWidth))
+            let baseHeight = min(maxPanelHeight, max(minPanelHeight, storedHeight > 0 ? storedHeight : defaultHeight))
+
+            let effectiveWidth = min(maxPanelWidth, max(minPanelWidth, baseWidth + resizeTranslation.width))
+            let effectiveHeight = min(maxPanelHeight, max(minPanelHeight, baseHeight + resizeTranslation.height))
+
+            let baseMinCenterX = edgePadding + baseWidth / 2
+            let baseMaxCenterX = max(baseMinCenterX, geo.size.width - edgePadding - baseWidth / 2)
+            let baseMinCenterY = topEdgePadding + baseHeight / 2
+            let baseMaxCenterY = max(baseMinCenterY, geo.size.height - edgePadding - baseHeight / 2)
+            let baseSpanX = max(0, baseMaxCenterX - baseMinCenterX)
+            let baseSpanY = max(0, baseMaxCenterY - baseMinCenterY)
+
+            let baseCenterX = baseMinCenterX + CGFloat(normX) * baseSpanX
+            let baseCenterY = baseMinCenterY + CGFloat(normY) * baseSpanY
+
+            // Keep top-left corner anchored while resizing from the bottom-right handle.
+            let anchorTopLeftX = baseCenterX - baseWidth / 2
+            let anchorTopLeftY = baseCenterY - baseHeight / 2
+
+            let minCenterX = edgePadding + effectiveWidth / 2
+            let maxCenterX = max(minCenterX, geo.size.width - edgePadding - effectiveWidth / 2)
+            let minCenterY = topEdgePadding + effectiveHeight / 2
+            let maxCenterY = max(minCenterY, geo.size.height - edgePadding - effectiveHeight / 2)
+
+            let rawCenterX = (resizeTranslation != .zero ? anchorTopLeftX + effectiveWidth / 2 : baseCenterX) + dragTranslation.width
+            let rawCenterY = (resizeTranslation != .zero ? anchorTopLeftY + effectiveHeight / 2 : baseCenterY) + dragTranslation.height
+            let clampedX = min(maxCenterX, max(minCenterX, rawCenterX))
+            let clampedY = min(maxCenterY, max(minCenterY, rawCenterY))
+
+            content(
+                { translation in
+                    dragTranslation = translation
+                },
+                { translation in
+                    let finalX = min(maxCenterX, max(minCenterX, baseCenterX + translation.width))
+                    let finalY = min(maxCenterY, max(minCenterY, baseCenterY + translation.height))
+                    let nextNormX = baseSpanX > 0 ? Float((finalX - baseMinCenterX) / baseSpanX) : 0.5
+                    let nextNormY = baseSpanY > 0 ? Float((finalY - baseMinCenterY) / baseSpanY) : 0.5
+                    normX = min(1, max(0, nextNormX))
+                    normY = min(1, max(0, nextNormY))
+                    dragTranslation = .zero
+                    onPositionChanged(normX, normY)
+                }
+            )
+            .frame(width: effectiveWidth, height: effectiveHeight)
+            .background(PokerColors.surfaceDark)
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(PokerColors.gold.opacity(0.35), lineWidth: 1)
+            )
+            .overlay(alignment: .bottomTrailing) {
+                // Subtle corner resize grip (drag bottom-right corner to resize).
+                ResizeGripHandleView()
+                    .frame(width: 24, height: 24)
+                    .contentShape(Rectangle())
+                    .gesture(
+                        DragGesture(minimumDistance: 2)
+                            .onChanged { value in
+                                resizeTranslation = value.translation
+                            }
+                            .onEnded { value in
+                                let finalW = min(maxPanelWidth, max(minPanelWidth, baseWidth + value.translation.width))
+                                let finalH = min(maxPanelHeight, max(minPanelHeight, baseHeight + value.translation.height))
+                                let newMinCX = edgePadding + finalW / 2
+                                let newMaxCX = max(newMinCX, geo.size.width - edgePadding - finalW / 2)
+                                let newMinCY = topEdgePadding + finalH / 2
+                                let newMaxCY = max(newMinCY, geo.size.height - edgePadding - finalH / 2)
+                                let newSpanX = max(0, newMaxCX - newMinCX)
+                                let newSpanY = max(0, newMaxCY - newMinCY)
+                                let finalCX = min(newMaxCX, max(newMinCX, anchorTopLeftX + finalW / 2))
+                                let finalCY = min(newMaxCY, max(newMinCY, anchorTopLeftY + finalH / 2))
+                                normX = min(1, max(0, newSpanX > 0 ? Float((finalCX - newMinCX) / newSpanX) : 0.5))
+                                normY = min(1, max(0, newSpanY > 0 ? Float((finalCY - newMinCY) / newSpanY) : 0.5))
+                                storedWidth = finalW
+                                storedHeight = finalH
+                                resizeTranslation = .zero
+                                onSizeChanged(Float(finalW), Float(finalH))
+                                onPositionChanged(normX, normY)
+                            }
+                    )
+                    .accessibilityLabel("Resize Chat Panel")
+            }
+            .shadow(color: .black.opacity(0.5), radius: 18, x: 0, y: 8)
+            .position(x: clampedX, y: clampedY)
+        }
+        .ignoresSafeArea(.container, edges: [])
+    }
+}
+
+private struct ResizeGripHandleView: View {
+    var body: some View {
+        Canvas { context, size in
+            let stroke = StrokeStyle(lineWidth: 1.5, lineCap: .round)
+            let color = PokerColors.gold.opacity(0.6)
+            for offset in [4.0, 9.0] {
+                var path = Path()
+                path.move(to: CGPoint(x: size.width - offset - 7, y: size.height - 4))
+                path.addLine(to: CGPoint(x: size.width - 4, y: size.height - offset - 7))
+                context.stroke(path, with: .color(color), style: stroke)
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
 private struct QuickChatChipView: View {
     let label: String
     let isAccent: Bool
@@ -548,6 +814,7 @@ private struct QuickChatChipView: View {
 private struct ChatBubbleRowView: View {
     let message: ChatMessageUi
     let isHero: Bool
+    var showHeader: Bool = true
     let onReport: () -> Void
     let onBlock: () -> Void
 
@@ -561,75 +828,92 @@ private struct ChatBubbleRowView: View {
         let timeText = message.timestampMs > 0
             ? Self.timeFormatter.string(from: Date(timeIntervalSince1970: Double(message.timestampMs) / 1000.0))
             : ""
+        let sticker = PresetReaction.fromLabel(message.text).flatMap { $0.isAnimatedSticker ? $0 : nil }
+        let isEmoji = sticker == nil && isEmojiOnlyText(message.text)
 
-        HStack {
-            if isHero { Spacer(minLength: 40) }
-
-            VStack(alignment: .leading, spacing: 2) {
-                if !isHero || !timeText.isEmpty {
-                    HStack(spacing: 6) {
-                        if !isHero {
-                            Text(message.senderName)
-                                .font(.system(size: 11, weight: .bold))
-                                .foregroundStyle(PokerColors.gold)
-                                .lineLimit(1)
-                        }
-                        if !timeText.isEmpty {
-                            Text(timeText)
-                                .font(.system(size: 10))
-                                .foregroundStyle(PokerColors.textMuted)
-                        }
-                        if !isHero && message.senderUserId > 0 {
-                            Spacer(minLength: 4)
-                            Menu {
-                                Button {
-                                    onReport()
-                                } label: {
-                                    Label("Report Message", systemImage: "flag")
-                                }
-                                Button(role: .destructive) {
-                                    onBlock()
-                                } label: {
-                                    Label("Block \(message.senderName)", systemImage: "hand.raised.slash")
-                                }
+        VStack(alignment: isHero ? .trailing : .leading, spacing: 3) {
+            if showHeader && (!isHero || !timeText.isEmpty) {
+                HStack(spacing: 6) {
+                    if !isHero {
+                        Text(message.senderName)
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(PokerColors.gold.opacity(0.92))
+                            .lineLimit(1)
+                    }
+                    if !timeText.isEmpty {
+                        Text(timeText)
+                            .font(.system(size: 10))
+                            .foregroundStyle(PokerColors.textMuted.opacity(0.8))
+                    }
+                    if !isHero && message.senderUserId > 0 {
+                        Menu {
+                            Button {
+                                onReport()
                             } label: {
-                                Image(systemName: "ellipsis")
-                                    .font(.system(size: 11, weight: .semibold))
-                                    .foregroundStyle(PokerColors.textMuted)
-                                    .padding(.horizontal, 4)
-                                    .padding(.vertical, 2)
+                                Label("Report Message", systemImage: "flag")
                             }
-                            .accessibilityLabel("Message options")
+                            Button(role: .destructive) {
+                                onBlock()
+                            } label: {
+                                Label("Block \(message.senderName)", systemImage: "hand.raised.slash")
+                            }
+                        } label: {
+                            Image(systemName: "ellipsis")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(PokerColors.textMuted)
+                                .padding(.horizontal, 4)
+                                .padding(.vertical, 2)
+                        }
+                        .accessibilityLabel("Message options")
+                    }
+                }
+                .padding(.horizontal, 4)
+            }
+
+            HStack(spacing: 0) {
+                if isHero { Spacer(minLength: 40) }
+
+                Group {
+                    if let sticker {
+                        AnimatedPokerStickerView(sticker: sticker, compact: false)
+                            .padding(.vertical, 2)
+                    } else if isEmoji {
+                        Text(message.text)
+                            .font(.system(size: 28))
+                            .padding(.horizontal, 2)
+                            .padding(.vertical, 1)
+                    } else {
+                        Text(message.text)
+                            .font(.system(size: 13.5, weight: message.isReaction ? .semibold : .regular))
+                            .foregroundStyle(message.isReaction ? PokerColors.gold : .white.opacity(0.95))
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .background(
+                                isHero ? PokerColors.gold.opacity(0.16) : Color.white.opacity(0.08),
+                                in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            )
+                    }
+                }
+                .contextMenu {
+                    if !isHero && message.senderUserId > 0 {
+                        Button {
+                            onReport()
+                        } label: {
+                            Label("Report Message", systemImage: "flag")
+                        }
+                        Button(role: .destructive) {
+                            onBlock()
+                        } label: {
+                            Label("Block \(message.senderName)", systemImage: "hand.raised.slash")
                         }
                     }
                 }
 
-                if let sticker = PresetReaction.fromLabel(message.text), sticker.isAnimatedSticker {
-                    AnimatedPokerStickerView(sticker: sticker, compact: false)
-                        .padding(.vertical, 2)
-                } else {
-                    Text(message.text)
-                        .font(.system(size: 13, weight: message.isReaction ? .bold : .regular))
-                        .foregroundStyle(message.isReaction ? PokerColors.gold : .white)
-                }
+                if !isHero { Spacer(minLength: 40) }
             }
-            .padding(.horizontal, 11)
-            .padding(.vertical, 7)
-            .frame(maxWidth: 270, alignment: .leading)
-            .background(
-                isHero ? Color(argb: 0x33D4AF37) : Color(hex: 0x132921),
-                in: RoundedRectangle(cornerRadius: 14, style: .continuous)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(
-                        isHero ? PokerColors.gold.opacity(0.48) : Color.white.opacity(0.20),
-                        lineWidth: 1
-                    )
-            )
-
-            if !isHero { Spacer(minLength: 40) }
         }
+        .frame(maxWidth: .infinity, alignment: isHero ? .trailing : .leading)
     }
 }
 
@@ -727,21 +1011,23 @@ struct SeatAnimatedStickerPillView: View {
     @State private var pulse = false
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 6) {
             Text(sticker.label)
-                .font(.system(size: 12))
-                .scaleEffect(pulse ? 1.18 : 0.92)
+                .font(.system(size: 22))
+                .scaleEffect(pulse ? 1.18 : 0.94)
             if let title = sticker.stickerTitle {
                 Text(title)
-                    .font(.system(size: 9.5, weight: .heavy))
-                    .foregroundStyle(Color.black)
+                    .font(.system(size: 12, weight: .heavy))
+                    .foregroundStyle(Color.white)
                     .lineLimit(1)
             }
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 3)
-        .background(PokerColors.gold, in: Capsule())
-        .shadow(color: PokerColors.gold.opacity(0.55), radius: pulse ? 6 : 2)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 5)
+        .background(Color(argb: 0xE60B1612), in: Capsule())
+        .overlay(Capsule().strokeBorder(Color.white.opacity(0.20), lineWidth: 0.75))
+        .fixedSize(horizontal: true, vertical: true)
+        .shadow(color: .black.opacity(0.55), radius: pulse ? 8 : 4, y: 2)
         .animation(.easeInOut(duration: 0.45).repeatForever(autoreverses: true), value: pulse)
         .onAppear { pulse = true }
     }

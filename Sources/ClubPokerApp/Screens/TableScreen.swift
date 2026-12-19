@@ -63,6 +63,15 @@ public struct TableScreen: View {
         _displayPrefs = State(initialValue: UserPreferencesStore().loadDisplayPrefs())
     }
 
+    private var useDockedChatSidebar: Bool {
+        horizontalSizeClass == .regular && chatOpen && !displayPrefs.chatFloatingEnabled
+            && !state.takenOverByOtherDevice && state.tableLoadError == nil
+    }
+
+    private var useFloatingChat: Bool {
+        horizontalSizeClass == .regular && displayPrefs.chatFloatingEnabled
+    }
+
     private var state: TableUiState {
         viewModel.uiState
     }
@@ -92,10 +101,31 @@ public struct TableScreen: View {
                 tableTopBar
                 noticeBannersSlot
 
-                if displayPrefs.controlMode == .realWorld {
-                    realWorldLayout
-                } else {
-                    quickButtonsLayout
+                HStack(spacing: 0) {
+                    Group {
+                        if displayPrefs.controlMode == .realWorld {
+                            realWorldLayout
+                        } else {
+                            quickButtonsLayout
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                    if useDockedChatSidebar {
+                        chatContentView(isFloating: false)
+                            .frame(width: 310)
+                            .frame(maxHeight: .infinity)
+                            .background(PokerColors.surfaceDark)
+                            .overlay(alignment: .leading) {
+                                Rectangle()
+                                    .fill(PokerColors.gold.opacity(0.25))
+                                    .frame(width: 1)
+                            }
+                            .onAppear {
+                                viewModel.loadBlockedUsers()
+                            }
+                            .transition(.move(edge: .trailing).combined(with: .opacity))
+                    }
                 }
             }
             .onPreferenceChange(BottomControlsHeightPreferenceKey.self) { height in
@@ -104,7 +134,7 @@ public struct TableScreen: View {
                 }
             }
 
-            if !state.takenOverByOtherDevice && state.tableLoadError == nil {
+            if !state.takenOverByOtherDevice && state.tableLoadError == nil && !(chatOpen && horizontalSizeClass == .regular) {
                 let fallbackBottom: CGFloat = displayPrefs.controlMode == .realWorld ? 260 : 180
                 let resolvedBottomPadding = (bottomControlsHeight > 0 ? bottomControlsHeight : fallbackBottom) + 8
                 FloatingChatOverlayView(
@@ -125,6 +155,36 @@ public struct TableScreen: View {
                 )
             }
 
+            if chatOpen && useFloatingChat && !state.takenOverByOtherDevice && state.tableLoadError == nil {
+                FloatingChatPanelView(
+                    initialNormX: displayPrefs.chatFloatingPosX,
+                    initialNormY: displayPrefs.chatFloatingPosY,
+                    initialWidth: displayPrefs.chatFloatingWidth,
+                    initialHeight: displayPrefs.chatFloatingHeight,
+                    onPositionChanged: { normX, normY in
+                        prefsStore.setChatFloatingPosition(normX: normX, normY: normY)
+                        displayPrefs.chatFloatingPosX = normX
+                        displayPrefs.chatFloatingPosY = normY
+                    },
+                    onSizeChanged: { width, height in
+                        prefsStore.setChatFloatingSize(width: width, height: height)
+                        displayPrefs.chatFloatingWidth = width
+                        displayPrefs.chatFloatingHeight = height
+                    }
+                ) { onDragChanged, onDragEnded in
+                    chatContentView(
+                        isFloating: true,
+                        onDragChanged: onDragChanged,
+                        onDragEnded: onDragEnded
+                    )
+                }
+                .onAppear {
+                    viewModel.loadBlockedUsers()
+                }
+                .zIndex(50)
+                .transition(.scale(scale: 0.94).combined(with: .opacity))
+            }
+
             if showRealFeltGuide && !state.takenOverByOtherDevice && state.tableLoadError == nil {
                 RealFeltGuideOverlayView {
                     showRealFeltGuide = false
@@ -138,6 +198,51 @@ public struct TableScreen: View {
                 blockingOverlay
             }
         }
+    }
+
+    @ViewBuilder
+    private func chatContentView(
+        isFloating: Bool,
+        onDragChanged: ((CGSize) -> Void)? = nil,
+        onDragEnded: ((CGSize) -> Void)? = nil
+    ) -> some View {
+        let visibleChat = state.chatMessages.filter { !viewModel.blockedUserIds.contains($0.senderUserId) }
+        OneHandedChatSheetView(
+            messages: visibleChat,
+            heroUserId: state.heroUserId,
+            isHeroTurn: state.isHeroTurn,
+            chatMuted: displayPrefs.chatMuted,
+            hapticsEnabled: displayPrefs.hapticsEnabled,
+            blockedCount: viewModel.blockedUserIds.count,
+            onToggleMute: { muted in
+                prefsStore.setChatMuted(muted)
+                displayPrefs.chatMuted = muted
+                viewModel.setChatMuted(muted)
+            },
+            onDismiss: { chatOpen = false },
+            onSendText: { viewModel.sendChatText($0) },
+            onSendReaction: { viewModel.sendChatReaction($0) },
+            onReportMessage: { msg in
+                await viewModel.reportChatMessage(msg)
+            },
+            onBlockUser: { targetId in
+                await viewModel.blockUser(targetId)
+            },
+            onUnblockAll: {
+                await viewModel.unblockAllUsers()
+            },
+            isFloating: isFloating,
+            canFloat: horizontalSizeClass == .regular,
+            onToggleFloating: {
+                let next = !displayPrefs.chatFloatingEnabled
+                prefsStore.setChatFloatingEnabled(next)
+                withAnimation(.easeOut(duration: 0.2)) {
+                    displayPrefs.chatFloatingEnabled = next
+                }
+            },
+            onDragChanged: onDragChanged,
+            onDragEnded: onDragEnded
+        )
     }
 
     @ViewBuilder
@@ -452,42 +557,24 @@ public struct TableScreen: View {
                 .presentationDetents([.medium])
             }
         }
-        .sheet(isPresented: $chatOpen) {
-            let visibleChat = state.chatMessages.filter { !viewModel.blockedUserIds.contains($0.senderUserId) }
-            OneHandedChatSheetView(
-                messages: visibleChat,
-                heroUserId: state.heroUserId,
-                isHeroTurn: state.isHeroTurn,
-                chatMuted: displayPrefs.chatMuted,
-                hapticsEnabled: displayPrefs.hapticsEnabled,
-                blockedCount: viewModel.blockedUserIds.count,
-                onToggleMute: { muted in
-                    prefsStore.setChatMuted(muted)
-                    displayPrefs.chatMuted = muted
-                    viewModel.setChatMuted(muted)
-                },
-                onDismiss: { chatOpen = false },
-                onSendText: { viewModel.sendChatText($0) },
-                onSendReaction: { viewModel.sendChatReaction($0) },
-                onReportMessage: { msg in
-                    await viewModel.reportChatMessage(msg)
-                },
-                onBlockUser: { targetId in
-                    await viewModel.blockUser(targetId)
-                },
-                onUnblockAll: {
-                    await viewModel.unblockAllUsers()
+        .sheet(
+            isPresented: Binding(
+                get: { chatOpen && horizontalSizeClass == .compact },
+                set: { presented in
+                    if !presented && horizontalSizeClass == .compact {
+                        chatOpen = false
+                    }
                 }
             )
-            .onAppear {
-                viewModel.loadBlockedUsers()
-            }
-            .presentationDetents([.fraction(0.48), .large])
-            .presentationDragIndicator(.visible)
-            .presentationBackground(PokerColors.surfaceDark)
-            .presentationBackgroundInteraction(
-                horizontalSizeClass == .compact ? .enabled(upThrough: .fraction(0.48)) : .disabled
-            )
+        ) {
+            chatContentView(isFloating: false)
+                .onAppear {
+                    viewModel.loadBlockedUsers()
+                }
+                .presentationDetents([.fraction(0.48), .large])
+                .presentationDragIndicator(.visible)
+                .presentationBackground(PokerColors.surfaceDark)
+                .presentationBackgroundInteraction(.enabled(upThrough: .fraction(0.48)))
         }
         .sheet(isPresented: $settingsOpen) {
             let canManage = state.canManageTable
@@ -2216,14 +2303,24 @@ private struct SeatNodeView: View {
                         if let reactionText {
                             if let sticker = PresetReaction.fromLabel(reactionText), sticker.isAnimatedSticker {
                                 SeatAnimatedStickerPillView(sticker: sticker)
+                            } else if isEmojiOnlyText(reactionText) {
+                                Text(reactionText)
+                                    .font(.system(size: 34))
+                                    .fixedSize(horizontal: true, vertical: true)
+                                    .shadow(color: .black.opacity(0.78), radius: 6, y: 2)
                             } else {
                                 Text(reactionText)
-                                    .font(.system(size: 10, weight: .bold))
-                                    .foregroundStyle(Color.black)
+                                    .font(.system(size: 12.5, weight: .bold))
+                                    .foregroundStyle(Color.white)
                                     .lineLimit(1)
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 2)
-                                    .background(PokerColors.gold, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                    .truncationMode(.tail)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 5)
+                                    .background(Color(argb: 0xE60B1612), in: Capsule())
+                                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.20), lineWidth: 0.75))
+                                    .fixedSize(horizontal: true, vertical: true)
+                                    .frame(maxWidth: 190)
+                                    .shadow(color: .black.opacity(0.45), radius: 6, y: 2)
                             }
                         } else if let ritChoice {
                             RitChoiceSeatPillView(choice: ritChoice)
