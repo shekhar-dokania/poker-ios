@@ -131,4 +131,50 @@ final class PeekableHoleCardTrayTests: XCTestCase {
         XCTAssertTrue(show4.hideByDefault)
         XCTAssertEqual(Set([3]), show4.shownIndices)
     }
+
+    func testOrderHoleCardsKeepsPairsAndSuitsAdjacent() {
+        let aS = PokerCard(3 * 13 + 12)
+        let aH = PokerCard(2 * 13 + 12)
+        let aD = PokerCard(1 * 13 + 12)
+        let aC = PokerCard(0 * 13 + 12)
+        let kS = PokerCard(3 * 13 + 11)
+        let kH = PokerCard(2 * 13 + 11)
+        let kD = PokerCard(1 * 13 + 11)
+        let qS = PokerCard(3 * 13 + 10)
+        let qH = PokerCard(2 * 13 + 10)
+        let nineD = PokerCard(1 * 13 + 7)
+
+        // Single-suited pair: A♥ A♠ Q♠ 9♦
+        let singleSuited = orderHoleCardsForDisplay([aS, aH, qS, nineD])
+        XCTAssertEqual(singleSuited.map(\.card), [aH, aS, qS, nineD])
+        XCTAssertEqual(singleSuited.map(\.originalIndex), [1, 0, 2, 3])
+
+        // Double-suited pair: K♠ A♠ A♥ Q♥
+        let doubleSuitedPair = orderHoleCardsForDisplay([aS, aH, kS, qH])
+        XCTAssertEqual(doubleSuitedPair.map(\.card), [kS, aS, aH, qH])
+
+        // Double-suited two pair: A♥ A♠ K♠ K♥
+        let doubleSuitedTwoPair = orderHoleCardsForDisplay([aS, aH, kS, kH])
+        XCTAssertEqual(doubleSuitedTwoPair.map(\.card), [aH, aS, kS, kH])
+
+        // Single-suited two pair: A♣ A♠ K♠ K♦
+        let singleSuitedTwoPair = orderHoleCardsForDisplay([aS, aC, kS, kD])
+        XCTAssertEqual(singleSuitedTwoPair.map(\.card), [aC, aS, kS, kD])
+
+        // Trips + suited kicker: A♥ A♦ A♠ K♠
+        let tripsSuited = orderHoleCardsForDisplay([aS, aH, aD, kS])
+        XCTAssertEqual(tripsSuited.map(\.card), [aH, aD, aS, kS])
+
+        // Connected rundown stays in straight order even when single-suited: J♠ T♥ 9♦ 8♠
+        let jS = PokerCard(3 * 13 + 9)
+        let tH = PokerCard(2 * 13 + 8)
+        let eightS = PokerCard(3 * 13 + 6)
+        let rundown = orderHoleCardsForDisplay([eightS, jS, nineD, tH])
+        XCTAssertEqual(rundown.map(\.card), [jS, tH, nineD, eightS])
+
+        // Non-rundown double-suited unpaired groups by suit: A♠ 8♠ K♥ 4♥
+        let fourH = PokerCard(2 * 13 + 2)
+        let dsUnpaired = orderHoleCardsForDisplay([aS, kH, eightS, fourH])
+        XCTAssertEqual(dsUnpaired.map(\.card), [aS, eightS, kH, fourH])
+    }
 }

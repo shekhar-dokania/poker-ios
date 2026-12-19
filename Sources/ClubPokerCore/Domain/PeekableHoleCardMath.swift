@@ -99,10 +99,13 @@ public struct OrderedHoleCard: Sendable, Equatable {
     }
 }
 
-/// Arranges PLO hole cards (> 2 cards) for instant comprehension:
-/// - If any pairs/trips/quads exist: groups matching ranks together (multiplicity desc, rank desc).
-/// - If all ranks are distinct (no pairs/trips): groups suited cards together (suit count desc,
-///   strongest card in suit desc, then rank desc), which also orders rainbow hands by sequence.
+/// Arranges PLO hole cards (> 2 cards) holistically for instant comprehension:
+/// - Paired / trips / quads: keeps every rank group contiguous while maximizing adjacent
+///   same-suit cards (e.g., A♥ A♠ Q♠ 9♦, K♠ A♠ A♥ Q♥, A♥ A♠ K♠ K♥, A♥ A♦ A♠ K♠).
+/// - Unpaired connected rundowns (4 distinct ranks spanning <= 4 ranks, or wheel A-5-4-3):
+///   preserves descending rank sequence (e.g., J♠ T♥ 9♦ 8♠) instead of scrambling the wrap.
+/// - Other unpaired hands: groups suited cards together (suit count desc, strongest card
+///   in suit desc, then rank desc), e.g., A♠ 8♠ K♥ 4♥, A♠ 9♠ K♦ 4♣.
 /// Always preserves `originalIndex` for ShowMask bitmasks.
 public func orderHoleCardsForDisplay(_ cards: [PokerCard]) -> [OrderedHoleCard] {
     let indexed = cards.enumerated().map { OrderedHoleCard(originalIndex: $0.offset, card: $0.element) }
@@ -113,15 +116,19 @@ public func orderHoleCardsForDisplay(_ cards: [PokerCard]) -> [OrderedHoleCard] 
     }
     let hasPairs = rankCounts.values.contains { $0 >= 2 }
     if hasPairs {
+        return orderPairedHoleCardsWithSuits(indexed, rankCounts: rankCounts)
+    }
+
+    // Preserve tight connected rundowns (e.g. J-T-9-8, Q-J-T-8, A-5-4-3) in rank order
+    // so suit grouping does not scramble straight wraps.
+    if isConnectedRundown(cards) {
         return indexed.sorted { a, b in
-            let ca = rankCounts[a.card.rankIndex, default: 0]
-            let cb = rankCounts[b.card.rankIndex, default: 0]
-            if ca != cb { return ca > cb }
             if a.card.rankIndex != b.card.rankIndex { return a.card.rankIndex > b.card.rankIndex }
             if a.card.suitIndex != b.card.suitIndex { return a.card.suitIndex > b.card.suitIndex }
             return a.originalIndex < b.originalIndex
         }
     }
+
     var suitCounts: [Int: Int] = [:]
     var suitMaxRank: [Int: Int] = [:]
     for c in cards {
@@ -139,4 +146,99 @@ public func orderHoleCardsForDisplay(_ cards: [PokerCard]) -> [OrderedHoleCard] 
         if a.card.rankIndex != b.card.rankIndex { return a.card.rankIndex > b.card.rankIndex }
         return a.originalIndex < b.originalIndex
     }
+}
+
+private func isConnectedRundown(_ cards: [PokerCard]) -> Bool {
+    guard cards.count == 4 else { return false }
+    let ranks = cards.map(\.rankIndex).sorted(by: >)
+    guard Set(ranks).count == 4 else { return false }
+    if ranks[0] - ranks[3] <= 4 { return true }
+    // Wheel rundown: Ace (12) + 3 cards within 2..5 (indices 0..3)
+    if ranks[0] == 12 && ranks[1] <= 3 { return true }
+    return false
+}
+
+private func orderPairedHoleCardsWithSuits(
+    _ indexed: [OrderedHoleCard],
+    rankCounts: [Int: Int]
+) -> [OrderedHoleCard] {
+    guard indexed.count <= 6 else {
+        return indexed.sorted { a, b in
+            let ca = rankCounts[a.card.rankIndex, default: 0]
+            let cb = rankCounts[b.card.rankIndex, default: 0]
+            if ca != cb { return ca > cb }
+            if a.card.rankIndex != b.card.rankIndex { return a.card.rankIndex > b.card.rankIndex }
+            if a.card.suitIndex != b.card.suitIndex { return a.card.suitIndex > b.card.suitIndex }
+            return a.originalIndex < b.originalIndex
+        }
+    }
+
+    let distinctRanks = rankCounts.count
+    var best: [OrderedHoleCard]? = nil
+    var working = indexed
+
+    func isBetter(_ lhs: [OrderedHoleCard], than rhs: [OrderedHoleCard]) -> Bool {
+        var lhsAdjSuit = 0
+        var rhsAdjSuit = 0
+        var lhsBridge = 0
+        var rhsBridge = 0
+        for i in 0..<(lhs.count - 1) {
+            if lhs[i].card.suitIndex == lhs[i + 1].card.suitIndex {
+                lhsAdjSuit += 1
+                lhsBridge += (lhs[i].card.rankIndex + lhs[i + 1].card.rankIndex) * 4 + lhs[i].card.suitIndex
+            }
+            if rhs[i].card.suitIndex == rhs[i + 1].card.suitIndex {
+                rhsAdjSuit += 1
+                rhsBridge += (rhs[i].card.rankIndex + rhs[i + 1].card.rankIndex) * 4 + rhs[i].card.suitIndex
+            }
+        }
+        if lhsAdjSuit != rhsAdjSuit { return lhsAdjSuit > rhsAdjSuit }
+        if lhsBridge != rhsBridge { return lhsBridge > rhsBridge }
+
+        for i in 0..<lhs.count {
+            let lc = rankCounts[lhs[i].card.rankIndex, default: 0]
+            let rc = rankCounts[rhs[i].card.rankIndex, default: 0]
+            if lc != rc { return lc > rc }
+            if lhs[i].card.rankIndex != rhs[i].card.rankIndex {
+                return lhs[i].card.rankIndex > rhs[i].card.rankIndex
+            }
+        }
+        for i in 0..<lhs.count {
+            if lhs[i].card.suitIndex != rhs[i].card.suitIndex {
+                return lhs[i].card.suitIndex > rhs[i].card.suitIndex
+            }
+        }
+        for i in 0..<lhs.count {
+            if lhs[i].originalIndex != rhs[i].originalIndex {
+                return lhs[i].originalIndex < rhs[i].originalIndex
+            }
+        }
+        return false
+    }
+
+    func permute(_ start: Int) {
+        if start == working.count {
+            var runs = 1
+            for i in 1..<working.count where working[i].card.rankIndex != working[i - 1].card.rankIndex {
+                runs += 1
+            }
+            guard runs == distinctRanks else { return }
+            if let currentBest = best {
+                if isBetter(working, than: currentBest) {
+                    best = working
+                }
+            } else {
+                best = working
+            }
+            return
+        }
+        for i in start..<working.count {
+            working.swapAt(start, i)
+            permute(start + 1)
+            working.swapAt(start, i)
+        }
+    }
+
+    permute(0)
+    return best ?? indexed
 }

@@ -6,6 +6,7 @@ public final class TableViewModel: ObservableObject {
     @Published public private(set) var uiState: TableUiState
     @Published public private(set) var blockedUserIds: Set<Int64> = []
     @Published public private(set) var storeProducts: [String: StoreProductInfo] = [:]
+    public let actionEffectEvents = PassthroughSubject<(seat: Int, kind: ActionKind), Never>()
 
     private let api: PokerApiClient
     private let session: UserSession
@@ -171,6 +172,7 @@ public final class TableViewModel: ObservableObject {
 
         if case let .delta(delta) = env.payload, case let .action(actionEv) = delta.kind {
             let actSeat = actionEv.seat
+            actionEffectEvents.send((seat: actSeat, kind: actionEv.actionKind))
             if let badgeSeq = uiState.seatActionBadges[actSeat]?.seq {
                 Task { [weak self] in
                     try? await Task.sleep(nanoseconds: 2_600_000_000)
@@ -628,7 +630,16 @@ public final class TableViewModel: ObservableObject {
             .custom
         }
         let suffix = uiState.isTerminating ? "Table closing..." : "Next hand dealing..."
-        let banner = mask == .muck ? "You mucked • \(suffix)" : "Cards shown • \(suffix)"
+        let shownLabels: [String] = (uiState.heroSeat?.holeCards ?? []).enumerated().compactMap { idx, card in
+            ((nextMask & (1 << idx)) != 0) ? "\(card.rankText)\(card.suitSymbol)" : nil
+        }
+        let banner: String = if mask == .muck {
+            "You mucked • \(suffix)"
+        } else if !shownLabels.isEmpty {
+            "Shown: \(shownLabels.joined(separator: " ")) • \(suffix)"
+        } else {
+            "Cards shown • \(suffix)"
+        }
         uiState.showMuckChoice = resolvedChoice
         uiState.showMuckCustomMask = nextMask
         uiState.showMuckDecidedHandId = currentHandId

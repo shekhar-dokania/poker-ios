@@ -97,7 +97,7 @@ struct PeekableHoleCardTrayView: View {
                                 let comboDimmed = hasHighlight && !inCombo
                                 let isForcedRevealed = forcedRevealedIndices.contains(idx)
                                 let isSelectedToShow = selectableForShow && ((selectedShowMask & (1 << idx)) != 0)
-                                let isAlreadyShown = selectableForShow && ((alreadyShownMask & (1 << idx)) != 0)
+                                let isAlreadyShown = (alreadyShownMask & (1 << idx)) != 0
                                 let cardProgress: CGFloat = (isForcedRevealed || isSelectedToShow || isAlreadyShown) ? 1.0 : peekProgress
 
                                 PeelableHoleCardView(

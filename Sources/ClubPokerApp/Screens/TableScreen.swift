@@ -39,7 +39,6 @@ public struct TableScreen: View {
     @State private var nextEffectId: Int64 = 1
     @State private var lastBoardCount: Int = 0
     @State private var lastBoardBCount: Int = 0
-    @State private var prevBadges: [Int: SeatActionBadge] = [:]
     @State private var lastAwardedHandId: UInt64 = 0
 
     public init(
@@ -393,7 +392,6 @@ public struct TableScreen: View {
         .onChange(of: state.handId) { _, _ in
             lastBoardCount = state.boardA.count
             lastBoardBCount = state.boardB.count
-            prevBadges = [:]
         }
         .onChange(of: state.boardA.count) { _, newCount in
             if newCount > lastBoardCount {
@@ -426,41 +424,38 @@ public struct TableScreen: View {
                 playHaptic: displayPrefs.hapticsEnabled
             )
         }
-        .onChange(of: state.seatActionBadges) { _, newBadges in
-            let heroSeatIdx = state.heroSeat?.seat
-            for (seatIdx, badge) in newBadges where prevBadges[seatIdx] != badge {
-                let isOpponent = seatIdx != heroSeatIdx
-                switch badge.kind {
-                case .check:
-                    pushFeltEffect(.checkKnock(seatIdx: seatIdx))
-                    if isOpponent {
-                        feedback.play(.checkKnock, playSound: displayPrefs.soundEffectsEnabled, playHaptic: false)
-                    }
-                case .fold:
-                    pushFeltEffect(.cardMuck(seatIdx: seatIdx))
-                    if isOpponent {
-                        feedback.play(.foldMuck, playSound: displayPrefs.soundEffectsEnabled, playHaptic: false)
-                    }
-                case .allIn:
-                    pushFeltEffect(.chipFlight(seatIdx: seatIdx, isAllIn: true))
-                    if isOpponent {
-                        feedback.play(.allIn, playSound: displayPrefs.soundEffectsEnabled, playHaptic: false)
-                    }
-                case .call:
-                    pushFeltEffect(.chipFlight(seatIdx: seatIdx, isAllIn: false))
-                    if isOpponent {
-                        feedback.play(.chipCall, playSound: displayPrefs.soundEffectsEnabled, playHaptic: false)
-                    }
-                case .bet, .raiseTo:
-                    pushFeltEffect(.chipFlight(seatIdx: seatIdx, isAllIn: false))
-                    if isOpponent {
-                        feedback.play(.chipBet, playSound: displayPrefs.soundEffectsEnabled, playHaptic: false)
-                    }
-                case .postStraddle:
-                    break
+        .onReceive(viewModel.actionEffectEvents) { event in
+            let seatIdx = event.seat
+            let isOpponent = seatIdx != state.heroSeat?.seat
+            switch event.kind {
+            case .check:
+                pushFeltEffect(.checkKnock(seatIdx: seatIdx))
+                if isOpponent {
+                    feedback.play(.checkKnock, playSound: displayPrefs.soundEffectsEnabled, playHaptic: false)
                 }
+            case .fold:
+                pushFeltEffect(.cardMuck(seatIdx: seatIdx))
+                if isOpponent {
+                    feedback.play(.foldMuck, playSound: displayPrefs.soundEffectsEnabled, playHaptic: false)
+                }
+            case .allIn:
+                pushFeltEffect(.chipFlight(seatIdx: seatIdx, isAllIn: true))
+                if isOpponent {
+                    feedback.play(.allIn, playSound: displayPrefs.soundEffectsEnabled, playHaptic: false)
+                }
+            case .call:
+                pushFeltEffect(.chipFlight(seatIdx: seatIdx, isAllIn: false))
+                if isOpponent {
+                    feedback.play(.chipCall, playSound: displayPrefs.soundEffectsEnabled, playHaptic: false)
+                }
+            case .bet, .raiseTo:
+                pushFeltEffect(.chipFlight(seatIdx: seatIdx, isAllIn: false))
+                if isOpponent {
+                    feedback.play(.chipBet, playSound: displayPrefs.soundEffectsEnabled, playHaptic: false)
+                }
+            case .postStraddle:
+                break
             }
-            prevBadges = newBadges
         }
         .onChange(of: state.lastAwards) { _, awards in
             guard !awards.isEmpty, state.handId != lastAwardedHandId else { return }
@@ -943,9 +938,8 @@ public struct TableScreen: View {
 
     private var tableTopBar: some View {
         let canManage = state.canManageTable
-        let variantLabel = state.isRoe ? "ROE • \(state.variant.label)" : state.variant.label
 
-        return HStack(spacing: 4) {
+        return HStack(spacing: 2) {
             Button(action: onLeaveTable) {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 16, weight: .semibold))
@@ -961,7 +955,7 @@ public struct TableScreen: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
 
-                HStack(spacing: 5) {
+                HStack(spacing: 4) {
                     let sigColor: Color = {
                         if state.connectionState != .connected { return PokerColors.signalPoor }
                         switch state.signalQuality {
@@ -975,32 +969,46 @@ public struct TableScreen: View {
                         .fill(sigColor)
                         .frame(width: 7, height: 7)
 
-                    let handSuffix = state.handId > 0 ? " • #\(state.handId)" : ""
-                    let elapsedSuffix: String = {
+                    let compactVariant = state.isRoe ? "ROE/\(state.variant.label)" : state.variant.label
+                    Text("\(compactVariant) · \(state.smallBlind)/\(state.bigBlind)")
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(PokerColors.textMuted)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .layoutPriority(0)
+
+                    let handPart = state.handId > 0 ? "· #\(state.handId)" : ""
+                    let elapsedPart: String = {
                         guard state.tableCreatedAtMs > 0 else { return "" }
                         let nowMs = Int64(Date().timeIntervalSince1970 * 1000.0)
                         let diffSec = max(0, (nowMs - state.tableCreatedAtMs) / 1000)
                         let hours = diffSec / 3600
                         let mins = (diffSec % 3600) / 60
                         if hours > 0 {
-                            return " • \(hours)h \(mins)m"
+                            return "· \(hours)h\(mins)m"
                         }
-                        return " • \(max(1, mins))m"
+                        return "· \(max(1, mins))m"
                     }()
-                    let connSuffix: String = {
+                    let connPart: String = {
                         switch state.connectionState {
-                        case .connected: return state.rttMs > 0 && state.tableCreatedAtMs == 0 ? " • \(state.rttMs)ms" : ""
-                        case .reconnecting: return " • Reconnecting..."
-                        case .connecting: return " • Connecting..."
-                        case .disconnected: return " • Offline"
+                        case .connected: return state.rttMs > 0 && state.tableCreatedAtMs == 0 ? "· \(state.rttMs)ms" : ""
+                        case .reconnecting: return "· Reconnecting..."
+                        case .connecting: return "· Connecting..."
+                        case .disconnected: return "· Offline"
                         }
                     }()
+                    let trailingMeta = [handPart, elapsedPart, connPart]
+                        .filter { !$0.isEmpty }
+                        .joined(separator: " ")
 
-                    Text("\(variantLabel) • \(state.smallBlind)/\(state.bigBlind)\(handSuffix)\(elapsedSuffix)\(connSuffix)")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(PokerColors.textMuted)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
+                    if !trailingMeta.isEmpty {
+                        Text(trailingMeta)
+                            .font(.system(size: 10.5, weight: .medium).monospacedDigit())
+                            .foregroundStyle(PokerColors.textMuted)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .layoutPriority(1)
+                    }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1050,7 +1058,7 @@ public struct TableScreen: View {
                 Image(systemName: "list.bullet.rectangle.portrait")
                     .font(.system(size: 15.5))
                     .foregroundStyle(PokerColors.gold)
-                    .frame(width: 32, height: 34)
+                    .frame(width: 30, height: 34)
             }
             .accessibilityLabel("Table Ledger")
 
@@ -1061,7 +1069,7 @@ public struct TableScreen: View {
                 Image(systemName: "clock.arrow.circlepath")
                     .font(.system(size: 16))
                     .foregroundStyle(PokerColors.gold)
-                    .frame(width: 32, height: 34)
+                    .frame(width: 30, height: 34)
             }
             .accessibilityLabel("Hand History")
 
@@ -1071,7 +1079,7 @@ public struct TableScreen: View {
                 Image(systemName: "gearshape.fill")
                     .font(.system(size: 16))
                     .foregroundStyle(PokerColors.textPrimary)
-                    .frame(width: 32, height: 34)
+                    .frame(width: 30, height: 34)
             }
             .accessibilityLabel("Table Settings")
         }
@@ -1447,6 +1455,14 @@ private struct PortraitPokerFeltView: View {
                         displayPrefs: displayPrefs,
                         reactionText: state.seatReactions[seat.seat],
                         ritChoice: state.ritOffered ? state.ritChoices[seat.seat] : nil,
+                        heroShownCards: {
+                            guard state.heroSeat?.seat == seat.seat else { return [] }
+                            let mask = computeShowMuckRevealedMask(state: state)
+                            guard mask != 0 else { return [] }
+                            return seat.holeCards.enumerated().compactMap { idx, card in
+                                ((mask & (1 << idx)) != 0) ? card : nil
+                            }
+                        }(),
                         compact: geom.compact,
                         onTapEmpty: { onTapEmptySeat(seat.seat) },
                         onTapHero: onTapHeroSeat,
@@ -1684,10 +1700,11 @@ private struct PortraitPokerFeltView: View {
                     if let card {
                         let inCombo = hasWinComboA && winCardsA.contains(card.raw)
                         let comboDimmed = hasWinComboA && !inCombo
+                        let chipBeatMs = 340
                         let cardDelayMs: Int = {
-                            if state.isAllInRunout && i < 3 { return i * 170 }
-                            if i < 3 { return i * 60 }
-                            return 0
+                            if state.isAllInRunout && i < 3 { return chipBeatMs + i * 170 }
+                            if i < 3 { return chipBeatMs + i * 60 }
+                            return chipBeatMs
                         }()
                         AnimatedPlayingCardView(
                             card: card,
@@ -1702,6 +1719,7 @@ private struct PortraitPokerFeltView: View {
                             flipDuration: i == 4 ? 0.62 : 0.46
                         )
                         .offset(y: inCombo ? -4 : 0)
+                        .opacity(comboDimmed ? 0.45 : 1.0)
                     } else if let rabbitCard {
                         AnimatedPlayingCardView(
                             card: rabbitCard,
@@ -1770,6 +1788,7 @@ private struct PortraitPokerFeltView: View {
                                 flipDuration: slot == 4 ? 0.62 : 0.46
                             )
                             .offset(y: inCombo ? -4 : 0)
+                            .opacity(comboDimmed ? 0.45 : 1.0)
                         } else if sweatSlotsB.contains(slot) {
                             SweatCardBackSlotView(
                                 width: boardCardW,
@@ -2016,6 +2035,7 @@ private struct SeatNodeView: View {
     let displayPrefs: GameplayDisplayPrefs
     let reactionText: String?
     let ritChoice: RitChoiceKind?
+    var heroShownCards: [PokerCard] = []
     let compact: Bool
     let onTapEmpty: () -> Void
     let onTapHero: () -> Void
@@ -2072,10 +2092,12 @@ private struct SeatNodeView: View {
             let initialsFallback = String(seat.displayName.prefix(2)).uppercased()
             let cleanFallback = initialsFallback.isEmpty ? "P\(seat.seat + 1)" : initialsFallback
 
-            let hasOpponentCards = !isHero && (!seat.holeCards.isEmpty || (seat.status != .folded && seat.holeCardCount > 0))
-            let hasRevealedOpponentCards = !isHero && !seat.holeCards.isEmpty
+            let cardsToShow = isHero ? heroShownCards : seat.holeCards
+            let hasShownHeroCards = isHero && !heroShownCards.isEmpty
+            let hasOpponentCards = (!isHero && (!seat.holeCards.isEmpty || (seat.status != .folded && seat.holeCardCount > 0))) || hasShownHeroCards
+            let hasRevealedOpponentCards = (!isHero && !seat.holeCards.isEmpty) || hasShownHeroCards
             let visibleCardCount = hasRevealedOpponentCards
-                ? seat.holeCards.count
+                ? cardsToShow.count
                 : min(4, max(0, seat.holeCardCount))
             let hasBottomStatusLine = seatStatusTagText(seat.status) != nil
             let hasFloatingPill = reactionText != nil || ritChoice != nil || seat.equityBps != nil
@@ -2251,7 +2273,7 @@ private struct SeatNodeView: View {
                         if hasRevealedOpponentCards {
                             let hasWinHighlight = wonAmount > 0 && !winningCards.isEmpty
 
-                            ForEach(Array(seat.holeCards.enumerated()), id: \.offset) { _, card in
+                            ForEach(Array(cardsToShow.enumerated()), id: \.offset) { _, card in
                                 let inCombo = hasWinHighlight && winningCards.contains(card.raw)
                                 let comboDimmed = hasWinHighlight && !inCombo
                                 PlayingCardView(
@@ -2263,6 +2285,7 @@ private struct SeatNodeView: View {
                                     isWinningHighlight: inCombo
                                 )
                                 .offset(y: inCombo ? -4 : 0)
+                                .opacity(comboDimmed ? 0.45 : 1.0)
                             }
                         } else {
                             let count = min(4, max(0, seat.holeCardCount))

@@ -427,7 +427,6 @@ struct PlayingCardView: View {
                 x: 0,
                 y: 2
             )
-            .opacity(dimmed ? 0.45 : 1.0)
         } else {
             RoyalNavyCardBack(cornerRadius: cornerRadius, compact: width < 34)
                 .frame(width: width, height: height)
