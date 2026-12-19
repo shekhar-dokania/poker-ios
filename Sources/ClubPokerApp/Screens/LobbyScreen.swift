@@ -1261,9 +1261,31 @@ private struct CreateStandaloneTableSheet: View {
                     }
 
                     // Buy-in bounds
-                    HStack(spacing: 10) {
-                        numericField(title: "Min Buy-in", text: $minBuyinText)
-                        numericField(title: "Max Buy-in", text: $maxBuyinText)
+                    VStack(alignment: .leading, spacing: 8) {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                Text("Buy-in:")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundColor(PokerColors.textMuted)
+                                ForEach([(Int64(20), Int64(100)), (40, 100), (50, 200)], id: \.1) { minMult, maxMult in
+                                    let minVal = bigBlind * minMult
+                                    let maxVal = bigBlind * maxMult
+                                    chipButton(
+                                        title: "\(minMult)–\(maxMult) BB",
+                                        selected: Int64(minBuyinText) == minVal && Int64(maxBuyinText) == maxVal
+                                    ) {
+                                        dismissKeyboard()
+                                        minBuyinText = String(minVal)
+                                        maxBuyinText = String(maxVal)
+                                        errorMessage = nil
+                                    }
+                                }
+                            }
+                        }
+                        HStack(spacing: 10) {
+                            numericField(title: "Min Buy-in", text: $minBuyinText)
+                            numericField(title: "Max Buy-in", text: $maxBuyinText)
+                        }
                     }
 
                     // Action Timer presets
@@ -1365,7 +1387,10 @@ private struct CreateStandaloneTableSheet: View {
                     .disabled(creating)
                 }
                 .padding(20)
+                .dismissKeyboardOnTap()
             }
+            .scrollDismissesKeyboard(.immediately)
+            .keyboardDoneToolbar()
             .background(PokerColors.surfaceDark.ignoresSafeArea())
             .navigationTitle("Create Private Table")
             .navigationBarTitleDisplayMode(.inline)

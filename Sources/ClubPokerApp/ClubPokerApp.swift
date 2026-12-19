@@ -204,3 +204,32 @@ private struct AnimatedSplashOverlay: View {
         }
     }
 }
+
+extension View {
+    func dismissKeyboard() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    }
+
+    func dismissKeyboardOnTap() -> some View {
+        background(
+            Color.clear
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    dismissKeyboard()
+                }
+        )
+    }
+
+    func keyboardDoneToolbar() -> some View {
+        toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Done") {
+                    dismissKeyboard()
+                }
+                .fontWeight(.semibold)
+                .foregroundStyle(PokerColors.gold)
+            }
+        }
+    }
+}

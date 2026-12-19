@@ -2734,7 +2734,9 @@ private struct BuyInSheet: View {
     let onDismiss: () -> Void
 
     @State private var sliderVal: Double
+    @State private var buyInText: String
     @State private var selectedPref: BuyInPreference?
+    @FocusState private var isBuyInFocused: Bool
 
     init(
         seatIndex: Int,
@@ -2760,6 +2762,7 @@ private struct BuyInSheet: View {
         self.onDismiss = onDismiss
         let clamped = min(maxBuyin, max(minBuyin, initialBuyIn))
         _sliderVal = State(initialValue: Double(clamped))
+        _buyInText = State(initialValue: String(clamped))
         _selectedPref = State(initialValue: initialPref)
     }
 
@@ -2776,11 +2779,42 @@ private struct BuyInSheet: View {
                     .font(PokerTypography.titleLarge)
                     .foregroundStyle(PokerColors.textPrimary)
 
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text("\(amount) chips")
-                        .font(.system(size: 24, weight: .heavy))
+                HStack(alignment: .center, spacing: 8) {
+                    TextField("Chips", text: $buyInText)
+                        .keyboardType(.numberPad)
+                        .focused($isBuyInFocused)
+                        .font(.system(size: 24, weight: .heavy, design: .rounded))
                         .foregroundStyle(PokerColors.gold)
-                    Text("(\(bbEquiv))")
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(PokerColors.deepBg, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .strokeBorder(isBuyInFocused ? PokerColors.gold : PokerColors.gold.opacity(0.35), lineWidth: 1)
+                        )
+                        .frame(maxWidth: 160)
+                        .onChange(of: buyInText) { _, newValue in
+                            let digits = newValue.filter(\.isNumber)
+                            if digits != newValue {
+                                buyInText = digits
+                                return
+                            }
+                            if let parsed = Int64(digits), parsed >= safeMin, parsed <= safeMax {
+                                sliderVal = Double(parsed)
+                                if parsed == safeMin { selectedPref = .min }
+                                else if parsed == safeMax { selectedPref = .max }
+                                else if parsed == halfBuyIn { selectedPref = .half }
+                                else { selectedPref = nil }
+                            }
+                        }
+                        .onChange(of: isBuyInFocused) { _, focused in
+                            if !focused {
+                                let clamped = min(safeMax, max(safeMin, Int64(buyInText) ?? amount))
+                                sliderVal = Double(clamped)
+                                buyInText = String(clamped)
+                            }
+                        }
+                    Text("chips (\(bbEquiv))")
                         .font(PokerTypography.bodyMedium)
                         .foregroundStyle(PokerColors.textMuted)
                 }
@@ -2812,6 +2846,7 @@ private struct BuyInSheet: View {
                             set: { val in
                                 sliderVal = val
                                 let rounded = Int64(val.rounded())
+                                buyInText = String(rounded)
                                 if rounded == safeMin { selectedPref = .min }
                                 else if rounded == safeMax { selectedPref = .max }
                                 else if rounded == halfBuyIn { selectedPref = .half }
@@ -2824,7 +2859,9 @@ private struct BuyInSheet: View {
                 }
 
                 Button {
-                    onConfirm(amount, selectedPref)
+                    isBuyInFocused = false
+                    let finalAmount = min(safeMax, max(safeMin, Int64(buyInText) ?? amount))
+                    onConfirm(finalAmount, selectedPref)
                 } label: {
                     Text(requireApproval ? "Request Buy-in" : "Sit Down & Buy In")
                         .font(.system(size: 16, weight: .bold))
@@ -2837,7 +2874,9 @@ private struct BuyInSheet: View {
                 Spacer(minLength: 0)
             }
             .padding(20)
+            .dismissKeyboardOnTap()
             .background(PokerColors.surfaceDark)
+            .keyboardDoneToolbar()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel", action: onDismiss)
@@ -2850,7 +2889,9 @@ private struct BuyInSheet: View {
     private func buyInPresetButton(label: String, target: Int64, pref: BuyInPreference, current: Int64) -> some View {
         let selected = current == target
         return Button {
+            isBuyInFocused = false
             sliderVal = Double(target)
+            buyInText = String(target)
             selectedPref = pref
         } label: {
             Text("\(label) (\(target))")
@@ -2968,7 +3009,9 @@ private struct TopUpSheet: View {
                 Spacer(minLength: 0)
             }
             .padding(20)
+            .dismissKeyboardOnTap()
             .background(PokerColors.surfaceDark)
+            .keyboardDoneToolbar()
             .onAppear {
                 if let range {
                     sliderVal = Double(range.maxAdd)
@@ -3749,7 +3792,9 @@ private struct ManagerSeatActionSheet: View {
                 Spacer(minLength: 0)
             }
             .padding(20)
+            .dismissKeyboardOnTap()
             .background(PokerColors.surfaceDark)
+            .keyboardDoneToolbar()
             .navigationTitle("Manage Seat \(seat.seat + 1)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -3847,7 +3892,9 @@ private struct HeroSeatActionSheet: View {
                 Spacer()
             }
             .padding(20)
+            .dismissKeyboardOnTap()
             .background(PokerColors.surfaceDark)
+            .keyboardDoneToolbar()
             .navigationTitle("Seat Actions")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -4010,6 +4057,8 @@ private struct TableGameSettingsSheet: View {
                 }
             }
             .scrollContentBackground(.hidden)
+            .scrollDismissesKeyboard(.immediately)
+            .keyboardDoneToolbar()
             .background(PokerColors.deepBg.ignoresSafeArea())
             .navigationTitle("Game Settings")
             .navigationBarTitleDisplayMode(.inline)

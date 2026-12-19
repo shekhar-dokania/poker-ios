@@ -85,6 +85,7 @@ struct PokerAvatarPickerSheet: View {
     @State private var deleting: Bool = false
     @State private var showDeleteConfirm: Bool = false
     @State private var errorMessage: String?
+    @FocusState private var isNameFocused: Bool
 
     init(
         currentAvatarId: String?,
@@ -142,6 +143,16 @@ struct PokerAvatarPickerSheet: View {
                         TextField("Enter your display name", text: $editedName)
                             .textInputAutocapitalization(.words)
                             .autocorrectionDisabled(true)
+                            .submitLabel(.done)
+                            .focused($isNameFocused)
+                            .onSubmit {
+                                isNameFocused = false
+                            }
+                            .onChange(of: isNameFocused) { _, focused in
+                                if !focused {
+                                    editedName = editedName.trimmingCharacters(in: .whitespacesAndNewlines)
+                                }
+                            }
                             .disabled(saving)
                             .onChange(of: editedName) { _, newValue in
                                 if newValue.count > 32 {
@@ -249,6 +260,7 @@ struct PokerAvatarPickerSheet: View {
                         .disabled(saving || selectedId == nil)
 
                         Button {
+                            isNameFocused = false
                             guard nameValid else {
                                 errorMessage = "Display name must be 1 to 32 characters."
                                 return
@@ -338,7 +350,10 @@ struct PokerAvatarPickerSheet: View {
                     }
                 }
                 .padding(20)
+                .dismissKeyboardOnTap()
             }
+            .scrollDismissesKeyboard(.immediately)
+            .keyboardDoneToolbar()
             .background(PokerColors.surfaceDark.ignoresSafeArea())
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
