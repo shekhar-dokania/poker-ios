@@ -149,6 +149,7 @@ public final class UserPreferencesStore {
         static let chatFloatingPosY = "club_poker.prefs.chat_floating_pos_y_v2"
         static let chatFloatingWidth = "club_poker.prefs.chat_floating_width"
         static let chatFloatingHeight = "club_poker.prefs.chat_floating_height"
+        static let recentChatEmojis = "club_poker.prefs.recent_chat_emojis"
         static let hasSeenRealFeltGuide = "has_seen_real_felt_guide"
         static let buyInPref = "club_poker.prefs.buyin_pref"
 
@@ -260,6 +261,18 @@ public final class UserPreferencesStore {
     public func setChatFloatingSize(width: Float, height: Float) {
         defaults.set(max(0, width), forKey: Keys.chatFloatingWidth)
         defaults.set(max(0, height), forKey: Keys.chatFloatingHeight)
+    }
+
+    public func loadRecentChatEmojis() -> [String] {
+        defaults.stringArray(forKey: Keys.recentChatEmojis) ?? []
+    }
+
+    public func recordRecentChatEmoji(_ emoji: String, maxCount: Int = 3) {
+        let trimmed = emoji.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        var list = loadRecentChatEmojis().filter { $0 != trimmed }
+        list.insert(trimmed, at: 0)
+        defaults.set(Array(list.prefix(max(1, maxCount))), forKey: Keys.recentChatEmojis)
     }
 
     public func markRealFeltGuideSeen() {

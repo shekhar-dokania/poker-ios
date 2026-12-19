@@ -40,6 +40,9 @@ public struct TableScreen: View {
     @State private var lastBoardCount: Int = 0
     @State private var lastBoardBCount: Int = 0
     @State private var lastAwardedHandId: UInt64 = 0
+    @State private var recentChatEmojis: [String] = []
+    @State private var showSitDownGreet: Bool = false
+    @State private var didOfferSitDownGreet: Bool = false
 
     public init(
         viewModel: TableViewModel,
@@ -150,7 +153,12 @@ public struct TableScreen: View {
                     },
                     onOpenChat: { chatOpen = true },
                     onDismissPreview: { viewModel.dismissChatPreview() },
-                    onSendReaction: { viewModel.sendChatReaction($0) }
+                    onSendReaction: { viewModel.sendChatReaction($0) },
+                    showQuickGreet: showSitDownGreet && !displayPrefs.chatMuted && !chatOpen,
+                    onSendQuickGreet: {
+                        withAnimation(.easeOut(duration: 0.16)) { showSitDownGreet = false }
+                        viewModel.sendChatText("Hi all! Good luck!")
+                    }
                 )
             }
 
@@ -240,8 +248,22 @@ public struct TableScreen: View {
                 }
             },
             onDragChanged: onDragChanged,
-            onDragEnded: onDragEnded
+            onDragEnded: onDragEnded,
+            contextualPhrases: ChatQuickReplies.contextualPhrases(
+                street: state.street,
+                isAllInRunout: state.isAllInRunout,
+                ritOffered: state.ritOffered,
+                hasAwards: !state.lastAwards.isEmpty
+            ),
+            recentEmojis: recentChatEmojis,
+            onRecordEmoji: { emoji in
+                prefsStore.recordRecentChatEmoji(emoji)
+                recentChatEmojis = prefsStore.loadRecentChatEmojis()
+            }
         )
+        .onAppear {
+            recentChatEmojis = prefsStore.loadRecentChatEmojis()
+        }
     }
 
     @ViewBuilder
@@ -455,6 +477,16 @@ public struct TableScreen: View {
                 }
             case .postStraddle:
                 break
+            }
+        }
+        .onChange(of: state.heroSeat != nil) { _, isSeated in
+            if isSeated && !didOfferSitDownGreet && !displayPrefs.chatMuted {
+                didOfferSitDownGreet = true
+                withAnimation(.easeOut(duration: 0.2)) { showSitDownGreet = true }
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 6_000_000_000)
+                    withAnimation(.easeOut(duration: 0.2)) { showSitDownGreet = false }
+                }
             }
         }
         .onChange(of: state.lastAwards) { _, awards in
@@ -1489,6 +1521,7 @@ private struct PortraitPokerFeltView: View {
                             displayInBigBlinds: displayPrefs.displayInBigBlinds
                         )
                         .position(x: CGFloat(betCenter.x), y: CGFloat(betCenter.y))
+                        .zIndex(11)
                         .transition(.scale(scale: 0.65).combined(with: .opacity))
                     }
                 }
@@ -1501,6 +1534,7 @@ private struct PortraitPokerFeltView: View {
                     totalSeats: totalSeats,
                     onEffectFinished: onEffectFinished
                 )
+                .zIndex(20)
             }
             .onAppear {
                 if actingSeatTarget.hasActor {

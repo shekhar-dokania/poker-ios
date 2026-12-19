@@ -9,6 +9,8 @@ public struct ChatMessageUi: Sendable, Equatable, Identifiable {
     public let isReaction: Bool
     public let senderUserId: Int64
     public let timestampMs: Int64
+    public let handId: UInt64
+    public let streetLabel: String
 
     public init(
         id: UInt64,
@@ -17,7 +19,9 @@ public struct ChatMessageUi: Sendable, Equatable, Identifiable {
         text: String,
         isReaction: Bool,
         senderUserId: Int64 = 0,
-        timestampMs: Int64 = 0
+        timestampMs: Int64 = 0,
+        handId: UInt64 = 0,
+        streetLabel: String = ""
     ) {
         self.id = id
         self.senderSeat = senderSeat
@@ -26,15 +30,76 @@ public struct ChatMessageUi: Sendable, Equatable, Identifiable {
         self.isReaction = isReaction
         self.senderUserId = senderUserId
         self.timestampMs = timestampMs
+        self.handId = handId
+        self.streetLabel = streetLabel
     }
 }
 
 public enum ChatQuickReplies {
-    public static let banterPhrases: [String] = [
-        "Run it twice?",
-        "WP!",
-        "Unlucky",
+    public static let friendlyEmojis: [String] = [
+        "👍", "😂", "🔥", "😮", "😬", "👏", "🤝", "👀", "🤔", "🙏", "😅", "😎", "🤯", "😭",
+    ]
+
+    public static let waitingPhrases: [String] = [
+        "Hi all!",
+        "Good luck!",
         "One sec",
+        "Ready!",
+        "Brb",
+        "Last hand",
+    ]
+
+    public static let inHandPhrases: [String] = [
+        "Tough spot",
+        "Good bet",
+        "Take your time",
+        "Thinking...",
+        "Interesting",
+        "You got it?",
+    ]
+
+    public static let riverPhrases: [String] = [
+        "Good bet",
+        "Tough spot",
+        "Bluff?",
+        "What a river!",
+        "Good luck!",
+    ]
+
+    public static let allInPhrases: [String] = [
+        "Run it twice?",
+        "One time!",
+        "Good luck!",
+        "Hold!",
+        "Sweating...",
+        "Clean runout",
+    ]
+
+    public static let showdownPhrases: [String] = [
+        "Nice hand!",
+        "WP!",
+        "Good call",
+        "Good fold",
+        "Unlucky",
+        "What a river!",
+        "Show one?",
+        "That's poker",
+    ]
+
+    public static let banterPhrases: [String] = [
+        "Nice hand!",
+        "WP!",
+        "Good luck!",
+        "Unlucky",
+        "Good call",
+        "Good fold",
+        "Tough spot",
+        "Take your time",
+        "One sec",
+        "Brb",
+        "Hi all!",
+        "Last hand",
+        "Run it twice?",
         "What a river!",
         "Show one?",
         "Dealer, one time!",
@@ -53,6 +118,35 @@ public enum ChatQuickReplies {
     ]
 
     public static let phrases: [String] = banterPhrases + trollingPhrases
+
+    /// Returns friendly quick replies ordered for the current hand moment (no extra UI chrome).
+    public static func contextualPhrases(
+        street: Street,
+        isAllInRunout: Bool,
+        ritOffered: Bool,
+        hasAwards: Bool
+    ) -> [String] {
+        let primary: [String]
+        if isAllInRunout || ritOffered {
+            primary = allInPhrases
+        } else if hasAwards || street == .showdown {
+            primary = showdownPhrases
+        } else if street == .waiting {
+            primary = waitingPhrases
+        } else if street == .river {
+            primary = riverPhrases
+        } else {
+            primary = inHandPhrases
+        }
+        var seen = Set<String>()
+        var result: [String] = []
+        for p in primary + banterPhrases {
+            if seen.insert(p).inserted {
+                result.append(p)
+            }
+        }
+        return result
+    }
 }
 
 public typealias ChatFeedItem = ChatMessageUi
@@ -1279,6 +1373,7 @@ public enum TableStateReducer {
             let rawName = c.senderName.trimmingCharacters(in: .whitespacesAndNewlines)
             let senderName = rawName.isEmpty ? "Seat \(c.senderSeat + 1)" : c.senderName
             let ts = serverTimeMs > 0 ? serverTimeMs : Int64(Date().timeIntervalSince1970 * 1000.0)
+            let resolvedHandId = handId > 0 ? handId : state.handId
             let item = ChatMessageUi(
                 id: nextChatId(),
                 senderSeat: c.senderSeat,
@@ -1286,7 +1381,9 @@ public enum TableStateReducer {
                 text: text,
                 isReaction: isReaction,
                 senderUserId: c.senderUserId,
-                timestampMs: ts
+                timestampMs: ts,
+                handId: resolvedHandId,
+                streetLabel: state.street.label
             )
             var next = state
             next.chatMessages = Array((state.chatMessages + [item]).suffix(50))

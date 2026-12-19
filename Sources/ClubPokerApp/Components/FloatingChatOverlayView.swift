@@ -18,6 +18,8 @@ struct FloatingChatOverlayView: View {
     let onOpenChat: () -> Void
     let onDismissPreview: () -> Void
     let onSendReaction: (PresetReaction) -> Void
+    var showQuickGreet: Bool = false
+    var onSendQuickGreet: (() -> Void)? = nil
 
     @State private var quickReactExpanded = false
     @State private var dragOffsetX: CGFloat = 0
@@ -64,6 +66,20 @@ struct FloatingChatOverlayView: View {
                         let showPreview = previewMessage != nil && !chatMuted && !chatOpen && !quickReactExpanded
                         let maxPreviewW = max(120, geo.size.width - fabSize - edgePadding * 2 - 12)
 
+                        if !onLeft, showQuickGreet, !showPreview, !chatOpen, !quickReactExpanded, let onSendQuickGreet {
+                            Button(action: onSendQuickGreet) {
+                                Text("Say Hi 👋")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 11)
+                                    .padding(.vertical, 7)
+                                    .background(Color(argb: 0xDC0C1814), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(PokerColors.gold.opacity(0.45), lineWidth: 0.75))
+                            }
+                            .buttonStyle(.plain)
+                            .transition(.scale(scale: 0.92, anchor: .trailing).combined(with: .opacity))
+                        }
+
                         if !onLeft, showPreview, let previewMessage {
                             ChatPreviewPillView(
                                 message: previewMessage,
@@ -78,6 +94,20 @@ struct FloatingChatOverlayView: View {
                         }
 
                         fabButton(maxTravel: maxTravel, snapThreshold: snapThreshold)
+
+                        if onLeft, showQuickGreet, !showPreview, !chatOpen, !quickReactExpanded, let onSendQuickGreet {
+                            Button(action: onSendQuickGreet) {
+                                Text("Say Hi 👋")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 11)
+                                    .padding(.vertical, 7)
+                                    .background(Color(argb: 0xDC0C1814), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(PokerColors.gold.opacity(0.45), lineWidth: 0.75))
+                            }
+                            .buttonStyle(.plain)
+                            .transition(.scale(scale: 0.92, anchor: .leading).combined(with: .opacity))
+                        }
 
                         if onLeft, showPreview, let previewMessage {
                             ChatPreviewPillView(
@@ -337,6 +367,9 @@ struct OneHandedChatSheetView: View {
     var onToggleFloating: (() -> Void)? = nil
     var onDragChanged: ((CGSize) -> Void)? = nil
     var onDragEnded: ((CGSize) -> Void)? = nil
+    var contextualPhrases: [String] = ChatQuickReplies.banterPhrases
+    var recentEmojis: [String] = []
+    var onRecordEmoji: (String) -> Void = { _ in }
 
     @State private var draft = ""
     @State private var turnPulse = false
@@ -475,9 +508,41 @@ struct OneHandedChatSheetView: View {
                             ForEach(Array(messages.enumerated()), id: \.element.id) { idx, msg in
                                 let isHero = heroUserId != 0 && msg.senderUserId == heroUserId
                                 let prev = idx > 0 ? messages[idx - 1] : nil
-                                let isSameGroup = prev != nil
+                                let handChanged = msg.handId > 0 && (prev == nil || prev?.handId != msg.handId)
+                                let streetChanged = !handChanged
+                                    && msg.handId > 0
+                                    && !msg.streetLabel.isEmpty
+                                    && prev?.handId == msg.handId
+                                    && prev?.streetLabel != msg.streetLabel
+                                let dividerLabel: String? = {
+                                    if handChanged {
+                                        return msg.streetLabel.isEmpty
+                                            ? "Hand #\(msg.handId)"
+                                            : "Hand #\(msg.handId) • \(msg.streetLabel)"
+                                    }
+                                    if streetChanged {
+                                        return msg.streetLabel
+                                    }
+                                    return nil
+                                }()
+                                let isSameGroup = dividerLabel == nil
+                                    && prev != nil
                                     && prev?.senderUserId == msg.senderUserId
                                     && (msg.timestampMs <= 0 || (prev?.timestampMs ?? 0) <= 0 || (msg.timestampMs - (prev?.timestampMs ?? 0)) <= 120_000)
+
+                                if let dividerLabel {
+                                    HStack(spacing: 8) {
+                                        Rectangle().fill(Color.white.opacity(0.10)).frame(height: 0.75)
+                                        Text(dividerLabel)
+                                            .font(.system(size: 10, weight: .semibold))
+                                            .foregroundStyle(PokerColors.textMuted.opacity(0.85))
+                                            .fixedSize()
+                                        Rectangle().fill(Color.white.opacity(0.10)).frame(height: 0.75)
+                                    }
+                                    .padding(.vertical, 6)
+                                    .padding(.top, idx == 0 ? 0 : 4)
+                                }
+
                                 ChatBubbleRowView(
                                     message: msg,
                                     isHero: isHero,
@@ -499,7 +564,7 @@ struct OneHandedChatSheetView: View {
                                         }
                                     }
                                 )
-                                .padding(.top, idx == 0 ? 0 : (isSameGroup ? 3 : 10))
+                                .padding(.top, idx == 0 || dividerLabel != nil ? 0 : (isSameGroup ? 3 : 10))
                                 .id(msg.id)
                             }
                         }
@@ -521,30 +586,34 @@ struct OneHandedChatSheetView: View {
                 }
             }
 
-            // Thumb-zone Quick-Send Selectors: Strictly separate rows for emojis and quick text replies
-            let nonStickerReactions = PresetReaction.allCases.filter { !$0.isAnimatedSticker }
-            let emojiReactions = nonStickerReactions.filter { isEmojiOnlyText($0.label) }
-            let textReactions = nonStickerReactions.filter { !isEmojiOnlyText($0.label) }
+            // Thumb-zone Quick-Send Selectors: Friendly recent-first emojis + context-aware text replies
+            let emojiRow: [String] = {
+                var seen = Set<String>()
+                var out: [String] = []
+                for e in recentEmojis + ChatQuickReplies.friendlyEmojis {
+                    if seen.insert(e).inserted { out.append(e) }
+                }
+                return out
+            }()
             VStack(alignment: .leading, spacing: 6) {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
-                        ForEach(emojiReactions) { reaction in
-                            QuickChatChipView(label: reaction.label, isAccent: true) {
+                        ForEach(emojiRow, id: \.self) { emoji in
+                            QuickChatChipView(label: emoji, isAccent: true) {
                                 PokerFeedbackEngine.shared.playDetent(playHaptic: hapticsEnabled)
-                                onSendReaction(reaction)
+                                onRecordEmoji(emoji)
+                                if let preset = PresetReaction.fromLabel(emoji) {
+                                    onSendReaction(preset)
+                                } else {
+                                    onSendText(emoji)
+                                }
                             }
                         }
                     }
                 }
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
-                        ForEach(textReactions) { reaction in
-                            QuickChatChipView(label: reaction.label, isAccent: false) {
-                                PokerFeedbackEngine.shared.playDetent(playHaptic: hapticsEnabled)
-                                onSendReaction(reaction)
-                            }
-                        }
-                        ForEach(ChatQuickReplies.banterPhrases, id: \.self) { phrase in
+                        ForEach(contextualPhrases, id: \.self) { phrase in
                             QuickChatChipView(label: phrase, isAccent: false) {
                                 PokerFeedbackEngine.shared.playDetent(playHaptic: hapticsEnabled)
                                 onSendText(phrase)

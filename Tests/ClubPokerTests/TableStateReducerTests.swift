@@ -1214,4 +1214,26 @@ final class TableStateReducerTests: XCTestCase {
             }
         }
     }
+
+    func testContextualChatPhrasesOrderByTableMoment() {
+        let waiting = ChatQuickReplies.contextualPhrases(street: .waiting, isAllInRunout: false, ritOffered: false, hasAwards: false)
+        XCTAssertEqual(waiting.first, "Hi all!")
+
+        let inHand = ChatQuickReplies.contextualPhrases(street: .flop, isAllInRunout: false, ritOffered: false, hasAwards: false)
+        XCTAssertEqual(inHand.first, "Tough spot")
+
+        let river = ChatQuickReplies.contextualPhrases(street: .river, isAllInRunout: false, ritOffered: false, hasAwards: false)
+        XCTAssertEqual(river.first, "Good bet")
+        XCTAssertTrue(river.prefix(5).contains("What a river!"))
+
+        let allIn = ChatQuickReplies.contextualPhrases(street: .turn, isAllInRunout: true, ritOffered: false, hasAwards: false)
+        XCTAssertEqual(allIn.first, "Run it twice?")
+
+        let rit = ChatQuickReplies.contextualPhrases(street: .flop, isAllInRunout: false, ritOffered: true, hasAwards: false)
+        XCTAssertEqual(rit.first, "Run it twice?")
+
+        let showdown = ChatQuickReplies.contextualPhrases(street: .showdown, isAllInRunout: false, ritOffered: false, hasAwards: true)
+        XCTAssertEqual(showdown.first, "Nice hand!")
+        XCTAssertEqual(Set(showdown).count, showdown.count, "contextual phrases must be deduplicated")
+    }
 }
