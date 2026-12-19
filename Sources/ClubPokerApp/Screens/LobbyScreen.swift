@@ -1127,11 +1127,16 @@ private struct CreateStandaloneTableSheet: View {
     let onDismiss: () -> Void
     let onCreated: (CreatedTable, String) -> Void
 
+    private let blindPresets: [(Int64, Int64)] = [(10, 20), (25, 50), (50, 100)]
+
     @State private var selectedClubId: Int64? = nil
     @State private var variant: TableLaunchVariant
     @State private var maxSeats: Int
     @State private var smallBlind: Int64
     @State private var bigBlind: Int64
+    @State private var customBlindsExpanded: Bool
+    @State private var smallBlindText: String
+    @State private var bigBlindText: String
     @State private var minBuyinText: String
     @State private var maxBuyinText: String
     @State private var actionClockMs: Int64?
@@ -1165,6 +1170,10 @@ private struct CreateStandaloneTableSheet: View {
         _maxSeats = State(initialValue: saved.maxSeats)
         _smallBlind = State(initialValue: saved.smallBlind)
         _bigBlind = State(initialValue: saved.bigBlind)
+        let isPreset = [(Int64(10), Int64(20)), (25, 50), (50, 100)].contains { $0.0 == saved.smallBlind && $0.1 == saved.bigBlind }
+        _customBlindsExpanded = State(initialValue: !isPreset)
+        _smallBlindText = State(initialValue: String(saved.smallBlind))
+        _bigBlindText = State(initialValue: String(saved.bigBlind))
         _minBuyinText = State(initialValue: String(saved.minBuyin))
         _maxBuyinText = State(initialValue: String(saved.maxBuyin))
         _actionClockMs = State(initialValue: saved.actionClockMs)
@@ -1239,23 +1248,52 @@ private struct CreateStandaloneTableSheet: View {
                         }
                     }
 
-                    // Blinds presets
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            Text("Blinds:")
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundColor(PokerColors.textMuted)
-                            ForEach([(Int64(10), Int64(20)), (25, 50), (50, 100)], id: \.1) { sb, bb in
-                                chipButton(
-                                    title: "\(sb)/\(bb)",
-                                    selected: smallBlind == sb && bigBlind == bb
-                                ) {
-                                    smallBlind = sb
-                                    bigBlind = bb
-                                    minBuyinText = String(bb * 20)
-                                    maxBuyinText = String(bb * 100)
-                                    errorMessage = nil
+                    // Blinds presets + custom option
+                    VStack(alignment: .leading, spacing: 8) {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                Text("Blinds:")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundColor(PokerColors.textMuted)
+                                ForEach(blindPresets, id: \.1) { sb, bb in
+                                    chipButton(
+                                        title: "\(sb)/\(bb)",
+                                        selected: !customBlindsExpanded && smallBlind == sb && bigBlind == bb
+                                    ) {
+                                        customBlindsExpanded = false
+                                        smallBlind = sb
+                                        bigBlind = bb
+                                        smallBlindText = String(sb)
+                                        bigBlindText = String(bb)
+                                        minBuyinText = String(bb * 20)
+                                        maxBuyinText = String(bb * 100)
+                                        errorMessage = nil
+                                    }
                                 }
+                                let isCustomSelected = customBlindsExpanded || !blindPresets.contains { $0.0 == smallBlind && $0.1 == bigBlind }
+                                chipButton(title: "Custom", selected: isCustomSelected) {
+                                    customBlindsExpanded.toggle()
+                                    if customBlindsExpanded {
+                                        smallBlindText = String(smallBlind)
+                                        bigBlindText = String(bigBlind)
+                                    }
+                                }
+                            }
+                        }
+                        if customBlindsExpanded {
+                            HStack(spacing: 10) {
+                                numericField(title: "Small Blind", text: $smallBlindText)
+                                    .onChange(of: smallBlindText) { _, newValue in
+                                        if let sb = Int64(newValue), sb > 0 {
+                                            smallBlind = sb
+                                        }
+                                    }
+                                numericField(title: "Big Blind", text: $bigBlindText)
+                                    .onChange(of: bigBlindText) { _, newValue in
+                                        if let bb = Int64(newValue), bb > 0 {
+                                            bigBlind = bb
+                                        }
+                                    }
                             }
                         }
                     }
@@ -1450,6 +1488,11 @@ private struct CreateStandaloneTableSheet: View {
     }
 
     private func launchTable() {
+        dismissKeyboard()
+        if customBlindsExpanded {
+            smallBlind = Int64(smallBlindText) ?? 0
+            bigBlind = Int64(bigBlindText) ?? 0
+        }
         let autoName = formatAutoTableName(variant: variant.rawValue, smallBlind: smallBlind, bigBlind: bigBlind)
         let minBuyin = Int64(minBuyinText)
         let maxBuyin = Int64(maxBuyinText)
