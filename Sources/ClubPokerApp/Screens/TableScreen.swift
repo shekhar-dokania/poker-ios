@@ -847,7 +847,6 @@ public struct TableScreen: View {
 
     private var tableTopBar: some View {
         let canManage = state.canManageTable
-        let displayCode = formatCompactTableCode(roomCode: state.roomCode, tableIdOrCode: state.tableIdOrCode)
         let variantLabel = state.isRoe ? "ROE • \(state.variant.label)" : state.variant.label
 
         return HStack(spacing: 4) {

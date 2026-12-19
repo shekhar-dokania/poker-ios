@@ -127,8 +127,9 @@ final class PushNotificationCoordinator: NSObject, UIApplicationDelegate, UNUser
         willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
+        nonisolated(unsafe) let handler = completionHandler
         DispatchQueue.main.async {
-            completionHandler([.banner, .sound, .badge])
+            handler([.banner, .sound, .badge])
         }
     }
 
@@ -144,11 +145,12 @@ final class PushNotificationCoordinator: NSObject, UIApplicationDelegate, UNUser
         let tableId = (userInfo["table_id"] as? NSNumber)?.int64Value
             ?? (userInfo["table_id"] as? String).flatMap(Int64.init)
         let target = resolveNotificationDeepLink(kind: kind, clubId: clubId, tableId: tableId)
+        nonisolated(unsafe) let handler = completionHandler
         DispatchQueue.main.async {
             MainActor.assumeIsolated {
                 Self.shared.deliverOrQueueNotificationTap(target)
             }
-            completionHandler()
+            handler()
         }
     }
 
