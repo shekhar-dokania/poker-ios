@@ -1297,7 +1297,7 @@ private struct CreateStandaloneTableSheet: View {
                                 Text("Buy-in:")
                                     .font(.system(size: 13, weight: .semibold))
                                     .foregroundColor(PokerColors.textMuted)
-                                ForEach([(Int64(20), Int64(100)), (40, 100), (50, 200)], id: \.1) { minMult, maxMult in
+                                ForEach([(Int64(20), Int64(100)), (40, 100), (50, 200)], id: \.0) { minMult, maxMult in
                                     let minVal = bigBlind * minMult
                                     let maxVal = bigBlind * maxMult
                                     chipButton(
