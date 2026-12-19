@@ -211,13 +211,10 @@ extension View {
     }
 
     func dismissKeyboardOnTap() -> some View {
-        background(
-            Color.clear
-                .contentShape(Rectangle())
-                .onTapGesture {
-                    dismissKeyboard()
-                }
-        )
+        contentShape(Rectangle())
+            .onTapGesture {
+                dismissKeyboard()
+            }
     }
 
     func keyboardDoneToolbar() -> some View {

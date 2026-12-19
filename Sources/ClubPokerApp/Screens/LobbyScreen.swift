@@ -1407,7 +1407,10 @@ private struct CreateStandaloneTableSheet: View {
     }
 
     private func chipButton(title: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        Button {
+            dismissKeyboard()
+            action()
+        } label: {
             Text(title)
                 .font(.system(size: 12, weight: selected ? .bold : .medium))
                 .foregroundColor(selected ? PokerColors.onGold : PokerColors.textPrimary)
