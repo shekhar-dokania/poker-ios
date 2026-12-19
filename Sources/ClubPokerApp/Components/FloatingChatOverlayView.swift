@@ -567,23 +567,8 @@ struct OneHandedChatSheetView: View {
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
 
-            // Bottom Compose Bar
+            // Bottom Compose Bar (right-thumb layout: text field -> stickers/reactions -> send)
             HStack(spacing: 8) {
-                Button {
-                    PokerFeedbackEngine.shared.playDetent(playHaptic: hapticsEnabled)
-                    withAnimation(.easeOut(duration: 0.18)) {
-                        pickerOpen.toggle()
-                    }
-                } label: {
-                    Image(systemName: pickerOpen ? "keyboard" : "face.smiling.inverse")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(pickerOpen ? PokerColors.onGold : PokerColors.gold)
-                        .frame(width: 38, height: 38)
-                        .background(pickerOpen ? PokerColors.gold : Color(hex: 0x173026), in: Circle())
-                        .overlay(Circle().strokeBorder(PokerColors.gold.opacity(0.45), lineWidth: 1))
-                }
-                .accessibilityLabel("Stickers and trolling reactions")
-
                 TextField("Message table...", text: $draft)
                     .font(.system(size: 14))
                     .foregroundStyle(.white)
@@ -598,6 +583,21 @@ struct OneHandedChatSheetView: View {
                     .onSubmit {
                         sendDraft()
                     }
+
+                Button {
+                    PokerFeedbackEngine.shared.playDetent(playHaptic: hapticsEnabled)
+                    withAnimation(.easeOut(duration: 0.18)) {
+                        pickerOpen.toggle()
+                    }
+                } label: {
+                    Image(systemName: pickerOpen ? "keyboard" : "face.smiling.inverse")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(pickerOpen ? PokerColors.onGold : PokerColors.gold)
+                        .frame(width: 38, height: 38)
+                        .background(pickerOpen ? PokerColors.gold : Color(hex: 0x173026), in: Circle())
+                        .overlay(Circle().strokeBorder(PokerColors.gold.opacity(0.45), lineWidth: 1))
+                }
+                .accessibilityLabel("Stickers and trolling reactions")
 
                 let canSend = !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 Button(action: sendDraft) {

@@ -520,6 +520,12 @@ public struct TableScreen: View {
                     seat: hero,
                     displayName: resolvedHeroDisplayName,
                     avatarId: currentAvatarId,
+                    straddleEnabled: state.straddleEnabled,
+                    straddleSubtitle: straddleSubtitleText,
+                    heroStraddleOptIn: state.heroStraddleOptIn,
+                    onToggleStraddle: { enabled in
+                        viewModel.toggleStraddle(enabled: enabled)
+                    },
                     onTopUp: {
                         heroSeatActionsOpen = false
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { topUpOpen = true }
@@ -534,7 +540,7 @@ public struct TableScreen: View {
                     },
                     onDismiss: { heroSeatActionsOpen = false }
                 )
-                .presentationDetents([.height(320), .medium])
+                .presentationDetents(state.straddleEnabled ? [.height(390), .medium] : [.height(320), .medium])
             }
         }
         .sheet(isPresented: $topUpOpen) {
@@ -1012,27 +1018,6 @@ public struct TableScreen: View {
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
                         .background(PokerColors.gold, in: Capsule())
-                }
-                .padding(.trailing, 2)
-            }
-
-            if state.straddleEnabled && state.heroSeat != nil {
-                let active = state.heroStraddleOptIn
-                Button {
-                    viewModel.toggleStraddle(enabled: !active)
-                } label: {
-                    Text("STR")
-                        .font(.system(size: 10, weight: .black))
-                        .foregroundStyle(active ? Color.white : PokerColors.textMuted)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(active ? Color(hex: 0x7C3AED) : Color(hex: 0x13261F), in: Capsule())
-                        .overlay(
-                            Capsule().strokeBorder(
-                                active ? PokerColors.gold : PokerColors.textMuted.opacity(0.45),
-                                lineWidth: 1
-                            )
-                        )
                 }
                 .padding(.trailing, 2)
             }
@@ -3914,6 +3899,10 @@ private struct HeroSeatActionSheet: View {
     let seat: SeatView
     let displayName: String
     let avatarId: String?
+    var straddleEnabled: Bool = false
+    var straddleSubtitle: String = "Auto-post 2×BB when eligible"
+    var heroStraddleOptIn: Bool = false
+    var onToggleStraddle: (Bool) -> Void = { _ in }
     let onTopUp: () -> Void
     let onToggleSitOut: () -> Void
     let onStandUp: () -> Void
@@ -3978,6 +3967,33 @@ private struct HeroSeatActionSheet: View {
                         Spacer()
                     }
                     .padding(14)
+                    .background(PokerColors.surfaceElevated, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+
+                if straddleEnabled {
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Auto-Straddle (2×BB)")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(PokerColors.textPrimary)
+                            Text(straddleSubtitle)
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(PokerColors.textMuted)
+                                .lineLimit(2)
+                        }
+                        Spacer(minLength: 8)
+                        Toggle(
+                            "",
+                            isOn: Binding(
+                                get: { heroStraddleOptIn },
+                                set: { onToggleStraddle($0) }
+                            )
+                        )
+                        .labelsHidden()
+                        .tint(Color(hex: 0x7C3AED))
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
                     .background(PokerColors.surfaceElevated, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
 
