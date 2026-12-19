@@ -1228,25 +1228,15 @@ private struct CreateStandaloneTableSheet: View {
                         }
                     }
 
-                    // Seats selector (2-9 max)
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack(spacing: 8) {
-                            Text("Seats:")
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundColor(PokerColors.textMuted)
-                            ForEach([2, 6, 9], id: \.self) { seats in
-                                chipButton(title: "\(seats)-Max", selected: maxSeats == seats) {
-                                    maxSeats = seats
-                                }
+                    // Seats selector
+                    HStack(spacing: 8) {
+                        Text("Seats:")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundColor(PokerColors.textMuted)
+                        ForEach([2, 6, 9], id: \.self) { seats in
+                            chipButton(title: "\(seats)-Max", selected: maxSeats == seats) {
+                                maxSeats = seats
                             }
-                            Spacer()
-                            Stepper("", value: $maxSeats, in: 2...9)
-                                .labelsHidden()
-                        }
-                        if ![2, 6, 9].contains(maxSeats) {
-                            Text("Selected: \(maxSeats)-Max")
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundColor(PokerColors.gold)
                         }
                     }
 
