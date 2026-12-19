@@ -62,11 +62,13 @@ struct HandHistoryScreen: View {
             Divider().overlay(PokerColors.surfaceElevated)
 
             GeometryReader { geo in
-                let previewHeight = max(276, min(380, geo.size.height * 0.48))
+                let previewHeight = max(210, min(380, geo.size.height * 0.45))
 
                 VStack(spacing: 0) {
                     if !hands.isEmpty {
                         realTablePreviewSection
+                            .frame(maxWidth: 640)
+                            .frame(maxWidth: .infinity)
                             .frame(height: previewHeight)
                             .clipped()
 
@@ -331,6 +333,8 @@ struct HandHistoryScreen: View {
 
                 Spacer().frame(height: 16)
             }
+            .frame(maxWidth: 760)
+            .frame(maxWidth: .infinity)
             .padding(.horizontal, 14)
             .padding(.top, 10)
         }

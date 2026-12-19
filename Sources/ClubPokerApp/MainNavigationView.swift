@@ -905,6 +905,7 @@ struct MainNavigationView: View {
                         ReturnToTableBannerView(banner: banner) {
                             coordinator.returnToSeatedTable()
                         }
+                        .frame(maxWidth: 640)
                         .padding(.horizontal, 12)
                         .padding(.top, 4)
                         .padding(.bottom, 6)

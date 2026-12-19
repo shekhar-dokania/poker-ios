@@ -141,6 +141,8 @@ struct ClubMembersSheet: View {
                             activeMemberRow(member)
                         }
                     }
+                    .frame(maxWidth: 760)
+                    .frame(maxWidth: .infinity)
                     .padding(16)
                 }
             }

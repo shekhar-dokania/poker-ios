@@ -120,6 +120,8 @@ struct HandReplayScreen: View {
 
                     Spacer().frame(height: 16)
                 }
+                .frame(maxWidth: 720)
+                .frame(maxWidth: .infinity)
                 .padding(14)
             }
         }

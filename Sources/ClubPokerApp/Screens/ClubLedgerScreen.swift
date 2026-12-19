@@ -155,6 +155,8 @@ struct ClubLedgerScreen: View {
 
                     Spacer().frame(height: 16)
                 }
+                .frame(maxWidth: 760)
+                .frame(maxWidth: .infinity)
                 .padding(16)
             }
             .refreshable {

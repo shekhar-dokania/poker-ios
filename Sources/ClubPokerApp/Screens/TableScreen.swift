@@ -428,7 +428,7 @@ public struct TableScreen: View {
                     },
                     onDismiss: { heroSeatActionsOpen = false }
                 )
-                .presentationDetents([.height(320)])
+                .presentationDetents([.height(320), .medium])
             }
         }
         .sheet(isPresented: $topUpOpen) {
@@ -1098,6 +1098,8 @@ public struct TableScreen: View {
                 viewModel.openRefillSheet()
             }
         )
+        .frame(maxWidth: 720, maxHeight: 760)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(2)
     }
 
@@ -1177,6 +1179,7 @@ public struct TableScreen: View {
                 RoundedRectangle(cornerRadius: 20, style: .continuous)
                     .strokeBorder(PokerColors.goldSoft, lineWidth: 1)
             )
+            .frame(maxWidth: 440)
             .padding(24)
         }
     }

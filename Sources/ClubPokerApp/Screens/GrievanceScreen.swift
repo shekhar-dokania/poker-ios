@@ -82,6 +82,8 @@ struct GrievanceScreen: View {
                         formCard
                     }
                 }
+                .frame(maxWidth: 680)
+                .frame(maxWidth: .infinity)
                 .padding(16)
             }
             .scrollDismissesKeyboard(.interactively)

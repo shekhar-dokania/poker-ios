@@ -159,6 +159,8 @@ struct ClubDetailScreen: View {
 
                         Spacer().frame(height: 16)
                     }
+                    .frame(maxWidth: 760)
+                    .frame(maxWidth: .infinity)
                     .padding(.horizontal, 16)
                     .padding(.top, 12)
                 }
@@ -983,6 +985,8 @@ private struct ClubLeaderboardView: View {
                         .padding(.top, 2)
                 }
             }
+            .frame(maxWidth: 760)
+            .frame(maxWidth: .infinity)
             .padding(16)
         }
         .refreshable {

@@ -119,9 +119,10 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
         GeometryReader { proxy in
             let totalWidth = proxy.size.width
             let totalHeight = proxy.size.height
-            let tableFraction: CGFloat = 0.55
-            let tableHeight = totalHeight * tableFraction
-            let matHeight = max(168, totalHeight - tableHeight - 2.5)
+            let tableFraction: CGFloat = totalWidth > totalHeight ? 0.62 : 0.55
+            let rawMatHeight = max(168, totalHeight - totalHeight * tableFraction - 2.5)
+            let matHeight = min(300, min(rawMatHeight, max(150, totalHeight * 0.48)))
+            let tableHeight = max(0, totalHeight - matHeight - 2.5)
             let dividerY = tableHeight
             let tier3Height: CGFloat = 24
             let effectiveTier1H = hasTier1 ? tier1Height : 0
@@ -2017,6 +2018,8 @@ struct OneHandedActionBarView: View {
                     }
                 }
             }
+            .frame(maxWidth: 560)
+            .frame(maxWidth: .infinity)
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
             .background(

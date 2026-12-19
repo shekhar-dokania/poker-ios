@@ -70,6 +70,8 @@ struct LobbyScreen: View {
 
                     Spacer().frame(height: 16)
                 }
+                .frame(maxWidth: 760)
+                .frame(maxWidth: .infinity)
                 .padding(.horizontal, 16)
                 .padding(.top, 12)
             }
