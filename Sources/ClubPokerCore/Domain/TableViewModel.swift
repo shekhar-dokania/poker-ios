@@ -184,7 +184,7 @@ public final class TableViewModel: ObservableObject {
 
         if case let .delta(delta) = env.payload,
            case let .chat(chatEv) = delta.kind,
-           case .presetReaction = chatEv.content
+           chatEv.content != nil
         {
             let seat = chatEv.senderSeat
             reactionTasks.removeValue(forKey: seat)?.cancel()
