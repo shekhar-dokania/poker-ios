@@ -1051,19 +1051,34 @@ struct LaunchClubTableSheet: View {
                             }
                         }
                         if customBlindsExpanded {
+                            let activeSb = Int64(smallBlindText).flatMap { $0 > 0 ? $0 : nil }
+                            let computedBbLabel = activeSb.map { String($0 * 2) } ?? "—"
                             HStack(spacing: 10) {
                                 buyinField(title: "Small Blind", text: $smallBlindText)
                                     .onChange(of: smallBlindText) { _, newValue in
                                         if let sb = Int64(newValue), sb > 0 {
                                             smallBlind = sb
+                                            bigBlind = sb * 2
+                                            bigBlindText = String(sb * 2)
                                         }
                                     }
-                                buyinField(title: "Big Blind", text: $bigBlindText)
-                                    .onChange(of: bigBlindText) { _, newValue in
-                                        if let bb = Int64(newValue), bb > 0 {
-                                            bigBlind = bb
-                                        }
-                                    }
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("Big Blind (2× SB)")
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .foregroundColor(PokerColors.textMuted)
+                                    Text(computedBbLabel)
+                                        .font(.system(size: 14, design: .monospaced))
+                                        .foregroundColor(PokerColors.textMuted)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .padding(11)
+                                        .background(PokerColors.deepBg.opacity(0.6))
+                                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 10)
+                                                .strokeBorder(PokerColors.surfaceElevated.opacity(0.6), lineWidth: 1)
+                                        )
+                                }
+                                .frame(maxWidth: .infinity)
                             }
                         }
                     }
@@ -1260,7 +1275,7 @@ struct LaunchClubTableSheet: View {
         dismissKeyboard()
         if customBlindsExpanded {
             smallBlind = Int64(smallBlindText) ?? 0
-            bigBlind = Int64(bigBlindText) ?? 0
+            bigBlind = smallBlind * 2
         }
         if smallBlind <= 0 || smallBlind >= bigBlind {
             errorMessage = "Small blind must be positive and less than big blind."
