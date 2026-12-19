@@ -205,16 +205,86 @@ private struct AnimatedSplashOverlay: View {
     }
 }
 
+private struct DismissKeyboardTapInstaller: UIViewRepresentable {
+    func makeUIView(context: Context) -> InstallerView {
+        InstallerView()
+    }
+
+    func updateUIView(_ uiView: InstallerView, context: Context) {}
+
+    final class InstallerView: UIView, UIGestureRecognizerDelegate {
+        private weak var installedTarget: UIView?
+        private var tapRecognizer: UITapGestureRecognizer?
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            isUserInteractionEnabled = false
+            backgroundColor = .clear
+        }
+
+        required init?(coder: NSCoder) {
+            fatalError("init(coder:) has not been implemented")
+        }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            removeRecognizer()
+            guard let host = findContainerView() else { return }
+            let tap = UITapGestureRecognizer(target: self, action: #selector(handleBackgroundTap))
+            tap.cancelsTouchesInView = false
+            tap.delegate = self
+            host.addGestureRecognizer(tap)
+            installedTarget = host
+            tapRecognizer = tap
+        }
+
+        private func findContainerView() -> UIView? {
+            var current: UIView? = self
+            while let parent = current?.superview {
+                if parent is UIScrollView {
+                    return parent
+                }
+                current = parent
+            }
+            return window?.rootViewController?.view ?? superview
+        }
+
+        private func removeRecognizer() {
+            if let installedTarget, let tapRecognizer {
+                installedTarget.removeGestureRecognizer(tapRecognizer)
+            }
+            installedTarget = nil
+            tapRecognizer = nil
+        }
+
+        deinit {
+            removeRecognizer()
+        }
+
+        @objc private func handleBackgroundTap() {
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            var current: UIView? = touch.view
+            while let view = current {
+                if view is UITextField || view is UITextView || view is UIControl {
+                    return false
+                }
+                current = view.superview
+            }
+            return true
+        }
+    }
+}
+
 extension View {
     func dismissKeyboard() {
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
 
     func dismissKeyboardOnTap() -> some View {
-        contentShape(Rectangle())
-            .onTapGesture {
-                dismissKeyboard()
-            }
+        background(DismissKeyboardTapInstaller())
     }
 
     func keyboardDoneToolbar() -> some View {
