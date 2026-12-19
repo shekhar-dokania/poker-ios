@@ -15,6 +15,7 @@ public struct TableScreen: View {
     private let prefsStore = UserPreferencesStore()
     private let feedback = PokerFeedbackEngine.shared
 
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var displayPrefs: GameplayDisplayPrefs
     @State private var settingsOpen = false
     @State private var avatarPickerOpen = false
@@ -484,7 +485,9 @@ public struct TableScreen: View {
             .presentationDetents([.fraction(0.48), .large])
             .presentationDragIndicator(.visible)
             .presentationBackground(PokerColors.surfaceDark)
-            .presentationBackgroundInteraction(.enabled(upThrough: .fraction(0.48)))
+            .presentationBackgroundInteraction(
+                horizontalSizeClass == .compact ? .enabled(upThrough: .fraction(0.48)) : .disabled
+            )
         }
         .sheet(isPresented: $settingsOpen) {
             let canManage = state.canManageTable

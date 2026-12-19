@@ -338,6 +338,14 @@ struct OneHandedChatSheetView: View {
                         .frame(width: 34, height: 34)
                 }
                 .accessibilityLabel(chatMuted ? "Unmute Chat" : "Mute Chat")
+
+                Button(action: onDismiss) {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 20, weight: .semibold))
+                        .foregroundStyle(PokerColors.textMuted)
+                        .frame(width: 34, height: 34)
+                }
+                .accessibilityLabel("Close Chat")
             }
 
             if blockedCount > 0 || moderationFeedback != nil {
