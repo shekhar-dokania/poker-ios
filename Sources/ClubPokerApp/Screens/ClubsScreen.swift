@@ -241,7 +241,7 @@ struct ClubsScreen: View {
             }
         }
         .background(PokerColors.deepBg.ignoresSafeArea())
-        .task(id: "\(session.accessToken)|\(session.serverUrl)") {
+        .task(id: "\(session.userId)|\(session.serverUrl)") {
             if let initialInviteCode, !initialInviteCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 prefilledInviteCode = initialInviteCode
                 showJoinDialog = true
@@ -593,7 +593,6 @@ private struct CreateClubSheet: View {
 
     @State private var clubIdInput: String = String(Int64.random(in: 100_000...999_999))
     @State private var clubName: String = ""
-    @State private var ownerNickname: String
     @State private var allowMembersToHost: Bool = false
     @State private var showLedgerToAll: Bool = false
     @State private var showMembersToAll: Bool = false
@@ -611,7 +610,6 @@ private struct CreateClubSheet: View {
         self.session = session
         self.onDismiss = onDismiss
         self.onCreated = onCreated
-        _ownerNickname = State(initialValue: String(session.displayName.prefix(32)))
     }
 
     var body: some View {
@@ -621,10 +619,6 @@ private struct CreateClubSheet: View {
                     VStack(alignment: .leading, spacing: 14) {
                         fieldBlock(label: "Club Name (1–64 chars)", text: $clubName, keyboard: .default) { newVal in
                             if newVal.count > 64 { clubName = String(newVal.prefix(64)) }
-                        }
-
-                        fieldBlock(label: "Owner Nickname (1–32 chars)", text: $ownerNickname, keyboard: .default) { newVal in
-                            if newVal.count > 32 { ownerNickname = String(newVal.prefix(32)) }
                         }
 
                         VStack(alignment: .leading, spacing: 8) {
@@ -726,14 +720,11 @@ private struct CreateClubSheet: View {
         let parsedId = Int64(clubIdInput.trimmingCharacters(in: .whitespacesAndNewlines)) ?? generatedId
         let effectiveId = parsedId > 0 ? parsedId : generatedId
         let cleanName = clubName.trimmingCharacters(in: .whitespacesAndNewlines)
-        let cleanNick = ownerNickname.trimmingCharacters(in: .whitespacesAndNewlines)
+        let rawNick = session.displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanNick = String((rawNick.isEmpty ? "Owner" : rawNick).prefix(32))
 
         guard !cleanName.isEmpty else {
             errorMessage = "Club Name cannot be empty."
-            return
-        }
-        guard !cleanNick.isEmpty else {
-            errorMessage = "Owner Nickname cannot be empty."
             return
         }
 

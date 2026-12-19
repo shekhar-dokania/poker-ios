@@ -80,7 +80,7 @@ struct LobbyScreen: View {
             }
         }
         .background(PokerColors.deepBg.ignoresSafeArea())
-        .task(id: "\(session.accessToken)|\(session.serverUrl)") {
+        .task(id: "\(session.userId)|\(session.serverUrl)") {
             await refreshLobbyAsync()
         }
         .onAppear {
