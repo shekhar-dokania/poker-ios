@@ -48,6 +48,9 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
     @State private var cardPeekProgress: CGFloat = 0
     @State private var cardFoldDragging: Bool = false
     @State private var selectedShowMask: Int = 0
+    @State private var showOverbetBank: Bool = false
+    @State private var isScrubbingArc: Bool = false
+    @State private var customKeypadOpen: Bool = false
 
     var body: some View {
         let hero = state.heroSeat
@@ -82,7 +85,47 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                 playerStreetBet: hero?.streetBet ?? 0
             )
             : []
-        let wedges = state.isHeroTurn ? buildRadialPresetWedges(toCall: toCall, presets: presets) : []
+        let isPlo4 = state.variant == .plo4
+        let potRaiseAmount = computePotRaiseAmount(
+            currentBet: state.currentBet,
+            potTotal: state.potTotal,
+            playerStreetBet: hero?.streetBet ?? 0,
+            bigBlind: bbStep
+        )
+        let standardWedges = state.isHeroTurn ? buildRadialPresetWedges(toCall: toCall, presets: presets) : []
+        let overbetWedges = state.isHeroTurn
+            ? buildOverbetPresetWedges(
+                minRaise: minRaise,
+                maxTotal: maxTotal,
+                potRaiseAmount: potRaiseAmount,
+                currentBet: state.currentBet,
+                bigBlind: bbStep,
+                isPlo4: isPlo4
+            )
+            : []
+        let hasOverbetBank = !overbetWedges.isEmpty
+        let wedges = (showOverbetBank && hasOverbetBank) ? overbetWedges : standardWedges
+        let arcLandmarks = canRaise
+            ? computeArcLandmarks(
+                minRaise: minRaise,
+                maxTotal: maxTotal,
+                potRaiseAmount: potRaiseAmount,
+                currentBet: state.currentBet,
+                bigBlind: bbStep,
+                street: state.street,
+                isPlo4: isPlo4
+            )
+            : []
+        let liveSizingBadge = formatLiveSizingBadge(
+            amount: clampedSelected,
+            currentBet: state.currentBet,
+            potTotal: state.potTotal,
+            playerStreetBet: hero?.streetBet ?? 0,
+            bigBlind: bbStep,
+            street: state.street,
+            maxTotal: maxTotal,
+            isPlo4: isPlo4
+        )
         let preActionActive = state.canShowPreActions && hero != nil && enabled
 
         let chipSpec = computeTrayChipSpec(
@@ -400,7 +443,15 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                 )
                 if let spec = chipSpec {
                     let sliderFraction: Float = (canRaise && maxTotal > minRaise && raiseMode)
-                        ? min(1, max(0, Float(clampedSelected - minRaise) / Float(maxTotal - minRaise)))
+                        ? computeArcFractionFromAmount(
+                            amount: clampedSelected,
+                            minRaise: minRaise,
+                            maxTotal: maxTotal,
+                            potRaiseAmount: potRaiseAmount,
+                            currentBet: state.currentBet,
+                            bigBlind: bbStep,
+                            isPlo4: isPlo4
+                        )
                         : 0
 
                     RadialBettingWheelView(
@@ -411,21 +462,28 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                         selectedRaise: clampedSelected,
                         canRaise: canRaise,
                         sliderFraction: sliderFraction,
+                        landmarks: arcLandmarks,
                         enabled: enabled && wheelFadeAlpha > 0.5,
                         hapticsEnabled: displayPrefs.hapticsEnabled,
                         feedback: feedback,
                         coordinateSpaceName: "RealWorldSplitSpace",
+                        onArcDragStateChange: { dragging in
+                            isScrubbingArc = dragging
+                        },
                         onSliderFractionChange: { frac in
                             if canRaise && maxTotal > minRaise {
                                 raiseMode = true
-                                let raw = minRaise + Int64((Double(maxTotal - minRaise) * Double(frac)).rounded())
-                                let snapped: Int64
-                                if raw >= maxTotal - bbStep / 2 {
-                                    snapped = maxTotal
-                                } else {
-                                    snapped = ((raw - minRaise) / bbStep) * bbStep + minRaise
-                                }
-                                sliderValue = Double(min(maxTotal, max(minRaise, snapped)))
+                                let amount = computeArcAmountFromFraction(
+                                    fraction: frac,
+                                    minRaise: minRaise,
+                                    maxTotal: maxTotal,
+                                    potRaiseAmount: potRaiseAmount,
+                                    currentBet: state.currentBet,
+                                    bigBlind: bbStep,
+                                    isPlo4: isPlo4,
+                                    street: state.street
+                                )
+                                sliderValue = Double(min(maxTotal, max(minRaise, amount)))
                             }
                         },
                         onStepDown: {
@@ -433,7 +491,17 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                                 raiseMode = false
                             } else if canRaise {
                                 raiseMode = true
-                                sliderValue = Double(min(maxTotal, max(minRaise, clampedSelected - bbStep)))
+                                let next = computeAdaptiveStepAmount(
+                                    currentAmount: clampedSelected,
+                                    direction: -1,
+                                    minRaise: minRaise,
+                                    maxTotal: maxTotal,
+                                    potRaiseAmount: potRaiseAmount,
+                                    currentBet: state.currentBet,
+                                    bigBlind: bbStep,
+                                    isPlo4: isPlo4
+                                )
+                                sliderValue = Double(next)
                             }
                             feedback.playDetent(playHaptic: displayPrefs.hapticsEnabled)
                         },
@@ -443,7 +511,17 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                                     raiseMode = true
                                     sliderValue = Double(minRaise)
                                 } else {
-                                    sliderValue = Double(min(maxTotal, max(minRaise, clampedSelected + bbStep)))
+                                    let next = computeAdaptiveStepAmount(
+                                        currentAmount: clampedSelected,
+                                        direction: 1,
+                                        minRaise: minRaise,
+                                        maxTotal: maxTotal,
+                                        potRaiseAmount: potRaiseAmount,
+                                        currentBet: state.currentBet,
+                                        bigBlind: bbStep,
+                                        isPlo4: isPlo4
+                                    )
+                                    sliderValue = Double(next)
                                 }
                                 feedback.playDetent(playHaptic: displayPrefs.hapticsEnabled)
                             }
@@ -578,6 +656,74 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                     .animation(.easeOut(duration: 0.10), value: wheelFadeAlpha)
                     .zIndex(30)
                     .transition(.opacity.combined(with: .scale(scale: 0.88)))
+
+                    // Live % Pot / xBB scrub readout pill (only visible while dragging arc)
+                    if isScrubbingArc && canRaise && wheelFadeAlpha > 0.5 {
+                        let amountStr = formatChipAmount(chips: clampedSelected, bigBlind: bbStep, displayInBigBlinds: displayPrefs.displayInBigBlinds)
+                        Text("\(amountStr) • \(liveSizingBadge)")
+                            .font(.system(size: 11.5, weight: .heavy))
+                            .foregroundStyle(PokerColors.gold)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 4.5)
+                            .background(Capsule().fill(Color(hex: 0x0B1813).opacity(0.95)))
+                            .overlay(Capsule().strokeBorder(PokerColors.gold.opacity(0.75), lineWidth: 1))
+                            .shadow(color: .black.opacity(0.45), radius: 6, y: 2)
+                            .position(
+                                x: min(max(82, restingWheelX + wheelSize / 2 + wheelDragX), max(82, totalWidth - 82)),
+                                y: max(22, restingWheelY + wheelDragY - 14)
+                            )
+                            .allowsHitTesting(false)
+                            .zIndex(42)
+                    }
+
+                    // Compact Overbet Bank toggle (1x+/Std) & Exact Custom Keypad button tucked under wheel
+                    if state.isHeroTurn && canRaise && wheelFadeAlpha > 0.5 && wheelDragBanner == nil {
+                        HStack(spacing: 6) {
+                            if hasOverbetBank {
+                                Button {
+                                    showOverbetBank.toggle()
+                                    feedback.playDetent(playHaptic: displayPrefs.hapticsEnabled)
+                                } label: {
+                                    Text(showOverbetBank ? "Std" : "1x+")
+                                        .font(.system(size: 10.5, weight: .heavy))
+                                        .foregroundStyle(showOverbetBank ? Color(hex: 0x1A1304) : PokerColors.gold)
+                                        .padding(.horizontal, 9)
+                                        .padding(.vertical, 4)
+                                        .background(
+                                            Capsule()
+                                                .fill(showOverbetBank ? PokerColors.gold : Color(hex: 0x0B1A14).opacity(0.92))
+                                        )
+                                        .overlay(
+                                            Capsule()
+                                                .strokeBorder(PokerColors.gold.opacity(0.55), lineWidth: 1)
+                                        )
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            Button {
+                                customKeypadOpen = true
+                                feedback.playDetent(playHaptic: displayPrefs.hapticsEnabled)
+                            } label: {
+                                HStack(spacing: 3) {
+                                    Image(systemName: "number")
+                                        .font(.system(size: 10, weight: .bold))
+                                    Text("Exact")
+                                        .font(.system(size: 10.5, weight: .bold))
+                                }
+                                .foregroundStyle(PokerColors.textPrimary)
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 4)
+                                .background(Capsule().fill(Color(hex: 0x0B1A14).opacity(0.92)))
+                                .overlay(Capsule().strokeBorder(PokerColors.gold.opacity(0.45), lineWidth: 1))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        .position(
+                            x: min(max(68, restingWheelX + wheelSize / 2), max(68, totalWidth - 68)),
+                            y: min(totalHeight - 14, restingWheelY + wheelSize + 10)
+                        )
+                        .zIndex(32)
+                    }
                 }
 
                 // 5. Floating Betting-Line Drop Indicator
@@ -610,6 +756,34 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                 }
             }
             .coordinateSpace(name: "RealWorldSplitSpace")
+        }
+        .onChange(of: state.turnToken) { _, _ in
+            showOverbetBank = false
+            isScrubbingArc = false
+            customKeypadOpen = false
+        }
+        .sheet(isPresented: $customKeypadOpen) {
+            CustomBetKeypadSheet(
+                initialAmount: clampedSelected,
+                minRaise: minRaise,
+                maxTotal: maxTotal,
+                potRaiseAmount: potRaiseAmount,
+                currentBet: state.currentBet,
+                potTotal: state.potTotal,
+                playerStreetBet: hero?.streetBet ?? 0,
+                bigBlind: bbStep,
+                street: state.street,
+                isPlo4: isPlo4,
+                displayInBigBlinds: displayPrefs.displayInBigBlinds,
+                onApply: { amount in
+                    raiseMode = true
+                    sliderValue = Double(min(maxTotal, max(minRaise, amount)))
+                    customKeypadOpen = false
+                    feedback.playDetent(playHaptic: displayPrefs.hapticsEnabled)
+                }
+            )
+            .presentationDetents([.medium])
+            .presentationDragIndicator(.visible)
         }
         .onAppear {
             raiseMode = (toCall == 0)
@@ -1057,10 +1231,12 @@ struct RadialBettingWheelView: View {
     let selectedRaise: Int64
     let canRaise: Bool
     let sliderFraction: Float
+    var landmarks: [ArcLandmark] = []
     let enabled: Bool
     let hapticsEnabled: Bool
     let feedback: PokerFeedbackEngine
     let coordinateSpaceName: String
+    var onArcDragStateChange: (Bool) -> Void = { _ in }
     let onSliderFractionChange: (Float) -> Void
     let onStepDown: () -> Void
     let onStepUp: () -> Void
@@ -1186,6 +1362,21 @@ struct RadialBettingWheelView: View {
                     with: .color(Color(hex: 0x050E0A)),
                     style: StrokeStyle(lineWidth: 8.5, lineCap: .round)
                 )
+
+                // Subtle poker landmark tick dots along the arc (Pot highlighted in gold)
+                if canRaise {
+                    for mark in landmarks {
+                        let mDeg = Double(RADIAL_ARC_START_DEG + RADIAL_ARC_SWEEP_DEG * mark.fraction)
+                        let mRad = mDeg * .pi / 180.0
+                        let mx = cx + CGFloat(cos(mRad)) * trackR
+                        let my = cy + CGFloat(sin(mRad)) * trackR
+                        let dotR: CGFloat = mark.isPrimary ? 2.6 : 1.5
+                        context.fill(
+                            Path(ellipseIn: CGRect(x: mx - dotR, y: my - dotR, width: dotR * 2, height: dotR * 2)),
+                            with: .color(mark.isPrimary ? PokerColors.gold.opacity(0.95) : Color.white.opacity(0.38))
+                        )
+                    }
+                }
 
                 let displayFraction = activeDragFraction ?? sliderFraction
                 let isSliding = activeDragFraction != nil
@@ -1397,15 +1588,17 @@ struct RadialBettingWheelView: View {
 
             if hitsKnob {
                 activeZone = .arcSlider
+                onArcDragStateChange(true)
                 let frac = computeContinuousArcDragFraction(angleDeg)
                 activeDragFraction = frac
                 onSliderFractionChange(frac)
-                lastHapticBucket = Int((frac * 12).rounded())
+                lastHapticBucket = landmarkHapticBucket(for: frac)
             } else if canRaise, let initFrac = computeArcFractionFromAngle(angleDeg) {
                 activeZone = .arcSlider
+                onArcDragStateChange(true)
                 activeDragFraction = initFrac
                 onSliderFractionChange(initFrac)
-                lastHapticBucket = Int((initFrac * 12).rounded())
+                lastHapticBucket = landmarkHapticBucket(for: initFrac)
             } else {
                 activeZone = .rimButton
                 lastRimPos = pos
@@ -1414,7 +1607,7 @@ struct RadialBettingWheelView: View {
             let frac = computeContinuousArcDragFraction(angleDeg)
             activeDragFraction = frac
             onSliderFractionChange(frac)
-            let bucket = Int((frac * 12).rounded())
+            let bucket = landmarkHapticBucket(for: frac)
             if bucket != lastHapticBucket {
                 lastHapticBucket = bucket
                 feedback.playDetent(playHaptic: hapticsEnabled)
@@ -1424,8 +1617,18 @@ struct RadialBettingWheelView: View {
         }
     }
 
+    private func landmarkHapticBucket(for frac: Float) -> Int {
+        if let idx = landmarks.firstIndex(where: { abs($0.fraction - frac) <= 0.015 }) {
+            return 100 + idx
+        }
+        return Int((frac * 12).rounded())
+    }
+
     private func handleRingEnded(_ value: DragGesture.Value) {
         defer {
+            if activeZone == .arcSlider {
+                onArcDragStateChange(false)
+            }
             activeZone = .none
             activeDragFraction = nil
         }
@@ -2188,4 +2391,179 @@ func computeRealWorldTier2Geometry(
         cardSpacing: spacing,
         totalCardsWidth: totalW
     )
+}
+
+// MARK: - Exact Custom Bet Keypad Sheet
+
+private struct CustomBetKeypadSheet: View {
+    let initialAmount: Int64
+    let minRaise: Int64
+    let maxTotal: Int64
+    let potRaiseAmount: Int64
+    let currentBet: Int64
+    let potTotal: Int64
+    let playerStreetBet: Int64
+    let bigBlind: Int64
+    let street: Street
+    let isPlo4: Bool
+    let displayInBigBlinds: Bool
+    let onApply: (Int64) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var inputText: String = ""
+    @State private var bbMode: Bool = false
+
+    private var parsedChips: Int64? {
+        let trimmed = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        if bbMode {
+            guard let bbVal = Double(trimmed), bbVal.isFinite else { return nil }
+            return Int64((bbVal * Double(max(1, bigBlind))).rounded())
+        } else {
+            return Int64(trimmed)
+        }
+    }
+
+    private var clampedPreview: Int64 {
+        min(maxTotal, max(minRaise, parsedChips ?? initialAmount))
+    }
+
+    private var liveBadge: String {
+        formatLiveSizingBadge(
+            amount: clampedPreview,
+            currentBet: currentBet,
+            potTotal: potTotal,
+            playerStreetBet: playerStreetBet,
+            bigBlind: bigBlind,
+            street: street,
+            maxTotal: maxTotal,
+            isPlo4: isPlo4
+        )
+    }
+
+    private var quickOverbets: [RadialPresetWedge] {
+        buildOverbetPresetWedges(
+            minRaise: minRaise,
+            maxTotal: maxTotal,
+            potRaiseAmount: potRaiseAmount,
+            currentBet: currentBet,
+            bigBlind: bigBlind,
+            isPlo4: isPlo4
+        )
+    }
+
+    var body: some View {
+        VStack(spacing: 14) {
+            HStack {
+                Text("Custom Bet Size")
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(PokerColors.textPrimary)
+                Spacer()
+                Button {
+                    bbMode.toggle()
+                    if bbMode {
+                        let bb = Double(clampedPreview) / Double(max(1, bigBlind))
+                        inputText = bb.truncatingRemainder(dividingBy: 1) == 0
+                            ? String(Int64(bb))
+                            : String(format: "%.1f", bb)
+                    } else {
+                        inputText = String(clampedPreview)
+                    }
+                } label: {
+                    Text(bbMode ? "BB" : "Chips")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(PokerColors.gold)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(Capsule().fill(Color(hex: 0x163126)))
+                        .overlay(Capsule().strokeBorder(PokerColors.gold.opacity(0.5), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+            }
+
+            HStack(spacing: 8) {
+                TextField(bbMode ? "Amount in BB" : "Exact chips", text: $inputText)
+                    .keyboardType(bbMode ? .decimalPad : .numberPad)
+                    .font(.system(size: 22, weight: .heavy, design: .rounded))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(RoundedRectangle(cornerRadius: 12).fill(Color(hex: 0x0B1813)))
+                    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(PokerColors.gold.opacity(0.55), lineWidth: 1.2))
+                Text(liveBadge)
+                    .font(.system(size: 12, weight: .heavy))
+                    .foregroundStyle(PokerColors.gold)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 8)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(Color(hex: 0x163126)))
+            }
+
+            HStack {
+                Text("Min: \(formatChipAmount(chips: minRaise, bigBlind: bigBlind, displayInBigBlinds: bbMode))")
+                Spacer()
+                Text("Max: \(formatChipAmount(chips: maxTotal, bigBlind: bigBlind, displayInBigBlinds: bbMode))")
+            }
+            .font(.system(size: 11.5, weight: .semibold))
+            .foregroundStyle(PokerColors.textMuted)
+
+            if !quickOverbets.isEmpty {
+                HStack(spacing: 8) {
+                    ForEach(quickOverbets, id: \.label) { w in
+                        Button {
+                            onApply(w.amount)
+                        } label: {
+                            Text(w.label)
+                                .font(.system(size: 12.5, weight: .bold))
+                                .foregroundStyle(PokerColors.gold)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 9)
+                                .background(RoundedRectangle(cornerRadius: 10).fill(Color(hex: 0x142C22)))
+                                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(PokerColors.gold.opacity(0.45), lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
+            HStack(spacing: 10) {
+                Button {
+                    dismiss()
+                } label: {
+                    Text("Cancel")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(PokerColors.textPrimary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .background(RoundedRectangle(cornerRadius: 12).fill(Color(hex: 0x14241E)))
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    onApply(clampedPreview)
+                } label: {
+                    Text("Set \(formatChipAmount(chips: clampedPreview, bigBlind: bigBlind, displayInBigBlinds: displayInBigBlinds))")
+                        .font(.system(size: 14, weight: .heavy))
+                        .foregroundStyle(Color(hex: 0x1A1304))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .background(RoundedRectangle(cornerRadius: 12).fill(PokerColors.gold))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(Color(hex: 0x0E1F18))
+        .onAppear {
+            bbMode = displayInBigBlinds
+            if bbMode {
+                let bb = Double(initialAmount) / Double(max(1, bigBlind))
+                inputText = bb.truncatingRemainder(dividingBy: 1) == 0
+                    ? String(Int64(bb))
+                    : String(format: "%.1f", bb)
+            } else {
+                inputText = String(initialAmount)
+            }
+        }
+    }
 }

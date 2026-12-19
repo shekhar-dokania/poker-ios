@@ -714,4 +714,95 @@ final class RealWorldActionTrayTests: XCTestCase {
         }
         return nil
     }
+
+    func testPiecewiseWheelSizingMonotonicDeepStackAndPlo4Limits() {
+        let bb: Int64 = 100
+        let pot: Int64 = 600
+        let minRaise: Int64 = 100
+        let maxTotal: Int64 = 20_000
+        let potRaise = computePotRaiseAmount(currentBet: 0, potTotal: pot, playerStreetBet: 0, bigBlind: bb)
+        XCTAssertEqual(potRaise, 600)
+
+        // 1. Monotonicity across 0.0 -> 1.0
+        var prev: Int64 = 0
+        for step in 0...100 {
+            let frac = Float(step) / 100.0
+            let amt = computeArcAmountFromFraction(
+                fraction: frac,
+                minRaise: minRaise,
+                maxTotal: maxTotal,
+                potRaiseAmount: potRaise,
+                currentBet: 0,
+                bigBlind: bb,
+                isPlo4: false,
+                street: .flop,
+                enableMagneticSnap: false
+            )
+            XCTAssertGreaterThanOrEqual(amt, prev, "must be monotonic at step \(step)")
+            prev = amt
+        }
+
+        // 2. Deep-stack precision: 0.45 hits Pot (600), 0.65 lands inside overbet zone (not 13,000!)
+        let atPot = computeArcAmountFromFraction(
+            fraction: 0.45,
+            minRaise: minRaise,
+            maxTotal: maxTotal,
+            potRaiseAmount: potRaise,
+            currentBet: 0,
+            bigBlind: bb,
+            isPlo4: false,
+            street: .flop
+        )
+        XCTAssertEqual(atPot, 600)
+
+        let atOverbet = computeArcAmountFromFraction(
+            fraction: 0.65,
+            minRaise: minRaise,
+            maxTotal: maxTotal,
+            potRaiseAmount: potRaise,
+            currentBet: 0,
+            bigBlind: bb,
+            isPlo4: false,
+            street: .flop
+        )
+        XCTAssertGreaterThan(atOverbet, 600)
+        XCTAssertLessThan(atOverbet, 2_000)
+
+        // 3. Round-trip inverse accuracy
+        let frac15x = computeArcFractionFromAmount(
+            amount: 900,
+            minRaise: minRaise,
+            maxTotal: maxTotal,
+            potRaiseAmount: potRaise,
+            currentBet: 0,
+            bigBlind: bb,
+            isPlo4: false
+        )
+        let roundTrip = computeArcAmountFromFraction(
+            fraction: frac15x,
+            minRaise: minRaise,
+            maxTotal: maxTotal,
+            potRaiseAmount: potRaise,
+            currentBet: 0,
+            bigBlind: bb,
+            isPlo4: false,
+            street: .flop
+        )
+        XCTAssertEqual(roundTrip, 900)
+
+        // 4. Adaptive +/- stepping above Pot hops cleanly across landmarks
+        let s1 = computeAdaptiveStepAmount(currentAmount: 600, direction: 1, minRaise: minRaise, maxTotal: maxTotal, potRaiseAmount: potRaise, currentBet: 0, bigBlind: bb, isPlo4: false)
+        let s2 = computeAdaptiveStepAmount(currentAmount: s1, direction: 1, minRaise: minRaise, maxTotal: maxTotal, potRaiseAmount: potRaise, currentBet: 0, bigBlind: bb, isPlo4: false)
+        let s3 = computeAdaptiveStepAmount(currentAmount: s2, direction: 1, minRaise: minRaise, maxTotal: maxTotal, potRaiseAmount: potRaise, currentBet: 0, bigBlind: bb, isPlo4: false)
+        XCTAssertEqual(s1, 750)  // 1.25x
+        XCTAssertEqual(s2, 900)  // 1.5x
+        XCTAssertEqual(s3, 1050) // 1.75x
+
+        // 5. Overbet wedges emitted for NLH deep stack, empty for PLO4
+        let nlhOverbets = buildOverbetPresetWedges(minRaise: minRaise, maxTotal: maxTotal, potRaiseAmount: potRaise, currentBet: 0, bigBlind: bb, isPlo4: false)
+        XCTAssertEqual(nlhOverbets.map(\.label), ["1.25x", "1.5x", "2x", "All"])
+
+        let ploOverbets = buildOverbetPresetWedges(minRaise: minRaise, maxTotal: potRaise, potRaiseAmount: potRaise, currentBet: 0, bigBlind: bb, isPlo4: true)
+        XCTAssertTrue(ploOverbets.isEmpty)
+    }
 }

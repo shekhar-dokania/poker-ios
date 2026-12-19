@@ -444,15 +444,15 @@ public func computeBetChipCenter(
             }
         }
     } else if abs(dx) < geom.rx * 0.25 && dy < 0 {
-        let seatVisualBottom = pos.bottom + (geom.compact ? 8 : 10)
-        let minClearY = seatVisualBottom + pillHalfH + 2
+        let seatVisualBottom = pos.bottom + (geom.compact ? 16 : 14)
+        let minClearY = seatVisualBottom + pillHalfH + 4
         let maxClearY = keepOutTop - pillHalfH - 2
         if minClearY <= maxClearY {
             bx = pos.centerX
-            by = minClearY + (maxClearY - minClearY) * 0.35
+            by = minClearY + (maxClearY - minClearY) * 0.45
         } else {
-            bx = min(geom.cx * 2 - pillHalfW - 6, pos.right + pillHalfW + 2)
-            by = min(seatVisualBottom, max(pillHalfH + 4, keepOutTop - pillHalfH - 6))
+            bx = min(geom.cx * 2 - pillHalfW - 6, pos.right + pillHalfW + 6)
+            by = min(max(pillHalfH + 4, keepOutTop - pillHalfH - 2), max(pillHalfH + 4, pos.centerY + 8))
         }
     } else if dy < 0 {
         bx = geom.cx + dx * 0.56

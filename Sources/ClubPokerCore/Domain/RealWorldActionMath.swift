@@ -336,3 +336,346 @@ public func buildRadialPresetWedges(
         return picked.map { RadialPresetWedge(label: compact($0.label), isCall: false, amount: $0.amount) }
     }
 }
+
+// MARK: - Poker-Pro Non-Linear Wheel Sizing Math
+
+public struct ArcLandmark: Sendable, Equatable {
+    public let label: String
+    public let amount: Int64
+    public let fraction: Float
+    public let isPrimary: Bool
+
+    public init(label: String, amount: Int64, fraction: Float, isPrimary: Bool = false) {
+        self.label = label
+        self.amount = amount
+        self.fraction = fraction
+        self.isPrimary = isPrimary
+    }
+}
+
+/// Computes the exact legal pot-sized raise target (`currentBet + potAfterCall`).
+public func computePotRaiseAmount(
+    currentBet: Int64,
+    potTotal: Int64,
+    playerStreetBet: Int64,
+    bigBlind: Int64
+) -> Int64 {
+    let safeBb = max(1, bigBlind)
+    let callAmt = max(0, currentBet - playerStreetBet)
+    let potAfterCall = max(safeBb, potTotal + callAmt)
+    return currentBet + potAfterCall
+}
+
+private func roundToStep(_ value: Int64, step: Int64) -> Int64 {
+    guard step > 1 else { return value }
+    return ((value + step / 2) / step) * step
+}
+
+private func arcBreakpoints(
+    minRaise: Int64,
+    maxTotal: Int64,
+    potRaiseAmount: Int64,
+    currentBet: Int64,
+    bigBlind: Int64,
+    isPlo4: Bool
+) -> (usePiecewise: Bool, p1: Int64, p25: Int64, f1: Float, f2: Float) {
+    if isPlo4 || maxTotal <= minRaise || potRaiseAmount <= minRaise || maxTotal <= potRaiseAmount {
+        return (false, maxTotal, maxTotal, 1.0, 1.0)
+    }
+    let potUnit = max(max(1, bigBlind), potRaiseAmount - currentBet)
+    let p25 = currentBet + Int64((Double(potUnit) * 2.5).rounded())
+    if maxTotal <= p25 {
+        return (true, potRaiseAmount, maxTotal, 0.60, 1.0)
+    }
+    return (true, potRaiseAmount, p25, 0.45, 0.82)
+}
+
+/// Exact inverse mapping: converts a bet amount to the `[0, 1]` arc knob fraction.
+public func computeArcFractionFromAmount(
+    amount: Int64,
+    minRaise: Int64,
+    maxTotal: Int64,
+    potRaiseAmount: Int64,
+    currentBet: Int64,
+    bigBlind: Int64,
+    isPlo4: Bool
+) -> Float {
+    guard maxTotal > minRaise else { return 0 }
+    let clamped = min(maxTotal, max(minRaise, amount))
+    let bp = arcBreakpoints(
+        minRaise: minRaise,
+        maxTotal: maxTotal,
+        potRaiseAmount: potRaiseAmount,
+        currentBet: currentBet,
+        bigBlind: bigBlind,
+        isPlo4: isPlo4
+    )
+    if !bp.usePiecewise {
+        return min(1, max(0, Float(clamped - minRaise) / Float(maxTotal - minRaise)))
+    }
+    if clamped <= bp.p1 {
+        let denom = max(1, bp.p1 - minRaise)
+        return Float(clamped - minRaise) / Float(denom) * bp.f1
+    }
+    if clamped <= bp.p25 || bp.f2 >= 1.0 {
+        let denom = max(1, bp.p25 - bp.p1)
+        return bp.f1 + Float(clamped - bp.p1) / Float(denom) * (bp.f2 - bp.f1)
+    }
+    let denom = max(1, maxTotal - bp.p25)
+    return bp.f2 + Float(clamped - bp.p25) / Float(denom) * (1.0 - bp.f2)
+}
+
+/// Returns key poker landmarks lying strictly inside `(minRaise, maxTotal)` with their arc fractions.
+public func computeArcLandmarks(
+    minRaise: Int64,
+    maxTotal: Int64,
+    potRaiseAmount: Int64,
+    currentBet: Int64,
+    bigBlind: Int64,
+    street: Street,
+    isPlo4: Bool
+) -> [ArcLandmark] {
+    guard maxTotal > minRaise else { return [] }
+    let safeBb = max(1, bigBlind)
+    let potUnit = max(safeBb, potRaiseAmount - currentBet)
+    var candidates: [(String, Int64, Bool)] = []
+
+    if street == .preflop && !isPlo4 {
+        if currentBet <= safeBb {
+            candidates = [
+                ("2.2x", roundToStep((safeBb * 22) / 10, step: max(1, safeBb / 10)), false),
+                ("2.5x", roundToStep((safeBb * 25) / 10, step: max(1, safeBb / 10)), false),
+                ("3x", safeBb * 3, false),
+                ("4x", safeBb * 4, true),
+                ("1.5x Pot", currentBet + Int64((Double(potUnit) * 1.5).rounded()), false),
+                ("2x Pot", currentBet + potUnit * 2, false),
+            ]
+        } else {
+            candidates = [
+                ("2.5x", (currentBet * 25) / 10, false),
+                ("3x", currentBet * 3, false),
+                ("Pot", potRaiseAmount, true),
+                ("1.5x", currentBet + Int64((Double(potUnit) * 1.5).rounded()), false),
+                ("2x", currentBet + potUnit * 2, false),
+            ]
+        }
+    } else {
+        candidates = [
+            ("1/3", currentBet + potUnit / 3, false),
+            ("1/2", currentBet + potUnit / 2, false),
+            ("2/3", currentBet + (potUnit * 2) / 3, false),
+            ("3/4", currentBet + (potUnit * 3) / 4, false),
+            ("Pot", potRaiseAmount, true),
+        ]
+        if !isPlo4 {
+            candidates.append(("1.25x", currentBet + Int64((Double(potUnit) * 1.25).rounded()), false))
+            candidates.append(("1.5x", currentBet + Int64((Double(potUnit) * 1.5).rounded()), false))
+            candidates.append(("2x", currentBet + potUnit * 2, false))
+        }
+    }
+
+    var seen: Set<Int64> = []
+    var result: [ArcLandmark] = []
+    for (label, rawAmt, isPrimary) in candidates {
+        guard rawAmt > minRaise && rawAmt < maxTotal && !seen.contains(rawAmt) else { continue }
+        seen.insert(rawAmt)
+        let frac = computeArcFractionFromAmount(
+            amount: rawAmt,
+            minRaise: minRaise,
+            maxTotal: maxTotal,
+            potRaiseAmount: potRaiseAmount,
+            currentBet: currentBet,
+            bigBlind: safeBb,
+            isPlo4: isPlo4
+        )
+        result.append(ArcLandmark(label: label, amount: rawAmt, fraction: frac, isPrimary: isPrimary))
+    }
+    return result.sorted { $0.fraction < $1.fraction }
+}
+
+/// Forward piecewise mapping with clean rounding & soft magnetic snapping on poker landmarks.
+public func computeArcAmountFromFraction(
+    fraction: Float,
+    minRaise: Int64,
+    maxTotal: Int64,
+    potRaiseAmount: Int64,
+    currentBet: Int64,
+    bigBlind: Int64,
+    isPlo4: Bool,
+    street: Street,
+    enableMagneticSnap: Bool = true
+) -> Int64 {
+    guard maxTotal > minRaise else { return minRaise }
+    let f = min(1, max(0, fraction))
+    if f <= 0.002 { return minRaise }
+    if f >= 0.998 { return maxTotal }
+
+    if enableMagneticSnap {
+        let landmarks = computeArcLandmarks(
+            minRaise: minRaise,
+            maxTotal: maxTotal,
+            potRaiseAmount: potRaiseAmount,
+            currentBet: currentBet,
+            bigBlind: bigBlind,
+            street: street,
+            isPlo4: isPlo4
+        )
+        if let nearest = landmarks.min(by: { abs($0.fraction - f) < abs($1.fraction - f) }),
+           abs(nearest.fraction - f) <= 0.015 {
+            return min(maxTotal, max(minRaise, nearest.amount))
+        }
+    }
+
+    let safeBb = max(1, bigBlind)
+    let potUnit = max(safeBb, potRaiseAmount - currentBet)
+    let bp = arcBreakpoints(
+        minRaise: minRaise,
+        maxTotal: maxTotal,
+        potRaiseAmount: potRaiseAmount,
+        currentBet: currentBet,
+        bigBlind: safeBb,
+        isPlo4: isPlo4
+    )
+
+    let raw: Int64
+    let step: Int64
+    if !bp.usePiecewise {
+        raw = minRaise + Int64((Double(maxTotal - minRaise) * Double(f)).rounded())
+        step = safeBb
+    } else if f <= bp.f1 {
+        let localF = Double(f / bp.f1)
+        raw = minRaise + Int64((Double(bp.p1 - minRaise) * localF).rounded())
+        step = safeBb
+    } else if f <= bp.f2 || bp.f2 >= 1.0 {
+        let spanF = max(0.001, bp.f2 - bp.f1)
+        let localF = Double((f - bp.f1) / spanF)
+        raw = bp.p1 + Int64((Double(bp.p25 - bp.p1) * localF).rounded())
+        let fivePctPot = Int64((Double(potUnit) * 0.05).rounded())
+        step = max(safeBb, roundToStep(fivePctPot, step: safeBb))
+    } else {
+        let localF = Double((f - bp.f2) / max(0.001, 1.0 - bp.f2))
+        raw = bp.p25 + Int64((Double(maxTotal - bp.p25) * localF).rounded())
+        let fifteenPctPot = Int64((Double(potUnit) * 0.15).rounded())
+        step = max(safeBb, roundToStep(fifteenPctPot, step: safeBb))
+    }
+
+    if raw >= maxTotal - step / 2 {
+        return maxTotal
+    }
+    let snapped = minRaise + ((raw - minRaise + step / 2) / step) * step
+    return min(maxTotal, max(minRaise, snapped))
+}
+
+/// Adaptive `-` / `+` stepper: `1 BB` below Pot / preflop, landmark hops (`1.25x`, `1.5x`, `1.75x`, `2x`, `2.5x`, `3x`) above Pot.
+public func computeAdaptiveStepAmount(
+    currentAmount: Int64,
+    direction: Int,
+    minRaise: Int64,
+    maxTotal: Int64,
+    potRaiseAmount: Int64,
+    currentBet: Int64,
+    bigBlind: Int64,
+    isPlo4: Bool
+) -> Int64 {
+    guard maxTotal > minRaise else { return minRaise }
+    let safeBb = max(1, bigBlind)
+    let clamped = min(maxTotal, max(minRaise, currentAmount))
+    if isPlo4 || maxTotal <= potRaiseAmount {
+        return min(maxTotal, max(minRaise, clamped + Int64(direction) * safeBb))
+    }
+
+    let potUnit = max(safeBb, potRaiseAmount - currentBet)
+    let overbetStops: [Int64] = [1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, 4.0].map { mult in
+        min(maxTotal, currentBet + Int64((Double(potUnit) * mult).rounded()))
+    } + [maxTotal]
+
+    if direction > 0 {
+        if clamped < potRaiseAmount {
+            return min(potRaiseAmount, clamped + safeBb)
+        }
+        if let nextStop = overbetStops.first(where: { $0 > clamped }) {
+            return min(maxTotal, nextStop)
+        }
+        return maxTotal
+    } else {
+        if clamped <= potRaiseAmount {
+            return max(minRaise, clamped - safeBb)
+        }
+        if let prevStop = overbetStops.reversed().first(where: { $0 < clamped }) {
+            return max(potRaiseAmount, prevStop)
+        }
+        return max(minRaise, potRaiseAmount)
+    }
+}
+
+/// Returns NLH overbet preset wedges (`1.25x`, `1.5x`, `2x`, `All`) when `maxTotal > potRaiseAmount`.
+public func buildOverbetPresetWedges(
+    minRaise: Int64,
+    maxTotal: Int64,
+    potRaiseAmount: Int64,
+    currentBet: Int64,
+    bigBlind: Int64,
+    isPlo4: Bool
+) -> [RadialPresetWedge] {
+    if isPlo4 || maxTotal <= potRaiseAmount {
+        return []
+    }
+    let safeBb = max(1, bigBlind)
+    let potUnit = max(safeBb, potRaiseAmount - currentBet)
+    let candidates: [(String, Int64)] = [
+        ("1.25x", currentBet + Int64((Double(potUnit) * 1.25).rounded())),
+        ("1.5x", currentBet + Int64((Double(potUnit) * 1.5).rounded())),
+        ("2x", currentBet + potUnit * 2),
+    ]
+    var out: [RadialPresetWedge] = []
+    var seen: Set<Int64> = []
+    for (label, amt) in candidates {
+        if amt > minRaise && amt < maxTotal && !seen.contains(amt) {
+            seen.insert(amt)
+            out.append(RadialPresetWedge(label: label, isCall: false, amount: amt))
+        }
+    }
+    out.append(RadialPresetWedge(label: "All", isCall: false, amount: maxTotal))
+    return out
+}
+
+/// Compact live readout label shown while scrubbing the arc or inside the custom keypad.
+public func formatLiveSizingBadge(
+    amount: Int64,
+    currentBet: Int64,
+    potTotal: Int64,
+    playerStreetBet: Int64,
+    bigBlind: Int64,
+    street: Street,
+    maxTotal: Int64,
+    isPlo4: Bool
+) -> String {
+    if amount >= maxTotal && !isPlo4 {
+        return "ALL-IN"
+    }
+    let safeBb = max(1, bigBlind)
+    let callAmt = max(0, currentBet - playerStreetBet)
+    let potAfterCall = max(safeBb, potTotal + callAmt)
+
+    if street == .preflop && !isPlo4 {
+        if currentBet <= safeBb {
+            let mult = Double(amount) / Double(safeBb)
+            return String(format: "%.1fx BB", mult).replacingOccurrences(of: ".0x", with: "x")
+        } else {
+            let mult = Double(amount) / Double(max(1, currentBet))
+            let potPct = Int((Double(amount - currentBet) / Double(potAfterCall) * 100.0).rounded())
+            return String(format: "%.1fx • %d%% Pot", mult, max(0, potPct)).replacingOccurrences(of: ".0x", with: "x")
+        }
+    }
+
+    let ratio = Double(max(0, amount - currentBet)) / Double(potAfterCall)
+    if ratio >= 0.99 {
+        if abs(ratio - 1.0) <= 0.02 { return "Pot" }
+        let formatted = String(format: "%.2fx Pot", ratio)
+            .replacingOccurrences(of: ".00x", with: "x")
+            .replacingOccurrences(of: "0x", with: "x")
+        return formatted
+    }
+    let pct = max(0, Int((ratio * 100.0).rounded()))
+    return "\(pct)% Pot"
+}
