@@ -341,7 +341,8 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                                                     if state.isHeroTurn {
                                                         onAction(.fold, 0)
                                                     } else if preActionActive {
-                                                        let nextKind: PreActionKind = (state.viewerPreAction == .fold) ? .none : .fold
+                                                        let targetKind: PreActionKind = (toCall == 0) ? .checkOrFold : .fold
+                                                        let nextKind: PreActionKind = (state.viewerPreAction == targetKind) ? .none : targetKind
                                                         onSetPreAction(nextKind, 0)
                                                     }
                                                 },
@@ -460,9 +461,9 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                         wedges: wedges,
                         raiseMode: raiseMode,
                         selectedRaise: clampedSelected,
-                        canRaise: canRaise,
+                        canRaise: canRaise && state.isHeroTurn,
                         sliderFraction: sliderFraction,
-                        landmarks: arcLandmarks,
+                        landmarks: state.isHeroTurn ? arcLandmarks : [],
                         enabled: enabled && wheelFadeAlpha > 0.5,
                         hapticsEnabled: displayPrefs.hapticsEnabled,
                         feedback: feedback,
@@ -1300,26 +1301,28 @@ struct RadialBettingWheelView: View {
                     lineWidth: 0.8
                 )
 
-                // Left (−) and Right (+) pockets
-                var leftArc = Path()
-                leftArc.addArc(
-                    center: center,
-                    radius: ringMidR,
-                    startAngle: .degrees(156),
-                    endAngle: .degrees(198),
-                    clockwise: false
-                )
-                context.stroke(leftArc, with: .color(Color(hex: 0x133327)), lineWidth: ringThick * 0.78)
+                // Left (−) and Right (+) pockets (only when Hero can raise)
+                if canRaise {
+                    var leftArc = Path()
+                    leftArc.addArc(
+                        center: center,
+                        radius: ringMidR,
+                        startAngle: .degrees(156),
+                        endAngle: .degrees(198),
+                        clockwise: false
+                    )
+                    context.stroke(leftArc, with: .color(Color(hex: 0x133327)), lineWidth: ringThick * 0.78)
 
-                var rightArc = Path()
-                rightArc.addArc(
-                    center: center,
-                    radius: ringMidR,
-                    startAngle: .degrees(-18),
-                    endAngle: .degrees(24),
-                    clockwise: false
-                )
-                context.stroke(rightArc, with: .color(Color(hex: 0x133327)), lineWidth: ringThick * 0.78)
+                    var rightArc = Path()
+                    rightArc.addArc(
+                        center: center,
+                        radius: ringMidR,
+                        startAngle: .degrees(-18),
+                        endAngle: .degrees(24),
+                        clockwise: false
+                    )
+                    context.stroke(rightArc, with: .color(Color(hex: 0x133327)), lineWidth: ringThick * 0.78)
+                }
 
                 // Bottom curved preset wedges
                 if !wedges.isEmpty {
@@ -1445,20 +1448,22 @@ struct RadialBettingWheelView: View {
                 )
             }
 
-            // 2. Side − and + labels
+            // 2. Side − and + labels (only when Hero can raise)
             let sideFont: CGFloat = wheelSize >= 180 ? 22 : 19
             let wedgeFont: CGFloat = wheelSize >= 180 ? 13 : 11.5
-            Text("−")
-                .font(.system(size: sideFont, weight: .black))
-                .foregroundStyle(PokerColors.gold)
-                .offset(x: -sideOffset, y: 2)
-                .allowsHitTesting(false)
+            if canRaise {
+                Text("−")
+                    .font(.system(size: sideFont, weight: .black))
+                    .foregroundStyle(PokerColors.gold)
+                    .offset(x: -sideOffset, y: 2)
+                    .allowsHitTesting(false)
 
-            Text("+")
-                .font(.system(size: sideFont, weight: .black))
-                .foregroundStyle(PokerColors.gold)
-                .offset(x: sideOffset, y: 2)
-                .allowsHitTesting(false)
+                Text("+")
+                    .font(.system(size: sideFont, weight: .black))
+                    .foregroundStyle(PokerColors.gold)
+                    .offset(x: sideOffset, y: 2)
+                    .allowsHitTesting(false)
+            }
 
             // 3. Bottom preset wedge labels
             if !wedges.isEmpty {

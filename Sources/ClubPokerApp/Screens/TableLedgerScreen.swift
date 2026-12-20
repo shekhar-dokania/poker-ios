@@ -350,17 +350,55 @@ private struct TableLedgerRowView: View {
     }
 }
 
+private func formatLedgerChips(_ value: Int64) -> String {
+    let fmt = NumberFormatter()
+    fmt.numberStyle = .decimal
+    fmt.locale = Locale(identifier: "en_US_POSIX")
+    return fmt.string(from: NSNumber(value: value)) ?? "\(value)"
+}
+
 private func formatTableLedgerShareText(_ data: TableLedgerResponse) -> String {
-    var lines: [String] = [
-        "\(data.tableName) — Table Ledger (\(data.status))",
-        "\(data.variant.uppercased()) \(data.smallBlind)/\(data.bigBlind)",
-        "Total Buy-In: \(data.totalBuyIn) | Total Out/Stack: \(data.totalChipsOut) | Net Check: \(data.netCheck)",
-        "",
-        "Player | Buy-In | Out/Stack | Net",
-    ]
-    for r in data.rows {
-        let net = r.netDelta > 0 ? "+\(r.netDelta)" : "\(r.netDelta)"
-        lines.append("\(r.displayName) | \(r.chipsIn) | \(r.chipsOut) | \(net)")
+    let statusUpper = data.status.uppercased()
+    let isLiveOrPaused = statusUpper == "RUNNING" || statusUpper == "ACTIVE" || statusUpper == "PAUSED"
+    let statusLabel: String
+    switch statusUpper {
+    case "RUNNING", "ACTIVE": statusLabel = "Live"
+    case "PAUSED": statusLabel = "Paused"
+    case "TERMINATED", "CLOSED", "SETTLED": statusLabel = "Final"
+    default: statusLabel = data.status.capitalized
     }
+    let outLabel = isLiveOrPaused ? "Stack" : "Out"
+    let sorted = data.rows.sorted { lhs, rhs in
+        if lhs.netDelta != rhs.netDelta { return lhs.netDelta > rhs.netDelta }
+        return lhs.displayName.lowercased() < rhs.displayName.lowercased()
+    }
+
+    var lines: [String] = [
+        "♠️ \(data.tableName) (\(statusLabel))",
+    ]
+    var metaParts: [String] = []
+    if let club = data.clubName?.trimmingCharacters(in: .whitespacesAndNewlines), !club.isEmpty {
+        metaParts.append(club)
+    }
+    metaParts.append("\(sorted.count) player\(sorted.count == 1 ? "" : "s")")
+    metaParts.append("Total \(formatLedgerChips(data.totalBuyIn))")
+    lines.append(metaParts.joined(separator: " • "))
+    lines.append("")
+
+    for r in sorted {
+        let dot = r.netDelta > 0 ? "🟢" : (r.netDelta < 0 ? "🔴" : "⚪️")
+        let net = r.netDelta > 0 ? "+\(formatLedgerChips(r.netDelta))" : formatLedgerChips(r.netDelta)
+        lines.append("\(dot) \(r.displayName): \(net)")
+        let handsSuffix = r.handsPlayed > 0 ? " • \(r.handsPlayed)h" : ""
+        lines.append("   In \(formatLedgerChips(r.chipsIn)) → \(outLabel) \(formatLedgerChips(r.chipsOut))\(handsSuffix)")
+    }
+
+    if data.netCheck != 0 {
+        let diff = data.netCheck > 0 ? "+\(formatLedgerChips(data.netCheck))" : formatLedgerChips(data.netCheck)
+        lines.append("")
+        lines.append("⚠️ Unbalanced: \(diff)")
+    }
+    lines.append("")
+    lines.append("Shared from Ace Kicker")
     return lines.joined(separator: "\n")
 }

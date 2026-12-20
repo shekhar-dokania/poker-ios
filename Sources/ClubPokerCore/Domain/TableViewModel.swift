@@ -288,6 +288,9 @@ public final class TableViewModel: ObservableObject {
         guard !uiState.tableTerminated, !uiState.takenOverByOtherDevice, uiState.tableLoadError == nil else {
             return
         }
+        if uiState.connectionState != .connected {
+            uiState.rttMs = 0
+        }
         ws.ensureConnectedOrResync()
     }
 
@@ -978,8 +981,8 @@ public final class TableViewModel: ObservableObject {
 
     public func queueBombPot() {
         let ante = max(20, uiState.bigBlind * 2)
-        ws.sendFloorBombPot(ante: ante, doubleBoard: false)
-        showTransientNotice("Bomb Pot queued (ante \(ante))")
+        ws.sendFloorBombPot(ante: ante, doubleBoard: true)
+        showTransientNotice("Double-Board PLO Bomb Pot queued (ante \(ante))")
     }
 
     public func toggleStraddle(enabled: Bool) {
@@ -1012,7 +1015,6 @@ public final class TableViewModel: ObservableObject {
                 } else {
                     self.uiState.isTerminating = true
                     self.uiState.lastActionBanner = "Table closing after this hand"
-                    self.showNotice("Table will terminate once the current hand finishes.")
                 }
             case let .failure(err):
                 self.showNotice(err.localizedDescription)

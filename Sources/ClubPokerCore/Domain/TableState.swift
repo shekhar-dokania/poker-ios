@@ -307,15 +307,16 @@ public struct LowCreditsAlert: Sendable, Equatable {
 
 public enum PausedTableCardAction: Sendable, Equatable {
     case resumeFloor
+    case waitingForHostResume
     case refillAndResume
     case waitingForHostRefill
 }
 
 public func resolvePausedTableCardAction(_ state: TableUiState) -> PausedTableCardAction {
-    if !state.pausedZeroBalance {
-        return .resumeFloor
+    if state.pausedZeroBalance {
+        return state.isFundingOwner ? .refillAndResume : .waitingForHostRefill
     }
-    return state.isFundingOwner ? .refillAndResume : .waitingForHostRefill
+    return state.canManageTable ? .resumeFloor : .waitingForHostResume
 }
 
 public struct TableUiState: Sendable, Equatable {
@@ -635,6 +636,7 @@ public struct TableUiState: Sendable, Equatable {
         guard !isPaused, !tableTerminated, handId != 0, !isAllInRunout else { return false }
         guard street == .preflop || street == .flop || street == .turn || street == .river else { return false }
         guard hero.status == .active else { return false }
+        guard !hero.holeCards.isEmpty || hero.holeCardCount > 0 else { return false }
         guard let actingSeat, actingSeat != hero.seat else { return false }
         return true
     }
@@ -1002,7 +1004,7 @@ public enum TableStateReducer {
 
             switch notice {
             case let .lowCredits(remainingMinutes, balanceCentiCredits):
-                next.noticeBanner = "Low hosting credits: ~\(remainingMinutes)m remaining"
+                next.noticeBanner = nil
                 next.lowCreditsAlert = LowCreditsAlert(
                     remainingMinutes: remainingMinutes,
                     balanceCentiCredits: balanceCentiCredits,
@@ -1010,14 +1012,14 @@ public enum TableStateReducer {
                 )
             case .takenOverByNewDevice:
                 next.takenOverByOtherDevice = true
-                next.noticeBanner = "Session taken over by another device"
+                next.noticeBanner = nil
             case .needsSnapshotResync:
-                next.noticeBanner = "Resyncing table state..."
+                next.noticeBanner = nil
             case let .tablePaused(reason, zeroBalance):
                 next.isPaused = true
                 next.pauseReason = reason
                 next.pausedZeroBalance = zeroBalance
-                next.noticeBanner = terminated ? reason : "Table paused: \(reason)"
+                next.noticeBanner = nil
                 if terminated {
                     next.isTerminating = true
                     next.tableTerminated = true
@@ -1025,10 +1027,12 @@ public enum TableStateReducer {
                     next.lastActionBanner = nil
                 }
             case let .moderation(message):
-                next.noticeBanner = message
                 if closing {
                     next.isTerminating = true
                     next.lastActionBanner = "Table closing after this hand"
+                    next.noticeBanner = nil
+                } else {
+                    next.noticeBanner = message
                 }
             }
             reduced = next

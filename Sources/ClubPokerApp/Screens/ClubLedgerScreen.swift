@@ -690,19 +690,36 @@ struct ClubLedgerScreen: View {
         data: ClubLedgerData,
         nameFor: (Int64) -> String
     ) -> String {
-        let sorted = data.rows.sorted { $0.netDelta > $1.netDelta }
+        let fmt = NumberFormatter()
+        fmt.numberStyle = .decimal
+        fmt.locale = Locale(identifier: "en_US_POSIX")
+        let n: (Int64) -> String = { fmt.string(from: NSNumber(value: $0)) ?? "\($0)" }
+
+        let sorted = data.rows.sorted { lhs, rhs in
+            if lhs.netDelta != rhs.netDelta { return lhs.netDelta > rhs.netDelta }
+            return nameFor(lhs.userId).lowercased() < nameFor(rhs.userId).lowercased()
+        }
         let totalIn = sorted.reduce(Int64(0)) { $0 + $1.chipsIn }
         let totalOut = sorted.reduce(Int64(0)) { $0 + $1.chipsOut }
         var lines: [String] = [
-            "\(clubName) — Club Settlement Ledger",
-            "Players: \(sorted.count) | Total Buy-In: \(totalIn) | Total Cash-Out: \(totalOut)",
+            "♠️ \(clubName) — Club Settlement Ledger",
+            "\(sorted.count) player\(sorted.count == 1 ? "" : "s") • Total \(n(totalIn))",
             "",
-            "Player | Buy-In | Cash-Out | Net",
         ]
         for r in sorted {
-            let net = r.netDelta > 0 ? "+\(r.netDelta)" : "\(r.netDelta)"
-            lines.append("\(nameFor(r.userId)) | \(r.chipsIn) | \(r.chipsOut) | \(net)")
+            let dot = r.netDelta > 0 ? "🟢" : (r.netDelta < 0 ? "🔴" : "⚪️")
+            let net = r.netDelta > 0 ? "+\(n(r.netDelta))" : n(r.netDelta)
+            lines.append("\(dot) \(nameFor(r.userId)): \(net)")
+            lines.append("   In \(n(r.chipsIn)) → Out \(n(r.chipsOut))")
         }
+        let diff = totalOut - totalIn
+        if diff != 0 {
+            let diffText = diff > 0 ? "+\(n(diff))" : n(diff)
+            lines.append("")
+            lines.append("⚠️ Unbalanced: \(diffText)")
+        }
+        lines.append("")
+        lines.append("Shared from Ace Kicker")
         return lines.joined(separator: "\n")
     }
 }

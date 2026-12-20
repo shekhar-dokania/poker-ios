@@ -100,7 +100,6 @@ public struct TableScreen: View {
 
             VStack(spacing: 0) {
                 tableTopBar
-                noticeBannersSlot
 
                 HStack(spacing: 0) {
                     Group {
@@ -111,6 +110,11 @@ public struct TableScreen: View {
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .overlay(alignment: .top) {
+                        noticeBannersSlot
+                            .frame(maxWidth: 600)
+                            .zIndex(30)
+                    }
 
                     if useDockedChatSidebar {
                         chatContentView(isFloating: false)
@@ -1319,6 +1323,7 @@ private struct PortraitPokerFeltView: View {
     @State private var sweatGlow = false
     @State private var spotlightAngle: Double = 0
     @State private var spotlightVisible: Bool = false
+    @State private var showDisconnectCard: Bool = false
 
     var body: some View {
         GeometryReader { proxy in
@@ -1668,8 +1673,8 @@ private struct PortraitPokerFeltView: View {
                     )
             }
 
-            // Pot Pill + Side Pots Breakdown (hide POT 0 at showdown once all pots have been awarded)
-            if state.street != .showdown || state.potTotal > 0 {
+            // Pot Pill + Side Pots Breakdown (hide POT 0 at showdown, paused, or terminated)
+            if state.potTotal > 0 || (state.street != .showdown && !state.isPaused && !state.tableTerminated) {
                 VStack(spacing: 3) {
                     Button(action: onToggleBigBlinds) {
                         Text("POT \(formatChipAmount(chips: state.potTotal, bigBlind: state.bigBlind, displayInBigBlinds: displayPrefs.displayInBigBlinds))")
@@ -1855,8 +1860,9 @@ private struct PortraitPokerFeltView: View {
                 )
             }
 
-            // Connection Lost / Server Unavailable Banner
-            if (state.connectionState == .reconnecting || state.connectionState == .disconnected)
+            // Connection Lost / Server Unavailable Banner (grace period avoids flashing on routine background resume)
+            if showDisconnectCard
+                && (state.connectionState == .reconnecting || state.connectionState == .disconnected)
                 && !state.tableTerminated {
                 let isServerOutage = state.disconnectKind == .serverOutage
                 VStack(spacing: 4) {
@@ -1887,7 +1893,22 @@ private struct PortraitPokerFeltView: View {
                         )
                 )
                 .padding(.horizontal, 20)
+                .transition(.opacity)
             }
+            Color.clear
+                .frame(width: 0, height: 0)
+                .task(id: "\(state.connectionState)_\(state.disconnectKind)_\(state.tableTerminated)") {
+                    if state.connectionState == .connected || state.tableTerminated {
+                        showDisconnectCard = false
+                    } else {
+                        let waitNs: UInt64 = state.disconnectKind == .serverOutage ? 500_000_000 : 3_000_000_000
+                        try? await Task.sleep(nanoseconds: waitNs)
+                        guard !Task.isCancelled else { return }
+                        withAnimation(.easeInOut(duration: 0.15)) {
+                            showDisconnectCard = true
+                        }
+                    }
+                }
 
             // Paused Table Overlay Card OR Deal Hand CTA
             if state.isPaused && !state.tableTerminated {
@@ -1921,6 +1942,11 @@ private struct PortraitPokerFeltView: View {
                         }
                     case .waitingForHostRefill:
                         Text("Waiting for host to refill hosting credits")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(PokerColors.gold)
+                            .multilineTextAlignment(.center)
+                    case .waitingForHostResume:
+                        Text("Waiting for host to resume table")
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(PokerColors.gold)
                             .multilineTextAlignment(.center)
@@ -2132,7 +2158,7 @@ private struct SeatNodeView: View {
             let visibleCardCount = hasRevealedOpponentCards
                 ? cardsToShow.count
                 : min(4, max(0, seat.holeCardCount))
-            let hasBottomStatusLine = seatStatusTagText(seat.status) != nil
+            let hasBottomStatusLine = seatStatusBadge(seat.status) != nil
             let hasFloatingPill = reactionText != nil || ritChoice != nil || seat.equityBps != nil
             let cardLayout = computeOpponentCardOverlayLayout(
                 seatCenterX: seatCenterX,
@@ -2287,10 +2313,16 @@ private struct SeatNodeView: View {
                                 .padding(.vertical, 1.5)
                                 .background(PokerColors.emeraldAction, in: Capsule())
                                 .overlay(Capsule().strokeBorder(PokerColors.gold, lineWidth: 1))
-                        } else if let statusTag = seatStatusTagText(seat.status) {
-                            Text(statusTag)
-                                .font(.system(size: 9, weight: .heavy))
-                                .foregroundStyle(PokerColors.gold)
+                        } else if let badge = seatStatusBadge(seat.status) {
+                            Text(badge.label)
+                                .font(.system(size: 8.5, weight: .heavy))
+                                .tracking(0.4)
+                                .foregroundStyle(badge.textColor)
+                                .lineLimit(1)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 1.5)
+                                .background(badge.bgColor, in: Capsule())
+                                .overlay(Capsule().strokeBorder(badge.borderColor, lineWidth: 0.75))
                         }
                         if !isActing && isHero && showTimebankReserve && seat.timebankChips > 0 && wonAmount == 0 {
                             Text("TB ×\(seat.timebankChips)")
@@ -2395,13 +2427,18 @@ private struct SeatNodeView: View {
         }
     }
 
-    private func seatStatusTagText(_ status: SeatStatus) -> String? {
+    private func seatStatusBadge(_ status: SeatStatus) -> (label: String, bgColor: Color, borderColor: Color, textColor: Color)? {
         switch status {
-        case .folded: return "FOLD"
-        case .allIn: return "ALL-IN"
-        case .sittingOut: return "SIT OUT"
-        case .disconnected: return "OFFLINE"
-        case .empty, .active: return nil
+        case .allIn:
+            return ("ALL-IN", Color(hex: 0xB91C1C), Color(hex: 0xFCA5A5), .white)
+        case .disconnected:
+            return ("OFFLINE", Color(hex: 0x9A3412), Color(hex: 0xFDBA74), .white)
+        case .sittingOut:
+            return ("SIT OUT", Color(hex: 0x1E293B), Color(hex: 0x94A3B8), Color(hex: 0xE2E8F0))
+        case .folded:
+            return ("FOLD", Color(hex: 0x27272A), Color(hex: 0x71717A), Color(hex: 0xD4D4D8))
+        case .empty, .active:
+            return nil
         }
     }
 }
@@ -3478,7 +3515,7 @@ private struct FloorControlsSheet: View {
     let onDismiss: () -> Void
 
     @State private var bombPotAnteText = ""
-    @State private var bombPotDoubleBoard = false
+    @State private var bombPotDoubleBoard = true
     @State private var stackDeltaText = ""
     @State private var stackReason = "Floor adjustment"
     @State private var selectedSeatForAdjust: Int? = nil
@@ -3496,16 +3533,19 @@ private struct FloorControlsSheet: View {
                         .foregroundStyle(PokerColors.gold)
 
                     HStack(spacing: 10) {
-                        Button(action: onTogglePause) {
-                            Label(
-                                state.isPaused ? "Resume Table" : "Pause Table",
-                                systemImage: state.isPaused ? "play.fill" : "pause.fill"
-                            )
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(PokerColors.onGold)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 42)
-                            .background(PokerColors.gold, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        let canTogglePause = !(state.isPaused && state.pausedZeroBalance && !state.isFundingOwner)
+                        if canTogglePause {
+                            Button(action: onTogglePause) {
+                                Label(
+                                    state.isPaused ? "Resume Table" : "Pause Table",
+                                    systemImage: state.isPaused ? "play.fill" : "pause.fill"
+                                )
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundStyle(PokerColors.onGold)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 42)
+                                .background(PokerColors.gold, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            }
                         }
 
                         Button(action: onRequestTerminate) {

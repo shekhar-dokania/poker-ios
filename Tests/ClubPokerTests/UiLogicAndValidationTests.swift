@@ -352,6 +352,11 @@ final class UiLogicAndValidationTests: XCTestCase {
         floorPaused.isPaused = true
         floorPaused.pausedZeroBalance = false
         XCTAssertEqual(.resumeFloor, resolvePausedTableCardAction(floorPaused))
+
+        var regularPlayerPaused = unknownOwnerState
+        regularPlayerPaused.isPaused = true
+        regularPlayerPaused.pausedZeroBalance = false
+        XCTAssertEqual(.waitingForHostResume, resolvePausedTableCardAction(regularPlayerPaused))
     }
 
     @MainActor
