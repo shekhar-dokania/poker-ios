@@ -312,7 +312,7 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                                                 ? state.winningCardsAll
                                                 : []
                                             let visibility = resolveHeroShowdownCardVisibility(
-                                                hideByDefaultPref: (state.isAllInRunout && hero.status != .folded) ? false : displayPrefs.hideHoleCardsByDefault,
+                                                hideByDefaultPref: (state.street == .showdown || (state.isAllInRunout && hero.status != .folded)) ? false : displayPrefs.hideHoleCardsByDefault,
                                                 heroAlreadyShown: heroAlreadyShown,
                                                 showMuckChoice: state.showMuckChoice,
                                                 decidedThisHand: state.street == .showdown && state.showMuckDecidedHandId == state.handId,
@@ -1810,7 +1810,7 @@ struct HeroZoneView: View {
                         ? state.winningCardsAll
                         : []
                     let visibility = resolveHeroShowdownCardVisibility(
-                        hideByDefaultPref: (state.isAllInRunout && hero.status != .folded) ? false : displayPrefs.hideHoleCardsByDefault,
+                        hideByDefaultPref: (state.street == .showdown || (state.isAllInRunout && hero.status != .folded)) ? false : displayPrefs.hideHoleCardsByDefault,
                         heroAlreadyShown: heroAlreadyShown,
                         showMuckChoice: state.showMuckChoice,
                         decidedThisHand: state.street == .showdown && state.showMuckDecidedHandId == state.handId,
