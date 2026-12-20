@@ -533,12 +533,6 @@ struct ClubInviteSheet: View {
                     .font(.system(size: 12, design: .monospaced))
                     .foregroundColor(PokerColors.textMuted)
 
-                if !invite.deepLink.isEmpty {
-                    Text("Deep Link: \(invite.deepLink)")
-                        .font(.system(size: 11, design: .monospaced))
-                        .foregroundColor(PokerColors.textMuted)
-                }
-
                 Spacer()
 
                 HStack(spacing: 10) {
