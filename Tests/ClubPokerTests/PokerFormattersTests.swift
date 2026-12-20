@@ -84,7 +84,7 @@ final class PokerFormattersTests: XCTestCase {
             playerStreetBet: 0
         )
         XCTAssertFalse(ploPre.contains { $0.label == "All-In" })
-        XCTAssertEqual(["1/3", "1/2", "3/4", "Pot"], ploPre.map(\.label))
+        XCTAssertEqual(["Min", "1/2", "3/4", "Pot"], ploPre.map(\.label))
         XCTAssertEqual([40, 45, 57, 70], ploPre.map(\.amount))
     }
 

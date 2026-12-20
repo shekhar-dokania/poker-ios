@@ -686,12 +686,12 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                                 } label: {
                                     Text(showOverbetBank ? "Std" : "1x+")
                                         .font(.system(size: 10.5, weight: .heavy))
-                                        .foregroundStyle(showOverbetBank ? Color(hex: 0x1A1304) : PokerColors.gold)
+                                        .foregroundStyle(PokerColors.gold)
                                         .padding(.horizontal, 9)
                                         .padding(.vertical, 4)
                                         .background(
                                             Capsule()
-                                                .fill(showOverbetBank ? PokerColors.gold : Color(hex: 0x0B1A14).opacity(0.92))
+                                                .fill(Color(hex: 0x0B1A14).opacity(0.92))
                                         )
                                         .overlay(
                                             Capsule()

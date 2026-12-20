@@ -91,7 +91,11 @@ public func computeBetSizingPresets(
     if variant == .plo4 {
         let callAmt = max(0, currentBet - playerStreetBet)
         let potAfterCall = max(safeBb, safePot + callAmt)
-        raw.append(("1/3", currentBet + potAfterCall / 3))
+        if callAmt > 0 {
+            raw.append(("Min", minRaise))
+        } else {
+            raw.append(("1/3", currentBet + potAfterCall / 3))
+        }
         raw.append(("1/2", currentBet + potAfterCall / 2))
         raw.append(("3/4", currentBet + (potAfterCall * 3) / 4))
         raw.append(("Pot", maxTotal))
@@ -117,12 +121,23 @@ public func computeBetSizingPresets(
             }
         }
     } else {
-        raw.append(("1/3", currentBet + safePot / 3))
-        raw.append(("1/2", currentBet + safePot / 2))
-        raw.append(("3/4", currentBet + (safePot * 3) / 4))
-        raw.append(("Pot", allowAllIn ? (currentBet + safePot) : maxTotal))
-        if allowAllIn {
-            raw.append(("All-In", maxTotal))
+        let callAmt = max(0, currentBet - playerStreetBet)
+        if callAmt > 0 {
+            // Facing a postflop bet in NLH: raise in bet multiples + true pot-sized raise
+            raw.append(("Min", minRaise))
+            raw.append(("3x", currentBet * 3))
+            raw.append(("Pot", allowAllIn ? (currentBet + safePot + callAmt) : maxTotal))
+            if allowAllIn {
+                raw.append(("All-In", maxTotal))
+            }
+        } else {
+            raw.append(("1/3", currentBet + safePot / 3))
+            raw.append(("1/2", currentBet + safePot / 2))
+            raw.append(("3/4", currentBet + (safePot * 3) / 4))
+            raw.append(("Pot", allowAllIn ? (currentBet + safePot) : maxTotal))
+            if allowAllIn {
+                raw.append(("All-In", maxTotal))
+            }
         }
     }
 

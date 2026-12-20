@@ -193,6 +193,40 @@ final class RealWorldActionTrayTests: XCTestCase {
         XCTAssertEqual(4, free.count)
         XCTAssertFalse(free[0].isCall)
         XCTAssertEqual(["1/3", "1/2", "Pot", "All"], free.map(\.label))
+
+        let nlhPostflopFacing = [
+            BetSizingPreset(label: "Min", amount: 200),
+            BetSizingPreset(label: "3x", amount: 300),
+            BetSizingPreset(label: "Pot", amount: 500),
+            BetSizingPreset(label: "All-In", amount: 2000),
+        ]
+        XCTAssertEqual(
+            ["Call", "Min", "3x", "All"],
+            buildRadialPresetWedges(toCall: 100, presets: nlhPostflopFacing).map(\.label)
+        )
+
+        let ploFacing = [
+            BetSizingPreset(label: "Min", amount: 40),
+            BetSizingPreset(label: "1/2", amount: 45),
+            BetSizingPreset(label: "3/4", amount: 57),
+            BetSizingPreset(label: "Pot", amount: 70),
+        ]
+        XCTAssertEqual(
+            ["Call", "1/2", "3/4", "Pot"],
+            buildRadialPresetWedges(toCall: 20, presets: ploFacing).map(\.label)
+        )
+
+        let postflop5 = [
+            BetSizingPreset(label: "1/3", amount: 80),
+            BetSizingPreset(label: "1/2", amount: 120),
+            BetSizingPreset(label: "3/4", amount: 160),
+            BetSizingPreset(label: "Pot", amount: 200),
+            BetSizingPreset(label: "All-In", amount: 1000),
+        ]
+        XCTAssertEqual(
+            ["1/2", "3/4", "Pot", "All"],
+            buildRadialPresetWedges(toCall: 0, presets: postflop5).map(\.label)
+        )
     }
 
     func testClampWheelNormalizedPosConfinesRestingWheelToActionFelt() {

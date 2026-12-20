@@ -313,9 +313,12 @@ public func buildRadialPresetWedges(
     }
 
     if toCall > 0 {
+        let hasMinAndAll = presets.count == 4 && presets.first?.label == "Min" && presets.last?.label == "All-In"
         let picked: [BetSizingPreset]
         if presets.count <= 3 {
             picked = presets
+        } else if hasMinAndAll {
+            picked = [presets[0], presets[1], presets[3]]
         } else if presets.count == 4 {
             picked = Array(presets.dropFirst())
         } else {
@@ -331,7 +334,7 @@ public func buildRadialPresetWedges(
         if presets.count <= 4 {
             picked = presets
         } else {
-            picked = [presets[0], presets[1], presets[presets.count - 2], presets[presets.count - 1]]
+            picked = [presets[1], presets[2], presets[presets.count - 2], presets[presets.count - 1]]
         }
         return picked.map { RadialPresetWedge(label: compact($0.label), isCall: false, amount: $0.amount) }
     }
