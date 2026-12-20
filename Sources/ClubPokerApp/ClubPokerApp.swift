@@ -39,6 +39,11 @@ struct ClubPokerApp: App {
             .onOpenURL { url in
                 coordinator.handleIncomingURL(url)
             }
+            .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
+                if let url = activity.webpageURL {
+                    coordinator.handleIncomingURL(url)
+                }
+            }
         }
     }
 }

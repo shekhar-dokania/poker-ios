@@ -925,6 +925,19 @@ public struct TableLedgerResponse: Sendable, Equatable {
     }
 }
 
+// MARK: - Share & Deep Link Domain Helpers
+
+/// Maps API hostnames to their public non-API web share domain (`acekicker.app` / `staging.acekicker.app`)
+/// so shared hand, club invite, and table invite links use clean Universal Link URLs.
+public func canonicalShareBaseUrl(_ rawUrl: String) -> String {
+    var trimmed = rawUrl.trimmingCharacters(in: .whitespacesAndNewlines)
+    while trimmed.hasSuffix("/") { trimmed.removeLast() }
+    guard !trimmed.isEmpty else { return "https://acekicker.app" }
+    return trimmed
+        .replacingOccurrences(of: "://staging-api.acekicker.app", with: "://staging.acekicker.app")
+        .replacingOccurrences(of: "://api.acekicker.app", with: "://acekicker.app")
+}
+
 // MARK: - Hand History & Replay DTOs
 
 public struct HandHistorySummary: Sendable, Equatable {
@@ -936,6 +949,13 @@ public struct HandHistorySummary: Sendable, Equatable {
     public var wentToShowdown: Bool
     public var hasRabbitHunt: Bool
     public var bookmarked: Bool
+    public var variant: String
+    public var smallBlind: Int64
+    public var bigBlind: Int64
+    public var winnerNames: [String]
+    public var winningHand: String
+    public var boardA: [Int]
+    public var viewerHoleCards: [Int?]
     public var tableCreatedAtMs: Int64?
     public var tableTerminatedAtMs: Int64?
 
@@ -948,6 +968,13 @@ public struct HandHistorySummary: Sendable, Equatable {
         wentToShowdown: Bool,
         hasRabbitHunt: Bool,
         bookmarked: Bool,
+        variant: String = "",
+        smallBlind: Int64 = 0,
+        bigBlind: Int64 = 0,
+        winnerNames: [String] = [],
+        winningHand: String = "",
+        boardA: [Int] = [],
+        viewerHoleCards: [Int?] = [],
         tableCreatedAtMs: Int64? = nil,
         tableTerminatedAtMs: Int64? = nil
     ) {
@@ -959,6 +986,13 @@ public struct HandHistorySummary: Sendable, Equatable {
         self.wentToShowdown = wentToShowdown
         self.hasRabbitHunt = hasRabbitHunt
         self.bookmarked = bookmarked
+        self.variant = variant
+        self.smallBlind = smallBlind
+        self.bigBlind = bigBlind
+        self.winnerNames = winnerNames
+        self.winningHand = winningHand
+        self.boardA = boardA
+        self.viewerHoleCards = viewerHoleCards
         self.tableCreatedAtMs = tableCreatedAtMs
         self.tableTerminatedAtMs = tableTerminatedAtMs
     }

@@ -2140,6 +2140,13 @@ public final class PokerApiClient: @unchecked Sendable {
                     wentToShowdown: h.optBool("went_to_showdown", default: false),
                     hasRabbitHunt: h.optBool("has_rabbit_hunt", default: false),
                     bookmarked: h.optBool("bookmarked", default: false),
+                    variant: h.optString("variant") ?? "",
+                    smallBlind: h.optInt64("small_blind") ?? 0,
+                    bigBlind: h.optInt64("big_blind") ?? 0,
+                    winnerNames: (h["winner_names"] as? [String] ?? []).map { formatPlayerDisplayName($0) },
+                    winningHand: h.optString("winning_hand") ?? "",
+                    boardA: h.optIntList("board_a"),
+                    viewerHoleCards: h.optNullableIntList("viewer_hole_cards"),
                     tableCreatedAtMs: tableCreatedAtMs,
                     tableTerminatedAtMs: tableTerminatedAtMs
                 )

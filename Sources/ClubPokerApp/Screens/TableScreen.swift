@@ -79,9 +79,8 @@ public struct TableScreen: View {
     }
 
     private var tableShareText: String {
-        var base = state.serverUrl.trimmingCharacters(in: .whitespacesAndNewlines)
-        while base.hasSuffix("/") { base.removeLast() }
-        let resolvedBase = base.isEmpty ? ServerEnvironment.defaultServerUrl : base
+        let raw = state.serverUrl.trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolvedBase = canonicalShareBaseUrl(raw.isEmpty ? ServerEnvironment.defaultServerUrl : raw)
         let code = state.roomCode ?? state.tableIdOrCode
         return "Join my Ace Kicker table: \(resolvedBase)/t/\(code)"
     }

@@ -84,6 +84,9 @@ struct HandReplayScreen: View {
                         )
                         .frame(height: 360)
 
+                        // Street Jump Pills + Tappable Action Sequence Strip
+                        streetAndActionStrip(r)
+
                         // Play / Pause / Step / Speed Transport Bar
                         transportBar(frame: frame)
 
@@ -126,7 +129,7 @@ struct HandReplayScreen: View {
             }
         }
         .background(PokerColors.deepBg.ignoresSafeArea())
-        .task(id: "\(handId ?? 0)|\(shareSlug ?? "")|\(session.accessToken)|\(session.serverUrl)") {
+        .task(id: "\(handId ?? 0)|\(shareSlug ?? "")|\(session.userId)|\(session.serverUrl)") {
             fourColorDeck = UserPreferencesStore().loadDisplayPrefs().fourColorDeck
             stepIndex = 0
             isPlaying = false
@@ -221,7 +224,19 @@ struct HandReplayScreen: View {
             }
             return "Pot \(r.totalPot)"
         }()
-        let winningHandLabel = r.winningHand.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Hand complete" : r.winningHand
+        let revealedCount = r.participants.filter { $0.holeCards.contains(where: { $0 != nil }) }.count
+        let trimmedHand = r.winningHand.trimmingCharacters(in: .whitespacesAndNewlines)
+        let winningHandLabel: String = {
+            if trimmedHand.caseInsensitiveCompare("Won without showdown") == .orderedSame,
+               r.boardA.count >= 5,
+               revealedCount >= 2,
+               !r.winningCards.isEmpty {
+                return "Showdown"
+            }
+            if !trimmedHand.isEmpty { return trimmedHand }
+            if r.boardA.count >= 5 && revealedCount >= 2 { return "Showdown" }
+            return "Hand complete"
+        }()
 
         let run1WinnerNames = r.boardAWinnerNames.isEmpty ? r.winnerNames : r.boardAWinnerNames
         let run1Winner = r.participants.first { p in
@@ -422,7 +437,7 @@ struct HandReplayScreen: View {
     private func transportBar(frame: ReplayFrame) -> some View {
         VStack(spacing: 8) {
             HStack {
-                Text("\(frame.streetLabel) • \(frame.caption)")
+                Text(totalSteps == 0 ? "Summary only (no action steps)" : "\(frame.streetLabel) • \(frame.caption)")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundColor(PokerColors.textPrimary)
                     .lineLimit(1)
@@ -454,9 +469,10 @@ struct HandReplayScreen: View {
                 } label: {
                     Image(systemName: "backward.end.fill")
                         .font(.system(size: 16))
-                        .foregroundColor(PokerColors.textPrimary)
+                        .foregroundColor(totalSteps > 0 ? PokerColors.textPrimary : PokerColors.textMuted)
                         .frame(width: 40, height: 40)
                 }
+                .disabled(totalSteps == 0)
 
                 Spacer()
 
@@ -492,6 +508,8 @@ struct HandReplayScreen: View {
                             .foregroundColor(PokerColors.onGold)
                     }
                 }
+                .disabled(totalSteps == 0)
+                .opacity(totalSteps > 0 ? 1.0 : 0.45)
 
                 Spacer()
 
@@ -524,6 +542,167 @@ struct HandReplayScreen: View {
         .clipShape(RoundedRectangle(cornerRadius: 16))
     }
 
+    @ViewBuilder
+    private func streetAndActionStrip(_ r: HandReplayView) -> some View {
+        let activeTab: PreviewStreetTab = {
+            if stepIndex >= totalSteps && totalSteps > 0 { return .showdown }
+            if stepIndex <= 0 { return .pre }
+            let street = r.timeline[stepIndex - 1].street.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            switch street {
+            case "flop": return .flop
+            case "turn": return .turn
+            case "river": return .river
+            case "showdown": return .showdown
+            default: return .pre
+            }
+        }()
+
+        VStack(alignment: .leading, spacing: 6) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(PreviewStreetTab.allCases) { tab in
+                        let available: Bool = {
+                            switch tab {
+                            case .pre, .showdown: return true
+                            case .flop: return !r.boardA.isEmpty || r.timeline.contains { $0.street.caseInsensitiveCompare("Flop") == .orderedSame }
+                            case .turn: return r.boardA.count >= 4 || r.timeline.contains { $0.street.caseInsensitiveCompare("Turn") == .orderedSame }
+                            case .river: return r.boardA.count >= 5 || r.timeline.contains { $0.street.caseInsensitiveCompare("River") == .orderedSame }
+                            }
+                        }()
+                        let isSelected = activeTab == tab
+                        Button {
+                            isPlaying = false
+                            stepIndex = computePreviewStepCount(for: tab, in: r)
+                        } label: {
+                            Text(tab.rawValue)
+                                .font(.system(size: 11, weight: isSelected ? .bold : .semibold))
+                                .foregroundColor(
+                                    !available
+                                        ? PokerColors.textMuted.opacity(0.35)
+                                        : (isSelected ? PokerColors.onGold : PokerColors.textPrimary)
+                                )
+                                .padding(.horizontal, 11)
+                                .padding(.vertical, 5)
+                                .background(
+                                    Capsule().fill(
+                                        isSelected && available
+                                            ? PokerColors.gold
+                                            : PokerColors.surfaceDark.opacity(available ? 1 : 0.4)
+                                    )
+                                )
+                                .overlay(
+                                    Capsule().strokeBorder(
+                                        isSelected ? PokerColors.gold : PokerColors.surfaceElevated.opacity(available ? 1 : 0.4),
+                                        lineWidth: 1
+                                    )
+                                )
+                        }
+                        .disabled(!available)
+                    }
+                }
+            }
+
+            let actions = computeReplayStreetActions(for: activeTab, in: r)
+            if !actions.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 5) {
+                        ForEach(actions) { chip in
+                            let isChipSelected = chip.stepIndex == stepIndex
+                            let accent: Color = {
+                                switch chip.kind {
+                                case "fold", "auto_fold": return PokerColors.crimsonFold
+                                case "bet", "raise", "raise_to": return PokerColors.emeraldAction
+                                case "call": return PokerColors.callSlate
+                                default: return Color(hex: 0x475569)
+                                }
+                            }()
+                            Button {
+                                isPlaying = false
+                                stepIndex = chip.stepIndex
+                            } label: {
+                                Text("\(chip.playerName) \(chip.label)")
+                                    .font(.system(size: 10.5, weight: isChipSelected ? .bold : .medium))
+                                    .foregroundColor(isChipSelected ? PokerColors.gold : PokerColors.textPrimary)
+                                    .lineLimit(1)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 3.5)
+                                    .background(
+                                        Capsule().fill(
+                                            isChipSelected
+                                                ? PokerColors.gold.opacity(0.22)
+                                                : accent.opacity(0.24)
+                                        )
+                                    )
+                                    .overlay(
+                                        Capsule().strokeBorder(
+                                            isChipSelected ? PokerColors.gold : accent.opacity(0.75),
+                                            lineWidth: isChipSelected ? 1.25 : 0.75
+                                        )
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private struct ReplayStreetActionChip: Identifiable {
+        let id: Int
+        let stepIndex: Int
+        let playerName: String
+        let label: String
+        let kind: String
+    }
+
+    private func computeReplayStreetActions(for tab: PreviewStreetTab, in replay: HandReplayView) -> [ReplayStreetActionChip] {
+        let targetKey: String
+        switch tab {
+        case .pre: targetKey = "preflop"
+        case .flop: targetKey = "flop"
+        case .turn: targetKey = "turn"
+        case .river: targetKey = "river"
+        case .showdown: return []
+        }
+
+        let nameBySeat = Dictionary(uniqueKeysWithValues: replay.participants.map { p -> (Int, String) in
+            let trimmed = p.displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+            let first = trimmed.split(whereSeparator: { $0.isWhitespace }).first.map(String.init) ?? trimmed
+            let short = first.isEmpty ? "Seat" : (first.count > 9 ? String(first.prefix(8)) + "…" : first)
+            return (p.seat, short)
+        })
+        var aggressionCount = tab == .pre ? 1 : 0
+        var result: [ReplayStreetActionChip] = []
+
+        for (idx, ev) in replay.timeline.enumerated() {
+            guard ev.street.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == targetKey else { continue }
+            let kind = ev.kind.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let label: String
+            switch kind {
+            case "check":
+                label = "X"
+            case "fold", "auto_fold":
+                label = "F"
+            case "call":
+                label = ev.amount > 0 ? "C \(ev.amount)" : "C"
+            case "bet":
+                aggressionCount += 1
+                label = ev.amount > 0 ? "B \(ev.amount)" : "B"
+            case "raise_to", "raise":
+                aggressionCount += 1
+                let prefix = aggressionCount == 1 ? "B" : (aggressionCount == 2 ? "R" : "\(aggressionCount)B")
+                label = ev.amount > 0 ? "\(prefix) \(ev.amount)" : prefix
+            default:
+                continue
+            }
+            let seat = ev.seat ?? -1
+            let playerName = nameBySeat[seat] ?? (seat >= 0 ? "S\(seat + 1)" : "Player")
+            result.append(ReplayStreetActionChip(id: idx + 1, stepIndex: idx + 1, playerName: playerName, label: label, kind: kind))
+        }
+        return result
+    }
+
     private func loadReplayAsync() async {
         loading = true
         errorMessage = nil
@@ -539,7 +718,7 @@ struct HandReplayScreen: View {
         case let .success(loaded):
             replay = loaded
             stepIndex = 0
-            isPlaying = !loaded.timeline.isEmpty
+            isPlaying = false
         case let .failure(err):
             errorMessage = err.localizedDescription.isEmpty ? "Failed to load hand replay" : err.localizedDescription
         }
@@ -650,7 +829,7 @@ private struct ReplayBoardComboStrip: View {
     }
 }
 
-private struct ShareHandSheet: View {
+struct ShareHandSheet: View {
     let api: PokerApiClient
     let session: UserSession
     let handId: Int64
@@ -795,8 +974,7 @@ private struct ShareHandSheet: View {
             switch res {
             case let .success(resp):
                 let cleanPath = resp.path.hasPrefix("/") ? resp.path : "/\(resp.path)"
-                var base = session.serverUrl
-                while base.hasSuffix("/") { base.removeLast() }
+                let base = canonicalShareBaseUrl(session.serverUrl)
                 shareUrl = "\(base)\(cleanPath)"
             case let .failure(err):
                 errorMessage = err.localizedDescription.isEmpty ? "Failed to create share link" : err.localizedDescription

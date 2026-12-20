@@ -6,8 +6,11 @@
     <array>
         <string>Default</string>
     </array>
-    <key>aps-environment</key>
-    <string>development</string>
+    <key>com.apple.developer.associated-domains</key>
+    <array>
+        <string>applinks:acekicker.app</string>
+        <string>applinks:staging.acekicker.app</string>
+    </array>
     <key>get-task-allow</key>
     <true/>
 </dict>

@@ -497,11 +497,15 @@ struct ClubInviteSheet: View {
     let onCopied: (String) -> Void
     let onDismiss: () -> Void
 
+    private var displayInviteUrl: String {
+        canonicalShareBaseUrl(invite.inviteUrl)
+    }
+
     private var shareBody: String {
         """
         Join my private poker club "\(clubName)"!
         Invite Code: \(invite.clubCode)
-        Link: \(invite.inviteUrl)
+        Link: \(displayInviteUrl)
         (Your join request will be approved by the club admin/manager.)
         """
     }
@@ -525,7 +529,7 @@ struct ClubInviteSheet: View {
                             .strokeBorder(PokerColors.goldSoft, lineWidth: 1)
                     )
 
-                Text(invite.inviteUrl)
+                Text(displayInviteUrl)
                     .font(.system(size: 12, design: .monospaced))
                     .foregroundColor(PokerColors.textMuted)
 

@@ -109,11 +109,12 @@ struct ReplayPokerTableView: View {
                 .position(x: w / 2, y: h / 2)
 
                 // Seats + Street Bet Chip Pills
+                let hasAnyWinner = frame.seats.values.contains { $0.wonAmount > 0 }
                 ForEach(geom.seats, id: \.visualSlot) { pos in
                     let seatIdx = (pos.visualSlot + heroSeatNum) % totalSlots
                     if let st = frame.seats[seatIdx] {
                         let participant = participantsBySeat[seatIdx]
-                        let isActing = frame.actingSeat == seatIdx
+                        let isActing = !hasAnyWinner && frame.actingSeat == seatIdx
                         let hasShowdownReveal = (participant?.revealedMask ?? 0) != 0
 
                         seatPod(
@@ -124,11 +125,18 @@ struct ReplayPokerTableView: View {
                             totalSlots: totalSlots,
                             isActing: isActing,
                             hasShowdownReveal: hasShowdownReveal,
+                            hasAnyWinner: hasAnyWinner,
                             avatarId: participant?.avatarId
                         )
                         .position(x: CGFloat(pos.centerX), y: CGFloat(pos.centerY))
 
-                        if st.streetBet > 0 {
+                        if !hasAnyWinner || st.wonAmount > 0 {
+                            seatActionBadge(st: st, hasAnyWinner: hasAnyWinner)
+                                .position(x: CGFloat(pos.centerX), y: CGFloat(pos.centerY) + 1)
+                                .zIndex(10)
+                        }
+
+                        if st.streetBet > 0 && !hasAnyWinner {
                             let betCenter = computeBetChipCenter(
                                 pos: pos,
                                 geom: geom,
@@ -138,6 +146,7 @@ struct ReplayPokerTableView: View {
                             )
                             betChipPill(amount: st.streetBet)
                                 .position(x: CGFloat(betCenter.x), y: CGFloat(betCenter.y))
+                                .zIndex(6)
                         }
                     }
                 }
@@ -204,17 +213,15 @@ struct ReplayPokerTableView: View {
         totalSlots: Int,
         isActing: Bool,
         hasShowdownReveal: Bool,
+        hasAnyWinner: Bool = false,
         avatarId: String?
     ) -> some View {
         let compactSeats = totalSlots >= 7
-        let cardW: CGFloat = compactSeats ? 16 : 18
-        let cardH: CGFloat = compactSeats ? 22 : 25
+        let isFourPlusCards = st.holeCards.count >= 4
+        let cardW: CGFloat = isFourPlusCards ? (compactSeats ? 14 : 16) : (compactSeats ? 16 : 19)
+        let cardH: CGFloat = isFourPlusCards ? (compactSeats ? 19 : 22) : (compactSeats ? 22 : 26)
         let showCards = !st.holeCards.isEmpty && !(st.folded && !hasShowdownReveal)
-        let isUpperSeat = pos.centerY < geom.cy - geom.ry * 0.35
-        let isBottomHero = pos.visualSlot == 0
-        let pillOffsetX: CGFloat = isBottomHero ? 42 : 0
-        let pillOffsetY: CGFloat = isBottomHero ? 0 : (isUpperSeat ? 23 : -24)
-        let podWidth: CGFloat = compactSeats ? 58 : 66
+        let podWidth: CGFloat = compactSeats ? 60 : 70
 
         return ZStack(alignment: .center) {
             // Avatar + Nameplate anchored directly at (pos.centerX, pos.centerY)
@@ -262,9 +269,9 @@ struct ReplayPokerTableView: View {
                 )
             }
 
-            // Compact Hole Cards positioned above avatar (hidden when folded without showdown reveal)
+            // Compact Hole Cards positioned strictly above avatar (hidden when folded without showdown reveal)
             if showCards {
-                HStack(spacing: 1.5) {
+                HStack(spacing: isFourPlusCards ? 1 : 1.5) {
                     ForEach(Array(st.holeCards.prefix(4).enumerated()), id: \.offset) { _, card in
                         PlayingCardView(
                             card: card,
@@ -274,39 +281,40 @@ struct ReplayPokerTableView: View {
                         )
                     }
                 }
-                .offset(y: isUpperSeat ? -11 : -13)
-            }
-
-            // Floating Won / Action Pill away from center keep-out zone
-            if st.wonAmount > 0 {
-                Text("+\(st.wonAmount)")
-                    .font(.system(size: 9, weight: .heavy))
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 1)
-                    .background(PokerColors.emeraldAction, in: Capsule())
-                    .overlay(Capsule().strokeBorder(PokerColors.gold, lineWidth: 1))
-                    .offset(x: pillOffsetX, y: pillOffsetY)
-            } else if let actionLabel = st.actionLabel {
-                let badgeColor: Color = {
-                    if actionLabel.hasPrefix("FOLD") || actionLabel.hasPrefix("AUTO FOLD") { return PokerColors.crimsonFold }
-                    if actionLabel.hasPrefix("RAISE") || actionLabel.hasPrefix("BET") { return PokerColors.emeraldAction }
-                    if actionLabel.hasPrefix("CALL") { return PokerColors.callSlate }
-                    return Color(hex: 0x475569)
-                }()
-                Text(actionLabel)
-                    .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 1)
-                    .background(badgeColor, in: Capsule())
-                    .offset(x: pillOffsetX, y: pillOffsetY)
+                .offset(y: -(cardH + 8))
             }
         }
         .frame(width: podWidth)
         .opacity(st.folded ? 0.45 : 1.0)
+    }
+
+    @ViewBuilder
+    private func seatActionBadge(st: ReplaySeatState, hasAnyWinner: Bool) -> some View {
+        if st.wonAmount > 0 {
+            Text("+\(st.wonAmount)")
+                .font(.system(size: 9, weight: .heavy))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 1)
+                .background(PokerColors.emeraldAction, in: Capsule())
+                .overlay(Capsule().strokeBorder(PokerColors.gold, lineWidth: 1))
+        } else if !hasAnyWinner, let actionLabel = st.actionLabel {
+            let badgeColor: Color = {
+                if actionLabel.hasPrefix("FOLD") || actionLabel.hasPrefix("AUTO FOLD") { return PokerColors.crimsonFold }
+                if actionLabel.hasPrefix("RAISE") || actionLabel.hasPrefix("BET") { return PokerColors.emeraldAction }
+                if actionLabel.hasPrefix("CALL") { return PokerColors.callSlate }
+                return Color(hex: 0x475569)
+            }()
+            Text(actionLabel)
+                .font(.system(size: 9, weight: .bold))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 1)
+                .background(badgeColor, in: Capsule())
+                .overlay(Capsule().strokeBorder(Color.white.opacity(0.25), lineWidth: 0.75))
+        }
     }
 
     private func betChipPill(amount: Int64) -> some View {

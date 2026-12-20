@@ -49,41 +49,40 @@ struct HandHistoryScreen: View {
     @State private var loadingPreviewId: Int64? = nil
     @State private var previewError: String? = nil
     @State private var selectedStreet: PreviewStreetTab = .showdown
+    @State private var selectedActionStep: Int? = nil
     @State private var fourColorDeck: Bool = UserPreferencesStore().loadDisplayPrefs().fourColorDeck
 
     @State private var loadingInitial: Bool = false
     @State private var loadingOlder: Bool = false
     @State private var hasMore: Bool = false
     @State private var errorMessage: String?
+    @State private var shareHandId: ShareTarget?
+
+    private struct ShareTarget: Identifiable {
+        let id: Int64
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             topHeaderBar
             Divider().overlay(PokerColors.surfaceElevated)
 
-            GeometryReader { geo in
-                let previewHeight = max(210, min(380, geo.size.height * 0.45))
-
-                VStack(spacing: 0) {
-                    if !hands.isEmpty {
-                        realTablePreviewSection
-                            .frame(maxWidth: 640)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: previewHeight)
-                            .clipped()
-
-                        Divider().overlay(PokerColors.goldSoft.opacity(0.6))
-                    }
-
-                    handsListSection
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-            }
+            handsListSection
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(PokerColors.deepBg.ignoresSafeArea())
-        .task(id: "\(tableIdOrCode)|\(session.accessToken)|\(session.serverUrl)") {
+        .task(id: "\(tableIdOrCode)|\(session.userId)|\(session.serverUrl)") {
             fourColorDeck = UserPreferencesStore().loadDisplayPrefs().fourColorDeck
             await loadFirstPageAsync()
+        }
+        .sheet(item: $shareHandId) { target in
+            ShareHandSheet(
+                api: api,
+                session: session,
+                handId: target.id,
+                onDismiss: { shareHandId = nil }
+            )
+            .presentationDetents([.medium, .large])
         }
     }
 
@@ -162,6 +161,17 @@ struct HandHistoryScreen: View {
                     Spacer()
 
                     Button {
+                        shareHandId = ShareTarget(id: activeId)
+                    } label: {
+                        Image(systemName: "square.and.arrow.up")
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .foregroundColor(PokerColors.gold)
+                            .frame(width: 28, height: 28)
+                            .background(PokerColors.surfaceElevated, in: Circle())
+                    }
+                    .accessibilityLabel("Share Hand")
+
+                    Button {
                         onOpenReplay(activeId)
                     } label: {
                         Text("Step Replay ›")
@@ -177,7 +187,9 @@ struct HandHistoryScreen: View {
             }
 
             if let r = activeReplay {
-                let stepCount = stepCountForStreet(selectedStreet, in: r)
+                let streetActions = computeStreetActions(for: selectedStreet, in: r)
+                let defaultStep = stepCountForStreet(selectedStreet, in: r)
+                let stepCount = selectedActionStep ?? defaultStep
                 let frame = computeReplayFrame(r, stepCount: stepCount)
 
                 ReplayPokerTableView(
@@ -196,6 +208,7 @@ struct HandHistoryScreen: View {
                         let selected = selectedStreet == tab
                         Button {
                             selectedStreet = tab
+                            selectedActionStep = nil
                         } label: {
                             Text(tab.rawValue)
                                 .font(.system(size: 11, weight: selected ? .bold : .semibold))
@@ -217,8 +230,53 @@ struct HandHistoryScreen: View {
                         .disabled(!available)
                     }
                 }
-                .padding(.bottom, 8)
+                .padding(.bottom, streetActions.isEmpty ? 8 : 4)
                 .padding(.horizontal, 12)
+
+                if !streetActions.isEmpty {
+                    let activeChipStep = selectedActionStep ?? streetActions.last!.stepIndex
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 5) {
+                            ForEach(streetActions) { chip in
+                                let isChipSelected = chip.stepIndex == activeChipStep
+                                let accent: Color = {
+                                    switch chip.kind {
+                                    case "fold", "auto_fold": return PokerColors.crimsonFold
+                                    case "bet", "raise", "raise_to": return PokerColors.emeraldAction
+                                    case "call": return PokerColors.callSlate
+                                    default: return Color(hex: 0x475569)
+                                    }
+                                }()
+                                Button {
+                                    selectedActionStep = chip.stepIndex
+                                } label: {
+                                    Text("\(chip.playerName) \(chip.label)")
+                                        .font(.system(size: 10, weight: isChipSelected ? .bold : .medium))
+                                        .foregroundColor(isChipSelected ? PokerColors.gold : PokerColors.textPrimary)
+                                        .lineLimit(1)
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 3)
+                                        .background(
+                                            Capsule().fill(
+                                                isChipSelected
+                                                    ? PokerColors.gold.opacity(0.22)
+                                                    : accent.opacity(0.24)
+                                            )
+                                        )
+                                        .overlay(
+                                            Capsule().strokeBorder(
+                                                isChipSelected ? PokerColors.gold : accent.opacity(0.75),
+                                                lineWidth: isChipSelected ? 1.25 : 0.75
+                                            )
+                                        )
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.horizontal, 12)
+                    }
+                    .padding(.bottom, 8)
+                }
             } else if let previewError {
                 VStack(spacing: 8) {
                     Spacer()
@@ -291,12 +349,15 @@ struct HandHistoryScreen: View {
                     .clipShape(RoundedRectangle(cornerRadius: 16))
                 } else {
                     ForEach(hands, id: \.handId) { item in
-                        let isSelected = (selectedHandId ?? hands.first?.handId) == item.handId
                         HandSummaryCardView(
                             item: item,
-                            isSelected: isSelected,
+                            isSelected: false,
+                            fourColorDeck: fourColorDeck,
                             onSelect: {
-                                Task { await selectHandAsync(item.handId) }
+                                onOpenReplay(item.handId)
+                            },
+                            onShare: {
+                                shareHandId = ShareTarget(id: item.handId)
                             },
                             onOpenReplay: {
                                 onOpenReplay(item.handId)
@@ -362,9 +423,76 @@ struct HandHistoryScreen: View {
         computePreviewStepCount(for: tab, in: replay)
     }
 
+    private struct StreetActionChip: Identifiable {
+        let id: Int
+        let stepIndex: Int
+        let seat: Int
+        let playerName: String
+        let label: String
+        let kind: String
+    }
+
+    private func shortPlayerName(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "Seat" }
+        let first = trimmed.split(whereSeparator: { $0.isWhitespace }).first.map(String.init) ?? trimmed
+        if first.count > 9 {
+            return String(first.prefix(8)) + "…"
+        }
+        return first
+    }
+
+    private func computeStreetActions(for tab: PreviewStreetTab, in replay: HandReplayView) -> [StreetActionChip] {
+        let targetKey: String
+        switch tab {
+        case .pre: targetKey = "preflop"
+        case .flop: targetKey = "flop"
+        case .turn: targetKey = "turn"
+        case .river: targetKey = "river"
+        case .showdown: return []
+        }
+
+        let nameBySeat = Dictionary(uniqueKeysWithValues: replay.participants.map { ($0.seat, shortPlayerName($0.displayName)) })
+        var aggressionCount = tab == .pre ? 1 : 0
+        var result: [StreetActionChip] = []
+
+        for (idx, ev) in replay.timeline.enumerated() {
+            guard ev.street.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == targetKey else { continue }
+            let kind = ev.kind.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let label: String
+            switch kind {
+            case "check":
+                label = "X"
+            case "fold", "auto_fold":
+                label = "F"
+            case "call":
+                label = ev.amount > 0 ? "C \(ev.amount)" : "C"
+            case "bet":
+                aggressionCount += 1
+                label = ev.amount > 0 ? "B \(ev.amount)" : "B"
+            case "raise_to", "raise":
+                aggressionCount += 1
+                let prefix: String
+                switch aggressionCount {
+                case 1: prefix = "B"
+                case 2: prefix = "R"
+                default: prefix = "\(aggressionCount)B"
+                }
+                label = ev.amount > 0 ? "\(prefix) \(ev.amount)" : prefix
+            default:
+                continue
+            }
+            let seat = ev.seat ?? -1
+            let playerName = nameBySeat[seat] ?? (seat >= 0 ? "S\(seat + 1)" : "Player")
+            result.append(StreetActionChip(id: idx + 1, stepIndex: idx + 1, seat: seat, playerName: playerName, label: label, kind: kind))
+        }
+        return result
+    }
+
     private func selectHandAsync(_ handId: Int64, forceReload: Bool = false) async {
         selectedHandId = handId
         selectedStreet = .showdown
+        selectedActionStep = nil
         previewError = nil
 
         if !forceReload, replayCache[handId] != nil {
@@ -443,7 +571,9 @@ struct HandHistoryScreen: View {
 private struct HandSummaryCardView: View {
     let item: HandHistorySummary
     let isSelected: Bool
+    let fourColorDeck: Bool
     let onSelect: () -> Void
+    let onShare: () -> Void
     let onOpenReplay: () -> Void
 
     var body: some View {
@@ -461,11 +591,22 @@ private struct HandSummaryCardView: View {
         let displayNum = item.handNumber > 0 ? item.handNumber : item.handId
         let handTitle: String = {
             let numLabel = displayNum > 0 ? "Hand #\(displayNum)" : "Hand"
-            if item.timestampMs > 0 {
-                return "\(numLabel) • \(formatHandTimestamp(item.timestampMs))"
-            }
-            return numLabel
+            let variantPart = item.variant.isEmpty ? "" : " • \(item.variant)"
+            let stakesPart = (item.smallBlind > 0 && item.bigBlind > 0) ? " \(item.smallBlind)/\(item.bigBlind)" : ""
+            return "\(numLabel)\(variantPart)\(stakesPart)"
         }()
+        let outcomeText: String = {
+            let head: String
+            if !item.winnerNames.isEmpty {
+                let names = item.winnerNames.joined(separator: " & ")
+                head = item.winnerNames.count > 1 ? "Split: \(names)" : "\(names) won \(item.totalPot)"
+            } else {
+                head = "Pot: \(item.totalPot) chips"
+            }
+            return item.winningHand.isEmpty ? head : "\(head) • \(item.winningHand)"
+        }()
+        let heroCards = item.viewerHoleCards.compactMap { $0 }.filter { (0...51).contains($0) }
+        let boardCards = item.boardA.filter { (0...51).contains($0) }
 
         HStack(spacing: 10) {
             Button(action: onSelect) {
@@ -473,8 +614,9 @@ private struct HandSummaryCardView: View {
                     HStack {
                         HStack(spacing: 6) {
                             Text(handTitle)
-                                .font(.system(size: 15, weight: .bold))
+                                .font(.system(size: 14, weight: .bold))
                                 .foregroundColor(isSelected ? PokerColors.gold : PokerColors.textPrimary)
+                                .lineLimit(1)
                             if item.bookmarked {
                                 Image(systemName: "bookmark.fill")
                                     .font(.system(size: 12))
@@ -487,24 +629,49 @@ private struct HandSummaryCardView: View {
                             .foregroundColor(deltaColor)
                     }
 
-                    HStack {
-                        Text("Pot: \(item.totalPot) chips")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundColor(PokerColors.gold)
-                        Spacer()
+                    Text(outcomeText)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(PokerColors.gold)
+                        .lineLimit(1)
+
+                    if !heroCards.isEmpty || !boardCards.isEmpty {
+                        HStack(spacing: 8) {
+                            if !heroCards.isEmpty {
+                                HStack(spacing: 2) {
+                                    ForEach(Array(heroCards.enumerated()), id: \.offset) { _, c in
+                                        PlayingCardView(card: PokerCard(c), width: 19, height: 27, fourColorDeck: fourColorDeck)
+                                    }
+                                }
+                            }
+                            if !heroCards.isEmpty && !boardCards.isEmpty {
+                                Rectangle()
+                                    .fill(PokerColors.surfaceElevated)
+                                    .frame(width: 1, height: 20)
+                            }
+                            if !boardCards.isEmpty {
+                                HStack(spacing: 2) {
+                                    ForEach(Array(boardCards.enumerated()), id: \.offset) { _, c in
+                                        PlayingCardView(card: PokerCard(c), width: 19, height: 27, fourColorDeck: fourColorDeck)
+                                    }
+                                }
+                            }
+                        }
                     }
 
-                    if item.wentToShowdown || item.hasRabbitHunt || item.bookmarked {
-                        HStack(spacing: 6) {
-                            if item.wentToShowdown {
-                                historyBadge("Showdown", bg: PokerColors.emeraldAction, fg: .white)
-                            }
-                            if item.hasRabbitHunt {
-                                historyBadge("Rabbit Hunt", bg: PokerColors.callSlate, fg: .white)
-                            }
-                            if item.bookmarked {
-                                historyBadge("Bookmarked", bg: PokerColors.goldSoft, fg: PokerColors.gold)
-                            }
+                    HStack(spacing: 6) {
+                        if item.timestampMs > 0 {
+                            Text(formatHandTimestamp(item.timestampMs))
+                                .font(.system(size: 11))
+                                .foregroundColor(PokerColors.textMuted)
+                        }
+                        if item.wentToShowdown {
+                            historyBadge("Showdown", bg: PokerColors.emeraldAction, fg: .white)
+                        }
+                        if item.hasRabbitHunt {
+                            historyBadge("Rabbit Hunt", bg: PokerColors.callSlate, fg: .white)
+                        }
+                        if item.bookmarked {
+                            historyBadge("Bookmarked", bg: PokerColors.goldSoft, fg: PokerColors.gold)
                         }
                     }
                 }
@@ -512,19 +679,15 @@ private struct HandSummaryCardView: View {
             }
             .buttonStyle(.plain)
 
-            Button(action: onOpenReplay) {
-                Text("Replay")
-                    .font(.system(size: 11.5, weight: .bold))
+            Button(action: onShare) {
+                Image(systemName: "square.and.arrow.up")
+                    .font(.system(size: 13.5, weight: .semibold))
                     .foregroundColor(PokerColors.gold)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
+                    .frame(width: 32, height: 32)
                     .background(PokerColors.surfaceElevated, in: RoundedRectangle(cornerRadius: 8))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 8)
-                            .strokeBorder(PokerColors.gold.opacity(0.55), lineWidth: 1)
-                    )
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("Share Hand")
         }
         .padding(12)
         .background(PokerColors.surfaceDark)

@@ -196,6 +196,10 @@ public func computeReplayFrame(_ replay: HandReplayView, stepCount: Int) -> Repl
                 seats[k]?.actionLabel = nil
             }
         case "showdown":
+            for k in Array(seats.keys) {
+                seats[k]?.streetBet = 0
+                seats[k]?.actionLabel = nil
+            }
             if let seatNum, var cur = seats[seatNum] {
                 let desc = ev.category ?? ev.label
                 cur.showdownCategory = desc
@@ -203,6 +207,10 @@ public func computeReplayFrame(_ replay: HandReplayView, stepCount: Int) -> Repl
                 caption = "\(cur.displayName): \(desc)"
             }
         case "pot_award":
+            for k in Array(seats.keys) {
+                seats[k]?.streetBet = 0
+                seats[k]?.actionLabel = nil
+            }
             if let seatNum, var cur = seats[seatNum] {
                 cur.stack += ev.amount
                 cur.wonAmount += ev.amount
