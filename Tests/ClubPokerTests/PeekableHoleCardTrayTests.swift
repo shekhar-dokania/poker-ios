@@ -3,8 +3,8 @@ import XCTest
 
 final class PeekableHoleCardTrayTests: XCTestCase {
 
-    func testHideHoleCardsDefaultsToTrue() {
-        XCTAssertTrue(GameplayDisplayPrefs().hideHoleCardsByDefault)
+    func testHideHoleCardsDefaultsToFalse() {
+        XCTAssertFalse(GameplayDisplayPrefs().hideHoleCardsByDefault)
     }
 
     func testComputePeelProgressClampsToUnitRange() {

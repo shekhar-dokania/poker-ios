@@ -34,6 +34,20 @@ final class AppCoordinator: ObservableObject {
     @Published var showNotificationsSheet: Bool = false
     @Published var notifClubs: [ClubSummary] = []
     @Published var activeSeatedBanner: SeatedTableBannerState?
+    @Published var dismissedSeatedBannerKey: String?
+
+    var visibleSeatedBanner: SeatedTableBannerState? {
+        guard let banner = activeSeatedBanner else { return nil }
+        if banner.isHeroTurn || banner.tableIdOrCode != dismissedSeatedBannerKey {
+            return banner
+        }
+        return nil
+    }
+
+    func dismissSeatedBanner() {
+        guard let banner = activeSeatedBanner, !banner.isHeroTurn else { return }
+        dismissedSeatedBannerKey = banner.tableIdOrCode
+    }
 
     private var tableViewModels: [String: TableViewModel] = [:]
     private var tableObservers: [String: AnyCancellable] = [:]
@@ -523,6 +537,7 @@ final class AppCoordinator: ObservableObject {
             if activeSeatedBanner != nil {
                 activeSeatedBanner = nil
             }
+            dismissedSeatedBannerKey = nil
             return
         }
         let activeRouteIds = Set(path.compactMap { route -> String? in
@@ -568,6 +583,9 @@ final class AppCoordinator: ObservableObject {
                 isHeroTurn: st.isHeroTurn,
                 turnRemainingSecs: st.isHeroTurn && st.turnRemainingMs > 0 ? (st.turnRemainingMs + 999) / 1000 : nil
             )
+            if nextBanner.isHeroTurn {
+                dismissedSeatedBannerKey = nil
+            }
             if activeSeatedBanner != nextBanner {
                 activeSeatedBanner = nextBanner
             }
@@ -583,6 +601,9 @@ final class AppCoordinator: ObservableObject {
                 isHeroTurn: fb.isHeroTurn,
                 turnRemainingSecs: nil
             )
+            if nextBanner.isHeroTurn {
+                dismissedSeatedBannerKey = nil
+            }
             if activeSeatedBanner != nextBanner {
                 activeSeatedBanner = nextBanner
             }
@@ -591,6 +612,7 @@ final class AppCoordinator: ObservableObject {
         if activeSeatedBanner != nil {
             activeSeatedBanner = nil
         }
+        dismissedSeatedBannerKey = nil
     }
 
     func returnToSeatedTable() {
@@ -901,10 +923,16 @@ struct MainNavigationView: View {
                 .onChange(of: coordinator.path) { _, _ in
                     coordinator.pruneStaleTableViewModels()
                 }
-                    if let banner = coordinator.activeSeatedBanner {
-                        ReturnToTableBannerView(banner: banner) {
-                            coordinator.returnToSeatedTable()
-                        }
+                    if let banner = coordinator.visibleSeatedBanner {
+                        ReturnToTableBannerView(
+                            banner: banner,
+                            onReturn: { coordinator.returnToSeatedTable() },
+                            onDismiss: banner.isHeroTurn ? nil : {
+                                withAnimation(.easeOut(duration: 0.2)) {
+                                    coordinator.dismissSeatedBanner()
+                                }
+                            }
+                        )
                         .frame(maxWidth: 640)
                         .padding(.horizontal, 12)
                         .padding(.top, 4)
@@ -1121,80 +1149,96 @@ struct SeatedTableBannerState: Equatable {
 private struct ReturnToTableBannerView: View {
     let banner: SeatedTableBannerState
     let onReturn: () -> Void
+    let onDismiss: (() -> Void)?
 
     var body: some View {
-        Button(action: onReturn) {
-            HStack(spacing: 10) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 8)
-                        .fill(banner.isHeroTurn ? PokerColors.gold.opacity(0.24) : PokerColors.feltCenter)
-                        .frame(width: 32, height: 32)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 8)
-                                .strokeBorder(
-                                    banner.isHeroTurn ? PokerColors.gold : PokerColors.emeraldAction.opacity(0.6),
-                                    lineWidth: 1
-                                )
-                        )
-                    Image(systemName: banner.isHeroTurn ? "bolt.fill" : "suit.spade.fill")
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundColor(banner.isHeroTurn ? PokerColors.gold : PokerColors.signalGood)
-                }
-
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Text(banner.isHeroTurn ? "Your Turn to Act" : "Seated at Table")
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundColor(banner.isHeroTurn ? PokerColors.gold : PokerColors.textPrimary)
-                        if let remainingSecs = banner.turnRemainingSecs {
-                            Text("\(remainingSecs)s")
-                                .font(.system(size: 11, weight: .bold, design: .monospaced))
-                                .foregroundColor(PokerColors.onGold)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 1.5)
-                                .background(PokerColors.gold, in: Capsule())
-                        }
+        HStack(spacing: 8) {
+            Button(action: onReturn) {
+                HStack(spacing: 10) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 8)
+                            .fill(banner.isHeroTurn ? PokerColors.gold.opacity(0.24) : PokerColors.feltCenter)
+                            .frame(width: 32, height: 32)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 8)
+                                    .strokeBorder(
+                                        banner.isHeroTurn ? PokerColors.gold : PokerColors.emeraldAction.opacity(0.6),
+                                        lineWidth: 1
+                                    )
+                            )
+                        Image(systemName: banner.isHeroTurn ? "bolt.fill" : "suit.spade.fill")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundColor(banner.isHeroTurn ? PokerColors.gold : PokerColors.signalGood)
                     }
-                    Text(banner.tableName)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundColor(PokerColors.textMuted)
-                        .lineLimit(1)
-                }
 
-                Spacer(minLength: 6)
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Text(banner.isHeroTurn ? "Your Turn to Act" : "Seated at Table")
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundColor(banner.isHeroTurn ? PokerColors.gold : PokerColors.textPrimary)
+                            if let remainingSecs = banner.turnRemainingSecs {
+                                Text("\(remainingSecs)s")
+                                    .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                    .foregroundColor(PokerColors.onGold)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 1.5)
+                                    .background(PokerColors.gold, in: Capsule())
+                            }
+                        }
+                        Text(banner.tableName)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundColor(PokerColors.textMuted)
+                            .lineLimit(1)
+                    }
 
-                HStack(spacing: 4) {
-                    Text(banner.isHeroTurn ? "Act Now" : "Return")
-                        .font(.system(size: 12.5, weight: .bold))
-                    Image(systemName: "arrow.right")
-                        .font(.system(size: 11, weight: .bold))
-                }
-                .foregroundColor(banner.isHeroTurn ? PokerColors.onGold : PokerColors.gold)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 7)
-                .background(banner.isHeroTurn ? PokerColors.gold : PokerColors.gold.opacity(0.14))
-                .clipShape(Capsule())
-                .overlay(
-                    Capsule()
-                        .strokeBorder(PokerColors.gold.opacity(banner.isHeroTurn ? 0 : 0.45), lineWidth: 1)
-                )
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
-            .background(
-                RoundedRectangle(cornerRadius: 14)
-                    .fill(PokerColors.surfaceElevated)
-                    .shadow(color: Color.black.opacity(0.45), radius: 10, x: 0, y: 4)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 14)
-                    .strokeBorder(
-                        banner.isHeroTurn ? PokerColors.gold : PokerColors.emeraldAction.opacity(0.55),
-                        lineWidth: banner.isHeroTurn ? 1.5 : 1
+                    Spacer(minLength: 6)
+
+                    HStack(spacing: 4) {
+                        Text(banner.isHeroTurn ? "Act Now" : "Return")
+                            .font(.system(size: 12.5, weight: .bold))
+                        Image(systemName: "arrow.right")
+                            .font(.system(size: 11, weight: .bold))
+                    }
+                    .foregroundColor(banner.isHeroTurn ? PokerColors.onGold : PokerColors.gold)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .background(banner.isHeroTurn ? PokerColors.gold : PokerColors.gold.opacity(0.14))
+                    .clipShape(Capsule())
+                    .overlay(
+                        Capsule()
+                            .strokeBorder(PokerColors.gold.opacity(banner.isHeroTurn ? 0 : 0.45), lineWidth: 1)
                     )
-            )
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if let onDismiss {
+                Button(action: onDismiss) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundColor(PokerColors.textMuted)
+                        .frame(width: 28, height: 28)
+                        .background(Color.white.opacity(0.08), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Dismiss")
+            }
         }
-        .buttonStyle(.plain)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(
+            RoundedRectangle(cornerRadius: 14)
+                .fill(PokerColors.surfaceElevated)
+                .shadow(color: Color.black.opacity(0.45), radius: 10, x: 0, y: 4)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 14)
+                .strokeBorder(
+                    banner.isHeroTurn ? PokerColors.gold : PokerColors.emeraldAction.opacity(0.55),
+                    lineWidth: banner.isHeroTurn ? 1.5 : 1
+                )
+        )
         .onChange(of: banner.isHeroTurn) { _, isTurn in
             if isTurn {
                 UINotificationFeedbackGenerator().notificationOccurred(.warning)

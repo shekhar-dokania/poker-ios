@@ -1673,8 +1673,8 @@ private struct PortraitPokerFeltView: View {
                     )
             }
 
-            // Pot Pill + Side Pots Breakdown (hide POT 0 at showdown, paused, or terminated)
-            if state.potTotal > 0 || (state.street != .showdown && !state.isPaused && !state.tableTerminated) {
+            // Pot Pill + Side Pots Breakdown (hide when pot is 0, paused, or terminated)
+            if state.potTotal > 0 && !state.isPaused && !state.tableTerminated {
                 VStack(spacing: 3) {
                     Button(action: onToggleBigBlinds) {
                         Text("POT \(formatChipAmount(chips: state.potTotal, bigBlind: state.bigBlind, displayInBigBlinds: displayPrefs.displayInBigBlinds))")
