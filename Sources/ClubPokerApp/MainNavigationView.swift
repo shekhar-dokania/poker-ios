@@ -37,15 +37,15 @@ final class AppCoordinator: ObservableObject {
     @Published var dismissedSeatedBannerKey: String?
 
     var visibleSeatedBanner: SeatedTableBannerState? {
-        guard let banner = activeSeatedBanner else { return nil }
-        if banner.isHeroTurn || banner.tableIdOrCode != dismissedSeatedBannerKey {
+        guard let banner = activeSeatedBanner, banner.isHeroTurn else { return nil }
+        if banner.tableIdOrCode != dismissedSeatedBannerKey {
             return banner
         }
         return nil
     }
 
     func dismissSeatedBanner() {
-        guard let banner = activeSeatedBanner, !banner.isHeroTurn else { return }
+        guard let banner = activeSeatedBanner else { return }
         dismissedSeatedBannerKey = banner.tableIdOrCode
     }
 
@@ -583,7 +583,7 @@ final class AppCoordinator: ObservableObject {
                 isHeroTurn: st.isHeroTurn,
                 turnRemainingSecs: st.isHeroTurn && st.turnRemainingMs > 0 ? (st.turnRemainingMs + 999) / 1000 : nil
             )
-            if nextBanner.isHeroTurn {
+            if !nextBanner.isHeroTurn {
                 dismissedSeatedBannerKey = nil
             }
             if activeSeatedBanner != nextBanner {
@@ -601,7 +601,7 @@ final class AppCoordinator: ObservableObject {
                 isHeroTurn: fb.isHeroTurn,
                 turnRemainingSecs: nil
             )
-            if nextBanner.isHeroTurn {
+            if !nextBanner.isHeroTurn {
                 dismissedSeatedBannerKey = nil
             }
             if activeSeatedBanner != nextBanner {
@@ -927,7 +927,7 @@ struct MainNavigationView: View {
                         ReturnToTableBannerView(
                             banner: banner,
                             onReturn: { coordinator.returnToSeatedTable() },
-                            onDismiss: banner.isHeroTurn ? nil : {
+                            onDismiss: {
                                 withAnimation(.easeOut(duration: 0.2)) {
                                     coordinator.dismissSeatedBanner()
                                 }
