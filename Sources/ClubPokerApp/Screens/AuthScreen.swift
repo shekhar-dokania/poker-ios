@@ -497,6 +497,10 @@ struct AuthScreen: View {
                                 Text("Play-money home games • 18+")
                                     .font(.system(size: 12, weight: .medium))
                                     .foregroundColor(PokerColors.textMuted.opacity(0.7))
+                                Text("By continuing, you agree to our Terms of Service & Privacy Policy")
+                                    .font(.system(size: 11, weight: .medium))
+                                    .foregroundColor(PokerColors.textMuted.opacity(0.7))
+                                    .multilineTextAlignment(.center)
                                 HStack(spacing: 8) {
                                     if let termsUrl = URL(string: "\(ServerEnvironment.flyUrl)/terms") {
                                         Link("Terms of Service", destination: termsUrl)
