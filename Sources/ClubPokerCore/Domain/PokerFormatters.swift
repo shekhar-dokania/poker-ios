@@ -610,20 +610,60 @@ public func formatCompactTableCode(roomCode: String?, tableIdOrCode: String) -> 
     return raw
 }
 
+public func formatReadableVariantName(_ variant: String) -> String {
+    switch variant.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() {
+    case "PLO4", "OMAHA": return "Omaha"
+    case "ROE", "MIXED": return "Mixed"
+    default: return "Hold'em"
+    }
+}
+
 public func formatAutoTableName(
     variant: String,
-    smallBlind: Int64,
-    bigBlind: Int64,
+    smallBlind: Int64 = 0,
+    bigBlind: Int64 = 0,
     date: Date = Date()
 ) -> String {
-    let formatter = DateFormatter()
-    formatter.locale = Locale(identifier: "en_US_POSIX")
-    formatter.timeZone = .current
-    formatter.dateFormat = "h:mm a"
-    let time = formatter.string(from: date)
-    let cleanVariant = variant.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-    let resolvedVariant = cleanVariant.isEmpty ? "NLH" : cleanVariant
-    return "\(resolvedVariant) \(smallBlind)/\(bigBlind) • \(time)"
+    _ = smallBlind
+    _ = bigBlind
+    let cal = Calendar.current
+    let dayNames = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+    let weekdayIdx = max(0, min(6, cal.component(.weekday, from: date) - 1))
+    let day = dayNames[weekdayIdx]
+    let hour = cal.component(.hour, from: date)
+    let timeOfDay: String
+    switch hour {
+    case 5...11: timeOfDay = "Morning"
+    case 12...16: timeOfDay = "Afternoon"
+    case 17...20: timeOfDay = "Evening"
+    default: timeOfDay = "Night"
+    }
+    let game = formatReadableVariantName(variant)
+    return "\(day) \(timeOfDay) \(game)"
+}
+
+public func disambiguateTableName(
+    baseName: String,
+    existingNamesOnSameDay: [String]
+) -> String {
+    let trimmed = baseName.trimmingCharacters(in: .whitespacesAndNewlines)
+    let cleanBase = trimmed.isEmpty ? "Poker Table" : trimmed
+    let taken = Set(existingNamesOnSameDay.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() })
+    if !taken.contains(cleanBase.lowercased()) {
+        return cleanBase
+    }
+    var n = 2
+    while taken.contains("\(cleanBase) #\(n)".lowercased()) {
+        n += 1
+    }
+    return "\(cleanBase) #\(n)"
+}
+
+public func isSameLocalCalendarDay(_ aMillis: Int64, _ bMillis: Int64) -> Bool {
+    guard aMillis > 0, bMillis > 0 else { return false }
+    let aDate = Date(timeIntervalSince1970: Double(aMillis) / 1000.0)
+    let bDate = Date(timeIntervalSince1970: Double(bMillis) / 1000.0)
+    return Calendar.current.isDate(aDate, inSameDayAs: bDate)
 }
 
 public struct OpponentCardOverlayLayout: Sendable, Equatable {

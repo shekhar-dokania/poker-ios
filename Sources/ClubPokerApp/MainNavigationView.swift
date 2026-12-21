@@ -6,7 +6,7 @@ import UIKit
 enum AppRoute: Hashable, Sendable {
     case clubs
     case clubDetail(clubId: Int64, clubName: String, role: String, status: String, nickname: String, initialOpenMembers: Bool)
-    case clubLedger(clubId: Int64, clubName: String)
+    case combinedLedger(clubId: Int64, clubName: String, tableIds: [Int64])
     case table(tableIdOrCode: String, roomCode: String?, tableName: String?, numericTableId: Int64?, instanceId: String)
     case tableHands(tableIdOrCode: String, tableName: String)
     case tableLedger(tableIdOrCode: String, tableName: String)
@@ -833,7 +833,7 @@ final class AppCoordinator: ObservableObject {
             initialOpenMembers: openMembers
         )
         if openLedger {
-            path = [.clubs, detailRoute, .clubLedger(clubId: club.clubId, clubName: club.name)]
+            path = [.clubs, detailRoute]
         } else {
             path = [.clubs, detailRoute]
         }
@@ -1027,9 +1027,6 @@ struct MainNavigationView: View {
                         numericTableId: tableId
                     )
                 },
-                onOpenClubLedger: { clubId, clubName in
-                    coordinator.push(.clubLedger(clubId: clubId, clubName: clubName))
-                },
                 onBack: { coordinator.pop() }
             )
 
@@ -1060,19 +1057,20 @@ struct MainNavigationView: View {
                 onOpenHandHistory: { idOrCode, tableName in
                     coordinator.push(.tableHands(tableIdOrCode: idOrCode, tableName: tableName))
                 },
-                onOpenClubLedger: { cid, cname in
-                    coordinator.push(.clubLedger(clubId: cid, clubName: cname))
+                onOpenCombinedLedger: { cid, cname, tableIds in
+                    coordinator.push(.combinedLedger(clubId: cid, clubName: cname, tableIds: tableIds))
                 },
                 onClubDeleted: { coordinator.pop() },
                 onBack: { coordinator.pop() }
             )
 
-        case let .clubLedger(clubId, clubName):
+        case let .combinedLedger(clubId, clubName, tableIds):
             ClubLedgerScreen(
                 api: coordinator.api,
                 session: coordinator.session,
                 clubId: clubId,
                 clubName: clubName,
+                tableIds: tableIds,
                 onOpenTableLedger: { idOrCode, tableName in
                     coordinator.push(.tableLedger(tableIdOrCode: idOrCode, tableName: tableName))
                 },

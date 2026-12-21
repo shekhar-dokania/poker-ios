@@ -880,13 +880,13 @@ public struct TableScreen: View {
         } message: { target in
             Text("This removes \(target.displayName) from Seat \(target.seat + 1) and returns their remaining chips. They are NOT banned and may rejoin an open seat anytime.")
         }
-        .alert("Terminate Table?", isPresented: $showTerminateAlert) {
-            Button("Terminate", role: .destructive) {
+        .alert("End Table?", isPresented: $showTerminateAlert) {
+            Button("End Table", role: .destructive) {
                 viewModel.terminateTable(onTerminated: onLeaveTable)
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("If a hand is currently in progress, \"\(state.tableName)\" will finish the hand first and then close and settle all stacks to the ledger. Otherwise it will close immediately.")
+            Text("If a hand is currently in progress, \"\(state.tableName)\" will finish the hand first and then close and settle all stacks to the ledger. Otherwise it will close immediately. Ledger and hand history are kept.")
         }
         .sheet(isPresented: $showFairnessSheet) {
             VStack(alignment: .leading, spacing: 14) {
@@ -3446,7 +3446,7 @@ private struct TableSettingsSheet: View {
                                 actionLinkRow(title: "Game Settings (Floor)", icon: "slider.horizontal.3", tint: PokerColors.gold, action: onOpenGameSettings)
                                 actionLinkRow(title: "Queue Bomb Pot (Floor)", icon: "flame", tint: PokerColors.gold, action: onQueueBombPot)
                                 actionLinkRow(title: "Floor Player Controls", icon: "shield.lefthalf.filled", tint: PokerColors.gold, action: onOpenFloorControls)
-                                actionLinkRow(title: "Terminate Table", icon: "xmark.octagon", tint: PokerColors.errorTint, action: onTerminateTable)
+                                actionLinkRow(title: "End Table", icon: "xmark.octagon", tint: PokerColors.errorTint, action: onTerminateTable)
                             }
                         }
                     }

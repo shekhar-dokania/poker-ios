@@ -49,6 +49,7 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
     @State private var cardFoldDragging: Bool = false
     @State private var selectedShowMask: Int = 0
     @State private var showOverbetBank: Bool = false
+    @State private var selectedWedgeIndex: Int? = nil
     @State private var isScrubbingArc: Bool = false
     @State private var customKeypadOpen: Bool = false
 
@@ -435,13 +436,21 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                     if !active { tier1Height = 0 }
                 }
 
-                // 4. Movable Radial Casino Betting Wheel
+                // 4. Movable Radial Casino Betting Wheel (or compact standalone Auto-Call casino chip off-turn)
                 let wheelFadeAlpha = CGFloat(
                     computeWheelFadeAlpha(
                         peekProgress: Float(cardPeekProgress),
                         isFolding: cardFoldDragging
                     )
                 )
+                let isCompactPreAction = isPreActionCompactChipMode(
+                    isHeroTurn: state.isHeroTurn,
+                    preActionActive: preActionActive,
+                    toCall: toCall
+                )
+                let isAutoCallArmed = state.viewerPreAction == .call && state.viewerPreActionAmount >= state.currentBet
+                let compactChipSize = CGFloat(computePreActionChipSizeDp(wheelSizeDp: Float(wheelSize)))
+
                 if let spec = chipSpec {
                     let sliderFraction: Float = (canRaise && maxTotal > minRaise && raiseMode)
                         ? computeArcFractionFromAmount(
@@ -455,198 +464,181 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                         )
                         : 0
 
-                    RadialBettingWheelView(
-                        wheelSize: wheelSize,
-                        spec: spec,
-                        wedges: wedges,
-                        raiseMode: raiseMode,
-                        selectedRaise: clampedSelected,
-                        canRaise: canRaise && state.isHeroTurn,
-                        sliderFraction: sliderFraction,
-                        landmarks: state.isHeroTurn ? arcLandmarks : [],
-                        enabled: enabled && wheelFadeAlpha > 0.5,
-                        hapticsEnabled: displayPrefs.hapticsEnabled,
-                        feedback: feedback,
-                        coordinateSpaceName: "RealWorldSplitSpace",
-                        onArcDragStateChange: { dragging in
-                            isScrubbingArc = dragging
-                        },
-                        onSliderFractionChange: { frac in
-                            if canRaise && maxTotal > minRaise {
-                                raiseMode = true
-                                let amount = computeArcAmountFromFraction(
-                                    fraction: frac,
-                                    minRaise: minRaise,
-                                    maxTotal: maxTotal,
-                                    potRaiseAmount: potRaiseAmount,
-                                    currentBet: state.currentBet,
-                                    bigBlind: bbStep,
-                                    isPlo4: isPlo4,
-                                    street: state.street
-                                )
-                                sliderValue = Double(min(maxTotal, max(minRaise, amount)))
-                            }
-                        },
-                        onStepDown: {
-                            if toCall > 0 && (!raiseMode || clampedSelected <= minRaise) {
-                                raiseMode = false
-                            } else if canRaise {
-                                raiseMode = true
-                                let next = computeAdaptiveStepAmount(
-                                    currentAmount: clampedSelected,
-                                    direction: -1,
-                                    minRaise: minRaise,
-                                    maxTotal: maxTotal,
-                                    potRaiseAmount: potRaiseAmount,
-                                    currentBet: state.currentBet,
-                                    bigBlind: bbStep,
-                                    isPlo4: isPlo4
-                                )
-                                sliderValue = Double(next)
-                            }
-                            feedback.playDetent(playHaptic: displayPrefs.hapticsEnabled)
-                        },
-                        onStepUp: {
-                            if canRaise {
-                                if !raiseMode {
-                                    raiseMode = true
-                                    sliderValue = Double(minRaise)
-                                } else {
-                                    let next = computeAdaptiveStepAmount(
-                                        currentAmount: clampedSelected,
-                                        direction: 1,
-                                        minRaise: minRaise,
-                                        maxTotal: maxTotal,
-                                        potRaiseAmount: potRaiseAmount,
-                                        currentBet: state.currentBet,
-                                        bigBlind: bbStep,
-                                        isPlo4: isPlo4
+                    ZStack {
+                        if state.isHeroTurn {
+                            RadialBettingWheelView(
+                                wheelSize: wheelSize,
+                                spec: spec,
+                                wedges: wedges,
+                                raiseMode: raiseMode,
+                                selectedWedgeIndex: selectedWedgeIndex,
+                                canRaise: canRaise && state.isHeroTurn,
+                                sliderFraction: sliderFraction,
+                                landmarks: arcLandmarks,
+                                enabled: enabled && wheelFadeAlpha > 0.5,
+                                hapticsEnabled: displayPrefs.hapticsEnabled,
+                                feedback: feedback,
+                                coordinateSpaceName: "RealWorldSplitSpace",
+                                onArcDragStateChange: { dragging in
+                                    isScrubbingArc = dragging
+                                },
+                                onSliderFractionChange: { frac in
+                                    if canRaise && maxTotal > minRaise {
+                                        raiseMode = true
+                                        selectedWedgeIndex = nil
+                                        let amount = computeArcAmountFromFraction(
+                                            fraction: frac,
+                                            minRaise: minRaise,
+                                            maxTotal: maxTotal,
+                                            potRaiseAmount: potRaiseAmount,
+                                            currentBet: state.currentBet,
+                                            bigBlind: bbStep,
+                                            isPlo4: isPlo4,
+                                            street: state.street
+                                        )
+                                        sliderValue = Double(min(maxTotal, max(minRaise, amount)))
+                                    }
+                                },
+                                onStepDown: {
+                                    selectedWedgeIndex = nil
+                                    if toCall > 0 && (!raiseMode || clampedSelected <= minRaise) {
+                                        raiseMode = false
+                                    } else if canRaise {
+                                        raiseMode = true
+                                        let next = computeAdaptiveStepAmount(
+                                            currentAmount: clampedSelected,
+                                            direction: -1,
+                                            minRaise: minRaise,
+                                            maxTotal: maxTotal,
+                                            potRaiseAmount: potRaiseAmount,
+                                            currentBet: state.currentBet,
+                                            bigBlind: bbStep,
+                                            isPlo4: isPlo4
+                                        )
+                                        sliderValue = Double(next)
+                                    }
+                                    feedback.playDetent(playHaptic: displayPrefs.hapticsEnabled)
+                                },
+                                onStepUp: {
+                                    if canRaise {
+                                        selectedWedgeIndex = nil
+                                        if !raiseMode {
+                                            raiseMode = true
+                                            sliderValue = Double(minRaise)
+                                        } else {
+                                            let next = computeAdaptiveStepAmount(
+                                                currentAmount: clampedSelected,
+                                                direction: 1,
+                                                minRaise: minRaise,
+                                                maxTotal: maxTotal,
+                                                potRaiseAmount: potRaiseAmount,
+                                                currentBet: state.currentBet,
+                                                bigBlind: bbStep,
+                                                isPlo4: isPlo4
+                                            )
+                                            sliderValue = Double(next)
+                                        }
+                                        feedback.playDetent(playHaptic: displayPrefs.hapticsEnabled)
+                                    }
+                                },
+                                onSelectWedge: { idx, wedge in
+                                    if wedge.isCall {
+                                        raiseMode = false
+                                        selectedWedgeIndex = nil
+                                    } else if canRaise {
+                                        raiseMode = true
+                                        selectedWedgeIndex = idx
+                                        sliderValue = Double(min(maxTotal, max(minRaise, wedge.amount)))
+                                    }
+                                    feedback.playDetent(playHaptic: displayPrefs.hapticsEnabled)
+                                },
+                                onCenterDragMove: { dx, dy, isMoving in
+                                    handleCenterDragMove(
+                                        spec: spec,
+                                        dx: dx,
+                                        dy: dy,
+                                        isMoving: isMoving,
+                                        isCompactPreAction: isCompactPreAction,
+                                        isAutoCallArmed: isAutoCallArmed,
+                                        minWheelX: minWheelX,
+                                        maxWheelX: maxWheelX,
+                                        maxWheelY: maxWheelY,
+                                        restingWheelX: restingWheelX,
+                                        restingWheelY: restingWheelY,
+                                        wheelSize: wheelSize,
+                                        dividerY: dividerY
                                     )
-                                    sliderValue = Double(next)
+                                },
+                                onCenterDragEnd: { dx, dy, upwardVel, wasQuickTap in
+                                    handleCenterDragEnd(
+                                        spec: spec,
+                                        dx: dx,
+                                        dy: dy,
+                                        upwardVel: upwardVel,
+                                        wasQuickTap: wasQuickTap,
+                                        preActionActive: preActionActive,
+                                        toCall: toCall,
+                                        minWheelX: minWheelX,
+                                        maxWheelX: maxWheelX,
+                                        minWheelY: minWheelY,
+                                        maxWheelY: maxWheelY,
+                                        restingWheelX: restingWheelX,
+                                        restingWheelY: restingWheelY,
+                                        wheelSize: wheelSize,
+                                        dividerY: dividerY
+                                    )
                                 }
-                                feedback.playDetent(playHaptic: displayPrefs.hapticsEnabled)
-                            }
-                        },
-                        onSelectWedge: { wedge in
-                            if wedge.isCall {
-                                raiseMode = false
-                            } else if canRaise {
-                                raiseMode = true
-                                sliderValue = Double(min(maxTotal, max(minRaise, wedge.amount)))
-                            }
-                            feedback.playDetent(playHaptic: displayPrefs.hapticsEnabled)
-                        },
-                        onCenterDragMove: { dx, dy, isMoving in
-                            let minDx = minWheelX - restingWheelX
-                            let maxDx = maxWheelX - restingWheelX
-                            let maxDy = maxWheelY - restingWheelY
-                            let minTableDy = (dividerY - wheelSize * 0.9) - restingWheelY
-                            let clampedDx = min(maxDx, max(minDx, dx))
-                            let clampedDy = min(maxDy, max(minTableDy, dy))
-                            let centerY = restingWheelY + wheelSize / 2 + clampedDy
-                            let overTable = isWheelBetDraggedOntoTable(
-                                wheelCenterY: Float(centerY),
-                                dividerY: Float(dividerY)
                             )
-                            if overTable && !wheelOverTable {
-                                feedback.play(
-                                    .dragThreshold,
-                                    playSound: displayPrefs.soundEffectsEnabled,
-                                    playHaptic: displayPrefs.hapticsEnabled
-                                )
-                            }
-                            wheelOverTable = overTable
-                            if !isMoving {
-                                wheelDragBanner = nil
-                            } else if overTable {
-                                wheelDragBanner = "✓ Release on table to \(spec.title) \(spec.amountLabel)"
-                            } else {
-                                wheelDragBanner = "Move wheel • Flick up to \(spec.title)"
-                            }
-                            wheelDragX = clampedDx
-                            wheelDragY = clampedDy
-                        },
-                        onCenterDragEnd: { dx, dy, upwardVel, wasQuickTap in
-                            let isAllInCommit = state.isHeroTurn && spec.actionKind == .allIn
-                            let finalCenterY = restingWheelY + wheelSize / 2 + wheelDragY
-                            let draggedOverTable = isWheelBetDraggedOntoTable(
-                                wheelCenterY: Float(finalCenterY),
-                                dividerY: Float(dividerY)
+                            .transition(.opacity.combined(with: .scale(scale: 0.56)))
+                        } else if isCompactPreAction {
+                            PreActionCasinoChipView(
+                                chipSize: compactChipSize,
+                                spec: spec,
+                                isArmed: isAutoCallArmed,
+                                enabled: enabled && wheelFadeAlpha > 0.5,
+                                coordinateSpaceName: "RealWorldSplitSpace",
+                                onCenterDragMove: { dx, dy, isMoving in
+                                    handleCenterDragMove(
+                                        spec: spec,
+                                        dx: dx,
+                                        dy: dy,
+                                        isMoving: isMoving,
+                                        isCompactPreAction: isCompactPreAction,
+                                        isAutoCallArmed: isAutoCallArmed,
+                                        minWheelX: minWheelX,
+                                        maxWheelX: maxWheelX,
+                                        maxWheelY: maxWheelY,
+                                        restingWheelX: restingWheelX,
+                                        restingWheelY: restingWheelY,
+                                        wheelSize: wheelSize,
+                                        dividerY: dividerY
+                                    )
+                                },
+                                onCenterDragEnd: { dx, dy, upwardVel, wasQuickTap in
+                                    handleCenterDragEnd(
+                                        spec: spec,
+                                        dx: dx,
+                                        dy: dy,
+                                        upwardVel: upwardVel,
+                                        wasQuickTap: wasQuickTap,
+                                        preActionActive: preActionActive,
+                                        toCall: toCall,
+                                        minWheelX: minWheelX,
+                                        maxWheelX: maxWheelX,
+                                        minWheelY: minWheelY,
+                                        maxWheelY: maxWheelY,
+                                        restingWheelX: restingWheelX,
+                                        restingWheelY: restingWheelY,
+                                        wheelSize: wheelSize,
+                                        dividerY: dividerY
+                                    )
+                                }
                             )
-                            let flickCommitted = !isAllInCommit && isUpwardFlickCommit(
-                                dx: Float(dx),
-                                dy: Float(dy),
-                                upwardVelocityPxPerSec: Float(upwardVel),
-                                velocityThresholdPxPerSec: 720,
-                                minUpwardDistancePx: 24
-                            )
-                            let committed = draggedOverTable || flickCommitted
-                            wheelDragBanner = nil
-                            wheelOverTable = false
-
-                            if committed {
-                                feedback.play(
-                                    spec.commitCue,
-                                    playSound: displayPrefs.soundEffectsEnabled,
-                                    playHaptic: displayPrefs.hapticsEnabled
-                                )
-                                withAnimation(.easeIn(duration: 0.13)) {
-                                    wheelDragY -= 92
-                                    wheelTossAlpha = 0
-                                }
-                                Task { @MainActor in
-                                    try? await Task.sleep(nanoseconds: 135_000_000)
-                                    if state.isHeroTurn {
-                                        onAction(spec.actionKind, spec.commitAmount)
-                                    } else if preActionActive && toCall > 0 {
-                                        let isSame = state.viewerPreAction == .call && state.viewerPreActionAmount == state.currentBet
-                                        onSetPreAction(isSame ? .none : .call, isSame ? 0 : state.currentBet)
-                                    }
-                                    wheelDragX = 0
-                                    wheelDragY = 0
-                                    wheelTossAlpha = 1
-                                }
-                            } else if wasQuickTap && isAllInCommit {
-                                // Misclick safeguard: All-In requires physically dragging the wheel onto the table
-                                feedback.playDetent(playHaptic: displayPrefs.hapticsEnabled)
-                                wheelDragX = 0
-                                wheelDragY = 0
-                                wheelDragBanner = "Drag wheel onto table to go All-In"
-                                Task { @MainActor in
-                                    try? await Task.sleep(nanoseconds: 1_500_000_000)
-                                    if wheelDragBanner == "Drag wheel onto table to go All-In" {
-                                        wheelDragBanner = nil
-                                    }
-                                }
-                            } else if wasQuickTap {
-                                feedback.play(
-                                    spec.commitCue,
-                                    playSound: displayPrefs.soundEffectsEnabled,
-                                    playHaptic: displayPrefs.hapticsEnabled
-                                )
-                                wheelDragX = 0
-                                wheelDragY = 0
-                                if state.isHeroTurn {
-                                    onAction(spec.actionKind, spec.commitAmount)
-                                } else if preActionActive && toCall > 0 {
-                                    let isSame = state.viewerPreAction == .call && state.viewerPreActionAmount == state.currentBet
-                                    onSetPreAction(isSame ? .none : .call, isSame ? 0 : state.currentBet)
-                                }
-                            } else {
-                                let targetX = min(maxWheelX, max(minWheelX, restingWheelX + dx))
-                                let targetY = min(maxWheelY, max(minWheelY, restingWheelY + dy))
-                                let spanX = max(1, maxWheelX - minWheelX)
-                                let spanY = max(1, maxWheelY - minWheelY)
-                                let clampedPos = clampWheelNormalizedPos(
-                                    Float((targetX - minWheelX) / spanX),
-                                    Float((targetY - minWheelY) / spanY)
-                                )
-                                onSaveWheelPosition(clampedPos.x, clampedPos.y)
-                                wheelDragX = 0
-                                wheelDragY = 0
-                            }
+                            .transition(.opacity.combined(with: .scale(scale: 0.85)))
                         }
-                    )
+                    }
+                    .frame(width: wheelSize, height: wheelSize)
+                    .animation(.spring(response: 0.28, dampingFraction: 0.78), value: state.isHeroTurn)
                     .position(
                         x: restingWheelX + wheelSize / 2 + wheelDragX,
                         y: restingWheelY + wheelSize / 2 + wheelDragY
@@ -656,7 +648,6 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                     .allowsHitTesting(wheelFadeAlpha > 0.5)
                     .animation(.easeOut(duration: 0.10), value: wheelFadeAlpha)
                     .zIndex(30)
-                    .transition(.opacity.combined(with: .scale(scale: 0.88)))
 
                     // Live % Pot / xBB scrub readout pill (only visible while dragging arc)
                     if isScrubbingArc && canRaise && wheelFadeAlpha > 0.5 {
@@ -683,6 +674,7 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                             if hasOverbetBank {
                                 Button {
                                     showOverbetBank.toggle()
+                                    selectedWedgeIndex = nil
                                     feedback.playDetent(playHaptic: displayPrefs.hapticsEnabled)
                                 } label: {
                                     Text(showOverbetBank ? "Std" : "1x+")
@@ -760,6 +752,7 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
         }
         .onChange(of: state.turnToken) { _, _ in
             showOverbetBank = false
+            selectedWedgeIndex = nil
             isScrubbingArc = false
             customKeypadOpen = false
         }
@@ -778,6 +771,7 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                 displayInBigBlinds: displayPrefs.displayInBigBlinds,
                 onApply: { amount in
                     raiseMode = true
+                    selectedWedgeIndex = nil
                     sliderValue = Double(min(maxTotal, max(minRaise, amount)))
                     customKeypadOpen = false
                     feedback.playDetent(playHaptic: displayPrefs.hapticsEnabled)
@@ -788,10 +782,12 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
         }
         .onAppear {
             raiseMode = (toCall == 0)
+            selectedWedgeIndex = nil
             sliderValue = Double(minRaise)
         }
         .onChange(of: state.handId) { _, _ in
             raiseMode = (toCall == 0)
+            selectedWedgeIndex = nil
             sliderValue = Double(minRaise)
             cardPeekProgress = 0
             cardFoldDragging = false
@@ -804,10 +800,12 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
         }
         .onChange(of: state.turnToken) { _, _ in
             raiseMode = (toCall == 0)
+            selectedWedgeIndex = nil
             sliderValue = Double(minRaise)
         }
         .onChange(of: toCall) { _, newToCall in
             raiseMode = (newToCall == 0)
+            selectedWedgeIndex = nil
         }
         .onChange(of: minRaise) { _, newMin in
             if Int64(sliderValue.rounded()) < newMin || Int64(sliderValue.rounded()) > maxTotal {
@@ -933,6 +931,156 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
         return nil
     }
 
+    private func handleCenterDragMove(
+        spec: RealWorldChipActionSpec,
+        dx: CGFloat,
+        dy: CGFloat,
+        isMoving: Bool,
+        isCompactPreAction: Bool,
+        isAutoCallArmed: Bool,
+        minWheelX: CGFloat,
+        maxWheelX: CGFloat,
+        maxWheelY: CGFloat,
+        restingWheelX: CGFloat,
+        restingWheelY: CGFloat,
+        wheelSize: CGFloat,
+        dividerY: CGFloat
+    ) {
+        let minDx = minWheelX - restingWheelX
+        let maxDx = maxWheelX - restingWheelX
+        let maxDy = maxWheelY - restingWheelY
+        let minTableDy = (dividerY - wheelSize * 0.9) - restingWheelY
+        let clampedDx = min(maxDx, max(minDx, dx))
+        let clampedDy = min(maxDy, max(minTableDy, dy))
+        let centerY = restingWheelY + wheelSize / 2 + clampedDy
+        let overTable = isWheelBetDraggedOntoTable(
+            wheelCenterY: Float(centerY),
+            dividerY: Float(dividerY)
+        )
+        if overTable && !wheelOverTable {
+            feedback.play(
+                .dragThreshold,
+                playSound: displayPrefs.soundEffectsEnabled,
+                playHaptic: displayPrefs.hapticsEnabled
+            )
+        }
+        wheelOverTable = overTable
+        if !isMoving {
+            wheelDragBanner = nil
+        } else if isCompactPreAction && overTable {
+            wheelDragBanner = isAutoCallArmed
+                ? "✓ Release on table to Cancel Auto-Call"
+                : "✓ Release on table to Auto-Call \(spec.amountLabel)"
+        } else if isCompactPreAction {
+            wheelDragBanner = isAutoCallArmed
+                ? "Move chip • Flick up to cancel"
+                : "Move chip • Flick up to Auto-Call"
+        } else if overTable {
+            wheelDragBanner = "✓ Release on table to \(spec.title) \(spec.amountLabel)"
+        } else {
+            wheelDragBanner = "Move wheel • Flick up to \(spec.title)"
+        }
+        wheelDragX = clampedDx
+        wheelDragY = clampedDy
+    }
+
+    private func handleCenterDragEnd(
+        spec: RealWorldChipActionSpec,
+        dx: CGFloat,
+        dy: CGFloat,
+        upwardVel: CGFloat,
+        wasQuickTap: Bool,
+        preActionActive: Bool,
+        toCall: Int64,
+        minWheelX: CGFloat,
+        maxWheelX: CGFloat,
+        minWheelY: CGFloat,
+        maxWheelY: CGFloat,
+        restingWheelX: CGFloat,
+        restingWheelY: CGFloat,
+        wheelSize: CGFloat,
+        dividerY: CGFloat
+    ) {
+        let isAllInCommit = state.isHeroTurn && spec.actionKind == .allIn
+        let finalCenterY = restingWheelY + wheelSize / 2 + wheelDragY
+        let draggedOverTable = isWheelBetDraggedOntoTable(
+            wheelCenterY: Float(finalCenterY),
+            dividerY: Float(dividerY)
+        )
+        let flickCommitted = !isAllInCommit && isUpwardFlickCommit(
+            dx: Float(dx),
+            dy: Float(dy),
+            upwardVelocityPxPerSec: Float(upwardVel),
+            velocityThresholdPxPerSec: 720,
+            minUpwardDistancePx: 24
+        )
+        let committed = draggedOverTable || flickCommitted
+        wheelDragBanner = nil
+        wheelOverTable = false
+
+        if committed {
+            feedback.play(
+                spec.commitCue,
+                playSound: displayPrefs.soundEffectsEnabled,
+                playHaptic: displayPrefs.hapticsEnabled
+            )
+            withAnimation(.easeIn(duration: 0.13)) {
+                wheelDragY -= 92
+                wheelTossAlpha = 0
+            }
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 135_000_000)
+                if state.isHeroTurn {
+                    onAction(spec.actionKind, spec.commitAmount)
+                } else if preActionActive && toCall > 0 {
+                    let isSame = state.viewerPreAction == .call && state.viewerPreActionAmount >= state.currentBet
+                    onSetPreAction(isSame ? .none : .call, isSame ? 0 : state.currentBet)
+                }
+                wheelDragX = 0
+                wheelDragY = 0
+                wheelTossAlpha = 1
+            }
+        } else if wasQuickTap && isAllInCommit {
+            // Misclick safeguard: All-In requires physically dragging the wheel onto the table
+            feedback.playDetent(playHaptic: displayPrefs.hapticsEnabled)
+            wheelDragX = 0
+            wheelDragY = 0
+            wheelDragBanner = "Drag wheel onto table to go All-In"
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                if wheelDragBanner == "Drag wheel onto table to go All-In" {
+                    wheelDragBanner = nil
+                }
+            }
+        } else if wasQuickTap {
+            feedback.play(
+                spec.commitCue,
+                playSound: displayPrefs.soundEffectsEnabled,
+                playHaptic: displayPrefs.hapticsEnabled
+            )
+            wheelDragX = 0
+            wheelDragY = 0
+            if state.isHeroTurn {
+                onAction(spec.actionKind, spec.commitAmount)
+            } else if preActionActive && toCall > 0 {
+                let isSame = state.viewerPreAction == .call && state.viewerPreActionAmount >= state.currentBet
+                onSetPreAction(isSame ? .none : .call, isSame ? 0 : state.currentBet)
+            }
+        } else {
+            let targetX = min(maxWheelX, max(minWheelX, restingWheelX + dx))
+            let targetY = min(maxWheelY, max(minWheelY, restingWheelY + dy))
+            let spanX = max(1, maxWheelX - minWheelX)
+            let spanY = max(1, maxWheelY - minWheelY)
+            let clampedPos = clampWheelNormalizedPos(
+                Float((targetX - minWheelX) / spanX),
+                Float((targetY - minWheelY) / spanY)
+            )
+            onSaveWheelPosition(clampedPos.x, clampedPos.y)
+            wheelDragX = 0
+            wheelDragY = 0
+        }
+    }
+
     private func triggerDoubleTapCheck(at location: CGPoint?, canDoubleTapCheck: Bool) {
         guard canDoubleTapCheck else { return }
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000.0)
@@ -973,7 +1121,7 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
         if state.canShowPreActions {
             return toCall == 0
                 ? "Double-tap: Auto-Check • Cards ↑: Fold"
-                : "Wheel ↑: Auto-Call • Cards ↑: Fold"
+                : "Chip ↑: Auto-Call • Cards ↑: Fold"
         }
         if state.tableTerminated { return "Table closed" }
         if state.isPaused { return "Table paused" }
@@ -1229,7 +1377,7 @@ struct RadialBettingWheelView: View {
     let spec: RealWorldChipActionSpec
     let wedges: [RadialPresetWedge]
     let raiseMode: Bool
-    let selectedRaise: Int64
+    let selectedWedgeIndex: Int?
     let canRaise: Bool
     let sliderFraction: Float
     var landmarks: [ArcLandmark] = []
@@ -1241,7 +1389,7 @@ struct RadialBettingWheelView: View {
     let onSliderFractionChange: (Float) -> Void
     let onStepDown: () -> Void
     let onStepUp: () -> Void
-    let onSelectWedge: (RadialPresetWedge) -> Void
+    let onSelectWedge: (Int, RadialPresetWedge) -> Void
     let onCenterDragMove: (_ dx: CGFloat, _ dy: CGFloat, _ isMoving: Bool) -> Void
     let onCenterDragEnd: (_ dx: CGFloat, _ dy: CGFloat, _ upwardVelocityPxPerSec: CGFloat, _ wasQuickTap: Bool) -> Void
 
@@ -1331,9 +1479,12 @@ struct RadialBettingWheelView: View {
                     for (idx, wedge) in wedges.enumerated() {
                         let startA = endDeg - Double(idx + 1) * perWedge
                         let sweep = max(4.0, perWedge - 2.8)
-                        let isSelected = wedge.isCall
-                            ? !raiseMode
-                            : (raiseMode && selectedRaise == wedge.amount)
+                        let isSelected = isRadialWedgeSelected(
+                            index: idx,
+                            wedge: wedge,
+                            raiseMode: raiseMode,
+                            selectedWedgeIndex: selectedWedgeIndex
+                        )
                         var wedgeArc = Path()
                         wedgeArc.addArc(
                             center: center,
@@ -1352,19 +1503,21 @@ struct RadialBettingWheelView: View {
 
                 // Top Curved Arc Slider (205°...335°)
                 let trackR = outerR * 0.74
-                var trackPath = Path()
-                trackPath.addArc(
-                    center: center,
-                    radius: trackR,
-                    startAngle: .degrees(Double(RADIAL_ARC_START_DEG)),
-                    endAngle: .degrees(Double(RADIAL_ARC_START_DEG + RADIAL_ARC_SWEEP_DEG)),
-                    clockwise: false
-                )
-                context.stroke(
-                    trackPath,
-                    with: .color(Color(hex: 0x050E0A)),
-                    style: StrokeStyle(lineWidth: 8.5, lineCap: .round)
-                )
+                if canRaise {
+                    var trackPath = Path()
+                    trackPath.addArc(
+                        center: center,
+                        radius: trackR,
+                        startAngle: .degrees(Double(RADIAL_ARC_START_DEG)),
+                        endAngle: .degrees(Double(RADIAL_ARC_START_DEG + RADIAL_ARC_SWEEP_DEG)),
+                        clockwise: false
+                    )
+                    context.stroke(
+                        trackPath,
+                        with: .color(Color(hex: 0x050E0A)),
+                        style: StrokeStyle(lineWidth: 8.5, lineCap: .round)
+                    )
+                }
 
                 // Subtle poker landmark tick dots along the arc (Pot highlighted in gold)
                 if canRaise {
@@ -1474,9 +1627,12 @@ struct RadialBettingWheelView: View {
                     let rad = midAngleDeg * .pi / 180.0
                     let lx = CGFloat(cos(rad)) * labelRadius
                     let ly = CGFloat(sin(rad)) * labelRadius
-                    let isSelected = wedge.isCall
-                        ? !raiseMode
-                        : (raiseMode && selectedRaise == wedge.amount)
+                    let isSelected = isRadialWedgeSelected(
+                        index: idx,
+                        wedge: wedge,
+                        raiseMode: raiseMode,
+                        selectedWedgeIndex: selectedWedgeIndex
+                    )
 
                     Text(wedge.label)
                         .font(.system(size: wedgeFont, weight: .heavy))
@@ -1651,7 +1807,7 @@ struct RadialBettingWheelView: View {
         let a = Float(((atan2(Double(dy), Double(dx)) * 180.0 / .pi) + 360.0).truncatingRemainder(dividingBy: 360.0))
         let wedgeIdx = computeRadialWedgeIndex(a, wedgeCount: wedges.count)
         if wedgeIdx >= 0 && wedgeIdx < wedges.count {
-            onSelectWedge(wedges[wedgeIdx])
+            onSelectWedge(wedgeIdx, wedges[wedgeIdx])
         } else if a >= 154 && a <= 205 {
             onStepDown()
         } else if a <= 26 || a >= 335 {
@@ -1732,6 +1888,232 @@ private struct CenterWheelChipButton: View {
             .padding(.horizontal, 6)
         }
         .frame(width: size, height: size)
+    }
+}
+
+private struct PreActionCasinoChipView: View {
+    let chipSize: CGFloat
+    let spec: RealWorldChipActionSpec
+    let isArmed: Bool
+    let enabled: Bool
+    let coordinateSpaceName: String
+    let onCenterDragMove: (_ dx: CGFloat, _ dy: CGFloat, _ isMoving: Bool) -> Void
+    let onCenterDragEnd: (_ dx: CGFloat, _ dy: CGFloat, _ upwardVelocityPxPerSec: CGFloat, _ wasQuickTap: Bool) -> Void
+
+    @State private var isDragging: Bool = false
+    @State private var downDate: Date = Date()
+    @State private var maxTravel: CGFloat = 0
+    @State private var centerMoving: Bool = false
+    @State private var centerScale: CGFloat = 1.0
+
+    private let quickTapSlop: CGFloat = 14
+
+    var body: some View {
+        let isAllIn = spec.actionKind == .allIn
+        let eyebrowText: String = {
+            if isArmed && isAllIn { return "✓ ALL-IN" }
+            if isArmed { return "✓ AUTO CALL" }
+            if isAllIn { return "↑ AUTO ALL-IN" }
+            return "↑ AUTO CALL"
+        }()
+        let eyebrowColor: Color = {
+            if isArmed { return Color(hex: 0xFFE599) }
+            if isAllIn { return Color(hex: 0xFFD6D9) }
+            return PokerColors.gold
+        }()
+
+        ZStack {
+            Canvas { context, size in
+                let cx = size.width / 2
+                let cy = size.height / 2
+                let center = CGPoint(x: cx, y: cy)
+                let r = min(size.width, size.height) / 2
+                let bgRect = CGRect(x: cx - r, y: cy - r, width: r * 2, height: r * 2)
+
+                // Base clay/metallic radial gradient fill (off-center overhead casino light)
+                let bodyColors: [Color] = {
+                    if isAllIn {
+                        return [Color(hex: 0x9E1F27), Color(hex: 0x641016), Color(hex: 0x33070A)]
+                    }
+                    if isArmed {
+                        return [Color(hex: 0x34280F), Color(hex: 0x1D1608), Color(hex: 0x0E0B04)]
+                    }
+                    return [Color(hex: 0x1B332A), Color(hex: 0x10201A), Color(hex: 0x07110D)]
+                }()
+                context.fill(
+                    Path(ellipseIn: bgRect),
+                    with: .radialGradient(
+                        Gradient(colors: bodyColors),
+                        center: CGPoint(x: cx - r * 0.18, y: cy - r * 0.22),
+                        startRadius: 0,
+                        endRadius: r * 1.15
+                    )
+                )
+
+                // 8 bold casino clay edge inlays (warm ivory + champagne-gold center accent)
+                let inlayColor: Color = {
+                    if isArmed { return Color(hex: 0xF6DCA0).opacity(0.92) }
+                    if isAllIn { return Color(hex: 0xF2E6CE).opacity(0.85) }
+                    return Color(hex: 0xF2E6CE).opacity(0.82)
+                }()
+                let inlayR = r - 6
+                for i in 0..<8 {
+                    let startDeg = Double(i) * 45.0 - 9.0
+                    var notch = Path()
+                    notch.addArc(
+                        center: center,
+                        radius: inlayR,
+                        startAngle: .degrees(startDeg),
+                        endAngle: .degrees(startDeg + 18.0),
+                        clockwise: false
+                    )
+                    context.stroke(
+                        notch,
+                        with: .color(inlayColor),
+                        style: StrokeStyle(lineWidth: 5.5, lineCap: .butt)
+                    )
+                    var accent = Path()
+                    accent.addArc(
+                        center: center,
+                        radius: inlayR,
+                        startAngle: .degrees(Double(i) * 45.0 - 3.0),
+                        endAngle: .degrees(Double(i) * 45.0 + 3.0),
+                        clockwise: false
+                    )
+                    context.stroke(
+                        accent,
+                        with: .color(PokerColors.gold.opacity(0.75)),
+                        style: StrokeStyle(lineWidth: 5.5, lineCap: .butt)
+                    )
+                }
+
+                // Outer soft champagne-gold glow when armed
+                if isArmed {
+                    context.stroke(
+                        Path(ellipseIn: bgRect.insetBy(dx: 2.5, dy: 2.5)),
+                        with: .color(PokerColors.gold.opacity(0.34)),
+                        lineWidth: 5
+                    )
+                }
+
+                // Crisp outer metallic champagne-gold rim stroke
+                let rimColor: Color = {
+                    if isArmed { return Color(hex: 0xFFE599) }
+                    if isAllIn { return PokerColors.gold.opacity(0.85) }
+                    return PokerColors.gold
+                }()
+                let rimWidth: CGFloat = isArmed ? 2.6 : 2.2
+                context.stroke(
+                    Path(ellipseIn: bgRect.insetBy(dx: 1.5, dy: 1.5)),
+                    with: .color(rimColor),
+                    lineWidth: rimWidth
+                )
+
+                // Subtle top specular rim sheen
+                let sheenR = r - 3
+                var sheen = Path()
+                sheen.addArc(
+                    center: center,
+                    radius: sheenR,
+                    startAngle: .degrees(210),
+                    endAngle: .degrees(330),
+                    clockwise: false
+                )
+                context.stroke(
+                    sheen,
+                    with: .color(Color.white.opacity(0.22)),
+                    style: StrokeStyle(lineWidth: 1.2, lineCap: .round)
+                )
+
+                // Inner recessed obsidian medallion + champagne-gold border + micro-ring
+                let innerR = r * 0.69
+                let innerRect = CGRect(x: cx - innerR, y: cy - innerR, width: innerR * 2, height: innerR * 2)
+                let medColors: [Color] = {
+                    if isAllIn { return [Color(hex: 0x3E0A0D), Color(hex: 0x1C0406)] }
+                    if isArmed { return [Color(hex: 0x211A09), Color(hex: 0x0E0B04)] }
+                    return [Color(hex: 0x0E2019), Color(hex: 0x06110D), Color(hex: 0x030907)]
+                }()
+                context.fill(
+                    Path(ellipseIn: innerRect),
+                    with: .radialGradient(
+                        Gradient(colors: medColors),
+                        center: CGPoint(x: cx, y: cy - innerR * 0.14),
+                        startRadius: 0,
+                        endRadius: innerR * 1.1
+                    )
+                )
+                context.stroke(
+                    Path(ellipseIn: innerRect),
+                    with: .color(isArmed ? Color(hex: 0xFFE599) : PokerColors.gold.opacity(0.78)),
+                    lineWidth: 1.5
+                )
+                let microR = innerR * 0.89
+                context.stroke(
+                    Path(ellipseIn: CGRect(x: cx - microR, y: cy - microR, width: microR * 2, height: microR * 2)),
+                    with: .color(PokerColors.gold.opacity(0.28)),
+                    lineWidth: 0.8
+                )
+            }
+
+            VStack(spacing: 1) {
+                Text(eyebrowText)
+                    .font(.system(size: 10, weight: .heavy))
+                    .foregroundStyle(eyebrowColor)
+                    .lineLimit(1)
+                    .fixedSize()
+                Text(spec.amountLabel)
+                    .font(.system(size: 22, weight: .black))
+                    .foregroundStyle(Color.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.65)
+            }
+            .padding(.horizontal, 10)
+        }
+        .frame(width: chipSize, height: chipSize)
+        .scaleEffect(centerScale)
+        .clipShape(Circle())
+        .shadow(color: Color.black.opacity(0.62), radius: 10, x: 0, y: 5)
+        .contentShape(Circle())
+        .gesture(
+            DragGesture(minimumDistance: 0, coordinateSpace: .named(coordinateSpaceName))
+                .onChanged { value in
+                    guard enabled else { return }
+                    if !isDragging {
+                        isDragging = true
+                        downDate = value.time
+                        maxTravel = 0
+                        centerMoving = false
+                        withAnimation(.easeOut(duration: 0.055)) {
+                            centerScale = 0.93
+                        }
+                    }
+                    let dx = value.translation.width
+                    let dy = value.translation.height
+                    let dist = hypot(dx, dy)
+                    maxTravel = max(maxTravel, dist)
+                    if !centerMoving && dist > quickTapSlop {
+                        centerMoving = true
+                    }
+                    if centerMoving {
+                        onCenterDragMove(dx, dy, true)
+                    }
+                }
+                .onEnded { value in
+                    guard isDragging else { return }
+                    isDragging = false
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.65)) {
+                        centerScale = 1.0
+                    }
+                    let durationMs = max(0, Int64(value.time.timeIntervalSince(downDate) * 1000.0))
+                    let wasQuickTap = isQuickTap(
+                        durationMs: durationMs,
+                        maxTravelPx: Float(maxTravel),
+                        maxTravelThresholdPx: Float(quickTapSlop)
+                    )
+                    let upwardVel = -value.velocity.height
+                    onCenterDragEnd(value.translation.width, value.translation.height, upwardVel, wasQuickTap)
+                }
+        )
     }
 }
 

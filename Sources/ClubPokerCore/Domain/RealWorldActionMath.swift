@@ -340,6 +340,27 @@ public func buildRadialPresetWedges(
     }
 }
 
+public func isRadialWedgeSelected(
+    index: Int,
+    wedge: RadialPresetWedge,
+    raiseMode: Bool,
+    selectedWedgeIndex: Int?
+) -> Bool {
+    wedge.isCall ? !raiseMode : (raiseMode && selectedWedgeIndex == index)
+}
+
+public func isPreActionCompactChipMode(
+    isHeroTurn: Bool,
+    preActionActive: Bool,
+    toCall: Int64
+) -> Bool {
+    !isHeroTurn && preActionActive && toCall > 0
+}
+
+public func computePreActionChipSizeDp(wheelSizeDp: Float) -> Float {
+    min(wheelSizeDp, min(128, max(112, wheelSizeDp * 0.72)))
+}
+
 // MARK: - Poker-Pro Non-Linear Wheel Sizing Math
 
 public struct ArcLandmark: Sendable, Equatable {

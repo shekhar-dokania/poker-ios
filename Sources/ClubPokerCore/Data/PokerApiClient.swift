@@ -1599,6 +1599,114 @@ public final class PokerApiClient: @unchecked Sendable {
         )
     }
 
+    // MARK: - Club Tables & Combined Ledger
+
+    public func listClubTables(
+        serverUrl: String,
+        token: String,
+        clubId: Int64,
+        limit: Int = 150
+    ) async -> Result<[ClubTableSummary], Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let data = try await performRequest(
+                urlString: "\(root)/v1/clubs/\(clubId)/tables?limit=\(limit)",
+                method: "GET",
+                token: token
+            )
+            let obj = try parseObjectResponse(data)
+            return obj.optObjList("tables").map { t in
+                ClubTableSummary(
+                    tableId: t.optInt64("table_id") ?? 0,
+                    tableName: t.optString("table_name") ?? "Poker Table",
+                    clubId: t.optInt64("club_id") ?? clubId,
+                    roomCode: t.optString("room_code"),
+                    status: t.optString("status") ?? "Terminated",
+                    variant: t.optString("variant") ?? "NLH",
+                    smallBlind: t.optInt64("small_blind") ?? 0,
+                    bigBlind: t.optInt64("big_blind") ?? 0,
+                    minBuyin: t.optInt64("min_buyin") ?? 0,
+                    maxBuyin: t.optInt64("max_buyin") ?? 0,
+                    maxSeats: Int(t.optInt64("max_seats") ?? 9),
+                    seatedPlayers: Int(t.optInt64("seated_players") ?? 0),
+                    playerCount: Int(t.optInt64("player_count") ?? 0),
+                    totalBuyIn: t.optInt64("total_buy_in") ?? 0,
+                    handsPlayed: t.optInt64("hands_played") ?? 0,
+                    createdAtMs: t.optInt64("created_at_ms") ?? 0,
+                    terminatedAtMs: t.optInt64("terminated_at_ms"),
+                    isHeroSeated: t.optBool("is_hero_seated", default: false),
+                    isHeroTurn: t.optBool("is_hero_turn", default: false),
+                    canTerminate: t.optBool("can_terminate", default: false),
+                    terminating: t.optBool("terminating", default: false)
+                )
+            }
+        }
+    }
+
+    public func getCombinedClubLedger(
+        serverUrl: String,
+        token: String,
+        clubId: Int64,
+        tableIds: [Int64]
+    ) async -> Result<CombinedLedgerResponse, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let idVals: [MiniJsonValue] = tableIds.map { .int($0) }
+            let payload = MiniJson.stringifyObject([
+                ("table_ids", .array(idVals)),
+            ])
+            let data = try await performRequest(
+                urlString: "\(root)/v1/clubs/\(clubId)/ledger/combined",
+                method: "POST",
+                token: token,
+                jsonBody: payload
+            )
+            let obj = try parseObjectResponse(data)
+            let tables = obj.optObjList("tables").map { t in
+                CombinedLedgerTableItem(
+                    tableId: t.optInt64("table_id") ?? 0,
+                    tableName: t.optString("table_name") ?? "Poker Table",
+                    status: t.optString("status") ?? "Terminated",
+                    variant: t.optString("variant") ?? "NLH",
+                    smallBlind: t.optInt64("small_blind") ?? 0,
+                    bigBlind: t.optInt64("big_blind") ?? 0,
+                    createdAtMs: t.optInt64("created_at_ms") ?? 0,
+                    terminatedAtMs: t.optInt64("terminated_at_ms"),
+                    playerCount: Int(t.optInt64("player_count") ?? 0),
+                    totalBuyIn: t.optInt64("total_buy_in") ?? 0,
+                    totalChipsOut: t.optInt64("total_chips_out") ?? 0,
+                    handsPlayed: t.optInt64("hands_played") ?? 0
+                )
+            }
+            let rows = obj.optObjList("rows").map { r in
+                CombinedLedgerPlayerRow(
+                    userId: r.optInt64("user_id") ?? 0,
+                    displayName: r.optString("display_name") ?? "Player",
+                    chipsIn: r.optInt64("chips_in") ?? 0,
+                    chipsOut: r.optInt64("chips_out") ?? 0,
+                    netDelta: r.optInt64("net_delta") ?? 0,
+                    handsPlayed: r.optInt64("hands_played") ?? 0,
+                    sessionsCount: Int(tInt64(r.optInt64("sessions_count"))),
+                    tablesPlayed: Int(r.optInt64("tables_played") ?? 1),
+                    isSeated: r.optBool("is_seated", default: false)
+                )
+            }
+            return CombinedLedgerResponse(
+                clubId: obj.optInt64("club_id") ?? clubId,
+                clubName: obj.optString("club_name") ?? "Club",
+                tableCount: Int(obj.optInt64("table_count") ?? Int64(tables.count)),
+                hasLiveTables: obj.optBool("has_live_tables", default: false),
+                totalBuyIn: obj.optInt64("total_buy_in") ?? 0,
+                totalChipsOut: obj.optInt64("total_chips_out") ?? 0,
+                netCheck: obj.optInt64("net_check") ?? 0,
+                tables: tables,
+                rows: rows
+            )
+        }
+    }
+
+    private func tInt64(_ v: Int64?) -> Int64 { v ?? 0 }
+
     // MARK: - Club Ledger & Cycles
 
     public func getClubLedgerCsv(

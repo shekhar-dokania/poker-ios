@@ -16,7 +16,6 @@ struct ClubsScreen: View {
     let onConsumeInviteCode: () -> Void
     let onSelectClub: (ClubSummary) -> Void
     let onOpenClubTable: (_ tableId: Int64, _ tableName: String) -> Void
-    let onOpenClubLedger: (_ clubId: Int64, _ clubName: String) -> Void
     let onBack: () -> Void
 
     @State private var clubs: [ClubSummary]
@@ -42,7 +41,6 @@ struct ClubsScreen: View {
         onConsumeInviteCode: @escaping () -> Void = {},
         onSelectClub: @escaping (ClubSummary) -> Void = { _ in },
         onOpenClubTable: @escaping (_ tableId: Int64, _ tableName: String) -> Void = { _, _ in },
-        onOpenClubLedger: @escaping (_ clubId: Int64, _ clubName: String) -> Void = { _, _ in },
         onBack: @escaping () -> Void
     ) {
         self.api = api
@@ -55,7 +53,6 @@ struct ClubsScreen: View {
         self.onConsumeInviteCode = onConsumeInviteCode
         self.onSelectClub = onSelectClub
         self.onOpenClubTable = onOpenClubTable
-        self.onOpenClubLedger = onOpenClubLedger
         self.onBack = onBack
         _clubs = State(initialValue: sessionStore.savedClubs(serverUrl: session.serverUrl))
     }
@@ -205,9 +202,6 @@ struct ClubsScreen: View {
                                     if club.isActive {
                                         onSelectClub(club)
                                     }
-                                },
-                                onOpenLedger: {
-                                    onOpenClubLedger(club.clubId, club.name)
                                 },
                                 onInvite: {
                                     Task {
@@ -388,7 +382,6 @@ private struct ClubSummaryCard: View {
     let club: ClubSummary
     let liveTableCount: Int
     let onOpenClub: () -> Void
-    let onOpenLedger: () -> Void
     let onInvite: () -> Void
 
     var body: some View {
@@ -443,17 +436,6 @@ private struct ClubSummaryCard: View {
 
                 if club.isActive {
                     HStack(spacing: 4) {
-                        Button(action: onOpenLedger) {
-                            Text("Ledger")
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundColor(PokerColors.gold)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 5)
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 8)
-                                        .strokeBorder(PokerColors.gold.opacity(0.6), lineWidth: 1)
-                                )
-                        }
                         if club.isAdminOrManager {
                             Button(action: onInvite) {
                                 Image(systemName: "square.and.arrow.up")
@@ -623,7 +605,7 @@ private struct CreateClubSheet: View {
                             VStack(spacing: 10) {
                                 Toggle("Allow Members to Host Tables", isOn: $allowMembersToHost)
                                     .tint(PokerColors.gold)
-                                Toggle("Show Club Ledger to All Members", isOn: $showLedgerToAll)
+                                Toggle("Allow Members to Combine Ledgers", isOn: $showLedgerToAll)
                                     .tint(PokerColors.gold)
                                 Toggle("Show Members to All", isOn: $showMembersToAll)
                                     .tint(PokerColors.gold)
@@ -924,11 +906,14 @@ struct LaunchClubTableSheet: View {
     let session: UserSession
     let userPrefs: UserPreferencesStore
     let club: ClubSummary
+    let existingTodayTableNames: [String]
     let onDismiss: () -> Void
     let onCreated: (_ tableId: Int64, _ tableName: String) -> Void
 
     private let blindPresets: [(Int64, Int64)] = [(10, 20), (25, 50), (50, 100)]
 
+    @State private var customTableName: String
+    @State private var hasEditedTableName: Bool = false
     @State private var variant: TableLaunchVariant
     @State private var maxSeats: Int
     @State private var smallBlind: Int64
@@ -955,6 +940,7 @@ struct LaunchClubTableSheet: View {
         session: UserSession,
         userPrefs: UserPreferencesStore,
         club: ClubSummary,
+        existingTodayTableNames: [String] = [],
         onDismiss: @escaping () -> Void,
         onCreated: @escaping (_ tableId: Int64, _ tableName: String) -> Void
     ) {
@@ -962,10 +948,16 @@ struct LaunchClubTableSheet: View {
         self.session = session
         self.userPrefs = userPrefs
         self.club = club
+        self.existingTodayTableNames = existingTodayTableNames
         self.onDismiss = onDismiss
         self.onCreated = onCreated
 
         let saved = userPrefs.loadTableCreationDefaults()
+        let initialName = disambiguateTableName(
+            baseName: formatAutoTableName(variant: saved.variant.rawValue, smallBlind: saved.smallBlind, bigBlind: saved.bigBlind),
+            existingNamesOnSameDay: existingTodayTableNames
+        )
+        _customTableName = State(initialValue: initialName)
         _variant = State(initialValue: saved.variant)
         _maxSeats = State(initialValue: saved.maxSeats)
         _smallBlind = State(initialValue: saved.smallBlind)
@@ -995,10 +987,60 @@ struct LaunchClubTableSheet: View {
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundColor(PokerColors.gold)
 
+                    let suggestedName = disambiguateTableName(
+                        baseName: formatAutoTableName(variant: variant.rawValue, smallBlind: smallBlind, bigBlind: bigBlind),
+                        existingNamesOnSameDay: existingTodayTableNames
+                    )
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Table Name")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(PokerColors.textMuted)
+                        HStack(spacing: 8) {
+                            TextField(
+                                suggestedName,
+                                text: Binding(
+                                    get: { customTableName },
+                                    set: { next in
+                                        hasEditedTableName = true
+                                        customTableName = String(next.prefix(48))
+                                        errorMessage = nil
+                                    }
+                                )
+                            )
+                            .font(.system(size: 14))
+                            .foregroundColor(PokerColors.textPrimary)
+                            if !customTableName.isEmpty {
+                                Button {
+                                    hasEditedTableName = true
+                                    customTableName = ""
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .font(.system(size: 15))
+                                        .foregroundColor(PokerColors.textMuted)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("Clear table name")
+                            }
+                        }
+                        .padding(11)
+                        .background(PokerColors.deepBg)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10)
+                                .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
+                        )
+                    }
+
                     HStack(spacing: 8) {
                         ForEach(TableLaunchVariant.allCases, id: \.self) { v in
                             chipButton(title: v.label, selected: variant == v) {
                                 variant = v
+                                if !hasEditedTableName {
+                                    customTableName = disambiguateTableName(
+                                        baseName: formatAutoTableName(variant: v.rawValue, smallBlind: smallBlind, bigBlind: bigBlind),
+                                        existingNamesOnSameDay: existingTodayTableNames
+                                    )
+                                }
                             }
                         }
                     }
@@ -1276,7 +1318,14 @@ struct LaunchClubTableSheet: View {
             errorMessage = "Small blind must be positive and less than big blind."
             return
         }
-        let autoName = formatAutoTableName(variant: variant.rawValue, smallBlind: smallBlind, bigBlind: bigBlind)
+        let cleanCustom = customTableName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let baseName = cleanCustom.isEmpty
+            ? formatAutoTableName(variant: variant.rawValue, smallBlind: smallBlind, bigBlind: bigBlind)
+            : cleanCustom
+        let resolvedName = disambiguateTableName(
+            baseName: baseName,
+            existingNamesOnSameDay: existingTodayTableNames
+        )
         guard let minBuyin = Int64(minBuyinInput), let maxBuyin = Int64(maxBuyinInput) else {
             errorMessage = "Enter valid numeric min and max buy-in chip amounts."
             return
@@ -1302,7 +1351,7 @@ struct LaunchClubTableSheet: View {
                 serverUrl: session.serverUrl,
                 token: session.accessToken,
                 clubId: club.clubId,
-                tableName: autoName,
+                tableName: resolvedName,
                 variant: variant.rawValue,
                 maxSeats: maxSeats,
                 smallBlind: smallBlind,
@@ -1343,7 +1392,7 @@ struct LaunchClubTableSheet: View {
                         requireBuyinApproval: requireBuyinApproval
                     )
                 )
-                onCreated(created.tableId, autoName)
+                onCreated(created.tableId, resolvedName)
             case let .failure(err):
                 errorMessage = err.userFriendlyMessage(fallback: "Unable to launch club table")
             }

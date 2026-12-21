@@ -51,6 +51,7 @@ struct LobbyScreen: View {
     @State private var statusError: String?
     @State private var infoNotice: String?
     @State private var refreshing: Bool = false
+    @State private var hasLoadedLobby: Bool = false
     @State private var terminateTarget: ActiveTableView?
     @State private var terminating: Bool = false
     @State private var clubNameById: [Int64: String] = [:]
@@ -62,7 +63,7 @@ struct LobbyScreen: View {
 
             ScrollView {
                 LazyVStack(spacing: 14) {
-                    if myClubs.isEmpty && activeTables.isEmpty {
+                    if hasLoadedLobby && myClubs.isEmpty && activeTables.isEmpty {
                         quickSeatHeroCard
                     }
                     myClubsSection
@@ -125,6 +126,13 @@ struct LobbyScreen: View {
             await refreshLobbyAsync()
         }
         .onAppear {
+            if !hasLoadedLobby && myClubs.isEmpty {
+                let cached = SessionStore().savedClubs(serverUrl: session.serverUrl)
+                if !cached.isEmpty {
+                    myClubs = cached
+                    clubNameById = Dictionary(cached.map { ($0.clubId, $0.name) }, uniquingKeysWith: { first, _ in first })
+                }
+            }
             Task { await refreshLobbyAsync() }
         }
         .sheet(isPresented: $showAccountMenu) {
@@ -205,7 +213,7 @@ struct LobbyScreen: View {
         }
         #endif
         .alert(
-            terminateTarget?.isQuickSeat == true ? "Leave Quick Seat Table?" : "Terminate Table?",
+            terminateTarget?.isQuickSeat == true ? "Leave Quick Seat Table?" : "End Table?",
             isPresented: Binding(
                 get: { terminateTarget != nil },
                 set: { presented in
@@ -222,7 +230,7 @@ struct LobbyScreen: View {
             Button(
                 target.isQuickSeat
                     ? (terminating ? "Leaving…" : "Leave")
-                    : (terminating ? "Terminating…" : "Terminate"),
+                    : (terminating ? "Ending…" : "End Table"),
                 role: .destructive
             ) {
                 terminateTable(target)
@@ -232,7 +240,7 @@ struct LobbyScreen: View {
             if target.isQuickSeat {
                 Text("Leave your seat at \"\(target.tableName)\"?")
             } else {
-                Text("If a hand is currently in progress, \"\(target.tableName)\" will finish the hand first and then close and settle all stacks to the ledger. Otherwise it will close immediately.")
+                Text("If a hand is currently in progress, \"\(target.tableName)\" will finish the hand first and then close and settle all stacks to the ledger. Otherwise it will close immediately. Ledger and hand history are kept.")
             }
         }
         .overlay {
@@ -1073,13 +1081,18 @@ struct LobbyScreen: View {
                     Button {
                         terminateTarget = table
                     } label: {
-                        Image(systemName: "trash.fill")
-                            .font(.system(size: 13.5))
-                            .foregroundColor(PokerColors.crimsonFold)
-                            .frame(width: 28, height: 28)
+                        Text(table.isQuickSeat ? "Leave" : "End")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundColor(PokerColors.errorTint)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 9)
+                                    .strokeBorder(PokerColors.crimsonFold.opacity(0.75), lineWidth: 1)
+                            )
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Terminate Table")
+                    .accessibilityLabel(table.isQuickSeat ? "Leave Quick Seat Table" : "End Table")
                 }
             }
         }
@@ -1336,6 +1349,7 @@ struct LobbyScreen: View {
             myClubs = savedClubs
             clubNameById = Dictionary(savedClubs.map { ($0.clubId, $0.name) }, uniquingKeysWith: { first, _ in first })
         }
+        hasLoadedLobby = true
         refreshing = false
     }
 
@@ -1383,7 +1397,7 @@ struct LobbyScreen: View {
                 if resp.terminated || target.isQuickSeat {
                     onTableClosed(target.tableId)
                 } else {
-                    statusError = "\"\(target.tableName)\" will terminate once the current hand finishes."
+                    statusError = "\"\(target.tableName)\" will end once the current hand finishes."
                 }
                 await refreshLobbyAsync()
             case let .failure(err):
@@ -1423,6 +1437,8 @@ private struct CreateStandaloneTableSheet: View {
     private let blindPresets: [(Int64, Int64)] = [(10, 20), (25, 50), (50, 100)]
 
     @State private var selectedClubId: Int64? = nil
+    @State private var customTableName: String
+    @State private var hasEditedTableName: Bool = false
     @State private var variant: TableLaunchVariant
     @State private var maxSeats: Int
     @State private var smallBlind: Int64
@@ -1459,6 +1475,8 @@ private struct CreateStandaloneTableSheet: View {
         self.onDismiss = onDismiss
         self.onCreated = onCreated
         let saved = userPrefs.loadTableCreationDefaults()
+        let initialName = formatAutoTableName(variant: saved.variant.rawValue, smallBlind: saved.smallBlind, bigBlind: saved.bigBlind)
+        _customTableName = State(initialValue: initialName)
         _variant = State(initialValue: saved.variant)
         _maxSeats = State(initialValue: saved.maxSeats)
         _smallBlind = State(initialValue: saved.smallBlind)
@@ -1505,6 +1523,47 @@ private struct CreateStandaloneTableSheet: View {
                     }
 
                     // Variant selector
+                    let suggestedName = formatAutoTableName(variant: variant.rawValue, smallBlind: smallBlind, bigBlind: bigBlind)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Table Name")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(PokerColors.textMuted)
+                        HStack(spacing: 8) {
+                            TextField(
+                                suggestedName,
+                                text: Binding(
+                                    get: { customTableName },
+                                    set: { next in
+                                        hasEditedTableName = true
+                                        customTableName = String(next.prefix(48))
+                                        errorMessage = nil
+                                    }
+                                )
+                            )
+                            .font(.system(size: 14))
+                            .foregroundColor(PokerColors.textPrimary)
+                            if !customTableName.isEmpty {
+                                Button {
+                                    hasEditedTableName = true
+                                    customTableName = ""
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .font(.system(size: 15))
+                                        .foregroundColor(PokerColors.textMuted)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("Clear table name")
+                            }
+                        }
+                        .padding(11)
+                        .background(PokerColors.deepBg)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10)
+                                .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
+                        )
+                    }
+
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
                             ForEach(TableLaunchVariant.allCases, id: \.self) { v in
@@ -1514,6 +1573,9 @@ private struct CreateStandaloneTableSheet: View {
                                     selected: selected
                                 ) {
                                     variant = v
+                                    if !hasEditedTableName {
+                                        customTableName = formatAutoTableName(variant: v.rawValue, smallBlind: smallBlind, bigBlind: bigBlind)
+                                    }
                                 }
                             }
                         }
@@ -1791,7 +1853,10 @@ private struct CreateStandaloneTableSheet: View {
             smallBlind = Int64(smallBlindText) ?? 0
             bigBlind = smallBlind * 2
         }
-        let autoName = formatAutoTableName(variant: variant.rawValue, smallBlind: smallBlind, bigBlind: bigBlind)
+        let cleanCustom = customTableName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolvedName = cleanCustom.isEmpty
+            ? formatAutoTableName(variant: variant.rawValue, smallBlind: smallBlind, bigBlind: bigBlind)
+            : cleanCustom
         let minBuyin = Int64(minBuyinText)
         let maxBuyin = Int64(maxBuyinText)
 
@@ -1817,7 +1882,7 @@ private struct CreateStandaloneTableSheet: View {
             errorMessage = nil
             let effectiveTbMs = actionClockMs == nil ? 0 : timebankInitialMs
             let params = CreateTableParams(
-                tableName: autoName,
+                tableName: resolvedName,
                 variant: variant,
                 maxSeats: maxSeats,
                 smallBlind: smallBlind,
@@ -1841,7 +1906,7 @@ private struct CreateStandaloneTableSheet: View {
                     serverUrl: session.serverUrl,
                     token: session.accessToken,
                     clubId: clubId,
-                    tableName: autoName,
+                    tableName: resolvedName,
                     variant: variant.rawValue,
                     maxSeats: maxSeats,
                     smallBlind: smallBlind,
@@ -1886,7 +1951,7 @@ private struct CreateStandaloneTableSheet: View {
                         requireBuyinApproval: requireBuyinApproval
                     )
                 )
-                onCreated(created, autoName)
+                onCreated(created, resolvedName)
             case let .failure(err):
                 errorMessage = err.userFriendlyMessage(fallback: "Unable to update table")
             }

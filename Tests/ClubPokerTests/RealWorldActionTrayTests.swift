@@ -420,7 +420,7 @@ final class RealWorldActionTrayTests: XCTestCase {
 
     func testCanShowPreActionsAndComputeOptionsForChipsAndBigBlinds() {
         let baseSeats = [
-            SeatView(seat: 0, userId: 10, displayName: "Hero", stack: 1000, streetBet: 20, status: .active),
+            SeatView(seat: 0, userId: 10, displayName: "Hero", stack: 1000, streetBet: 20, status: .active, holeCardCount: 2),
             SeatView(seat: 1, userId: 20, displayName: "Villain", stack: 940, streetBet: 60, status: .active),
         ]
         var state = TableUiState(
@@ -503,7 +503,7 @@ final class RealWorldActionTrayTests: XCTestCase {
             street: .preflop,
             actingSeat: 1,
             seats: [
-                SeatView(seat: 0, userId: 10, displayName: "Hero", stack: 1000, streetBet: 20, status: .active),
+                SeatView(seat: 0, userId: 10, displayName: "Hero", stack: 1000, streetBet: 20, status: .active, holeCardCount: 2),
                 SeatView(seat: 1, userId: 20, displayName: "Villain", stack: 940, streetBet: 60, status: .active),
             ],
             currentBet: 60,
@@ -838,5 +838,43 @@ final class RealWorldActionTrayTests: XCTestCase {
 
         let ploOverbets = buildOverbetPresetWedges(minRaise: minRaise, maxTotal: potRaise, potRaiseAmount: potRaise, currentBet: 0, bigBlind: bb, isPlo4: true)
         XCTAssertTrue(ploOverbets.isEmpty)
+    }
+
+    func testRadialWedgeSelectionDoesNotLinkEqualAmounts() {
+        let callWedge = RadialPresetWedge(label: "Call", isCall: true, amount: 20)
+        let threeXWedge = RadialPresetWedge(label: "3x", isCall: false, amount: 150)
+        let potWedge = RadialPresetWedge(label: "Pot", isCall: false, amount: 150)
+        let allWedge = RadialPresetWedge(label: "All", isCall: false, amount: 2000)
+
+        // Selecting 3x (index 1) highlights ONLY index 1, never Pot (index 2)
+        XCTAssertFalse(isRadialWedgeSelected(index: 0, wedge: callWedge, raiseMode: true, selectedWedgeIndex: 1))
+        XCTAssertTrue(isRadialWedgeSelected(index: 1, wedge: threeXWedge, raiseMode: true, selectedWedgeIndex: 1))
+        XCTAssertFalse(isRadialWedgeSelected(index: 2, wedge: potWedge, raiseMode: true, selectedWedgeIndex: 1))
+        XCTAssertFalse(isRadialWedgeSelected(index: 3, wedge: allWedge, raiseMode: true, selectedWedgeIndex: 1))
+
+        // Selecting Pot (index 2) highlights ONLY index 2
+        XCTAssertFalse(isRadialWedgeSelected(index: 1, wedge: threeXWedge, raiseMode: true, selectedWedgeIndex: 2))
+        XCTAssertTrue(isRadialWedgeSelected(index: 2, wedge: potWedge, raiseMode: true, selectedWedgeIndex: 2))
+
+        // Clearing selectedWedgeIndex (arc drag / stepper / Exact) highlights neither preset
+        XCTAssertFalse(isRadialWedgeSelected(index: 1, wedge: threeXWedge, raiseMode: true, selectedWedgeIndex: nil))
+        XCTAssertFalse(isRadialWedgeSelected(index: 2, wedge: potWedge, raiseMode: true, selectedWedgeIndex: nil))
+
+        // Call wedge highlights iff !raiseMode
+        XCTAssertTrue(isRadialWedgeSelected(index: 0, wedge: callWedge, raiseMode: false, selectedWedgeIndex: nil))
+        XCTAssertFalse(isRadialWedgeSelected(index: 1, wedge: threeXWedge, raiseMode: false, selectedWedgeIndex: 1))
+    }
+
+    func testPreActionCompactChipModeAndSizing() {
+        XCTAssertTrue(isPreActionCompactChipMode(isHeroTurn: false, preActionActive: true, toCall: 20))
+        XCTAssertFalse(isPreActionCompactChipMode(isHeroTurn: false, preActionActive: true, toCall: 0))
+        XCTAssertFalse(isPreActionCompactChipMode(isHeroTurn: true, preActionActive: true, toCall: 20))
+        XCTAssertFalse(isPreActionCompactChipMode(isHeroTurn: false, preActionActive: false, toCall: 20))
+
+        XCTAssertEqual(computePreActionChipSizeDp(wheelSizeDp: 168), 120.96, accuracy: 0.01)
+        XCTAssertEqual(computePreActionChipSizeDp(wheelSizeDp: 176), 126.72, accuracy: 0.01)
+        XCTAssertEqual(computePreActionChipSizeDp(wheelSizeDp: 200), 128, accuracy: 0.01)
+        XCTAssertEqual(computePreActionChipSizeDp(wheelSizeDp: 110), 110, accuracy: 0.01)
+        XCTAssertEqual(computePreActionChipSizeDp(wheelSizeDp: 80), 80, accuracy: 0.01)
     }
 }

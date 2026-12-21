@@ -98,7 +98,7 @@ final class ClubGovernanceTests: XCTestCase {
         )
         XCTAssertEqual(
             resolveNotificationDeepLink(kind: "CLUB_LEDGER_CLOSED", clubId: 5, tableId: nil),
-            .openClubLedger(clubId: 5)
+            .openClubDetail(clubId: 5)
         )
         XCTAssertEqual(
             resolveNotificationDeepLink(kind: "LOW_HOSTING_CREDITS", clubId: nil, tableId: nil),
@@ -144,5 +144,113 @@ final class ClubGovernanceTests: XCTestCase {
         XCTAssertNil(extractSharedHandSlug("https://acekicker.app/h/abc/extra"))
         XCTAssertNil(extractSharedHandSlug("https://acekicker.app/h/"))
         XCTAssertNil(extractSharedHandSlug(""))
+    }
+
+    func testFormatAutoTableNameAndDisambiguation() {
+        var comps = DateComponents()
+        comps.year = 2026
+        comps.month = 12
+        comps.day = 18 // Friday
+        comps.hour = 21
+        comps.minute = 30
+        let fridayNight = Calendar.current.date(from: comps)!
+        let nlh = formatAutoTableName(variant: "NLH", date: fridayNight)
+        XCTAssertEqual(nlh, "Friday Night Hold'em")
+        let plo = formatAutoTableName(variant: "PLO4", date: fridayNight)
+        XCTAssertEqual(plo, "Friday Night Omaha")
+        let roe = formatAutoTableName(variant: "ROE", date: fridayNight)
+        XCTAssertEqual(roe, "Friday Night Mixed")
+
+        XCTAssertEqual(
+            disambiguateTableName(baseName: "Friday Night Hold'em", existingNamesOnSameDay: []),
+            "Friday Night Hold'em"
+        )
+        XCTAssertEqual(
+            disambiguateTableName(baseName: "Friday Night Hold'em", existingNamesOnSameDay: ["Friday Night Hold'em"]),
+            "Friday Night Hold'em #2"
+        )
+        XCTAssertEqual(
+            disambiguateTableName(
+                baseName: "Friday Night Hold'em",
+                existingNamesOnSameDay: ["Friday Night Hold'em", "friday night hold'em #2"]
+            ),
+            "Friday Night Hold'em #3"
+        )
+    }
+
+    func testGroupAndFilterClubTables() {
+        let nowMs: Int64 = 1_797_900_000_000
+        let dayMs: Int64 = 86_400_000
+        let live = ClubTableSummary(
+            tableId: 1, tableName: "Friday Night Hold'em", clubId: 10, status: "Running",
+            variant: "NLH", smallBlind: 10, bigBlind: 20, minBuyin: 400, maxBuyin: 2000,
+            maxSeats: 9, seatedPlayers: 4, playerCount: 4, totalBuyIn: 4000, handsPlayed: 12,
+            createdAtMs: nowMs - 1000, terminatedAtMs: nil
+        )
+        let endedToday = ClubTableSummary(
+            tableId: 2, tableName: "Friday Night Omaha", clubId: 10, status: "Terminated",
+            variant: "PLO4", smallBlind: 25, bigBlind: 50, minBuyin: 1000, maxBuyin: 5000,
+            maxSeats: 6, seatedPlayers: 0, playerCount: 5, totalBuyIn: 12000, handsPlayed: 40,
+            createdAtMs: nowMs - 3_600_000, terminatedAtMs: nowMs - 1_800_000
+        )
+        let endedYesterday = ClubTableSummary(
+            tableId: 3, tableName: "Thursday Night Hold'em", clubId: 10, status: "Terminated",
+            variant: "NLH", smallBlind: 10, bigBlind: 20, minBuyin: 400, maxBuyin: 2000,
+            maxSeats: 9, seatedPlayers: 0, playerCount: 6, totalBuyIn: 8000, handsPlayed: 55,
+            createdAtMs: nowMs - dayMs, terminatedAtMs: nowMs - dayMs + 3_600_000
+        )
+
+        let allSections = groupAndFilterClubTables(
+            tables: [live, endedToday, endedYesterday],
+            filter: .all,
+            query: "",
+            nowMillis: nowMs
+        )
+        XCTAssertEqual(allSections.count, 3)
+        XCTAssertEqual(allSections[0].title, "Live Now")
+        XCTAssertEqual(allSections[1].title, "Today")
+        XCTAssertEqual(allSections[2].title, "Yesterday")
+
+        let omahaOnly = groupAndFilterClubTables(
+            tables: [live, endedToday, endedYesterday],
+            filter: .ended,
+            query: "omaha",
+            nowMillis: nowMs
+        )
+        XCTAssertEqual(omahaOnly.count, 1)
+        XCTAssertEqual(omahaOnly[0].tables.map(\.tableId), [2])
+    }
+
+    func testFormatCombinedLedgerShareTextAndCsv() {
+        let resp = CombinedLedgerResponse(
+            clubId: 10,
+            clubName: "Friday Crew",
+            tableCount: 2,
+            hasLiveTables: true,
+            totalBuyIn: 2000,
+            totalChipsOut: 2000,
+            netCheck: 0,
+            tables: [],
+            rows: [
+                CombinedLedgerPlayerRow(
+                    userId: 1, displayName: "Alice, Pro", chipsIn: 1000, chipsOut: 1400,
+                    netDelta: 400, handsPlayed: 25, sessionsCount: 2, tablesPlayed: 2, isSeated: true
+                ),
+                CombinedLedgerPlayerRow(
+                    userId: 2, displayName: "Bob", chipsIn: 1000, chipsOut: 600,
+                    netDelta: -400, handsPlayed: 20, sessionsCount: 2, tablesPlayed: 2, isSeated: false
+                ),
+            ]
+        )
+        let text = formatCombinedLedgerShareText(resp)
+        XCTAssertTrue(text.contains("Friday Crew — Combined Ledger"))
+        XCTAssertTrue(text.contains("Includes live stacks"))
+        XCTAssertTrue(text.contains("Alice, Pro: +400"))
+        XCTAssertTrue(text.contains("2t • 25h"))
+
+        let csv = formatCombinedLedgerCsv(resp)
+        XCTAssertTrue(csv.contains("Player,Tables Played,Hands Played,Buy-In,Out,Net"))
+        XCTAssertTrue(csv.contains("\"Alice, Pro\",2,25,1000,1400,400"))
+        XCTAssertTrue(csv.contains("Bob,2,20,1000,600,-400"))
     }
 }

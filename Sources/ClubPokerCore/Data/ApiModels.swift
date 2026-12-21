@@ -458,7 +458,7 @@ public func resolveNotificationDeepLink(
         return .openClubs
     case "CLUB_LEDGER_CLOSED":
         if let clubId, clubId > 0 {
-            return .openClubLedger(clubId: clubId)
+            return .openClubDetail(clubId: clubId)
         }
         return .openClubs
     case "LOW_HOSTING_CREDITS":
@@ -1777,7 +1777,6 @@ public enum ClubLeaderboardWindow: String, CaseIterable, Sendable, Equatable {
     case day = "24h"
     case week = "7d"
     case month = "30d"
-    case cycle = "cycle"
     case allTime = "all_time"
 
     public var shortLabel: String {
@@ -1785,10 +1784,350 @@ public enum ClubLeaderboardWindow: String, CaseIterable, Sendable, Equatable {
         case .day: return "24H"
         case .week: return "7D"
         case .month: return "30D"
-        case .cycle: return "Cycle"
         case .allTime: return "All Time"
         }
     }
+}
+
+public struct ClubTableSummary: Sendable, Equatable, Identifiable {
+    public var id: Int64 { tableId }
+    public var tableId: Int64
+    public var tableName: String
+    public var clubId: Int64
+    public var roomCode: String?
+    public var status: String
+    public var variant: String
+    public var smallBlind: Int64
+    public var bigBlind: Int64
+    public var minBuyin: Int64
+    public var maxBuyin: Int64
+    public var maxSeats: Int
+    public var seatedPlayers: Int
+    public var playerCount: Int
+    public var totalBuyIn: Int64
+    public var handsPlayed: Int64
+    public var createdAtMs: Int64
+    public var terminatedAtMs: Int64?
+    public var isHeroSeated: Bool
+    public var isHeroTurn: Bool
+    public var canTerminate: Bool
+    public var terminating: Bool
+
+    public var isLive: Bool {
+        let lower = status.lowercased()
+        return lower == "running" || lower == "terminating" || lower == "active"
+    }
+
+    public init(
+        tableId: Int64,
+        tableName: String,
+        clubId: Int64,
+        roomCode: String? = nil,
+        status: String,
+        variant: String,
+        smallBlind: Int64,
+        bigBlind: Int64,
+        minBuyin: Int64,
+        maxBuyin: Int64,
+        maxSeats: Int,
+        seatedPlayers: Int,
+        playerCount: Int,
+        totalBuyIn: Int64,
+        handsPlayed: Int64,
+        createdAtMs: Int64,
+        terminatedAtMs: Int64?,
+        isHeroSeated: Bool = false,
+        isHeroTurn: Bool = false,
+        canTerminate: Bool = false,
+        terminating: Bool = false
+    ) {
+        self.tableId = tableId
+        self.tableName = tableName
+        self.clubId = clubId
+        self.roomCode = roomCode
+        self.status = status
+        self.variant = variant
+        self.smallBlind = smallBlind
+        self.bigBlind = bigBlind
+        self.minBuyin = minBuyin
+        self.maxBuyin = maxBuyin
+        self.maxSeats = maxSeats
+        self.seatedPlayers = seatedPlayers
+        self.playerCount = playerCount
+        self.totalBuyIn = totalBuyIn
+        self.handsPlayed = handsPlayed
+        self.createdAtMs = createdAtMs
+        self.terminatedAtMs = terminatedAtMs
+        self.isHeroSeated = isHeroSeated
+        self.isHeroTurn = isHeroTurn
+        self.canTerminate = canTerminate
+        self.terminating = terminating
+    }
+}
+
+public enum ClubTableListFilter: String, CaseIterable, Sendable, Equatable {
+    case all = "All"
+    case live = "Live"
+    case ended = "Ended"
+}
+
+public struct ClubTableDateSection: Sendable, Equatable, Identifiable {
+    public var id: String { key }
+    public var key: String
+    public var title: String
+    public var isLiveSection: Bool
+    public var tables: [ClubTableSummary]
+}
+
+public func groupAndFilterClubTables(
+    tables: [ClubTableSummary],
+    filter: ClubTableListFilter,
+    query: String,
+    nowMillis: Int64 = Int64(Date().timeIntervalSince1970 * 1000.0)
+) -> [ClubTableDateSection] {
+    let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    let filtered = tables.filter { tbl in
+        switch filter {
+        case .all: break
+        case .live: if !tbl.isLive { return false }
+        case .ended: if tbl.isLive { return false }
+        }
+        guard !q.isEmpty else { return true }
+        let game = formatReadableVariantName(tbl.variant).lowercased()
+        let stakes = "\(tbl.smallBlind)/\(tbl.bigBlind)"
+        return tbl.tableName.lowercased().contains(q)
+            || tbl.variant.lowercased().contains(q)
+            || game.contains(q)
+            || stakes.contains(q)
+    }
+
+    var sections: [ClubTableDateSection] = []
+    let live = filtered.filter(\.isLive).sorted { $0.createdAtMs > $1.createdAtMs }
+    if !live.isEmpty {
+        sections.append(ClubTableDateSection(key: "live", title: "Live Now", isLiveSection: true, tables: live))
+    }
+
+    let ended = filtered.filter { !$0.isLive }.sorted { ($0.terminatedAtMs ?? $0.createdAtMs) > ($1.terminatedAtMs ?? $1.createdAtMs) }
+    if !ended.isEmpty {
+        let cal = Calendar.current
+        let nowDate = Date(timeIntervalSince1970: Double(nowMillis) / 1000.0)
+        let yestDate = cal.date(byAdding: .day, value: -1, to: nowDate) ?? nowDate
+        let sameYearFmt = DateFormatter()
+        sameYearFmt.locale = Locale(identifier: "en_US")
+        sameYearFmt.dateFormat = "EEE, MMM d"
+        let diffYearFmt = DateFormatter()
+        diffYearFmt.locale = Locale(identifier: "en_US")
+        diffYearFmt.dateFormat = "EEE, MMM d, yyyy"
+
+        var order: [String] = []
+        var titles: [String: String] = [:]
+        var buckets: [String: [ClubTableSummary]] = [:]
+
+        for tbl in ended {
+            let ts = tbl.createdAtMs > 0 ? tbl.createdAtMs : (tbl.terminatedAtMs ?? nowMillis)
+            let dt = Date(timeIntervalSince1970: Double(ts) / 1000.0)
+            let yr = cal.component(.year, from: dt)
+            let doy = cal.ordinality(of: .day, in: .year, for: dt) ?? 0
+            let key = "\(yr)-\(doy)"
+            if buckets[key] == nil {
+                order.append(key)
+                if cal.isDate(dt, inSameDayAs: nowDate) {
+                    titles[key] = "Today"
+                } else if cal.isDate(dt, inSameDayAs: yestDate) {
+                    titles[key] = "Yesterday"
+                } else if cal.component(.year, from: dt) == cal.component(.year, from: nowDate) {
+                    titles[key] = sameYearFmt.string(from: dt)
+                } else {
+                    titles[key] = diffYearFmt.string(from: dt)
+                }
+                buckets[key] = []
+            }
+            buckets[key]?.append(tbl)
+        }
+
+        for key in order {
+            sections.append(ClubTableDateSection(
+                key: key,
+                title: titles[key] ?? "Earlier",
+                isLiveSection: false,
+                tables: buckets[key] ?? []
+            ))
+        }
+    }
+    return sections
+}
+
+public struct CombinedLedgerTableItem: Sendable, Equatable, Identifiable {
+    public var id: Int64 { tableId }
+    public var tableId: Int64
+    public var tableName: String
+    public var status: String
+    public var variant: String
+    public var smallBlind: Int64
+    public var bigBlind: Int64
+    public var createdAtMs: Int64
+    public var terminatedAtMs: Int64?
+    public var playerCount: Int
+    public var totalBuyIn: Int64
+    public var totalChipsOut: Int64
+    public var handsPlayed: Int64
+
+    public var isLive: Bool {
+        let lower = status.lowercased()
+        return lower == "running" || lower == "terminating"
+    }
+
+    public init(
+        tableId: Int64,
+        tableName: String,
+        status: String,
+        variant: String,
+        smallBlind: Int64,
+        bigBlind: Int64,
+        createdAtMs: Int64,
+        terminatedAtMs: Int64?,
+        playerCount: Int,
+        totalBuyIn: Int64,
+        totalChipsOut: Int64,
+        handsPlayed: Int64
+    ) {
+        self.tableId = tableId
+        self.tableName = tableName
+        self.status = status
+        self.variant = variant
+        self.smallBlind = smallBlind
+        self.bigBlind = bigBlind
+        self.createdAtMs = createdAtMs
+        self.terminatedAtMs = terminatedAtMs
+        self.playerCount = playerCount
+        self.totalBuyIn = totalBuyIn
+        self.totalChipsOut = totalChipsOut
+        self.handsPlayed = handsPlayed
+    }
+}
+
+public struct CombinedLedgerPlayerRow: Sendable, Equatable, Identifiable {
+    public var id: Int64 { userId }
+    public var userId: Int64
+    public var displayName: String
+    public var chipsIn: Int64
+    public var chipsOut: Int64
+    public var netDelta: Int64
+    public var handsPlayed: Int64
+    public var sessionsCount: Int
+    public var tablesPlayed: Int
+    public var isSeated: Bool
+
+    public init(
+        userId: Int64,
+        displayName: String,
+        chipsIn: Int64,
+        chipsOut: Int64,
+        netDelta: Int64,
+        handsPlayed: Int64,
+        sessionsCount: Int,
+        tablesPlayed: Int,
+        isSeated: Bool
+    ) {
+        self.userId = userId
+        self.displayName = displayName
+        self.chipsIn = chipsIn
+        self.chipsOut = chipsOut
+        self.netDelta = netDelta
+        self.handsPlayed = handsPlayed
+        self.sessionsCount = sessionsCount
+        self.tablesPlayed = tablesPlayed
+        self.isSeated = isSeated
+    }
+}
+
+public struct CombinedLedgerResponse: Sendable, Equatable {
+    public var clubId: Int64
+    public var clubName: String
+    public var tableCount: Int
+    public var hasLiveTables: Bool
+    public var totalBuyIn: Int64
+    public var totalChipsOut: Int64
+    public var netCheck: Int64
+    public var tables: [CombinedLedgerTableItem]
+    public var rows: [CombinedLedgerPlayerRow]
+
+    public init(
+        clubId: Int64,
+        clubName: String,
+        tableCount: Int,
+        hasLiveTables: Bool,
+        totalBuyIn: Int64,
+        totalChipsOut: Int64,
+        netCheck: Int64,
+        tables: [CombinedLedgerTableItem],
+        rows: [CombinedLedgerPlayerRow]
+    ) {
+        self.clubId = clubId
+        self.clubName = clubName
+        self.tableCount = tableCount
+        self.hasLiveTables = hasLiveTables
+        self.totalBuyIn = totalBuyIn
+        self.totalChipsOut = totalChipsOut
+        self.netCheck = netCheck
+        self.tables = tables
+        self.rows = rows
+    }
+}
+
+public func formatCombinedLedgerShareText(_ data: CombinedLedgerResponse) -> String {
+    let fmt = NumberFormatter()
+    fmt.numberStyle = .decimal
+    fmt.locale = Locale(identifier: "en_US_POSIX")
+    let n: (Int64) -> String = { fmt.string(from: NSNumber(value: $0)) ?? "\($0)" }
+
+    let sorted = data.rows.sorted { lhs, rhs in
+        if lhs.netDelta != rhs.netDelta { return lhs.netDelta > rhs.netDelta }
+        return lhs.displayName.lowercased() < rhs.displayName.lowercased()
+    }
+    var meta: [String] = [
+        "\(data.tableCount) table\(data.tableCount == 1 ? "" : "s")",
+        "\(sorted.count) player\(sorted.count == 1 ? "" : "s")",
+        "Total \(n(data.totalBuyIn))",
+    ]
+    if data.hasLiveTables {
+        meta.append("Includes live stacks")
+    }
+    var lines: [String] = [
+        "♠️ \(data.clubName) — Combined Ledger",
+        meta.joined(separator: " • "),
+        "",
+    ]
+    for r in sorted {
+        let dot = r.netDelta > 0 ? "🟢" : (r.netDelta < 0 ? "🔴" : "⚪️")
+        let net = r.netDelta > 0 ? "+\(n(r.netDelta))" : n(r.netDelta)
+        lines.append("\(dot) \(r.displayName): \(net)")
+        let tableSuffix = r.tablesPlayed > 1 ? " • \(r.tablesPlayed)t" : ""
+        let handsSuffix = r.handsPlayed > 0 ? " • \(r.handsPlayed)h" : ""
+        lines.append("   In \(n(r.chipsIn)) → Out \(n(r.chipsOut))\(tableSuffix)\(handsSuffix)")
+    }
+    if data.netCheck != 0 {
+        let diff = data.netCheck > 0 ? "+\(n(data.netCheck))" : n(data.netCheck)
+        lines.append("")
+        lines.append("⚠️ Unbalanced: \(diff)")
+    }
+    lines.append("")
+    lines.append("Shared from Ace Kicker")
+    return lines.joined(separator: "\n")
+}
+
+public func formatCombinedLedgerCsv(_ data: CombinedLedgerResponse) -> String {
+    func esc(_ s: String) -> String {
+        if s.contains(",") || s.contains("\"") || s.contains("\n") {
+            return "\"\(s.replacingOccurrences(of: "\"", with: "\"\""))\""
+        }
+        return s
+    }
+    var lines = ["Player,Tables Played,Hands Played,Buy-In,Out,Net"]
+    for r in data.rows.sorted(by: { $0.netDelta > $1.netDelta }) {
+        lines.append("\(esc(r.displayName)),\(r.tablesPlayed),\(r.handsPlayed),\(r.chipsIn),\(r.chipsOut),\(r.netDelta)")
+    }
+    return lines.joined(separator: "\n")
 }
 
 public struct ClubLeaderboardEntry: Sendable, Equatable, Identifiable {
