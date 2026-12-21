@@ -286,7 +286,7 @@ struct ServerEnvironmentPickerView: View {
                             }
                             if urlError != nil {
                                 if case let .failure(err) = ServerEnvironment.normalizeAndValidateServerUrl(newValue) {
-                                    urlError = err.localizedDescription
+                                    urlError = err.userFriendlyMessage(fallback: "Invalid server URL")
                                 } else {
                                     urlError = nil
                                 }
@@ -313,7 +313,7 @@ struct ServerEnvironmentPickerView: View {
                         urlError = nil
                         onConfirm(normalized)
                     case let .failure(err):
-                        urlError = err.localizedDescription
+                        urlError = err.userFriendlyMessage(fallback: "Invalid server URL")
                     }
                 } label: {
                     Text(confirmLabel)

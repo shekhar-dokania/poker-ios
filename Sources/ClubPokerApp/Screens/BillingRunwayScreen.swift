@@ -828,9 +828,9 @@ struct BillingRunwayScreen: View {
         }
 
         if case let .failure(err) = wRes {
-            errorMessage = err.localizedDescription.isEmpty ? "Failed to load Hosting Credits" : err.localizedDescription
+            errorMessage = err.userFriendlyMessage(fallback: "Failed to load Hosting Credits")
         } else if case let .failure(err) = rRes {
-            errorMessage = err.localizedDescription.isEmpty ? "Failed to load Hosting Credits" : err.localizedDescription
+            errorMessage = err.userFriendlyMessage(fallback: "Failed to load Hosting Credits")
         }
         loading = false
     }

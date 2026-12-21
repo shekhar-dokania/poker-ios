@@ -122,6 +122,19 @@ public final class TableViewModel: ObservableObject {
             }
             .store(in: &cancellables)
 
+        ws.$tableNotFound
+            .filter { $0 }
+            .sink { [weak self] _ in
+                guard let self else { return }
+                self.uiState.tableNotFound = true
+                self.uiState.tableLoadError = self.uiState.isQuickSeat
+                    ? "This Quick Seat table has ended."
+                    : "This table has ended."
+                self.ws.disconnect()
+                self.onTableUnavailable()
+            }
+            .store(in: &cancellables)
+
         ws.envelopesPublisher
             .sink { [weak self] env in
                 self?.handleServerEnvelope(env)
@@ -229,6 +242,7 @@ public final class TableViewModel: ObservableObject {
                 self.uiState.ownerId = detail.ownerId
                 self.uiState.clubId = detail.clubId
                 self.uiState.canTerminate = detail.canTerminate
+                self.uiState.isQuickSeat = detail.isQuickSeat
                 self.uiState.minBuyin = max(1, detail.minBuyin)
                 self.uiState.maxBuyin = max(max(1, detail.minBuyin), detail.maxBuyin)
                 if let rc = detail.roomCode {
@@ -239,20 +253,24 @@ public final class TableViewModel: ObservableObject {
                 self.uiState.bigBlind = detail.bigBlind
                 self.uiState.maxSeats = max(2, detail.maxSeats)
                 self.uiState.tableLoadError = nil
-                self.onResolvedTableInfo(detail.tableId, resolvedName, self.uiState.roomCode)
+                if !detail.isQuickSeat {
+                    self.onResolvedTableInfo(detail.tableId, resolvedName, self.uiState.roomCode)
+                }
 
             case let .failure(err):
                 let raw = err.localizedDescription
-                let isMissingOrForbidden = raw.contains("404") ||
-                    raw.contains("403") ||
+                let isNotFound = raw.contains("404") ||
                     raw.localizedCaseInsensitiveContains("not_found") ||
+                    raw.localizedCaseInsensitiveContains("table not found")
+                let isMissingOrForbidden = isNotFound ||
+                    raw.contains("403") ||
                     raw.localizedCaseInsensitiveContains("forbidden")
                 let isAuthOrMissing = isMissingOrForbidden ||
                     raw.contains("401") ||
                     raw.localizedCaseInsensitiveContains("unauthorized")
                 let friendly: String
-                if raw.contains("404") || raw.localizedCaseInsensitiveContains("not_found") {
-                    friendly = "Table not found or no longer active."
+                if isNotFound {
+                    friendly = self.uiState.isQuickSeat ? "This Quick Seat table has ended." : "This table has ended."
                 } else if raw.contains("403") || raw.localizedCaseInsensitiveContains("forbidden") {
                     friendly = "You do not have access to this table."
                 } else if raw.contains("401") || raw.localizedCaseInsensitiveContains("unauthorized") {
@@ -262,6 +280,9 @@ public final class TableViewModel: ObservableObject {
                     friendly = trimmed.isEmpty ? "Unable to load table details." : trimmed
                 }
                 self.uiState.tableLoadError = friendly
+                if isNotFound {
+                    self.uiState.tableNotFound = true
+                }
                 if isAuthOrMissing {
                     self.ws.disconnect()
                 }
@@ -274,6 +295,7 @@ public final class TableViewModel: ObservableObject {
 
     public func retryConnection() {
         uiState.tableLoadError = nil
+        uiState.tableNotFound = false
         uiState.takenOverByOtherDevice = false
         loadTableMetadata()
         ws.connect(
@@ -285,7 +307,7 @@ public final class TableViewModel: ObservableObject {
     }
 
     public func handleForegroundResume() {
-        guard !uiState.tableTerminated, !uiState.takenOverByOtherDevice, uiState.tableLoadError == nil else {
+        guard !uiState.tableTerminated, !uiState.tableNotFound, !uiState.takenOverByOtherDevice, uiState.tableLoadError == nil else {
             return
         }
         if uiState.connectionState != .connected {
@@ -377,7 +399,7 @@ public final class TableViewModel: ObservableObject {
         if raw.localizedCaseInsensitiveContains("InvalidBuyin") {
             return "Buy-in is outside the table limits."
         }
-        return raw
+        return formatUserFriendlyError(raw)
     }
 
     // MARK: - Table Seat & Gameplay Actions
@@ -401,7 +423,7 @@ public final class TableViewModel: ObservableObject {
                     self.showTransientNotice("Buy-in request sent to host for approval")
                 }
             case let .failure(err):
-                self.showTransientNotice(err.localizedDescription)
+                self.showTransientNotice(err.userFriendlyMessage(fallback: "Action failed. Please try again."))
             }
         }
     }
@@ -416,7 +438,7 @@ public final class TableViewModel: ObservableObject {
                 tableIdOrCode: idOrCode
             )
             if case let .failure(err) = res {
-                self.showTransientNotice(err.localizedDescription)
+                self.showTransientNotice(err.userFriendlyMessage(fallback: "Action failed. Please try again."))
             }
         }
     }
@@ -442,7 +464,7 @@ public final class TableViewModel: ObservableObject {
                     self.showTransientNotice(msg)
                 }
             case let .failure(err):
-                self.showTransientNotice(err.localizedDescription)
+                self.showTransientNotice(err.userFriendlyMessage(fallback: "Action failed. Please try again."))
             }
         }
     }
@@ -458,7 +480,7 @@ public final class TableViewModel: ObservableObject {
                 sittingOut: sittingOut
             )
             if case let .failure(err) = res {
-                self.showTransientNotice(err.localizedDescription)
+                self.showTransientNotice(err.userFriendlyMessage(fallback: "Action failed. Please try again."))
             }
         }
     }
@@ -477,7 +499,7 @@ public final class TableViewModel: ObservableObject {
                 tableIdOrCode: idOrCode
             )
             if case let .failure(err) = res {
-                self.showTransientNotice(err.localizedDescription)
+                self.showTransientNotice(err.userFriendlyMessage(fallback: "Action failed. Please try again."))
             }
         }
     }
@@ -575,7 +597,7 @@ public final class TableViewModel: ObservableObject {
                 self.uiState.pendingBuyinRequests = items
                 self.uiState.pendingBuyinRequestCount = items.count
             case let .failure(err):
-                self.uiState.buyinRequestsError = err.localizedDescription
+                self.uiState.buyinRequestsError = err.userFriendlyMessage(fallback: "Unable to load buy-in requests")
             }
         }
     }
@@ -600,7 +622,7 @@ public final class TableViewModel: ObservableObject {
                 let kindLabel = decision.kind == "reload" ? "reload" : "buy-in"
                 self.showTransientNotice(decision.approved ? "Approved \(kindLabel) request" : "Declined \(kindLabel) request")
             case let .failure(err):
-                self.showTransientNotice(err.localizedDescription)
+                self.showTransientNotice(err.userFriendlyMessage(fallback: "Action failed. Please try again."))
                 self.listBuyinRequests()
             }
         }
@@ -997,6 +1019,27 @@ public final class TableViewModel: ObservableObject {
         showTransientNotice(enabled ? "Auto-Straddle (2×BB) ON" : "Auto-Straddle OFF")
     }
 
+    public func leaveQuickSeatTable() {
+        let st = uiState
+        guard st.isQuickSeat else { return }
+        let target = st.numericTableId.map(String.init) ?? st.tableIdOrCode
+        ws.disconnect()
+        onTableUnavailable()
+        Task { [weak self] in
+            guard let self else { return }
+            _ = await self.api.terminateTable(
+                serverUrl: self.session.serverUrl,
+                token: self.session.accessToken,
+                tableIdOrCode: target
+            )
+        }
+    }
+
+    public func reloadQuickSeatChips(amount: Int64 = 2000) {
+        guard uiState.isQuickSeat else { return }
+        topUp(amount: amount)
+    }
+
     public func terminateTable(onTerminated: @escaping () -> Void) {
         let target = uiState.numericTableId.map(String.init) ?? uiState.tableIdOrCode
         Task { [weak self] in
@@ -1017,7 +1060,17 @@ public final class TableViewModel: ObservableObject {
                     self.uiState.lastActionBanner = "Table closing after this hand"
                 }
             case let .failure(err):
-                self.showNotice(err.localizedDescription)
+                let raw = err.localizedDescription
+                if raw.contains("404") ||
+                    raw.localizedCaseInsensitiveContains("not_found") ||
+                    raw.localizedCaseInsensitiveContains("table not found")
+                {
+                    self.ws.disconnect()
+                    self.onTableUnavailable()
+                    onTerminated()
+                } else {
+                    self.showNotice(raw)
+                }
             }
         }
     }

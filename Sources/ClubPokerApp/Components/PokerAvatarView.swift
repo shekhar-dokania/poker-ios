@@ -110,7 +110,17 @@ struct PokerAvatarPickerSheet: View {
         let nameValid = !trimmedName.isEmpty && trimmedName.count <= 32
         let effectivePreviewName = trimmedName.isEmpty ? "Player" : trimmedName
 
-        return NavigationStack {
+        return VStack(spacing: 0) {
+            SheetHeaderBar(
+                title: "Edit Name & Avatar",
+                doneDisabled: saving || deleting
+            ) {
+                if !saving && !deleting { onDismiss() }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 18)
+            .padding(.bottom, 10)
+
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     // Header + Live Preview
@@ -274,7 +284,7 @@ struct PokerAvatarPickerSheet: View {
                                 case .success:
                                     onDismiss()
                                 case let .failure(err):
-                                    errorMessage = err.localizedDescription.isEmpty ? "Failed to save profile" : err.localizedDescription
+                                    errorMessage = err.userFriendlyMessage(fallback: "Failed to save profile")
                                 }
                             }
                         } label: {
@@ -338,9 +348,7 @@ struct PokerAvatarPickerSheet: View {
                                     case .success:
                                         onDismiss()
                                     case let .failure(err):
-                                        errorMessage = err.localizedDescription.isEmpty
-                                            ? "Failed to delete account"
-                                            : err.localizedDescription
+                                        errorMessage = err.userFriendlyMessage(fallback: "Failed to delete account")
                                     }
                                 }
                             }
@@ -355,15 +363,6 @@ struct PokerAvatarPickerSheet: View {
             .scrollDismissesKeyboard(.immediately)
             .keyboardDoneToolbar()
             .background(PokerColors.surfaceDark.ignoresSafeArea())
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close") {
-                        if !saving && !deleting { onDismiss() }
-                    }
-                    .foregroundColor(PokerColors.textMuted)
-                }
-            }
         }
         .presentationDetents([.large])
         .interactiveDismissDisabled(saving || deleting)

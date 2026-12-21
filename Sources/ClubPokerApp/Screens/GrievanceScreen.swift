@@ -327,7 +327,7 @@ struct GrievanceScreen: View {
                     )
                 }
             case let .failure(err):
-                errorMessage = err.localizedDescription.isEmpty ? "Failed to submit grievance" : err.localizedDescription
+                errorMessage = err.userFriendlyMessage(fallback: "Failed to submit grievance")
             }
         }
     }

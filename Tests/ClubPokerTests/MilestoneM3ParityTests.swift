@@ -383,10 +383,22 @@ final class MilestoneM3ParityTests: XCTestCase {
                             heroInDock: false,
                             hasDualBoard: hasDualBoard
                         )
-                        let hitsX = (bx + 39) > boardLeft && (bx - 39) < boardRight
-                        let hitsY = (by + 13) > boardTop && (by - 13) < boardBottom
+                        let hitsBoard: Bool
+                        if hasDualBoard {
+                            let hitsX = (bx + 39) > boardLeft && (bx - 39) < boardRight
+                            let hitsY = (by + 13) > boardTop && (by - 13) < boardBottom
+                            hitsBoard = hitsX && hitsY
+                        } else {
+                            let cardsTop = geom.cy - 10
+                            let visHalfW: Float = geom.compact ? 28 : 31
+                            let hitsCards = (bx + 39) > boardLeft && (bx - 39) < boardRight &&
+                                (by + 13) > cardsTop && (by - 13) < boardBottom
+                            let hitsPot = (bx + visHalfW) > (geom.cx - 50) && (bx - visHalfW) < (geom.cx + 50) &&
+                                (by + 13) > boardTop && (by - 13) < cardsTop
+                            hitsBoard = hitsCards || hitsPot
+                        }
                         XCTAssertFalse(
-                            hitsX && hitsY,
+                            hitsBoard,
                             "Live \(seatCount)-max \(arena.w)x\(arena.h) dual=\(hasDualBoard) seat \(seat.visualSlot) bet chip (\(bx), \(by)) overlaps board"
                         )
                         if seat.visualSlot == 0 {

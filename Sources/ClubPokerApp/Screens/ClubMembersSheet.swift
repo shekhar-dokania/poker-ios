@@ -22,26 +22,27 @@ struct ClubMembersSheet: View {
             if embedded {
                 membersContent
             } else {
-                NavigationStack {
-                    membersContent
-                        .navigationTitle("\(club.name) — Members")
-                        .navigationBarTitleDisplayMode(.inline)
-                        .toolbar {
-                            ToolbarItem(placement: .cancellationAction) {
-                                Button("Close", action: onDismiss)
-                                    .foregroundColor(PokerColors.textMuted)
-                            }
-                            ToolbarItem(placement: .topBarTrailing) {
-                                Button {
-                                    Task { await loadRosterAsync() }
-                                } label: {
-                                    Image(systemName: "arrow.clockwise")
-                                        .foregroundColor(PokerColors.gold)
-                                }
-                                .disabled(loading)
-                            }
+                VStack(spacing: 0) {
+                    SheetHeaderBar(
+                        title: "\(club.name) — Members",
+                        onDismiss: onDismiss
+                    ) {
+                        Button {
+                            Task { await loadRosterAsync() }
+                        } label: {
+                            Image(systemName: "arrow.clockwise")
+                                .foregroundColor(PokerColors.gold)
                         }
+                        .disabled(loading)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 18)
+                    .padding(.bottom, 10)
+                    .background(PokerColors.surfaceDark)
+
+                    membersContent
                 }
+                .background(PokerColors.surfaceDark.ignoresSafeArea())
                 .presentationDetents([.large])
             }
         }
@@ -289,7 +290,7 @@ struct ClubMembersSheet: View {
             members = resp.members
             pendingRequests = resp.pendingRequests
         case let .failure(err):
-            errorMessage = err.localizedDescription.isEmpty ? "Failed to load members" : err.localizedDescription
+            errorMessage = err.userFriendlyMessage(fallback: "Failed to load members")
         }
         loading = false
     }
@@ -308,7 +309,7 @@ struct ClubMembersSheet: View {
             case .success:
                 await loadRosterAsync()
             case let .failure(err):
-                errorMessage = err.localizedDescription
+                errorMessage = err.userFriendlyMessage(fallback: "Action failed")
             }
         }
     }
@@ -327,7 +328,7 @@ struct ClubMembersSheet: View {
             case .success:
                 await loadRosterAsync()
             case let .failure(err):
-                errorMessage = err.localizedDescription
+                errorMessage = err.userFriendlyMessage(fallback: "Action failed")
             }
         }
     }
@@ -347,7 +348,7 @@ struct ClubMembersSheet: View {
             case .success:
                 await loadRosterAsync()
             case let .failure(err):
-                errorMessage = err.localizedDescription
+                errorMessage = err.userFriendlyMessage(fallback: "Action failed")
             }
         }
     }
@@ -374,7 +375,7 @@ struct ClubMembersSheet: View {
             case .success:
                 await loadRosterAsync()
             case let .failure(err):
-                errorMessage = err.localizedDescription
+                errorMessage = err.userFriendlyMessage(fallback: "Action failed")
             }
         }
     }

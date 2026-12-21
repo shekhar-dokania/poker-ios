@@ -305,3 +305,84 @@ extension View {
         }
     }
 }
+
+/// Shared compact gold pill dismiss button used consistently across all iOS modal sheets.
+struct SheetDonePillButton: View {
+    let title: String
+    let disabled: Bool
+    let action: () -> Void
+
+    init(_ title: String = "Done", disabled: Bool = false, action: @escaping () -> Void) {
+        self.title = title
+        self.disabled = disabled
+        self.action = action
+    }
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 13.5, weight: .semibold))
+                .foregroundStyle(PokerColors.gold.opacity(disabled ? 0.5 : 1.0))
+                .padding(.horizontal, 13)
+                .padding(.vertical, 6)
+                .background(PokerColors.surfaceElevated.opacity(0.85), in: Capsule())
+                .overlay(Capsule().strokeBorder(PokerColors.gold.opacity(0.35), lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .disabled(disabled)
+    }
+}
+
+/// Shared dark modal sheet header bar with left-aligned title, optional trailing actions,
+/// and the consistent right-aligned gold `Done` pill button.
+struct SheetHeaderBar<TrailingExtra: View>: View {
+    let title: String
+    let doneTitle: String
+    let doneDisabled: Bool
+    let onDismiss: () -> Void
+    let trailingExtra: TrailingExtra
+
+    init(
+        title: String,
+        doneTitle: String = "Done",
+        doneDisabled: Bool = false,
+        onDismiss: @escaping () -> Void,
+        @ViewBuilder trailingExtra: () -> TrailingExtra
+    ) {
+        self.title = title
+        self.doneTitle = doneTitle
+        self.doneDisabled = doneDisabled
+        self.onDismiss = onDismiss
+        self.trailingExtra = trailingExtra()
+    }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Text(title)
+                .font(.system(size: 17, weight: .bold))
+                .foregroundStyle(PokerColors.textPrimary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+            Spacer(minLength: 8)
+            trailingExtra
+            SheetDonePillButton(doneTitle, disabled: doneDisabled, action: onDismiss)
+        }
+    }
+}
+
+extension SheetHeaderBar where TrailingExtra == EmptyView {
+    init(
+        title: String,
+        doneTitle: String = "Done",
+        doneDisabled: Bool = false,
+        onDismiss: @escaping () -> Void
+    ) {
+        self.init(
+            title: title,
+            doneTitle: doneTitle,
+            doneDisabled: doneDisabled,
+            onDismiss: onDismiss,
+            trailingExtra: { EmptyView() }
+        )
+    }
+}

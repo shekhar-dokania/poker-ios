@@ -268,14 +268,20 @@ final class UiLogicAndValidationTests: XCTestCase {
         for seatCount in [2, 6, 9] {
             let geom = computeSeatRingGeometry(widthDp: 384, heightDp: 490, totalSeats: seatCount)
             let keepOutTop = geom.cy - 70
+            let cardsTop = geom.cy - 10
             let keepOutBottom = geom.cy + 56
             let keepOutLeft = geom.cx - 122
             let keepOutRight = geom.cx + 122
+            let potLeft = geom.cx - 52
+            let potRight = geom.cx + 52
+            let visHalfW: Float = seatCount >= 7 ? 28 : 31
             for seat in geom.seats {
                 let (bx, by) = computeBetChipCenter(pos: seat, geom: geom)
-                let hitsX = (bx + 39) > keepOutLeft && (bx - 39) < keepOutRight
-                let hitsY = (by + 13) > keepOutTop && (by - 13) < keepOutBottom
-                XCTAssertFalse(hitsX && hitsY, "\(seatCount)-max seat \(seat.visualSlot) wager overlaps keep-out zone")
+                let hitsCards = (bx + 39) > keepOutLeft && (bx - 39) < keepOutRight &&
+                    (by + 13) > cardsTop && (by - 13) < keepOutBottom
+                let hitsPot = (bx + visHalfW) > potLeft && (bx - visHalfW) < potRight &&
+                    (by + 13) > keepOutTop && (by - 13) < cardsTop
+                XCTAssertFalse(hitsCards || hitsPot, "\(seatCount)-max seat \(seat.visualSlot) wager overlaps keep-out zone")
             }
 
             let dualKeepOutBottom = geom.cy + 92
@@ -286,6 +292,44 @@ final class UiLogicAndValidationTests: XCTestCase {
                 XCTAssertFalse(hitsX && hitsY, "\(seatCount)-max seat \(seat.visualSlot) wager overlaps dual-board keep-out zone")
             }
         }
+
+        // Verify every player's bet chip is closer to its own seat than any other seat & never collides with another chip
+        for (w, h) in [(Float(430), Float(520)), (412, 490), (412, 460), (412, 430), (393, 460), (375, 420)] {
+            for seatCount in [2, 6, 9] {
+                let geom = computeSeatRingGeometry(
+                    widthDp: w,
+                    heightDp: h,
+                    totalSeats: seatCount,
+                    edgeMarginDp: 14,
+                    bottomMarginDp: seatCount >= 7 ? 26 : 24
+                )
+                let chips = geom.seats.map { seat in (seat.visualSlot, computeBetChipCenter(pos: seat, geom: geom)) }
+                for (slot, chip) in chips {
+                    let (bx, by) = chip
+                    let ownSeat = geom.seats.first { $0.visualSlot == slot }!
+                    let ownDist = hypot(bx - ownSeat.centerX, by - ownSeat.centerY)
+                    for other in geom.seats where other.visualSlot != slot {
+                        let otherDist = hypot(bx - other.centerX, by - other.centerY)
+                        XCTAssertLessThan(
+                            ownDist,
+                            otherDist,
+                            "\(seatCount)-max \(w)x\(h) seat \(slot) chip (\(bx),\(by)) is closer to seat \(other.visualSlot)"
+                        )
+                    }
+                }
+                for i in 0..<chips.count {
+                    for j in (i + 1)..<chips.count {
+                        let (si, ci) = chips[i]
+                        let (sj, cj) = chips[j]
+                        let collides = abs(ci.x - cj.x) < 64 && abs(ci.y - cj.y) < 26
+                        XCTAssertFalse(
+                            collides,
+                            "\(seatCount)-max \(w)x\(h) chips collide: seat \(si) vs seat \(sj)"
+                        )
+                    }
+                }
+            }
+        }
     }
 
     func testLobbyWalletLabelFormatsDecimalCreditsAccurately() {
@@ -294,6 +338,37 @@ final class UiLogicAndValidationTests: XCTestCase {
         XCTAssertEqual("0.25 Credits • Runway ›", formatLobbyWalletLabel(25))
         XCTAssertEqual("0.00 Credits • Runway ›", formatLobbyWalletLabel(0))
         XCTAssertEqual("Hosting Credits ›", formatLobbyWalletLabel(nil))
+    }
+
+    func testFormatUserFriendlyErrorSanitizesTechnicalErrorsAndPreservesCleanMessages() {
+        XCTAssertEqual(
+            "That seat is already taken.",
+            formatUserFriendlyError("HTTP 400 (server_error): SeatOccupied(3)")
+        )
+        XCTAssertEqual(
+            "Something went wrong. Please try again.",
+            formatUserFriendlyError("ClubNotFound(ClubId(42))")
+        )
+        XCTAssertEqual(
+            "Something went wrong on our end. Please try again.",
+            formatUserFriendlyError("HTTP 500 (ledger_error): sqlx error: relation \"foo\" does not exist", statusCode: 500)
+        )
+        XCTAssertEqual(
+            "Your session has expired. Please sign in again.",
+            formatUserFriendlyError("HTTP 401 (unauthorized): InvalidToken(\"jwt\")", statusCode: 401)
+        )
+        XCTAssertEqual(
+            "Couldn't connect to the server. Please check your internet connection.",
+            URLError(.notConnectedToInternet).userFriendlyMessage
+        )
+        XCTAssertEqual(
+            "This club name is already taken.",
+            formatUserFriendlyError("HTTP 409 (conflict): This club name is already taken.")
+        )
+        XCTAssertEqual(
+            "Invalid promo code.",
+            formatUserFriendlyError("promo_not_found", errorCode: "invalid_promo_code")
+        )
     }
 
     func testFundingOwnerGuardControlsLowCreditsAlertAndZeroBalancePausedCard() {

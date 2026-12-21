@@ -221,7 +221,7 @@ struct ClubsScreen: View {
                                         case let .success(inv):
                                             inviteDialogData = (club, inv)
                                         case let .failure(err):
-                                            errorMessage = err.localizedDescription
+                                            errorMessage = err.userFriendlyMessage(fallback: "Failed to create invite")
                                         }
                                     }
                                 }
@@ -367,7 +367,9 @@ struct ClubsScreen: View {
             sessionStore.replaceSavedClubs(remote, serverUrl: session.serverUrl)
         case let .failure(err):
             clubs = sessionStore.savedClubs(serverUrl: session.serverUrl)
-            errorMessage = err.localizedDescription.isEmpty ? "Failed to load clubs" : err.localizedDescription
+            if !isBenignCancellationError(err) {
+                errorMessage = err.userFriendlyMessage(fallback: "Failed to load clubs")
+            }
         }
         if case let .success(tables) = tablesRes {
             var counts: [Int64: Int] = [:]
@@ -511,9 +513,10 @@ struct ClubInviteSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
-            VStack(alignment: .leading, spacing: 14) {
-                Text("Share this code or invite link. Invited players will submit a join request for admin/manager approval.")
+        VStack(alignment: .leading, spacing: 14) {
+            SheetHeaderBar(title: "Invite to \(clubName)", onDismiss: onDismiss)
+
+            Text("Share this code or invite link. Invited players will submit a join request for admin/manager approval.")
                     .font(.system(size: 13))
                     .foregroundColor(PokerColors.textMuted)
 
@@ -568,17 +571,11 @@ struct ClubInviteSheet: View {
                     }
                 }
             }
-            .padding(20)
+            .padding(.horizontal, 20)
+            .padding(.top, 18)
+            .padding(.bottom, 20)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .background(PokerColors.surfaceDark.ignoresSafeArea())
-            .navigationTitle("Invite to \(clubName)")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close", action: onDismiss)
-                        .foregroundColor(PokerColors.textMuted)
-                }
-            }
-        }
         .presentationDetents([.height(340), .medium])
     }
 }
@@ -756,7 +753,7 @@ private struct CreateClubSheet: View {
                     )
                 )
             case let .failure(err):
-                errorMessage = err.localizedDescription.isEmpty ? "Failed to create club" : err.localizedDescription
+                errorMessage = err.userFriendlyMessage(fallback: "Failed to create club")
             }
         }
     }
@@ -916,7 +913,7 @@ private struct JoinClubSheet: View {
             case let .success(summary):
                 onJoined(summary)
             case let .failure(err):
-                errorMessage = err.localizedDescription.isEmpty ? "Failed to request join" : err.localizedDescription
+                errorMessage = err.userFriendlyMessage(fallback: "Failed to request join")
             }
         }
     }
@@ -1348,7 +1345,7 @@ struct LaunchClubTableSheet: View {
                 )
                 onCreated(created.tableId, autoName)
             case let .failure(err):
-                errorMessage = err.localizedDescription.isEmpty ? "Unable to launch club table" : err.localizedDescription
+                errorMessage = err.userFriendlyMessage(fallback: "Unable to launch club table")
             }
         }
     }

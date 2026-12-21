@@ -593,7 +593,7 @@ struct ClubLedgerScreen: View {
         case let .success(rawCsv):
             ledgerData = parseClubLedgerCsv(rawCsv)
         case let .failure(err):
-            errorMessage = err.localizedDescription.isEmpty ? "Failed to load club ledger" : err.localizedDescription
+            errorMessage = err.userFriendlyMessage(fallback: "Failed to load club ledger")
         }
         loading = false
     }
@@ -642,7 +642,7 @@ struct ClubLedgerScreen: View {
                 statusNotice = "Previous cycle archived. Fresh cycle started!"
                 await loadLedgerAsync(targetMode: mode, targetPeriodId: nil)
             case let .failure(err):
-                errorMessage = err.localizedDescription.isEmpty ? "Failed to close settlement cycle" : err.localizedDescription
+                errorMessage = err.userFriendlyMessage(fallback: "Failed to close settlement cycle")
             }
         }
     }
@@ -654,7 +654,7 @@ struct ClubLedgerScreen: View {
             try Data(csv.utf8).write(to: tempUrl, options: .atomic)
             sharePayload = ExportSharePayload(items: [tempUrl])
         } catch {
-            errorMessage = "Unable to export CSV: \(error.localizedDescription)"
+            errorMessage = error.userFriendlyMessage(fallback: "Unable to export CSV. Please try again.")
         }
     }
 
@@ -665,7 +665,7 @@ struct ClubLedgerScreen: View {
             try data.write(to: tempUrl, options: .atomic)
             sharePayload = ExportSharePayload(items: [tempUrl])
         } catch {
-            errorMessage = "Unable to export PNG: \(error.localizedDescription)"
+            errorMessage = error.userFriendlyMessage(fallback: "Unable to export PNG. Please try again.")
         }
     }
 

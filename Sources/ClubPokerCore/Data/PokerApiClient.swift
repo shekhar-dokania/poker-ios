@@ -57,6 +57,168 @@ public final class DiagnosticBreadcrumbBuffer: @unchecked Sendable {
     }
 }
 
+private let httpPrefixRegex = try? NSRegularExpression(pattern: "^HTTP\\s+(\\d+)(?:\\s*\\(([^)]*)\\))?:?\\s*", options: [.caseInsensitive])
+private let rustDebugVariantRegex = try? NSRegularExpression(pattern: "^[A-Z][A-Za-z0-9]+(\\s*\\(.*\\)|\\s*\\{.*\\})$", options: [])
+private let snakeCaseCodeRegex = try? NSRegularExpression(pattern: "^[a-z][a-z0-9_]{2,}$", options: [])
+
+public func formatUserFriendlyError(
+    _ raw: String?,
+    fallback: String = "Something went wrong. Please try again.",
+    statusCode: Int? = nil,
+    errorCode: String? = nil
+) -> String {
+    let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    var extractedStatus = statusCode
+    var extractedCode = errorCode?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    var stripped = trimmed
+
+    if let regex = httpPrefixRegex {
+        let range = NSRange(trimmed.startIndex..<trimmed.endIndex, in: trimmed)
+        if let match = regex.firstMatch(in: trimmed, options: [], range: range) {
+            if extractedStatus == nil,
+               let statusRange = Range(match.range(at: 1), in: trimmed),
+               let parsed = Int(trimmed[statusRange]) {
+                extractedStatus = parsed
+            }
+            if (extractedCode == nil || extractedCode?.isEmpty == true),
+               match.range(at: 2).location != NSNotFound,
+               let codeRange = Range(match.range(at: 2), in: trimmed) {
+                extractedCode = String(trimmed[codeRange]).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            }
+            if let fullRange = Range(match.range(at: 0), in: trimmed) {
+                stripped = trimmed[fullRange.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+        }
+    }
+
+    let lower = stripped.lowercased()
+    let rawLower = trimmed.lowercased()
+
+    if let code = extractedCode, !code.isEmpty {
+        switch code {
+        case "age_verification_required":
+            return "Please confirm you are 18+ to continue."
+        case "not_a_club_member":
+            return "Only approved members of this club can access this."
+        case "insufficient_credits":
+            return "You don't have enough hosting credits."
+        case "promo_not_found":
+            return "Promo code not found. Check the spelling and try again."
+        case "invalid_promo_code":
+            return "Invalid promo code."
+        case "promo_already_redeemed":
+            return "You have already redeemed this promo code."
+        case "promo_exhausted":
+            return "This promo code has reached its redemption limit."
+        case "rate_limited":
+            if !stripped.isEmpty && lower.contains("second") {
+                return stripped
+            }
+            return "Too many attempts. Please wait a moment and try again."
+        case "account_suspended":
+            return (!stripped.isEmpty && !looksTechnicalError(stripped)) ? stripped : "Your account has been suspended."
+        case "not_found":
+            return (!stripped.isEmpty && !looksTechnicalError(stripped) && lower != "not found") ? stripped : "This item could not be found."
+        default:
+            break
+        }
+    }
+
+    if lower.contains("seatoccupied") { return "That seat is already taken." }
+    if lower.contains("playeralreadyseated") || lower.contains("alreadyseated") { return "You are already seated at this table." }
+    if lower.contains("handinprogress") { return "A hand is already in progress." }
+    if lower.contains("notenoughplayers") || lower.contains("insufficientplayers") { return "Need at least 2 players to deal." }
+    if lower.contains("invalidbuyin") { return "Buy-in is outside the table limits." }
+    if lower.contains("notyourturn") { return "It isn't your turn to act." }
+    if lower.contains("tablefull") { return "This table is full." }
+    if lower.contains("tablepaused") { return "This table is currently paused." }
+    if lower.contains("invalidaction") { return "That action isn't available right now." }
+
+    if rawLower.contains("could not connect") || rawLower.contains("cannot connect") ||
+        rawLower.contains("internet connection appears to be offline") ||
+        rawLower.contains("network connection was lost") ||
+        rawLower.contains("hostname could not be found") ||
+        rawLower.contains("unable to resolve host") ||
+        rawLower.contains("failed to connect") ||
+        rawLower.contains("connection refused") ||
+        rawLower.contains("enotfound") || rawLower.contains("econnrefused") || rawLower.contains("econnreset") {
+        return "Couldn't connect to the server. Please check your internet connection."
+    }
+    if rawLower.contains("timed out") || rawLower.contains("timeout") {
+        return "Request timed out. Please try again."
+    }
+    if rawLower.contains("secure connection failed") || rawLower.contains("ssl") || rawLower.contains("certificate") {
+        return "Secure connection failed. Please try again."
+    }
+
+    if let status = extractedStatus {
+        if status >= 500 { return "Something went wrong on our end. Please try again." }
+        if status == 401 { return "Your session has expired. Please sign in again." }
+        if status == 429 { return "Too many requests. Please wait a moment and try again." }
+    }
+
+    if stripped.isEmpty || looksTechnicalError(stripped) {
+        return fallback
+    }
+
+    guard let first = stripped.first else { return fallback }
+    return first.isLowercase ? String(first).uppercased() + stripped.dropFirst() : stripped
+}
+
+private func looksTechnicalError(_ text: String) -> Bool {
+    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    if trimmed.isEmpty { return true }
+    let fullRange = NSRange(trimmed.startIndex..<trimmed.endIndex, in: trimmed)
+    if let r = rustDebugVariantRegex, r.firstMatch(in: trimmed, options: [], range: fullRange) != nil {
+        return true
+    }
+    if let r = snakeCaseCodeRegex, r.firstMatch(in: trimmed, options: [], range: fullRange) != nil {
+        return true
+    }
+    let lower = trimmed.lowercased()
+    let markers = [
+        "sqlx", "postgres", "relation \"", "exception", "nsurlerror", "decodingerror",
+        "unexpected end of stream", "<!doctype", "<html", "status code",
+        "http 5", "http 4", "decode", "parse error", "json", "stacktrace", "panic",
+        "internal server error", "bad gateway", "service unavailable", "the data couldn’t be read",
+        "the data couldn't be read", "operation couldn’t be completed", "operation couldn't be completed",
+    ]
+    if markers.contains(where: { lower.contains($0) }) { return true }
+    if lower == "null" || lower == "cancelled" || lower == "canceled" { return true }
+    return false
+}
+
+public extension Error {
+    var userFriendlyMessage: String {
+        userFriendlyMessage(fallback: "Something went wrong. Please try again.")
+    }
+
+    func userFriendlyMessage(fallback: String) -> String {
+        if let apiErr = self as? PokerApiError {
+            if case let .http(statusCode, message) = apiErr {
+                return formatUserFriendlyError(message, fallback: fallback, statusCode: statusCode)
+            }
+            return formatUserFriendlyError(apiErr.localizedDescription, fallback: fallback)
+        }
+        if let urlErr = self as? URLError {
+            switch urlErr.code {
+            case .notConnectedToInternet, .networkConnectionLost, .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed, .dataNotAllowed:
+                return "Couldn't connect to the server. Please check your internet connection."
+            case .timedOut:
+                return "Request timed out. Please try again."
+            case .secureConnectionFailed, .serverCertificateUntrusted, .serverCertificateHasBadDate, .serverCertificateNotYetValid:
+                return "Secure connection failed. Please try again."
+            default:
+                return fallback
+            }
+        }
+        if self is DecodingError {
+            return fallback
+        }
+        return formatUserFriendlyError(localizedDescription, fallback: fallback)
+    }
+}
+
 public enum PokerApiError: Error, LocalizedError, Equatable, Sendable {
     case invalidUrl(ServerUrlError)
     case http(statusCode: Int, message: String)
@@ -71,6 +233,16 @@ public enum PokerApiError: Error, LocalizedError, Equatable, Sendable {
         case let .transport(msg): return msg
         }
     }
+}
+
+/// Returns `true` for benign Swift concurrency or URLSession task cancellation errors
+/// that occur naturally when a view disappears or a refresh is superseded.
+public func isBenignCancellationError(_ error: Error) -> Bool {
+    if error is CancellationError { return true }
+    if let urlErr = error as? URLError, urlErr.code == .cancelled { return true }
+    let ns = error as NSError
+    if ns.domain == NSURLErrorDomain && ns.code == NSURLErrorCancelled { return true }
+    return false
 }
 
 public final class PokerApiClient: @unchecked Sendable {
@@ -1080,7 +1252,7 @@ public final class PokerApiClient: @unchecked Sendable {
     ) async -> Result<ClubSettings, Error> {
         await catchResult {
             let root = try resolveBaseUrl(serverUrl)
-            let body: [String: Any] = [
+            var body: [String: Any] = [
                 "allow_members_to_host": settings.allowMembersToHost,
                 "show_ledger_to_all": settings.showLedgerToAll,
                 "show_members_to_all": settings.showMembersToAll,
@@ -1090,6 +1262,10 @@ public final class PokerApiClient: @unchecked Sendable {
                 "allow_rabbit_hunt": settings.allowRabbitHunt,
                 "allow_bomb_pots": settings.allowBombPots,
             ]
+            if let trimmedName = settings.name?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !trimmedName.isEmpty {
+                body["name"] = trimmedName
+            }
             let payload = String(decoding: try JSONSerialization.data(withJSONObject: body), as: UTF8.self)
             let data = try await performRequest(
                 urlString: "\(root)/v1/clubs/\(clubId)/settings",
@@ -1408,8 +1584,10 @@ public final class PokerApiClient: @unchecked Sendable {
     }
 
     private func parseClubSettings(_ obj: [String: MiniJsonValue], clubId: Int64) -> ClubSettings {
-        ClubSettings(
+        let parsedName = obj.optString("name")?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return ClubSettings(
             clubId: obj.optInt64("club_id") ?? clubId,
+            name: (parsedName?.isEmpty == false) ? parsedName : nil,
             allowMembersToHost: obj.optBool("allow_members_to_host", default: false),
             showLedgerToAll: obj.optBool("show_ledger_to_all", default: false),
             showMembersToAll: obj.optBool("show_members_to_all", default: false),
@@ -1773,7 +1951,8 @@ public final class PokerApiClient: @unchecked Sendable {
                     canTerminate: t.optBool("can_terminate", default: false),
                     terminating: t.optBool("terminating", default: false),
                     isHeroSeated: t.optBool("is_hero_seated", default: false),
-                    isHeroTurn: t.optBool("is_hero_turn", default: false)
+                    isHeroTurn: t.optBool("is_hero_turn", default: false),
+                    isQuickSeat: t.optBool("is_quick_seat", default: false)
                 )
             }
         }
@@ -1832,7 +2011,35 @@ public final class PokerApiClient: @unchecked Sendable {
                 street: obj.optString("street") ?? "Waiting",
                 potTotal: obj.optInt64("pot_total") ?? 0,
                 seatedPlayers: obj.optInt("seated_players") ?? 0,
-                canTerminate: obj.optBool("can_terminate", default: false)
+                canTerminate: obj.optBool("can_terminate", default: false),
+                isQuickSeat: obj.optBool("is_quick_seat", default: false)
+            )
+        }
+    }
+
+    public func launchQuickSeatTable(
+        serverUrl: String,
+        token: String,
+        variant: String = "NLH",
+        maxSeats: Int = 6
+    ) async -> Result<LaunchQuickSeatResult, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let body: [(String, MiniJsonValue)] = [
+                ("variant", .string(variant)),
+                ("max_seats", .int(Int64(maxSeats))),
+            ]
+            let data = try await performRequest(
+                urlString: "\(root)/v1/tables/quick-seat",
+                method: "POST",
+                token: token,
+                jsonBody: MiniJson.stringifyObject(body)
+            )
+            let obj = try parseObjectResponse(data)
+            return LaunchQuickSeatResult(
+                tableId: try obj.reqInt64("table_id"),
+                tableName: obj.optString("table_name") ?? "Quick Seat",
+                isQuickSeat: obj.optBool("is_quick_seat", default: true)
             )
         }
     }

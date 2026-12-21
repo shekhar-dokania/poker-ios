@@ -273,12 +273,12 @@ public func computeSeatRingGeometry(
         ]
     case 6:
         normalizedAnchors = [
-            (0.50, 0.92),
-            (0.13, 0.78),
-            (0.13, 0.23),
+            (0.50, 0.91),
+            (0.11, 0.69),
+            (0.11, 0.31),
             (0.50, 0.10),
-            (0.87, 0.23),
-            (0.87, 0.78),
+            (0.89, 0.31),
+            (0.89, 0.69),
         ]
     case 9:
         normalizedAnchors = [
@@ -428,15 +428,18 @@ public func computeBetChipCenter(
     let keepOutLeft = geom.cx - 122
     let keepOutRight = geom.cx + 122
     let dualHalfH = max(82, min(106, geom.ry * 0.84))
-    let singleKeepOutTopOffset: Float = geom.cy >= 215 ? 74 : min(60, max(38, geom.cy * 0.22))
-    let singleKeepOutBottomOffset: Float = geom.cy >= 215 ? 72 : min(72, max(46, geom.cy * 0.28))
+    let singleKeepOutTopOffset: Float = geom.cy >= 215 ? 74 : min(60, max(44, geom.cy * 0.24))
+    let singleKeepOutBottomOffset: Float = geom.cy >= 215 ? 56 : min(56, max(44, geom.cy * 0.25))
     let keepOutTop: Float = geom.cy - (hasDualBoard ? dualHalfH : singleKeepOutTopOffset)
     let keepOutBottom: Float = geom.cy + (hasDualBoard ? dualHalfH + 4 : singleKeepOutBottomOffset)
 
     var bx: Float
     var by: Float
     let extraBottom: Float = geom.compact ? 16 : 14
-    let seatHalfW: Float = geom.compact ? 32 : 42
+    let seatHalfW: Float = geom.badgeWidth / 2
+    let visPillHalfW: Float = geom.compact ? 28 : 31
+    let isMidSideNineMax = geom.compact && pos.visualSlot != 0 && abs(dy) < geom.ry * 0.30
+    let isUpperSideNineMax = geom.compact && pos.visualSlot != 0 && dy < 0 && !isMidSideNineMax && pos.centerY >= geom.cy * 0.50 && abs(dx) >= geom.rx * 0.25
     let seatVisualBottom = pos.bottom + extraBottom
     let hasTopCenter = geom.seats.contains { other in
         other.visualSlot != pos.visualSlot &&
@@ -473,8 +476,9 @@ public func computeBetChipCenter(
         }
     } else if dy < 0 && pos.centerY < geom.cy * 0.50 {
         // Top-row corner/side seats (9-max slots 4/5 & 6-max slots 2/4): cleanly BELOW stack pill
-        bx = pos.centerX + (dx > 0 ? -6 : 6)
-        by = seatVisualBottom + pillHalfH + 4
+        let inwardShift: Float = (geom.compact && !hasTopCenter) ? 18 : 6
+        bx = pos.centerX + (dx > 0 ? -inwardShift : inwardShift)
+        by = seatVisualBottom + pillHalfH + (geom.compact ? 2 : 4)
         if hasTopCenter, let tc = geom.seats.first(where: {
             $0.visualSlot != pos.visualSlot && abs($0.centerX - geom.cx) < geom.rx * 0.25 && $0.centerY < geom.cy
         }) {
@@ -489,10 +493,28 @@ public func computeBetChipCenter(
         if by + pillHalfH > keepOutTop - 2 {
             by = max(seatVisualBottom + pillHalfH + 2, keepOutTop - pillHalfH - 2)
         }
+    } else if isMidSideNineMax {
+        // 9-max Mid-Left / Mid-Right seats (slots 2/7): on single-board, place ABOVE-INWARD of the player
+        // in the open felt corner beside the POT pill and cleanly above the 5 community cards.
+        if !hasDualBoard {
+            bx = dx < 0 ? (pos.centerX + seatHalfW + visPillHalfW) : (pos.centerX - seatHalfW - visPillHalfW)
+            by = geom.cy - 24
+        } else {
+            bx = dx < 0 ? (pos.centerX + seatHalfW + visPillHalfW + 2) : (pos.centerX - seatHalfW - visPillHalfW - 2)
+            by = max(pos.centerY + 16, keepOutBottom + pillHalfH + 2)
+        }
     } else if dy < 0 {
         // Mid-upper side seats (9-max slots 3/6): strictly inward beside avatar
-        bx = dx < 0 ? (pos.centerX + seatHalfW + pillHalfW + 4) : (pos.centerX - seatHalfW - pillHalfW - 4)
-        by = pos.centerY + 4
+        bx = dx < 0 ? (pos.centerX + seatHalfW + visPillHalfW + 1) : (pos.centerX - seatHalfW - visPillHalfW - 1)
+        if isUpperSideNineMax && !hasDualBoard {
+            by = min(geom.cy - 52, max(134, max(pos.centerY + 24, keepOutTop - pillHalfH - 2)))
+        } else {
+            by = min(keepOutTop - pillHalfH - 2, pos.centerY + (geom.compact ? 20 : 4))
+        }
+    } else if geom.compact && pos.visualSlot != 0 && pos.centerY > geom.cy * 1.4 && (pos.top - pillHalfH - 1) >= (keepOutBottom + pillHalfH + 2) {
+        // 9-max lower corner seats (slots 1/8): place above-inward of avatar (clearing hole cards & forming an arc with Hero)
+        bx = pos.centerX + (dx < 0 ? 54 : -54)
+        by = max(keepOutBottom + pillHalfH + 2, pos.top - pillHalfH - 1)
     } else if !geom.compact && pos.centerY > geom.cy * 1.4 && (pos.top - pillHalfH - 4) >= (keepOutBottom + pillHalfH + 2) {
         // 6-max lower corner seats: cleanly ABOVE own avatar, slid away from Hero
         bx = pos.centerX
@@ -508,20 +530,21 @@ public func computeBetChipCenter(
         }
     } else {
         // 9-max lower/mid side seats & tight 6-max lower seats: strictly inward beside avatar
-        bx = dx < 0 ? (pos.centerX + seatHalfW + pillHalfW + 4) : (pos.centerX - seatHalfW - pillHalfW - 4)
+        bx = dx < 0 ? (pos.centerX + seatHalfW + visPillHalfW + 2) : (pos.centerX - seatHalfW - visPillHalfW - 2)
         by = pos.centerY > geom.cy * 1.4 ? (pos.centerY - 10) : (pos.centerY - 8)
     }
 
     bx = min(max(pillHalfW + 4, geom.cx * 2 - pillHalfW - 4), max(pillHalfW + 4, bx))
     by = min(max(pillHalfH + 4, geom.cy * 2 - pillHalfH - 4), max(pillHalfH + 4, by))
 
+    let inSingleBoardPotCorner = (isMidSideNineMax || isUpperSideNineMax) && !hasDualBoard
     let hitsX = (bx + pillHalfW) > keepOutLeft && (bx - pillHalfW) < keepOutRight
     let hitsY = (by + pillHalfH) > keepOutTop && (by - pillHalfH) < keepOutBottom
-    if hitsX && hitsY && pos.visualSlot != 0 {
+    if !inSingleBoardPotCorner && hitsX && hitsY && pos.visualSlot != 0 {
         if pos.centerY < geom.cy {
-            by = keepOutTop - pillHalfH - 6
+            by = keepOutTop - pillHalfH - 4
         } else {
-            by = min(geom.cy * 2 - pillHalfH - 4, keepOutBottom + pillHalfH + 6)
+            by = min(geom.cy * 2 - pillHalfH - 4, keepOutBottom + pillHalfH + 2)
         }
     }
 
@@ -529,16 +552,17 @@ public func computeBetChipCenter(
     if pos.visualSlot != 0 {
         let ownLeft = pos.centerX - seatHalfW
         let ownRight = pos.centerX + seatHalfW
-        let overlapsOwn = (bx + pillHalfW) > ownLeft &&
-            (bx - pillHalfW) < ownRight &&
+        let ownVisualBottom = isMidSideNineMax ? (pos.bottom + 2) : seatVisualBottom
+        let overlapsOwn = (bx + visPillHalfW) > ownLeft &&
+            (bx - visPillHalfW) < ownRight &&
             (by + pillHalfH) > pos.top &&
-            (by - pillHalfH) < seatVisualBottom
+            (by - pillHalfH) < ownVisualBottom
         if overlapsOwn {
             if abs(dx) < geom.rx * 0.25 {
-                let candX = ownRight + pillHalfW + 4
-                bx = candX + pillHalfW <= geom.cx * 2 - 4 ? candX : max(pillHalfW + 4, ownLeft - pillHalfW - 4)
+                let candX = ownRight + visPillHalfW + 4
+                bx = candX + pillHalfW <= geom.cx * 2 - 4 ? candX : max(pillHalfW + 4, ownLeft - visPillHalfW - 4)
             } else {
-                let inwardX = dx < 0 ? (ownRight + pillHalfW + 4) : (ownLeft - pillHalfW - 4)
+                let inwardX = dx < 0 ? (ownRight + visPillHalfW + 3) : (ownLeft - visPillHalfW - 3)
                 let hitsInwardBoard = (inwardX + pillHalfW) > keepOutLeft &&
                     (inwardX - pillHalfW) < keepOutRight &&
                     (by + pillHalfH) > keepOutTop &&
@@ -546,7 +570,7 @@ public func computeBetChipCenter(
                 if !hitsInwardBoard {
                     bx = min(max(pillHalfW + 4, geom.cx * 2 - pillHalfW - 4), max(pillHalfW + 4, inwardX))
                 } else {
-                    let altX = dx < 0 ? (ownLeft - pillHalfW - 4) : (ownRight + pillHalfW + 4)
+                    let altX = dx < 0 ? (ownLeft - visPillHalfW - 3) : (ownRight + visPillHalfW + 3)
                     bx = min(max(pillHalfW + 4, geom.cx * 2 - pillHalfW - 4), max(pillHalfW + 4, altX))
                 }
             }
@@ -557,6 +581,21 @@ public func computeBetChipCenter(
     let maxHeroBottom = geom.seats.first(where: { $0.visualSlot == 0 })?.bottom ?? (geom.cy * 2 - 4)
     let maxSafeY = max(minSafeY, maxHeroBottom - pillHalfH - 2)
     by = min(maxSafeY, max(minSafeY, by))
+
+    if pos.visualSlot != 0 && dy > 0 && !inSingleBoardPotCorner {
+        if let hero = geom.seats.first(where: { $0.visualSlot == 0 }) {
+            let heroMinClearY = keepOutBottom + pillHalfH + 2
+            let heroMaxClearY = hero.top - pillHalfH - 2
+            if heroMinClearY <= heroMaxClearY {
+                let heroChipY = min(heroMaxClearY, max(heroMinClearY, hero.top - pillHalfH - 10))
+                let hitsHeroChipX = (bx + visPillHalfW) > (geom.cx - visPillHalfW) && (bx - visPillHalfW) < (geom.cx + visPillHalfW)
+                let hitsHeroChipY = abs(by - heroChipY) < (pillHalfH * 2 + 2)
+                if hitsHeroChipX && hitsHeroChipY {
+                    by = min(geom.cy * 2 - pillHalfH - 4, heroChipY + pillHalfH * 2 + 4)
+                }
+            }
+        }
+    }
 
     return (bx, by)
 }

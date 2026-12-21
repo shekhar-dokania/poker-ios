@@ -10,6 +10,7 @@ public struct TableScreen: View {
     private let onOpenHandHistory: (_ idOrCode: String, _ tableName: String) -> Void
     private let onOpenTableLedger: (_ idOrCode: String, _ tableName: String) -> Void
     private let onOpenGrievance: () -> Void
+    private let onTableEndedNotice: (String) -> Void
     private let onLeaveTable: () -> Void
 
     private let prefsStore = UserPreferencesStore()
@@ -43,6 +44,7 @@ public struct TableScreen: View {
     @State private var recentChatEmojis: [String] = []
     @State private var showSitDownGreet: Bool = false
     @State private var didOfferSitDownGreet: Bool = false
+    @State private var didAutoLeaveMissingTable: Bool = false
 
     public init(
         viewModel: TableViewModel,
@@ -52,6 +54,7 @@ public struct TableScreen: View {
         onOpenHandHistory: @escaping (_ idOrCode: String, _ tableName: String) -> Void,
         onOpenTableLedger: @escaping (_ idOrCode: String, _ tableName: String) -> Void,
         onOpenGrievance: @escaping () -> Void,
+        onTableEndedNotice: @escaping (String) -> Void = { _ in },
         onLeaveTable: @escaping () -> Void
     ) {
         self.viewModel = viewModel
@@ -61,6 +64,7 @@ public struct TableScreen: View {
         self.onOpenHandHistory = onOpenHandHistory
         self.onOpenTableLedger = onOpenTableLedger
         self.onOpenGrievance = onOpenGrievance
+        self.onTableEndedNotice = onTableEndedNotice
         self.onLeaveTable = onLeaveTable
         _displayPrefs = State(initialValue: UserPreferencesStore().loadDisplayPrefs())
     }
@@ -384,6 +388,12 @@ public struct TableScreen: View {
     private func attachLifecycleHandlers<Content: View>(to content: Content) -> some View {
         content
         .onAppear {
+            if state.tableNotFound && !didAutoLeaveMissingTable {
+                didAutoLeaveMissingTable = true
+                onTableEndedNotice(state.isQuickSeat ? "This Quick Seat table has ended." : "This table has ended.")
+                onLeaveTable()
+                return
+            }
             viewModel.setChatMuted(displayPrefs.chatMuted)
             if displayPrefs.controlMode == .realWorld &&
                 !displayPrefs.hasSeenRealFeltGuide &&
@@ -391,6 +401,13 @@ public struct TableScreen: View {
                 state.tableLoadError == nil
             {
                 showRealFeltGuide = true
+            }
+        }
+        .onChange(of: state.tableNotFound) { _, notFound in
+            if notFound && !didAutoLeaveMissingTable {
+                didAutoLeaveMissingTable = true
+                onTableEndedNotice(state.isQuickSeat ? "This Quick Seat table has ended." : "This table has ended.")
+                onLeaveTable()
             }
         }
         .onChange(of: displayPrefs.controlMode) { _, newMode in
@@ -566,7 +583,14 @@ public struct TableScreen: View {
                     },
                     onStandUp: {
                         heroSeatActionsOpen = false
-                        viewModel.standUp()
+                        if state.isQuickSeat {
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                                viewModel.leaveQuickSeatTable()
+                                onLeaveTable()
+                            }
+                        } else {
+                            viewModel.standUp()
+                        }
                     },
                     onDismiss: { heroSeatActionsOpen = false }
                 )
@@ -689,6 +713,9 @@ public struct TableScreen: View {
                 onLeaveTable: {
                     settingsOpen = false
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
+                        if state.isQuickSeat {
+                            viewModel.leaveQuickSeatTable()
+                        }
                         onLeaveTable()
                     }
                 },
@@ -862,20 +889,22 @@ public struct TableScreen: View {
             Text("If a hand is currently in progress, \"\(state.tableName)\" will finish the hand first and then close and settle all stacks to the ledger. Otherwise it will close immediately.")
         }
         .sheet(isPresented: $showFairnessSheet) {
-            NavigationStack {
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack(spacing: 10) {
-                        Image(systemName: "checkmark.shield.fill")
-                            .font(.system(size: 24))
-                            .foregroundStyle(PokerColors.signalGood)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Provably Fair Commitment")
-                                .font(.system(size: 17, weight: .bold))
-                                .foregroundStyle(PokerColors.textPrimary)
-                            Text("Hand #\(state.handId)")
-                                .font(.system(size: 12))
-                                .foregroundStyle(PokerColors.textMuted)
-                        }
+            VStack(alignment: .leading, spacing: 14) {
+                SheetHeaderBar(title: "Provably Fair") {
+                    showFairnessSheet = false
+                }
+                HStack(spacing: 10) {
+                    Image(systemName: "checkmark.shield.fill")
+                        .font(.system(size: 24))
+                        .foregroundStyle(PokerColors.signalGood)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Provably Fair Commitment")
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundStyle(PokerColors.textPrimary)
+                        Text("Hand #\(state.handId)")
+                            .font(.system(size: 12))
+                            .foregroundStyle(PokerColors.textMuted)
+                    }
                     }
 
                     Text("Published before the flop/runout. This SHA-256 hash locks the upcoming community card sequence for this hand without revealing any player's hole cards. After the hand finishes, open Hand Replay to verify the full preimage.")
@@ -913,17 +942,11 @@ public struct TableScreen: View {
 
                     Spacer()
                 }
-                .padding(20)
+                .padding(.horizontal, 20)
+                .padding(.top, 18)
+                .padding(.bottom, 20)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .background(PokerColors.surfaceDark.ignoresSafeArea())
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Close") {
-                            showFairnessSheet = false
-                        }
-                        .foregroundStyle(PokerColors.textMuted)
-                    }
-                }
-            }
             .presentationDetents([.medium])
         }
     }
@@ -975,7 +998,9 @@ public struct TableScreen: View {
         let canManage = state.canManageTable
 
         return HStack(spacing: 2) {
-            Button(action: onLeaveTable) {
+            Button {
+                onLeaveTable()
+            } label: {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(PokerColors.textPrimary)
@@ -984,11 +1009,22 @@ public struct TableScreen: View {
             .accessibilityLabel("Leave")
 
             VStack(alignment: .leading, spacing: 1) {
-                Text(state.tableName)
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(PokerColors.textPrimary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
+                HStack(spacing: 6) {
+                    Text(state.tableName)
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(PokerColors.textPrimary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    if state.isQuickSeat {
+                        Text("QUICK SEAT")
+                            .font(.system(size: 9, weight: .heavy))
+                            .foregroundStyle(PokerColors.gold)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(PokerColors.gold.opacity(0.16), in: Capsule())
+                            .overlay(Capsule().strokeBorder(PokerColors.gold.opacity(0.45), lineWidth: 1))
+                    }
+                }
 
                 HStack(spacing: 4) {
                     let sigColor: Color = {
@@ -1078,13 +1114,15 @@ public struct TableScreen: View {
                 .accessibilityLabel("Provably Fair Hash")
             }
 
-            ShareLink(item: tableShareText) {
-                Image(systemName: "square.and.arrow.up")
-                    .font(.system(size: 15))
-                    .foregroundStyle(PokerColors.gold)
-                    .frame(width: 30, height: 34)
+            if !state.isQuickSeat {
+                ShareLink(item: tableShareText) {
+                    Image(systemName: "square.and.arrow.up")
+                        .font(.system(size: 15))
+                        .foregroundStyle(PokerColors.gold)
+                        .frame(width: 30, height: 34)
+                }
+                .accessibilityLabel("Share Table")
             }
-            .accessibilityLabel("Share Table")
 
             Button {
                 let target = state.numericTableId.map(String.init) ?? state.tableIdOrCode
@@ -1181,41 +1219,56 @@ public struct TableScreen: View {
     }
 
     private var tableArenaView: some View {
-        let canManage = state.canTerminate || (state.ownerId != nil && state.ownerId == state.heroUserId)
-        return PortraitPokerFeltView(
-            state: state,
-            displayPrefs: displayPrefs,
-            canManage: canManage,
-            feltEffects: feltEffects,
-            onEffectFinished: { id in
-                feltEffects.removeAll { $0.id == id }
-            },
-            onToggleBigBlinds: {
-                let next = !displayPrefs.displayInBigBlinds
-                prefsStore.setDisplayInBigBlinds(next)
-                displayPrefs.displayInBigBlinds = next
-            },
-            onTapEmptySeat: { seatIdx in
-                buyInSeatTarget = seatIdx
-            },
-            onTapHeroSeat: {
-                heroSeatActionsOpen = true
-            },
-            onTapOpponentSeat: { seat in
-                if canManage {
-                    managerSeatTarget = seat
+        let canManage = state.canManageTable
+        return ZStack(alignment: .bottom) {
+            PortraitPokerFeltView(
+                state: state,
+                displayPrefs: displayPrefs,
+                canManage: canManage,
+                feltEffects: feltEffects,
+                onEffectFinished: { id in
+                    feltEffects.removeAll { $0.id == id }
+                },
+                onToggleBigBlinds: {
+                    let next = !displayPrefs.displayInBigBlinds
+                    prefsStore.setDisplayInBigBlinds(next)
+                    displayPrefs.displayInBigBlinds = next
+                },
+                onTapEmptySeat: { seatIdx in
+                    buyInSeatTarget = seatIdx
+                },
+                onTapHeroSeat: {
+                    heroSeatActionsOpen = true
+                },
+                onTapOpponentSeat: { seat in
+                    if canManage {
+                        managerSeatTarget = seat
+                    }
+                },
+                onDealNextHand: {
+                    viewModel.startHand()
+                },
+                onResumeTable: {
+                    viewModel.pauseTable(false)
+                },
+                onOpenRefill: {
+                    viewModel.openRefillSheet()
                 }
-            },
-            onDealNextHand: {
-                viewModel.startHand()
-            },
-            onResumeTable: {
-                viewModel.pauseTable(false)
-            },
-            onOpenRefill: {
-                viewModel.openRefillSheet()
+            )
+            if state.isQuickSeat, let hero = state.heroSeat, hero.stack == 0, hero.status != .active, hero.status != .allIn {
+                Button {
+                    viewModel.reloadQuickSeatChips(amount: 2000)
+                } label: {
+                    Text("Reload 2,000")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(PokerColors.onGold)
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 10)
+                        .background(PokerColors.gold, in: Capsule())
+                }
+                .padding(.bottom, 12)
             }
-        )
+        }
         .frame(maxWidth: 720, maxHeight: 760)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(2)
@@ -1228,54 +1281,62 @@ public struct TableScreen: View {
             Color(hex: 0x040A08).opacity(0.80)
                 .ignoresSafeArea()
 
+            let isTableEnded = state.tableNotFound || (state.tableTerminated && state.isQuickSeat)
             VStack(spacing: 14) {
                 Text(
-                    state.tableTerminated
-                        ? "Table Terminated"
-                        : (state.takenOverByOtherDevice ? "Session Taken Over" : "Unable to Load Table")
+                    isTableEnded
+                        ? "Table Ended"
+                        : (state.tableTerminated
+                            ? "Table Terminated"
+                            : (state.takenOverByOtherDevice ? "Session Taken Over" : "Unable to Load Table"))
                 )
                 .font(PokerTypography.titleLarge)
                 .foregroundStyle(PokerColors.gold)
                 .multilineTextAlignment(.center)
 
                 Text(
-                    state.takenOverByOtherDevice
-                        ? "This seat session was opened on another device. Return to the lobby or reconnect here."
-                        : (state.tableLoadError ?? "")
+                    isTableEnded
+                        ? ((state.tableLoadError?.isEmpty == false ? state.tableLoadError! : nil)
+                            ?? (state.isQuickSeat ? "This Quick Seat table has ended." : "This table has ended."))
+                        : (state.takenOverByOtherDevice
+                            ? "This seat session was opened on another device. Return to the lobby or reconnect here."
+                            : (state.tableLoadError ?? ""))
                 )
                 .font(PokerTypography.bodyMedium)
                 .foregroundStyle(PokerColors.textPrimary)
                 .multilineTextAlignment(.center)
 
                 HStack(spacing: 10) {
-                    if state.tableTerminated {
-                        Button {
-                            let target = state.numericTableId.map(String.init) ?? state.tableIdOrCode
-                            onOpenTableLedger(target, state.tableName)
-                        } label: {
-                            Text("View Ledger")
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(PokerColors.gold)
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 44)
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                        .strokeBorder(PokerColors.gold.opacity(0.55), lineWidth: 1)
-                                )
-                        }
-                    } else {
-                        Button {
-                            viewModel.retryConnection()
-                        } label: {
-                            Text(state.takenOverByOtherDevice ? "Reconnect" : "Retry")
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(PokerColors.gold)
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 44)
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                        .strokeBorder(PokerColors.gold.opacity(0.55), lineWidth: 1)
-                                )
+                    if !isTableEnded {
+                        if state.tableTerminated {
+                            Button {
+                                let target = state.numericTableId.map(String.init) ?? state.tableIdOrCode
+                                onOpenTableLedger(target, state.tableName)
+                            } label: {
+                                Text("View Ledger")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(PokerColors.gold)
+                                    .frame(maxWidth: .infinity)
+                                    .frame(height: 44)
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                            .strokeBorder(PokerColors.gold.opacity(0.55), lineWidth: 1)
+                                    )
+                            }
+                        } else {
+                            Button {
+                                viewModel.retryConnection()
+                            } label: {
+                                Text(state.takenOverByOtherDevice ? "Reconnect" : "Retry")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(PokerColors.gold)
+                                    .frame(maxWidth: .infinity)
+                                    .frame(height: 44)
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                            .strokeBorder(PokerColors.gold.opacity(0.55), lineWidth: 1)
+                                    )
+                            }
                         }
                     }
 
@@ -1338,8 +1399,8 @@ private struct PortraitPokerFeltView: View {
                 heightDp: hDp,
                 totalSeats: totalSeats,
                 heroSeat: rotationOffset,
-                edgeMarginDp: 18,
-                bottomMarginDp: totalSeats >= 7 ? 28 : (compactArena ? 22 : 26)
+                edgeMarginDp: 14,
+                bottomMarginDp: totalSeats >= 7 ? 26 : (compactArena ? 20 : 24)
             )
             let actingSeatTarget: (hasActor: Bool, targetAngle: Double) = {
                 guard let acting = state.actingSeat,
@@ -1388,21 +1449,23 @@ private struct PortraitPokerFeltView: View {
             ZStack {
                 // 1. Stadium Oval Felt + Wood Rail
                 Canvas { context, size in
-                    let padX = size.width * 0.065
-                    let padY = size.height * 0.045
+                    let padX = size.width * (geom.compact ? 0.105 : 0.145)
+                    let padTop = size.height * (geom.compact ? 0.085 : 0.115)
+                    let padBottom = size.height * (geom.compact ? 0.125 : 0.165)
                     let ovalW = max(20, size.width - padX * 2)
-                    let ovalH = max(20, size.height - padY * 2)
-                    let corner = min(ovalW, ovalH) * 0.46
+                    let ovalH = max(20, size.height - padTop - padBottom)
+                    let corner = min(ovalW, ovalH) * 0.42
+                    let feltCenterY = padTop + ovalH / 2
 
                     // Outer wood rail
-                    let railRect = CGRect(x: padX - 7, y: padY - 7, width: ovalW + 14, height: ovalH + 14)
+                    let railRect = CGRect(x: padX - 7, y: padTop - 7, width: ovalW + 14, height: ovalH + 14)
                     context.fill(
                         Path(roundedRect: railRect, cornerRadius: corner + 7),
                         with: .color(PokerColors.railWood)
                     )
 
                     // Gold trim
-                    let trimRect = CGRect(x: padX - 2, y: padY - 2, width: ovalW + 4, height: ovalH + 4)
+                    let trimRect = CGRect(x: padX - 2, y: padTop - 2, width: ovalW + 4, height: ovalH + 4)
                     context.stroke(
                         Path(roundedRect: trimRect, cornerRadius: corner + 2),
                         with: .color(PokerColors.goldSoft),
@@ -1410,12 +1473,12 @@ private struct PortraitPokerFeltView: View {
                     )
 
                     // Radial felt fill
-                    let feltRect = CGRect(x: padX, y: padY, width: ovalW, height: ovalH)
+                    let feltRect = CGRect(x: padX, y: padTop, width: ovalW, height: ovalH)
                     context.fill(
                         Path(roundedRect: feltRect, cornerRadius: corner),
                         with: .radialGradient(
                             Gradient(colors: [PokerColors.feltCenter, PokerColors.feltEdge]),
-                            center: CGPoint(x: size.width / 2, y: size.height / 2),
+                            center: CGPoint(x: size.width / 2, y: feltCenterY),
                             startRadius: 0,
                             endRadius: max(ovalW, ovalH) * 0.65
                         )
@@ -1426,7 +1489,7 @@ private struct PortraitPokerFeltView: View {
                     if ovalW > inset * 3 && ovalH > inset * 3 {
                         let innerRect = CGRect(
                             x: padX + inset,
-                            y: padY + inset,
+                            y: padTop + inset,
                             width: ovalW - inset * 2,
                             height: ovalH - inset * 2
                         )
@@ -2005,16 +2068,17 @@ private struct ActingSpotlightBeamView: View, Animatable {
     var body: some View {
         Canvas { context, size in
             guard intensity > 0.01 else { return }
-            let padX = size.width * 0.065
-            let padY = size.height * 0.045
+            let padX = size.width * (compact ? 0.105 : 0.145)
+            let padTop = size.height * (compact ? 0.085 : 0.115)
+            let padBottom = size.height * (compact ? 0.125 : 0.165)
             let ovalW = max(20, size.width - padX * 2)
-            let ovalH = max(20, size.height - padY * 2)
-            let corner = min(ovalW, ovalH) * 0.46
-            let feltRect = CGRect(x: padX, y: padY, width: ovalW, height: ovalH)
+            let ovalH = max(20, size.height - padTop - padBottom)
+            let corner = min(ovalW, ovalH) * 0.42
+            let feltRect = CGRect(x: padX, y: padTop, width: ovalW, height: ovalH)
             context.clip(to: Path(roundedRect: feltRect, cornerRadius: corner))
 
             let cx = size.width / 2
-            let cy = size.height / 2
+            let cy = padTop + ovalH / 2
             let spread = 0.38
             let reach = hypot(ovalW, ovalH) * 0.62
             let tip = CGPoint(x: cx, y: cy)
@@ -2700,7 +2764,12 @@ private struct InTableRefillSheet: View {
     @State private var promoCode: String = ""
 
     var body: some View {
-        NavigationStack {
+        VStack(spacing: 0) {
+            SheetHeaderBar(title: "Refill Credits", doneDisabled: submitting, onDismiss: onDismiss)
+                .padding(.horizontal, 20)
+                .padding(.top, 18)
+                .padding(.bottom, 10)
+
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     HStack {
@@ -2884,14 +2953,8 @@ private struct InTableRefillSheet: View {
                 .padding(20)
             }
             .background(PokerColors.surfaceDark)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close", action: onDismiss)
-                        .foregroundStyle(PokerColors.textMuted)
-                        .disabled(submitting)
-                }
-            }
         }
+        .background(PokerColors.surfaceDark.ignoresSafeArea())
     }
 }
 
@@ -3106,15 +3169,12 @@ private struct TopUpSheet: View {
     var body: some View {
         let range = computeTopUpRange(currentStack: currentStack, maxBuyin: maxBuyin, bigBlind: bigBlind)
 
-        NavigationStack {
-            VStack(alignment: .leading, spacing: 14) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(currentStack == 0 ? "Rebuy Chips" : "Add Chips / Top Up")
-                        .font(PokerTypography.titleLarge)
-                        .foregroundStyle(PokerColors.textPrimary)
-                    Text("Current stack: \(currentStack) • Table max: \(maxBuyin)")
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(PokerColors.textMuted)
+        VStack(alignment: .leading, spacing: 14) {
+            SheetHeaderBar(title: currentStack == 0 ? "Rebuy Chips" : "Add Chips", onDismiss: onDismiss)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Current stack: \(currentStack) • Table max: \(maxBuyin)")
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(PokerColors.textMuted)
                 }
 
                 if let range {
@@ -3189,22 +3249,18 @@ private struct TopUpSheet: View {
 
                 Spacer(minLength: 0)
             }
-            .padding(20)
+            .padding(.horizontal, 20)
+            .padding(.top, 18)
+            .padding(.bottom, 20)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .dismissKeyboardOnTap()
-            .background(PokerColors.surfaceDark)
+            .background(PokerColors.surfaceDark.ignoresSafeArea())
             .keyboardDoneToolbar()
             .onAppear {
                 if let range {
                     sliderVal = Double(range.maxAdd)
                 }
             }
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close", action: onDismiss)
-                        .foregroundStyle(PokerColors.textMuted)
-                }
-            }
-        }
     }
 
     private func topUpPreset(_ label: String, target: Int64, current: Int64) -> some View {
@@ -3260,17 +3316,17 @@ private struct TableSettingsSheet: View {
     let onDismiss: () -> Void
 
     var body: some View {
-        NavigationStack {
+        VStack(spacing: 0) {
+            SheetHeaderBar(title: "Table Settings", onDismiss: onDismiss)
+                .padding(.horizontal, 20)
+                .padding(.top, 18)
+                .padding(.bottom, 8)
+
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Table Settings")
-                            .font(PokerTypography.titleMedium)
-                            .foregroundStyle(PokerColors.textPrimary)
-                        Text("Saved automatically across all tables")
-                            .font(.system(size: 12.5))
-                            .foregroundStyle(PokerColors.textMuted)
-                    }
+                    Text("Saved automatically across all tables")
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(PokerColors.textMuted)
 
                     // Avatar Picker Row
                     Button(action: onOpenAvatarPicker) {
@@ -3402,19 +3458,19 @@ private struct TableSettingsSheet: View {
                     VStack(spacing: 8) {
                         actionLinkRow(title: "Real Felt Gesture Guide", icon: "questionmark.circle", tint: PokerColors.gold, action: onOpenRealFeltGuide)
                         actionLinkRow(title: "Report Issue", icon: "exclamationmark.bubble", tint: PokerColors.textPrimary, action: onOpenGrievance)
-                        actionLinkRow(title: "Leave Table", icon: "rectangle.portrait.and.arrow.right", tint: PokerColors.crimsonFold, action: onLeaveTable)
+                        actionLinkRow(
+                            title: "Leave Table",
+                            icon: "rectangle.portrait.and.arrow.right",
+                            tint: PokerColors.crimsonFold,
+                            action: onLeaveTable
+                        )
                     }
                 }
                 .padding(20)
             }
             .background(PokerColors.surfaceDark)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Done", action: onDismiss)
-                        .foregroundStyle(PokerColors.gold)
-                }
-            }
         }
+        .background(PokerColors.surfaceDark.ignoresSafeArea())
     }
 
     private func sectionHeader(_ text: String) -> some View {
@@ -3524,7 +3580,12 @@ private struct FloorControlsSheet: View {
     var body: some View {
         let seatedPlayers = state.seats.filter { $0.status != .empty && $0.userId > 0 }
 
-        NavigationStack {
+        VStack(spacing: 0) {
+            SheetHeaderBar(title: "Floor Controls", onDismiss: onDismiss)
+                .padding(.horizontal, 20)
+                .padding(.top, 18)
+                .padding(.bottom, 10)
+
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     // 1. Table Lifecycle
@@ -3714,14 +3775,6 @@ private struct FloorControlsSheet: View {
                 .padding(20)
             }
             .background(PokerColors.surfaceDark)
-            .navigationTitle("Floor Controls")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close", action: onDismiss)
-                        .foregroundStyle(PokerColors.gold)
-                }
-            }
             .alert(
                 "Kick \(kickConfirmSeat?.displayName ?? "Player")?",
                 isPresented: Binding(
@@ -3756,7 +3809,16 @@ private struct BuyinRequestsSheet: View {
     let onDismiss: () -> Void
 
     var body: some View {
-        NavigationStack {
+        VStack(spacing: 0) {
+            SheetHeaderBar(title: "Buy-in & Reload Requests", onDismiss: onDismiss) {
+                Button(action: onRefresh) {
+                    Image(systemName: "arrow.clockwise")
+                        .foregroundStyle(PokerColors.gold)
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 18)
+            .padding(.bottom, 10)
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     BuyinRequestsListSection(
@@ -3770,21 +3832,8 @@ private struct BuyinRequestsSheet: View {
                 .padding(20)
             }
             .background(PokerColors.surfaceDark)
-            .navigationTitle("Buy-in & Reload Requests")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close", action: onDismiss)
-                        .foregroundStyle(PokerColors.gold)
-                }
-                ToolbarItem(placement: .primaryAction) {
-                    Button(action: onRefresh) {
-                        Image(systemName: "arrow.clockwise")
-                            .foregroundStyle(PokerColors.gold)
-                    }
-                }
-            }
         }
+        .background(PokerColors.surfaceDark.ignoresSafeArea())
     }
 }
 
@@ -4006,9 +4055,10 @@ private struct HeroSeatActionSheet: View {
 
     var body: some View {
         let isSittingOut = seat.status == .sittingOut
-        NavigationStack {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 12) {
+        VStack(alignment: .leading, spacing: 12) {
+            SheetHeaderBar(title: "Seat Actions", onDismiss: onDismiss)
+
+            HStack(spacing: 12) {
                     PokerAvatarBadge(
                         avatarId: avatarId ?? seat.avatarId,
                         displayName: displayName.isEmpty ? "P" : displayName,
@@ -4106,19 +4156,13 @@ private struct HeroSeatActionSheet: View {
 
                 Spacer()
             }
-            .padding(20)
+            .padding(.horizontal, 20)
+            .padding(.top, 18)
+            .padding(.bottom, 20)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .dismissKeyboardOnTap()
-            .background(PokerColors.surfaceDark)
+            .background(PokerColors.surfaceDark.ignoresSafeArea())
             .keyboardDoneToolbar()
-            .navigationTitle("Seat Actions")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close", action: onDismiss)
-                        .foregroundStyle(PokerColors.textMuted)
-                }
-            }
-        }
     }
 }
 
@@ -4325,7 +4369,7 @@ private struct TableGameSettingsSheet: View {
                 onDismiss()
             }
         case let .failure(err):
-            errorMessage = err.localizedDescription
+            errorMessage = err.userFriendlyMessage(fallback: "Failed to save settings")
         }
     }
 }

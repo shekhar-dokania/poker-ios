@@ -328,6 +328,7 @@ public struct TableUiState: Sendable, Equatable {
     public var ownerId: Int64?
     public var clubId: Int64?
     public var canTerminate: Bool
+    public var isQuickSeat: Bool
     public var isTerminating: Bool
     public var tableTerminated: Bool
     public var minBuyin: Int64
@@ -397,6 +398,7 @@ public struct TableUiState: Sendable, Equatable {
     public var lastActionBanner: String?
     public var noticeBanner: String?
     public var tableLoadError: String?
+    public var tableNotFound: Bool
     public var takenOverByOtherDevice: Bool
     public var pendingActionMsgId: UInt64?
     public var connectionState: WsConnectionState
@@ -427,6 +429,7 @@ public struct TableUiState: Sendable, Equatable {
         ownerId: Int64? = nil,
         clubId: Int64? = nil,
         canTerminate: Bool = false,
+        isQuickSeat: Bool = false,
         isTerminating: Bool = false,
         tableTerminated: Bool = false,
         minBuyin: Int64 = 400,
@@ -496,6 +499,7 @@ public struct TableUiState: Sendable, Equatable {
         lastActionBanner: String? = nil,
         noticeBanner: String? = nil,
         tableLoadError: String? = nil,
+        tableNotFound: Bool = false,
         takenOverByOtherDevice: Bool = false,
         pendingActionMsgId: UInt64? = nil,
         connectionState: WsConnectionState = .disconnected,
@@ -525,6 +529,7 @@ public struct TableUiState: Sendable, Equatable {
         self.ownerId = ownerId
         self.clubId = clubId
         self.canTerminate = canTerminate
+        self.isQuickSeat = isQuickSeat
         self.isTerminating = isTerminating
         self.tableTerminated = tableTerminated
         self.minBuyin = minBuyin
@@ -594,6 +599,7 @@ public struct TableUiState: Sendable, Equatable {
         self.lastActionBanner = lastActionBanner
         self.noticeBanner = noticeBanner
         self.tableLoadError = tableLoadError
+        self.tableNotFound = tableNotFound
         self.takenOverByOtherDevice = takenOverByOtherDevice
         self.pendingActionMsgId = pendingActionMsgId
         self.connectionState = connectionState
@@ -667,7 +673,7 @@ public struct TableUiState: Sendable, Equatable {
     }
 
     public var canManageTable: Bool {
-        canTerminate || (ownerId != nil && ownerId == heroUserId)
+        !isQuickSeat && (canTerminate || (ownerId != nil && ownerId == heroUserId))
     }
 
     public var showLowCreditsAlertPill: Bool {

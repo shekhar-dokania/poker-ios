@@ -32,6 +32,7 @@ final class AppCoordinator: ObservableObject {
     @Published var pendingHandShareSlug: String?
     @Published var unreadNotificationsCount: Int = 0
     @Published var showNotificationsSheet: Bool = false
+    @Published var lobbyNotice: String? = nil
     @Published var notifClubs: [ClubSummary] = []
     @Published var activeSeatedBanner: SeatedTableBannerState?
     @Published var dismissedSeatedBannerKey: String?
@@ -262,6 +263,24 @@ final class AppCoordinator: ObservableObject {
             path.removeLast()
             pruneStaleTableViewModels()
         }
+    }
+
+    func cleanupClosedTable(tableId: Int64) {
+        let matchingIds = tableViewModels.compactMap { key, vm -> String? in
+            if vm.uiState.numericTableId == tableId || Int64(vm.uiState.tableIdOrCode) == tableId {
+                return key
+            }
+            return nil
+        }
+        for key in matchingIds {
+            tableViewModels[key]?.disconnect()
+            tableViewModels.removeValue(forKey: key)
+            retainedTableRoutes.removeValue(forKey: key)
+            tableObservers.removeValue(forKey: key)?.cancel()
+            unavailableTableInstanceIds.remove(key)
+        }
+        syncActiveTablePersistence()
+        refreshSeatedBanner()
     }
 
     func openTable(
@@ -503,6 +522,7 @@ final class AppCoordinator: ObservableObject {
         for key in Array(tableViewModels.keys) where !activeInstanceIds.contains(key) {
             if let vm = tableViewModels[key],
                !vm.uiState.tableTerminated,
+               !vm.uiState.isQuickSeat,
                vm.uiState.heroSeat != nil {
                 continue
             }
@@ -560,7 +580,7 @@ final class AppCoordinator: ObservableObject {
             }
         }
         let seatedPairs = tableViewModels.filter { _, vm in
-            !vm.uiState.tableTerminated && vm.uiState.heroSeat != nil
+            !vm.uiState.tableTerminated && !vm.uiState.isQuickSeat && vm.uiState.heroSeat != nil
         }
         if let chosen = seatedPairs.first(where: { $0.value.uiState.isHeroTurn }) ?? seatedPairs.first {
             let st = chosen.value.uiState
@@ -849,6 +869,10 @@ struct MainNavigationView: View {
                         recentCodes: coordinator.recentCodes,
                         recentTables: coordinator.recentTables,
                         unreadNotificationsCount: coordinator.unreadNotificationsCount,
+                        lobbyNotice: coordinator.lobbyNotice,
+                        onDismissLobbyNotice: {
+                            coordinator.lobbyNotice = nil
+                        },
                         onOpenNotifications: {
                             coordinator.openNotifications()
                         },
@@ -886,6 +910,9 @@ struct MainNavigationView: View {
                         },
                         onOpenTableLedger: { idOrCode, tableName in
                             coordinator.push(.tableLedger(tableIdOrCode: idOrCode, tableName: tableName))
+                        },
+                        onTableClosed: { tableId in
+                            coordinator.cleanupClosedTable(tableId: tableId)
                         },
                         onSwitchServer: { targetUrl in
                             coordinator.performSignOutAndSwitchServer(targetServerUrl: targetUrl)
@@ -1078,6 +1105,9 @@ struct MainNavigationView: View {
                 },
                 onOpenGrievance: {
                     coordinator.push(.grievance(initialCategory: "Gameplay"))
+                },
+                onTableEndedNotice: { msg in
+                    coordinator.lobbyNotice = msg
                 },
                 onLeaveTable: {
                     coordinator.pop()

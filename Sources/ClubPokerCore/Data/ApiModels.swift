@@ -203,6 +203,7 @@ public struct ClubSummary: Sendable, Equatable {
 
 public struct ClubSettings: Sendable, Equatable {
     public var clubId: Int64
+    public var name: String?
     public var allowMembersToHost: Bool
     public var showLedgerToAll: Bool
     public var showMembersToAll: Bool
@@ -214,6 +215,7 @@ public struct ClubSettings: Sendable, Equatable {
 
     public init(
         clubId: Int64 = 0,
+        name: String? = nil,
         allowMembersToHost: Bool = false,
         showLedgerToAll: Bool = false,
         showMembersToAll: Bool = false,
@@ -224,6 +226,7 @@ public struct ClubSettings: Sendable, Equatable {
         allowBombPots: Bool = true
     ) {
         self.clubId = clubId
+        self.name = name
         self.allowMembersToHost = allowMembersToHost
         self.showLedgerToAll = showLedgerToAll
         self.showMembersToAll = showMembersToAll
@@ -588,6 +591,7 @@ public struct ActiveTableView: Sendable, Equatable {
     public var terminating: Bool
     public var isHeroSeated: Bool
     public var isHeroTurn: Bool
+    public var isQuickSeat: Bool
 
     public init(
         tableId: Int64,
@@ -605,7 +609,8 @@ public struct ActiveTableView: Sendable, Equatable {
         canTerminate: Bool = false,
         terminating: Bool = false,
         isHeroSeated: Bool = false,
-        isHeroTurn: Bool = false
+        isHeroTurn: Bool = false,
+        isQuickSeat: Bool = false
     ) {
         self.tableId = tableId
         self.roomCode = roomCode
@@ -623,6 +628,7 @@ public struct ActiveTableView: Sendable, Equatable {
         self.terminating = terminating
         self.isHeroSeated = isHeroSeated
         self.isHeroTurn = isHeroTurn
+        self.isQuickSeat = isQuickSeat
     }
 }
 
@@ -688,6 +694,7 @@ public struct TableDetailView: Sendable, Equatable {
     public var potTotal: Int64
     public var seatedPlayers: Int
     public var canTerminate: Bool
+    public var isQuickSeat: Bool
 
     public init(
         tableId: Int64,
@@ -706,7 +713,8 @@ public struct TableDetailView: Sendable, Equatable {
         street: String,
         potTotal: Int64,
         seatedPlayers: Int,
-        canTerminate: Bool = false
+        canTerminate: Bool = false,
+        isQuickSeat: Bool = false
     ) {
         self.tableId = tableId
         self.clubId = clubId
@@ -725,6 +733,19 @@ public struct TableDetailView: Sendable, Equatable {
         self.potTotal = potTotal
         self.seatedPlayers = seatedPlayers
         self.canTerminate = canTerminate
+        self.isQuickSeat = isQuickSeat
+    }
+}
+
+public struct LaunchQuickSeatResult: Sendable, Equatable {
+    public var tableId: Int64
+    public var tableName: String
+    public var isQuickSeat: Bool
+
+    public init(tableId: Int64, tableName: String, isQuickSeat: Bool = true) {
+        self.tableId = tableId
+        self.tableName = tableName
+        self.isQuickSeat = isQuickSeat
     }
 }
 

@@ -9,6 +9,8 @@ struct LobbyScreen: View {
     let recentCodes: [String]
     let recentTables: [RecentTableEntry]
     var unreadNotificationsCount: Int = 0
+    var lobbyNotice: String? = nil
+    var onDismissLobbyNotice: () -> Void = {}
     var onOpenNotifications: () -> Void = {}
     let onProfileUpdated: (String, String?) -> Void
     let onSaveProfile: (String, String?) async -> Result<UserProfileUpdateResult, Error>
@@ -19,6 +21,7 @@ struct LobbyScreen: View {
     let onOpenGrievance: () -> Void
     let onOpenHandHistory: (_ tableIdOrCode: String, _ tableName: String) -> Void
     let onOpenTableLedger: (_ tableIdOrCode: String, _ tableName: String) -> Void
+    var onTableClosed: (_ tableId: Int64) -> Void = { _ in }
     let onSwitchServer: (_ targetServerUrl: String) -> Void
     let onSignOut: () -> Void
     let onDeleteAccount: () async -> Result<Void, Error>
@@ -33,12 +36,20 @@ struct LobbyScreen: View {
     @State private var joinError: String?
     @State private var joining: Bool = false
     @State private var showCreateSheet: Bool = false
+    @State private var showQuickSeatSheet: Bool = false
+    @State private var quickSeatVariant: String = "NLH"
+    @State private var quickSeatMaxSeats: Int = 9
+    @State private var launchingQuickSeat: Bool = false
+    @State private var quickSeatLookupActive: Bool = false
+    @State private var quickSeatLookupDurationMs: Int = 4_500
+    @State private var quickSeatLaunchTask: Task<Void, Never>? = nil
     @State private var showJoinSheet: Bool = false
     @State private var showSwitchServerSheet: Bool = false
     @State private var nameTapCount: Int = 0
     @State private var lastNameTapAt: Date = .distantPast
     @State private var showAvatarPicker: Bool = false
     @State private var statusError: String?
+    @State private var infoNotice: String?
     @State private var refreshing: Bool = false
     @State private var terminateTarget: ActiveTableView?
     @State private var terminating: Bool = false
@@ -51,9 +62,39 @@ struct LobbyScreen: View {
 
             ScrollView {
                 LazyVStack(spacing: 14) {
+                    if myClubs.isEmpty && activeTables.isEmpty {
+                        quickSeatHeroCard
+                    }
                     myClubsSection
                     tablesSectionHeader
                     primaryActionRow
+
+                    if let activeNotice = infoNotice ?? lobbyNotice {
+                        HStack(spacing: 8) {
+                            Text(activeNotice)
+                                .font(.system(size: 12.5, weight: .medium))
+                                .foregroundColor(PokerColors.gold)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            Button {
+                                infoNotice = nil
+                                onDismissLobbyNotice()
+                            } label: {
+                                Image(systemName: "xmark")
+                                    .font(.system(size: 11, weight: .bold))
+                                    .foregroundColor(PokerColors.textMuted)
+                                    .frame(width: 24, height: 24)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 10)
+                        .background(PokerColors.surfaceDark)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12)
+                                .strokeBorder(PokerColors.goldSoft, lineWidth: 1)
+                        )
+                    }
 
                     if let statusError {
                         Text(statusError)
@@ -108,7 +149,7 @@ struct LobbyScreen: View {
                 },
                 onDismiss: { showAccountMenu = false }
             )
-            .presentationDetents([.height(320), .medium])
+            .presentationDetents([.height(352), .medium])
             .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showAvatarPicker) {
@@ -123,6 +164,11 @@ struct LobbyScreen: View {
                 },
                 onDismiss: { showAvatarPicker = false }
             )
+        }
+        .sheet(isPresented: $showQuickSeatSheet) {
+            quickSeatSheetView
+                .presentationDetents([.height(activeTables.contains(where: { $0.isQuickSeat }) ? 345 : 260)])
+                .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showCreateSheet) {
             CreateStandaloneTableSheet(
@@ -159,7 +205,7 @@ struct LobbyScreen: View {
         }
         #endif
         .alert(
-            "Terminate Table?",
+            terminateTarget?.isQuickSeat == true ? "Leave Quick Seat Table?" : "Terminate Table?",
             isPresented: Binding(
                 get: { terminateTarget != nil },
                 set: { presented in
@@ -173,12 +219,40 @@ struct LobbyScreen: View {
             Button("Cancel", role: .cancel) {
                 terminateTarget = nil
             }
-            Button(terminating ? "Terminating…" : "Terminate", role: .destructive) {
+            Button(
+                target.isQuickSeat
+                    ? (terminating ? "Leaving…" : "Leave")
+                    : (terminating ? "Terminating…" : "Terminate"),
+                role: .destructive
+            ) {
                 terminateTable(target)
             }
             .disabled(terminating)
         } message: { target in
-            Text("If a hand is currently in progress, \"\(target.tableName)\" will finish the hand first and then close and settle all stacks to the ledger. Otherwise it will close immediately.")
+            if target.isQuickSeat {
+                Text("Leave your seat at \"\(target.tableName)\"?")
+            } else {
+                Text("If a hand is currently in progress, \"\(target.tableName)\" will finish the hand first and then close and settle all stacks to the ledger. Otherwise it will close immediately.")
+            }
+        }
+        .overlay {
+            if quickSeatLookupActive {
+                QuickSeatLookupView(
+                    variant: quickSeatVariant,
+                    maxSeats: quickSeatMaxSeats,
+                    durationMs: quickSeatLookupDurationMs,
+                    onCancel: {
+                        quickSeatLaunchTask?.cancel()
+                        quickSeatLaunchTask = nil
+                        withAnimation(.easeOut(duration: 0.2)) {
+                            quickSeatLookupActive = false
+                        }
+                        launchingQuickSeat = false
+                    }
+                )
+                .transition(.opacity)
+                .zIndex(100)
+            }
         }
     }
 
@@ -499,23 +573,188 @@ struct LobbyScreen: View {
         .padding(.top, 4)
     }
 
+    private var quickSeatHeroCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Quick Seat")
+                    .font(.system(size: 20, weight: .heavy))
+                    .foregroundColor(PokerColors.textPrimary)
+                Text("Jump straight into a 10/20 table — no invite needed")
+                    .font(.system(size: 12.5))
+                    .foregroundColor(PokerColors.gold)
+            }
+            quickSeatSelectors
+            Button {
+                launchQuickSeat()
+            } label: {
+                Text(launchingQuickSeat ? "Seating you…" : "Play Now")
+                    .font(.system(size: 15, weight: .heavy))
+                    .foregroundColor(PokerColors.onGold)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 48)
+                    .background(PokerColors.gold)
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+            }
+            .disabled(launchingQuickSeat)
+        }
+        .padding(16)
+        .background(PokerColors.feltCenter)
+        .clipShape(RoundedRectangle(cornerRadius: 18))
+        .overlay(
+            RoundedRectangle(cornerRadius: 18)
+                .strokeBorder(PokerColors.gold.opacity(0.65), lineWidth: 1.5)
+        )
+    }
+
+    private var quickSeatSheetView: some View {
+        let existingQuickSeat = activeTables.first(where: { $0.isQuickSeat })
+        return VStack(alignment: .leading, spacing: 14) {
+            SheetHeaderBar(
+                title: "Quick Seat",
+                doneDisabled: launchingQuickSeat
+            ) {
+                showQuickSeatSheet = false
+            }
+            if let existing = existingQuickSeat {
+                Button {
+                    showQuickSeatSheet = false
+                    onOpenTable(String(existing.tableId), nil, existing.tableName, existing.tableId)
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "play.fill")
+                            .font(.system(size: 13, weight: .bold))
+                        Text("Resume \(existing.tableName)")
+                            .font(.system(size: 15, weight: .bold))
+                    }
+                    .foregroundColor(.white)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 46)
+                    .background(PokerColors.emeraldAction)
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                }
+                .disabled(launchingQuickSeat)
+                Text("Or switch to another table (leaves current)")
+                    .font(.system(size: 12))
+                    .foregroundColor(PokerColors.textMuted)
+            } else {
+                Text("Jump straight into a 10/20 table — no invite needed")
+                    .font(.system(size: 12.5))
+                    .foregroundColor(PokerColors.textMuted)
+            }
+            quickSeatSelectors
+            Button {
+                launchQuickSeat(forceSwitch: true)
+            } label: {
+                Text(launchingQuickSeat ? "Seating you…" : "Play Now")
+                    .font(.system(size: 15, weight: .heavy))
+                    .foregroundColor(PokerColors.onGold)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 48)
+                    .background(PokerColors.gold)
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+            }
+            .disabled(launchingQuickSeat)
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(PokerColors.surfaceDark.ignoresSafeArea())
+    }
+
+    private var quickSeatSelectors: some View {
+        HStack(spacing: 8) {
+            ForEach(["NLH", "PLO4", "ROE"], id: \.self) { v in
+                let selected = quickSeatVariant == v
+                Button {
+                    quickSeatVariant = v
+                } label: {
+                    Text(v)
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundColor(selected ? PokerColors.onGold : PokerColors.textPrimary)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(selected ? PokerColors.gold : PokerColors.deepBg)
+                        .clipShape(Capsule())
+                        .overlay(
+                            Capsule()
+                                .strokeBorder(selected ? PokerColors.gold : PokerColors.surfaceElevated, lineWidth: 1)
+                        )
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func launchQuickSeat(forceSwitch: Bool = false) {
+        guard !launchingQuickSeat else { return }
+        if !forceSwitch, let existing = activeTables.first(where: { $0.isQuickSeat }) {
+            showQuickSeatSheet = false
+            onOpenTable(String(existing.tableId), nil, existing.tableName, existing.tableId)
+            return
+        }
+        launchingQuickSeat = true
+        statusError = nil
+        infoNotice = nil
+        onDismissLobbyNotice()
+        showQuickSeatSheet = false
+        let durationMs = Int.random(in: 4_000...6_800)
+        quickSeatLookupDurationMs = durationMs
+        withAnimation(.easeOut(duration: 0.22)) {
+            quickSeatLookupActive = true
+        }
+        let variant = quickSeatVariant
+        let maxSeats = quickSeatMaxSeats
+        let task = Task {
+            async let apiCall = api.launchQuickSeatTable(
+                serverUrl: session.serverUrl,
+                token: session.accessToken,
+                variant: variant,
+                maxSeats: maxSeats
+            )
+            async let minDelay: Void = {
+                try? await Task.sleep(nanoseconds: UInt64(durationMs) * 1_000_000)
+            }()
+            let res = await apiCall
+            await minDelay
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                quickSeatLaunchTask = nil
+                launchingQuickSeat = false
+                withAnimation(.easeOut(duration: 0.18)) {
+                    quickSeatLookupActive = false
+                }
+                switch res {
+                case let .success(created):
+                    onOpenTable(String(created.tableId), nil, created.tableName, created.tableId)
+                case let .failure(err):
+                    if !isBenignCancellationError(err) {
+                        statusError = err.userFriendlyMessage(fallback: "Unable to open Quick Seat table")
+                    }
+                }
+            }
+        }
+        quickSeatLaunchTask = task
+    }
+
     private var primaryActionRow: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             Button {
                 showCreateSheet = true
             } label: {
-                HStack(spacing: 6) {
+                VStack(spacing: 4) {
                     Image(systemName: "plus")
-                        .font(.system(size: 15, weight: .bold))
+                        .font(.system(size: 16, weight: .bold))
                     Text("Host Table")
-                        .font(.system(size: 15, weight: .bold))
+                        .font(.system(size: 12.5, weight: .bold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                 }
                 .foregroundColor(PokerColors.onGold)
                 .frame(maxWidth: .infinity)
-                .frame(height: 48)
+                .frame(height: 60)
                 .background(PokerColors.gold)
                 .clipShape(RoundedRectangle(cornerRadius: 14))
             }
+            .buttonStyle(.plain)
 
             Button {
                 joinError = nil
@@ -528,22 +767,48 @@ struct LobbyScreen: View {
                 }
                 showJoinSheet = true
             } label: {
-                HStack(spacing: 6) {
+                VStack(spacing: 4) {
                     Image(systemName: "key.fill")
-                        .font(.system(size: 13.5, weight: .semibold))
+                        .font(.system(size: 15, weight: .semibold))
                     Text("Join Code")
-                        .font(.system(size: 15, weight: .bold))
+                        .font(.system(size: 12.5, weight: .bold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                 }
                 .foregroundColor(PokerColors.signalGood)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 48)
-                    .background(PokerColors.deepBg)
-                    .clipShape(RoundedRectangle(cornerRadius: 14))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 14)
-                            .strokeBorder(PokerColors.emeraldAction, lineWidth: 1.5)
-                    )
+                .frame(maxWidth: .infinity)
+                .frame(height: 60)
+                .background(PokerColors.deepBg)
+                .clipShape(RoundedRectangle(cornerRadius: 14))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14)
+                        .strokeBorder(PokerColors.emeraldAction, lineWidth: 1.5)
+                )
             }
+            .buttonStyle(.plain)
+
+            Button {
+                if let existing = activeTables.first(where: { $0.isQuickSeat }) {
+                    onOpenTable(String(existing.tableId), nil, existing.tableName, existing.tableId)
+                } else {
+                    showQuickSeatSheet = true
+                }
+            } label: {
+                VStack(spacing: 4) {
+                    Image(systemName: "bolt.fill")
+                        .font(.system(size: 16, weight: .bold))
+                    Text("Quick Seat")
+                        .font(.system(size: 12.5, weight: .bold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                }
+                .foregroundColor(.white)
+                .frame(maxWidth: .infinity)
+                .frame(height: 60)
+                .background(PokerColors.emeraldAction)
+                .clipShape(RoundedRectangle(cornerRadius: 14))
+            }
+            .buttonStyle(.plain)
         }
     }
 
@@ -729,6 +994,11 @@ struct LobbyScreen: View {
                         let cleanClub = table.clubName?.trimmingCharacters(in: .whitespacesAndNewlines)
                         let clubLabel = (cleanClub?.isEmpty == false) ? cleanClub! : (clubNameById[clubId] ?? "Club")
                         Text(clubLabel)
+                            .font(.system(size: 11.5, weight: .bold))
+                            .foregroundColor(PokerColors.gold)
+                            .lineLimit(1)
+                    } else if table.isQuickSeat {
+                        Text("Quick Seat")
                             .font(.system(size: 11.5, weight: .bold))
                             .foregroundColor(PokerColors.gold)
                             .lineLimit(1)
@@ -1030,6 +1300,10 @@ struct LobbyScreen: View {
 
         async let clubsTask = api.listClubs(serverUrl: session.serverUrl, token: session.accessToken)
         let (walletRes, profileRes, activeRes, termRes, clubsRes) = await (walletTask, profileTask, activeTask, termTask, clubsTask)
+        if Task.isCancelled {
+            refreshing = false
+            return
+        }
 
         if case let .success(cents) = walletRes {
             walletCenti = cents
@@ -1046,7 +1320,9 @@ struct LobbyScreen: View {
         case let .success(list):
             activeTables = list
         case let .failure(err):
-            statusError = err.localizedDescription
+            if !isBenignCancellationError(err) {
+                statusError = err.userFriendlyMessage(fallback: "Unable to refresh tables")
+            }
         }
         if case let .success(termList) = termRes {
             terminatedTables = termList
@@ -1066,7 +1342,7 @@ struct LobbyScreen: View {
     private func tryJoinRoomCode(_ rawCode: String) {
         switch LobbyInputValidator.validateRoomOrTableId(rawCode) {
         case let .failure(err):
-            joinError = err.localizedDescription
+            joinError = err.userFriendlyMessage(fallback: "Enter a table link or code")
         case let .success(code):
             Task {
                 joining = true
@@ -1104,12 +1380,27 @@ struct LobbyScreen: View {
             terminateTarget = nil
             switch res {
             case let .success(resp):
-                if !resp.terminated {
+                if resp.terminated || target.isQuickSeat {
+                    onTableClosed(target.tableId)
+                } else {
                     statusError = "\"\(target.tableName)\" will terminate once the current hand finishes."
                 }
                 await refreshLobbyAsync()
             case let .failure(err):
-                statusError = err.localizedDescription.isEmpty ? "Failed to terminate table" : err.localizedDescription
+                if !isBenignCancellationError(err) {
+                    let msg = err.localizedDescription
+                    let isNotFound = msg.contains("404") ||
+                        msg.localizedCaseInsensitiveContains("not_found") ||
+                        msg.localizedCaseInsensitiveContains("table not found")
+                    if isNotFound {
+                        onTableClosed(target.tableId)
+                        statusError = nil
+                        infoNotice = "This table has already ended."
+                        await refreshLobbyAsync()
+                    } else {
+                        statusError = msg.isEmpty ? "Failed to terminate table" : msg
+                    }
+                }
             }
         }
     }
@@ -1597,7 +1888,7 @@ private struct CreateStandaloneTableSheet: View {
                 )
                 onCreated(created, autoName)
             case let .failure(err):
-                errorMessage = err.localizedDescription
+                errorMessage = err.userFriendlyMessage(fallback: "Unable to update table")
             }
         }
     }
@@ -1613,51 +1904,47 @@ private struct LobbyAccountMenuSheet: View {
     let onDismiss: () -> Void
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 10) {
-                menuRow(
-                    title: "Hosting Credits & Wallet",
-                    subtitle: walletLabel,
-                    systemImage: "wallet.pass.fill",
-                    tint: PokerColors.gold,
-                    action: onOpenWallet
-                )
-                menuRow(
-                    title: "Edit Profile & Avatar",
-                    subtitle: displayName,
-                    systemImage: "person.crop.circle",
-                    tint: PokerColors.textPrimary,
-                    action: onOpenProfile
-                )
-                menuRow(
-                    title: "Support & Help",
-                    subtitle: "Report an issue or contact support",
-                    systemImage: "lifepreserver.fill",
-                    tint: PokerColors.textPrimary,
-                    action: onOpenSupport
-                )
-                Divider().overlay(PokerColors.surfaceElevated)
-                menuRow(
-                    title: "Sign Out",
-                    subtitle: nil,
-                    systemImage: "rectangle.portrait.and.arrow.right",
-                    tint: PokerColors.errorTint,
-                    destructive: true,
-                    action: onSignOut
-                )
-                Spacer()
-            }
-            .padding(16)
-            .background(PokerColors.surfaceDark.ignoresSafeArea())
-            .navigationTitle("Account")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Done", action: onDismiss)
-                        .foregroundStyle(PokerColors.gold)
-                }
-            }
+        VStack(spacing: 10) {
+            SheetHeaderBar(title: "Account", onDismiss: onDismiss)
+                .padding(.bottom, 4)
+
+            menuRow(
+                title: "Hosting Credits & Wallet",
+                subtitle: walletLabel,
+                systemImage: "wallet.pass.fill",
+                tint: PokerColors.gold,
+                action: onOpenWallet
+            )
+            menuRow(
+                title: "Edit Profile & Avatar",
+                subtitle: displayName,
+                systemImage: "person.crop.circle",
+                tint: PokerColors.textPrimary,
+                action: onOpenProfile
+            )
+            menuRow(
+                title: "Support & Help",
+                subtitle: "Report an issue or contact support",
+                systemImage: "lifepreserver.fill",
+                tint: PokerColors.textPrimary,
+                action: onOpenSupport
+            )
+            Divider().overlay(PokerColors.surfaceElevated)
+            menuRow(
+                title: "Sign Out",
+                subtitle: nil,
+                systemImage: "rectangle.portrait.and.arrow.right",
+                tint: PokerColors.errorTint,
+                destructive: true,
+                action: onSignOut
+            )
+            Spacer()
         }
+        .padding(.horizontal, 16)
+        .padding(.top, 18)
+        .padding(.bottom, 16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(PokerColors.surfaceDark.ignoresSafeArea())
     }
 
     private func menuRow(
@@ -1723,6 +2010,263 @@ private struct PokerTableIcon: View {
                 RoundedRectangle(cornerRadius: 1)
                     .fill(PokerColors.gold)
                     .frame(width: 2.5, height: 4)
+            }
+        }
+    }
+}
+
+private struct QuickSeatLookupView: View {
+    let variant: String
+    let maxSeats: Int
+    let durationMs: Int
+    let onCancel: () -> Void
+
+    @State private var phase: Int = 0
+    @State private var litSeats: Int = 1
+    @State private var radarStart: Date = Date()
+    @State private var glowPulse: Bool = false
+
+    private var seatCount: Int { maxSeats >= 9 ? 9 : 6 }
+    private var gameSummary: String {
+        let v: String
+        switch variant.lowercased() {
+        case "plo4": v = "PLO4"
+        case "roe": v = "ROE"
+        default: v = "NLH"
+        }
+        return "\(v) • 10/20 • \(seatCount)-Max"
+    }
+    private var statusText: String {
+        switch phase {
+        case 0: return "Finding an open table..."
+        case 1: return "Checking available seats..."
+        default: return "Seat reserved — joining table"
+        }
+    }
+
+    var body: some View {
+        ZStack {
+            RadialGradient(
+                colors: [
+                    Color(hex: 0x12362B),
+                    Color(hex: 0x091B15),
+                    Color(hex: 0x040B09),
+                ],
+                center: .center,
+                startRadius: 20,
+                endRadius: 520
+            )
+            .ignoresSafeArea()
+
+            // Subtle ambient suit watermarks
+            Text("♠")
+                .font(.system(size: 112))
+                .foregroundColor(PokerColors.gold.opacity(0.045))
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .padding(.leading, 18)
+                .padding(.top, 72)
+
+            Text("♦")
+                .font(.system(size: 98))
+                .foregroundColor(PokerColors.gold.opacity(0.04))
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                .padding(.trailing, 24)
+                .padding(.bottom, 110)
+
+            VStack(spacing: 0) {
+                Spacer()
+
+                Text(gameSummary)
+                    .font(.system(size: 12, weight: .heavy))
+                    .tracking(0.8)
+                    .foregroundColor(PokerColors.gold)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 6)
+                    .background(PokerColors.gold.opacity(0.14))
+                    .clipShape(Capsule())
+                    .overlay(Capsule().strokeBorder(PokerColors.gold.opacity(0.45), lineWidth: 1))
+
+                Spacer().frame(height: 34)
+
+                TimelineView(.animation) { context in
+                    let elapsed = context.date.timeIntervalSince(radarStart)
+                    let p1 = elapsed.truncatingRemainder(dividingBy: 1.9) / 1.9
+                    let p2 = (elapsed + 0.95).truncatingRemainder(dividingBy: 1.9) / 1.9
+                    let sweepRad = (elapsed.truncatingRemainder(dividingBy: 2.4) / 2.4) * Double.pi * 2.0
+                    let g: Double = glowPulse ? 1.0 : 0.72
+
+                    ZStack {
+                        Canvas { ctx, size in
+                            let cx = size.width / 2
+                            let cy = size.height / 2
+
+                            for p in [p1, p2] {
+                                let r = 56 + p * 68
+                                let alpha = max(0, min(1, (1 - p) * 0.42))
+                                let rect = CGRect(x: cx - r, y: cy - r, width: r * 2, height: r * 2)
+                                ctx.stroke(Path(ellipseIn: rect), with: .color(PokerColors.gold.opacity(alpha)), lineWidth: 1.6)
+                            }
+
+                            let tableW: CGFloat = 148
+                            let tableH: CGFloat = 196
+                            let left = cx - tableW / 2
+                            let top = cy - tableH / 2
+                            let corner = tableW * 0.48
+
+                            let glowRect = CGRect(x: left - 10, y: top - 10, width: tableW + 20, height: tableH + 20)
+                            ctx.fill(
+                                Path(roundedRect: glowRect, cornerRadius: corner + 10),
+                                with: .color(PokerColors.emeraldAction.opacity(0.18 * g))
+                            )
+
+                            let railRect = CGRect(x: left - 6, y: top - 6, width: tableW + 12, height: tableH + 12)
+                            ctx.fill(
+                                Path(roundedRect: railRect, cornerRadius: corner + 6),
+                                with: .color(PokerColors.railWood)
+                            )
+
+                            let trimRect = CGRect(x: left - 1.5, y: top - 1.5, width: tableW + 3, height: tableH + 3)
+                            ctx.stroke(
+                                Path(roundedRect: trimRect, cornerRadius: corner + 1.5),
+                                with: .color(PokerColors.goldSoft),
+                                lineWidth: 1.6
+                            )
+
+                            let feltRect = CGRect(x: left, y: top, width: tableW, height: tableH)
+                            ctx.fill(
+                                Path(roundedRect: feltRect, cornerRadius: corner),
+                                with: .radialGradient(
+                                    Gradient(colors: [PokerColors.feltCenter, PokerColors.feltEdge]),
+                                    center: CGPoint(x: cx, y: cy),
+                                    startRadius: 0,
+                                    endRadius: tableH * 0.58
+                                )
+                            )
+
+                            let beadX = cx + tableW * 0.37 * cos(sweepRad)
+                            let beadY = cy + tableH * 0.38 * sin(sweepRad)
+                            ctx.fill(
+                                Path(ellipseIn: CGRect(x: beadX - 12, y: beadY - 12, width: 24, height: 24)),
+                                with: .color(PokerColors.gold.opacity(0.25))
+                            )
+                            ctx.fill(
+                                Path(ellipseIn: CGRect(x: beadX - 3.5, y: beadY - 3.5, width: 7, height: 7)),
+                                with: .color(PokerColors.gold)
+                            )
+
+                            let accent = phase == 2 ? PokerColors.emeraldAction : PokerColors.gold
+                            ctx.fill(
+                                Path(ellipseIn: CGRect(x: cx - 22, y: cy - 22, width: 44, height: 44)),
+                                with: .color(accent.opacity(0.22 * g))
+                            )
+                            ctx.stroke(
+                                Path(ellipseIn: CGRect(x: cx - 18, y: cy - 18, width: 36, height: 36)),
+                                with: .color(accent),
+                                lineWidth: 1.5
+                            )
+
+                            let rx = tableW * 0.50 + 16
+                            let ry = tableH * 0.48 + 14
+                            for i in 0..<seatCount {
+                                let theta = (Double.pi / 2.0) + (2.0 * Double.pi * Double(i) / Double(seatCount))
+                                let sx = cx + rx * cos(theta)
+                                let sy = cy + ry * sin(theta)
+                                let isLit = i < litSeats
+                                let isHero = i == 0
+                                let nodeColor: Color
+                                if isHero && phase == 2 {
+                                    nodeColor = PokerColors.emeraldAction
+                                } else if isHero {
+                                    nodeColor = PokerColors.gold
+                                } else if isLit {
+                                    nodeColor = PokerColors.emeraldAction
+                                } else {
+                                    nodeColor = Color.white.opacity(0.2)
+                                }
+                                if isLit {
+                                    let haloR: CGFloat = isHero ? 12 : 10
+                                    ctx.fill(
+                                        Path(ellipseIn: CGRect(x: sx - haloR, y: sy - haloR, width: haloR * 2, height: haloR * 2)),
+                                        with: .color(nodeColor.opacity(0.28))
+                                    )
+                                }
+                                let outerR: CGFloat = isHero ? 7 : 5.5
+                                let innerR: CGFloat = isHero ? 3 : 2.2
+                                ctx.fill(
+                                    Path(ellipseIn: CGRect(x: sx - outerR, y: sy - outerR, width: outerR * 2, height: outerR * 2)),
+                                    with: .color(nodeColor)
+                                )
+                                ctx.fill(
+                                    Path(ellipseIn: CGRect(x: sx - innerR, y: sy - innerR, width: innerR * 2, height: innerR * 2)),
+                                    with: .color(Color(hex: 0x06130E).opacity(0.8))
+                                )
+                            }
+                        }
+
+                        Text(phase == 2 ? "✓" : "♠")
+                            .font(.system(size: 18, weight: .black))
+                            .foregroundColor(phase == 2 ? PokerColors.emeraldAction : PokerColors.gold)
+                    }
+                    .frame(width: 256, height: 256)
+                }
+
+                Spacer().frame(height: 34)
+
+                Text(statusText)
+                    .font(.system(size: 20, weight: .bold))
+                    .foregroundColor(phase == 2 ? PokerColors.signalGood : PokerColors.textPrimary)
+                    .multilineTextAlignment(.center)
+                    .id(statusText)
+                    .transition(.opacity)
+                    .animation(.easeInOut(duration: 0.22), value: phase)
+
+                Spacer().frame(height: 8)
+
+                Text("Seating you with players at your stakes")
+                    .font(.system(size: 13.5))
+                    .foregroundColor(PokerColors.textMuted)
+                    .multilineTextAlignment(.center)
+
+                Spacer()
+
+                Button(action: onCancel) {
+                    Text("Cancel")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundColor(PokerColors.textMuted)
+                        .frame(width: 148, height: 42)
+                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.22), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 28)
+            .padding(.vertical, 48)
+        }
+        .onAppear {
+            radarStart = Date()
+            withAnimation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true)) {
+                glowPulse = true
+            }
+        }
+        .task(id: "\(seatCount)-\(durationMs)") {
+            await MainActor.run {
+                phase = 0
+                litSeats = 1
+            }
+            let animFillMs = max(3_350, durationMs - 650)
+            let steps = max(1, seatCount - 1)
+            let stepNs = UInt64(animFillMs) * 1_000_000 / UInt64(steps)
+            for i in 2...seatCount {
+                try? await Task.sleep(nanoseconds: stepNs)
+                guard !Task.isCancelled else { return }
+                await MainActor.run {
+                    litSeats = i
+                    if i >= (seatCount / 2) + 1 && phase < 1 {
+                        phase = 1
+                    }
+                    if i == seatCount {
+                        phase = 2
+                    }
+                }
             }
         }
     }

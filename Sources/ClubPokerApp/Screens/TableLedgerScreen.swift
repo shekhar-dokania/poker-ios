@@ -291,7 +291,15 @@ struct TableLedgerScreen: View {
         case let .success(resp):
             ledger = resp
         case let .failure(err):
-            errorMessage = err.localizedDescription.isEmpty ? "Failed to load table ledger" : err.localizedDescription
+            if !isBenignCancellationError(err) {
+                let raw = err.localizedDescription
+                let isNotFound = raw.contains("404") ||
+                    raw.localizedCaseInsensitiveContains("not_found") ||
+                    raw.localizedCaseInsensitiveContains("table not found")
+                errorMessage = isNotFound
+                    ? "This table has ended and its ledger is no longer available."
+                    : (raw.isEmpty ? "Failed to load table ledger" : raw)
+            }
         }
         loading = false
     }

@@ -720,7 +720,16 @@ struct HandReplayScreen: View {
             stepIndex = 0
             isPlaying = false
         case let .failure(err):
-            errorMessage = err.localizedDescription.isEmpty ? "Failed to load hand replay" : err.localizedDescription
+            if !isBenignCancellationError(err) {
+                let raw = err.localizedDescription
+                let isNotFound = raw.contains("404") ||
+                    raw.localizedCaseInsensitiveContains("not_found") ||
+                    raw.localizedCaseInsensitiveContains("hand not found") ||
+                    raw.localizedCaseInsensitiveContains("table not found")
+                errorMessage = isNotFound
+                    ? "This table has ended and this hand replay is no longer available."
+                    : (raw.isEmpty ? "Failed to load hand replay" : raw)
+            }
         }
         loading = false
     }
@@ -843,9 +852,10 @@ struct ShareHandSheet: View {
     @State private var errorMessage: String?
 
     var body: some View {
-        NavigationStack {
-            VStack(alignment: .leading, spacing: 14) {
-                Toggle(isOn: $anonymizeNames) {
+        VStack(alignment: .leading, spacing: 14) {
+            SheetHeaderBar(title: "Share Hand", onDismiss: onDismiss)
+
+            Toggle(isOn: $anonymizeNames) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Anonymize player names")
                             .font(.system(size: 15))
@@ -944,17 +954,11 @@ struct ShareHandSheet: View {
 
                 Spacer()
             }
-            .padding(20)
+            .padding(.horizontal, 20)
+            .padding(.top, 18)
+            .padding(.bottom, 20)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .background(PokerColors.surfaceDark.ignoresSafeArea())
-            .navigationTitle("Share Hand")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close", action: onDismiss)
-                        .foregroundColor(PokerColors.textMuted)
-                }
-            }
-        }
         .presentationDetents([.medium, .large])
     }
 

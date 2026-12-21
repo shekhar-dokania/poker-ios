@@ -154,7 +154,7 @@ public func formatBillingErrorMessage(_ raw: String?) -> String {
     if lower.contains("invalid_receipt") {
         return "Credit pack or receipt could not be verified."
     }
-    return msg
+    return formatUserFriendlyError(msg, fallback: "Unable to complete billing request. Please try again.")
 }
 
 public final class TopUpIdempotencyTracker {

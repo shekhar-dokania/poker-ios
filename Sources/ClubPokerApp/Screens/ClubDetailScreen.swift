@@ -28,7 +28,15 @@ struct ClubDetailScreen: View {
     @State private var showDeleteClubDialog: Bool = false
     @State private var showLeaveClubDialog: Bool = false
     @State private var clubSettings: ClubSettings = ClubSettings()
+    @State private var clubNameOverride: String?
     @State private var inviteData: ClubInviteResponse?
+
+    private var displayedClubName: String {
+        if let override = clubNameOverride?.trimmingCharacters(in: .whitespacesAndNewlines), !override.isEmpty {
+            return override
+        }
+        return club.name
+    }
     @State private var terminateTarget: ActiveTableView?
     @State private var terminating: Bool = false
 
@@ -196,9 +204,13 @@ struct ClubDetailScreen: View {
                 api: api,
                 session: session,
                 club: club,
+                currentClubName: displayedClubName,
                 initialSettings: clubSettings,
                 onSaved: { updated in
                     clubSettings = updated
+                    if let updatedName = updated.name?.trimmingCharacters(in: .whitespacesAndNewlines), !updatedName.isEmpty {
+                        clubNameOverride = updatedName
+                    }
                     statusNotice = "Club settings updated."
                 },
                 onDismiss: { showSettingsSheet = false }
@@ -214,7 +226,7 @@ struct ClubDetailScreen: View {
         ) {
             if let inv = inviteData {
                 ClubInviteSheet(
-                    clubName: club.name,
+                    clubName: displayedClubName,
                     invite: inv,
                     onCopied: { msg in
                         statusNotice = msg
@@ -224,7 +236,7 @@ struct ClubDetailScreen: View {
                 )
             }
         }
-        .alert("Delete \(club.name)?", isPresented: $showDeleteClubDialog) {
+        .alert("Delete \(displayedClubName)?", isPresented: $showDeleteClubDialog) {
             Button("Cancel", role: .cancel) {}
             Button("Delete", role: .destructive) {
                 deleteClub()
@@ -232,13 +244,13 @@ struct ClubDetailScreen: View {
         } message: {
             Text("This will permanently delete the club, close any active club tables, and remove all memberships and ledger history.")
         }
-        .alert("Leave \(club.name)?", isPresented: $showLeaveClubDialog) {
+        .alert("Leave \(displayedClubName)?", isPresented: $showLeaveClubDialog) {
             Button("Cancel", role: .cancel) {}
             Button("Leave Club", role: .destructive) {
                 leaveClub()
             }
         } message: {
-            Text("Leaving will remove you from \(club.name) and stand you up from any active club tables. You can rejoin later via invite.")
+            Text("Leaving will remove you from \(displayedClubName) and stand you up from any active club tables. You can rejoin later via invite.")
         }
         .alert(
             "Terminate Table?",
@@ -263,7 +275,7 @@ struct ClubDetailScreen: View {
     }
 
     private var topHeaderBar: some View {
-        let clubInitial = String(club.name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(1)).uppercased()
+        let clubInitial = String(displayedClubName.trimmingCharacters(in: .whitespacesAndNewlines).prefix(1)).uppercased()
         return HStack(spacing: 10) {
             Button(action: onBack) {
                 Image(systemName: "chevron.left")
@@ -282,7 +294,7 @@ struct ClubDetailScreen: View {
                         .strokeBorder(PokerColors.gold.opacity(0.5), lineWidth: 1)
                 )
             VStack(alignment: .leading, spacing: 2) {
-                Text(club.name)
+                Text(displayedClubName)
                     .font(.system(size: 17, weight: .bold))
                     .foregroundColor(PokerColors.textPrimary)
                     .lineLimit(1)
@@ -377,7 +389,7 @@ struct ClubDetailScreen: View {
                     badgeColor: PokerColors.gold,
                     selected: false
                 ) {
-                    onOpenClubLedger(club.clubId, club.name)
+                    onOpenClubLedger(club.clubId, displayedClubName)
                 }
             }
         }
@@ -428,7 +440,7 @@ struct ClubDetailScreen: View {
             case let .success(inv):
                 inviteData = inv
             case let .failure(err):
-                errorMessage = err.localizedDescription
+                errorMessage = err.userFriendlyMessage(fallback: "Something went wrong. Please try again.")
             }
         }
     }
@@ -647,13 +659,18 @@ struct ClubDetailScreen: View {
         case let .success(all):
             runningTables = all.filter { $0.clubId == club.clubId }
         case let .failure(err):
-            errorMessage = err.localizedDescription.isEmpty ? "Failed to load club tables" : err.localizedDescription
+            if !isBenignCancellationError(err) {
+                errorMessage = err.userFriendlyMessage(fallback: "Failed to load club tables")
+            }
         }
         if case let .success(allTerm) = termRes {
             terminatedTables = allTerm.filter { $0.clubId == club.clubId }
         }
         if case let .success(loadedSettings) = settingsRes {
             clubSettings = loadedSettings
+            if let loadedName = loadedSettings.name?.trimmingCharacters(in: .whitespacesAndNewlines), !loadedName.isEmpty {
+                clubNameOverride = loadedName
+            }
         }
         refreshing = false
     }
@@ -665,7 +682,7 @@ struct ClubDetailScreen: View {
             case .success:
                 onClubDeleted()
             case let .failure(err):
-                errorMessage = err.localizedDescription.isEmpty ? "Failed to delete club" : err.localizedDescription
+                errorMessage = err.userFriendlyMessage(fallback: "Failed to delete club")
             }
         }
     }
@@ -677,7 +694,7 @@ struct ClubDetailScreen: View {
             case .success:
                 onClubDeleted()
             case let .failure(err):
-                errorMessage = err.localizedDescription.isEmpty ? "Failed to leave club" : err.localizedDescription
+                errorMessage = err.userFriendlyMessage(fallback: "Failed to leave club")
             }
         }
     }
@@ -701,7 +718,7 @@ struct ClubDetailScreen: View {
                 }
                 await refreshClubTablesAsync()
             case let .failure(err):
-                errorMessage = err.localizedDescription.isEmpty ? "Failed to terminate table" : err.localizedDescription
+                errorMessage = err.userFriendlyMessage(fallback: "Failed to terminate table")
             }
         }
     }
@@ -714,14 +731,24 @@ private struct ClubSettingsSheet: View {
     let onSaved: (ClubSettings) -> Void
     let onDismiss: () -> Void
 
+    @State private var clubNameDraft: String
     @State private var settings: ClubSettings
     @State private var saving: Bool = false
     @State private var errorMessage: String?
+
+    private var trimmedClubName: String {
+        clubNameDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var isClubNameValid: Bool {
+        !trimmedClubName.isEmpty && trimmedClubName.count <= 64
+    }
 
     init(
         api: PokerApiClient,
         session: UserSession,
         club: ClubSummary,
+        currentClubName: String,
         initialSettings: ClubSettings,
         onSaved: @escaping (ClubSettings) -> Void,
         onDismiss: @escaping () -> Void
@@ -731,12 +758,33 @@ private struct ClubSettingsSheet: View {
         self.club = club
         self.onSaved = onSaved
         self.onDismiss = onDismiss
+        _clubNameDraft = State(initialValue: currentClubName)
         _settings = State(initialValue: initialSettings)
     }
 
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    TextField("Club Name", text: $clubNameDraft)
+                        .foregroundStyle(PokerColors.textPrimary)
+                        .autocorrectionDisabled()
+                        .onChange(of: clubNameDraft) { _, next in
+                            if next.count > 64 {
+                                clubNameDraft = String(next.prefix(64))
+                            }
+                        }
+                } header: {
+                    Text("Club Name")
+                } footer: {
+                    if trimmedClubName.isEmpty {
+                        Text("Club name cannot be empty")
+                            .foregroundStyle(PokerColors.errorTint)
+                    } else {
+                        Text("\(trimmedClubName.count)/64")
+                    }
+                }
+
                 Section("Member Permissions") {
                     Toggle("Allow Members to Host Tables", isOn: $settings.allowMembersToHost)
                         .tint(PokerColors.gold)
@@ -780,7 +828,7 @@ private struct ClubSettingsSheet: View {
                     Button(saving ? "Saving..." : "Save") {
                         Task { await saveSettings() }
                     }
-                    .disabled(saving)
+                    .disabled(saving || !isClubNameValid)
                     .foregroundStyle(PokerColors.gold)
                     .fontWeight(.bold)
                 }
@@ -789,13 +837,19 @@ private struct ClubSettingsSheet: View {
     }
 
     private func saveSettings() async {
+        guard isClubNameValid else {
+            errorMessage = "Club name must be 1 to 64 characters"
+            return
+        }
         saving = true
         errorMessage = nil
+        var payload = settings
+        payload.name = trimmedClubName
         let res = await api.updateClubSettings(
             serverUrl: session.serverUrl,
             token: session.accessToken,
             clubId: club.clubId,
-            settings: settings
+            settings: payload
         )
         saving = false
         switch res {
@@ -803,7 +857,7 @@ private struct ClubSettingsSheet: View {
             onSaved(updated)
             onDismiss()
         case let .failure(err):
-            errorMessage = err.localizedDescription
+            errorMessage = err.userFriendlyMessage(fallback: "Something went wrong. Please try again.")
         }
     }
 }
@@ -1129,7 +1183,7 @@ private struct ClubLeaderboardView: View {
         case let .success(data):
             response = data
         case let .failure(err):
-            errorMessage = err.localizedDescription
+            errorMessage = err.userFriendlyMessage(fallback: "Something went wrong. Please try again.")
         }
     }
 }

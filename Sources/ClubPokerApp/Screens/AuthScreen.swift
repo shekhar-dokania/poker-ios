@@ -252,7 +252,7 @@ struct AuthScreen: View {
                                 .onChange(of: serverUrl) { _, newVal in
                                     if serverUrlError != nil {
                                         if case let .failure(err) = api.normalizeAndValidateServerUrl(newVal) {
-                                            serverUrlError = err.localizedDescription
+                                            serverUrlError = err.userFriendlyMessage(fallback: "Invalid server URL")
                                         } else {
                                             serverUrlError = nil
                                         }
@@ -673,7 +673,7 @@ struct AuthScreen: View {
             onServerUrlChanged(normalized)
             return normalized
         case let .failure(err):
-            serverUrlError = err.localizedDescription
+            serverUrlError = err.userFriendlyMessage(fallback: "Invalid server URL")
             return nil
         }
     }
@@ -711,7 +711,7 @@ struct AuthScreen: View {
             case let .failure(err):
                 gateState = AuthGateState(
                     loading: false,
-                    errorMessage: err.localizedDescription.isEmpty ? "Dev sign-in failed" : err.localizedDescription
+                    errorMessage: err.userFriendlyMessage(fallback: "Dev sign-in failed")
                 )
             }
         }

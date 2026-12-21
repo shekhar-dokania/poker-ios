@@ -510,7 +510,7 @@ struct HandHistoryScreen: View {
                 previewError = nil
             }
         case let .failure(err):
-            if selectedHandId == handId {
+            if selectedHandId == handId && !isBenignCancellationError(err) {
                 previewError = err.localizedDescription.isEmpty ? "Unable to load preview" : err.localizedDescription
             }
         }
@@ -534,7 +534,15 @@ struct HandHistoryScreen: View {
                 await selectHandAsync(targetId)
             }
         case let .failure(err):
-            errorMessage = err.localizedDescription.isEmpty ? "Failed to load hand history" : err.localizedDescription
+            if !isBenignCancellationError(err) {
+                let raw = err.localizedDescription
+                let isNotFound = raw.contains("404") ||
+                    raw.localizedCaseInsensitiveContains("not_found") ||
+                    raw.localizedCaseInsensitiveContains("table not found")
+                errorMessage = isNotFound
+                    ? "This table has ended and its hand history is no longer available."
+                    : (raw.isEmpty ? "Failed to load hand history" : raw)
+            }
         }
         loadingInitial = false
     }
@@ -562,7 +570,15 @@ struct HandHistoryScreen: View {
                     hasMore = hasMoreHandHistoryPages(returnedCount: older.count)
                 }
             case let .failure(err):
-                errorMessage = err.localizedDescription.isEmpty ? "Failed to load older hands" : err.localizedDescription
+                if !isBenignCancellationError(err) {
+                    let raw = err.localizedDescription
+                    let isNotFound = raw.contains("404") ||
+                        raw.localizedCaseInsensitiveContains("not_found") ||
+                        raw.localizedCaseInsensitiveContains("table not found")
+                    errorMessage = isNotFound
+                        ? "This table has ended and its hand history is no longer available."
+                        : (raw.isEmpty ? "Failed to load older hands" : raw)
+                }
             }
         }
     }

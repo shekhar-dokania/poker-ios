@@ -81,6 +81,7 @@ public final class PokerWebSocketClient: ObservableObject {
     }
     @Published public private(set) var rttMs: Int = 0
     @Published public private(set) var disconnectReason: String?
+    @Published public private(set) var tableNotFound: Bool = false
 
     public let envelopesPublisher = PassthroughSubject<ServerEnvelope, Never>()
 
@@ -147,6 +148,7 @@ public final class PokerWebSocketClient: ObservableObject {
     ) {
         closedByUser = false
         disconnectReason = nil
+        tableNotFound = false
         var cleanBase = baseUrl.trimmingCharacters(in: .whitespacesAndNewlines)
         while cleanBase.hasSuffix("/") { cleanBase.removeLast() }
         targetBaseUrl = cleanBase
@@ -337,6 +339,12 @@ public final class PokerWebSocketClient: ObservableObject {
         let reasonText = reason.flatMap { String(data: $0, encoding: .utf8) }?
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .lowercased() ?? ""
+        if reasonText == "table_not_found" || reasonText.contains("table not found") {
+            closedByUser = true
+            tableNotFound = true
+            cleanupAfterDrop(forceNonAuthDrop: true)
+            return
+        }
         let isKnownNonAuthClose = reasonText == "table_not_found" || reasonText == "not_a_club_member"
         if closeCode == .goingAway || reasonText.contains("restart") || reasonText.contains("maintenance") {
             disconnectKind = .serverOutage
@@ -348,6 +356,12 @@ public final class PokerWebSocketClient: ObservableObject {
 
     private func handleSocketError(_ task: URLSessionTask, error: Error) {
         guard isCurrentTask(task) else { return }
+        if let httpResp = task.response as? HTTPURLResponse, httpResp.statusCode == 404 {
+            closedByUser = true
+            tableNotFound = true
+            cleanupAfterDrop(forceNonAuthDrop: true)
+            return
+        }
         if let httpResp = task.response as? HTTPURLResponse,
            (502...504).contains(httpResp.statusCode) {
             disconnectKind = .serverOutage

@@ -47,9 +47,31 @@ struct NotificationsSheetView: View {
     @State private var errorMessage: String?
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 10) {
-                if let errorMessage {
+        VStack(spacing: 10) {
+            SheetHeaderBar(
+                title: showingPrefs ? "Notification Settings" : "Notifications",
+                onDismiss: onDismiss
+            ) {
+                HStack(spacing: 10) {
+                    if !showingPrefs && notifications.contains(where: { !$0.isRead }) {
+                        Button("Mark all read") {
+                            markAllRead()
+                        }
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundColor(PokerColors.gold)
+                    }
+                    Button {
+                        showingPrefs.toggle()
+                    } label: {
+                        Image(systemName: "gearshape.fill")
+                            .foregroundColor(showingPrefs ? PokerColors.gold : PokerColors.textMuted)
+                    }
+                    .accessibilityLabel(showingPrefs ? "Back to feed" : "Notification settings")
+                }
+            }
+            .padding(.bottom, 2)
+
+            if let errorMessage {
                     Text(errorMessage)
                         .font(.system(size: 12))
                         .foregroundColor(PokerColors.errorTint)
@@ -82,36 +104,13 @@ struct NotificationsSheetView: View {
                 }
             }
             .padding(.horizontal, 16)
-            .padding(.top, 8)
+            .padding(.top, 18)
+            .padding(.bottom, 12)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .background(PokerColors.surfaceDark.ignoresSafeArea())
-            .navigationTitle(showingPrefs ? "Notification Settings" : "Notifications")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close", action: onDismiss)
-                        .foregroundColor(PokerColors.textMuted)
-                }
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    if !showingPrefs && notifications.contains(where: { !$0.isRead }) {
-                        Button("Mark all read") {
-                            markAllRead()
-                        }
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(PokerColors.gold)
-                    }
-                    Button {
-                        showingPrefs.toggle()
-                    } label: {
-                        Image(systemName: "gearshape.fill")
-                            .foregroundColor(showingPrefs ? PokerColors.gold : PokerColors.textMuted)
-                    }
-                    .accessibilityLabel(showingPrefs ? "Back to feed" : "Notification settings")
-                }
-            }
             .task(id: "\(session.userId)|\(session.serverUrl)") {
                 await loadAll()
             }
-        }
         .presentationDetents([.medium, .large])
     }
 
@@ -381,7 +380,9 @@ struct NotificationsSheetView: View {
             notifications = res.notifications
             onUnreadCountChanged(res.unreadCount)
         case let .failure(err):
-            errorMessage = err.localizedDescription
+            if !isBenignCancellationError(err) {
+                errorMessage = err.userFriendlyMessage(fallback: "Failed to load notifications")
+            }
         }
         if case let .success(loadedPrefs) = prefsRes {
             prefs = loadedPrefs
