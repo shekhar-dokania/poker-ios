@@ -507,11 +507,11 @@ struct AuthScreen: View {
                                     .foregroundColor(PokerColors.textMuted.opacity(0.7))
                                     .multilineTextAlignment(.center)
                                 HStack(spacing: 8) {
-                                    if let termsUrl = URL(string: "\(ServerEnvironment.flyUrl)/terms") {
+                                    if let termsUrl = URL(string: "\(ServerEnvironment.publicWebUrl)/terms") {
                                         Link("Terms of Service", destination: termsUrl)
                                     }
                                     Text("•")
-                                    if let privacyUrl = URL(string: "\(ServerEnvironment.flyUrl)/privacy") {
+                                    if let privacyUrl = URL(string: "\(ServerEnvironment.publicWebUrl)/privacy") {
                                         Link("Privacy Policy", destination: privacyUrl)
                                     }
                                 }
@@ -757,12 +757,12 @@ private struct AgeVerificationSheet: View {
                 .multilineTextAlignment(.center)
 
             HStack(spacing: 12) {
-                if let termsUrl = URL(string: "\(ServerEnvironment.flyUrl)/terms") {
+                if let termsUrl = URL(string: "\(ServerEnvironment.publicWebUrl)/terms") {
                     Link("Terms of Service", destination: termsUrl)
                 }
                 Text("•")
                     .foregroundColor(PokerColors.textMuted)
-                if let privacyUrl = URL(string: "\(ServerEnvironment.flyUrl)/privacy") {
+                if let privacyUrl = URL(string: "\(ServerEnvironment.publicWebUrl)/privacy") {
                     Link("Privacy Policy", destination: privacyUrl)
                 }
             }
