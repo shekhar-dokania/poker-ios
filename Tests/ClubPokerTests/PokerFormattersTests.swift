@@ -177,4 +177,39 @@ final class PokerFormattersTests: XCTestCase {
         XCTAssertEqual("Flop, Turn & River matched the pre-flop seal", checklist[1].label)
         XCTAssertEqual("Folded & mucked cards stayed private", checklist[2].label)
     }
+
+    func testBillingErrorFormatting() {
+        let friendly = "You don't have enough hosting credits. Top up your wallet to join or launch a table."
+        XCTAssertEqual(
+            friendly,
+            formatUserFriendlyError(
+                "InsufficientCredits { required: 100, available: 0 }",
+                statusCode: 402,
+                errorCode: "billing_error"
+            )
+        )
+        XCTAssertEqual(
+            friendly,
+            formatUserFriendlyError(
+                "not enough",
+                statusCode: 402,
+                errorCode: "insufficient_credits"
+            )
+        )
+        XCTAssertEqual(
+            friendly,
+            formatUserFriendlyError(
+                "InsufficientCredits { required: 100, available: 0 }",
+                statusCode: 402
+            )
+        )
+        XCTAssertEqual(
+            "Quick Seat tables are temporarily full. Please try again shortly.",
+            formatUserFriendlyError(
+                "Quick Seat tables are temporarily full. Please try again shortly.",
+                statusCode: 402,
+                errorCode: "billing_error"
+            )
+        )
+    }
 }

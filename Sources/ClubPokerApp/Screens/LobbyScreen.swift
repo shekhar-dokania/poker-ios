@@ -99,13 +99,45 @@ struct LobbyScreen: View {
                     }
 
                     if let statusError {
-                        Text(statusError)
-                            .font(.system(size: 12))
-                            .foregroundColor(PokerColors.errorTint)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(10)
-                            .background(PokerColors.crimsonFold.opacity(0.2))
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                        let isBillingErr = statusError.localizedCaseInsensitiveContains("credit") ||
+                            statusError.localizedCaseInsensitiveContains("wallet")
+                        HStack(spacing: 8) {
+                            Text(statusError)
+                                .font(.system(size: 12))
+                                .foregroundColor(PokerColors.errorTint)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            if isBillingErr {
+                                Button {
+                                    self.statusError = nil
+                                    onOpenBilling()
+                                } label: {
+                                    Text("Top Up")
+                                        .font(.system(size: 11.5, weight: .bold))
+                                        .foregroundColor(PokerColors.onGold)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 5)
+                                        .background(PokerColors.gold, in: Capsule())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            Button {
+                                self.statusError = nil
+                            } label: {
+                                Text("×")
+                                    .font(.system(size: 16, weight: .medium))
+                                    .foregroundColor(PokerColors.textMuted)
+                                    .padding(.horizontal, 4)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 10)
+                        .background(PokerColors.crimsonFold.opacity(0.2))
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12)
+                                .strokeBorder(PokerColors.crimsonFold.opacity(0.55), lineWidth: 1)
+                        )
                     }
 
                     tableTabsHeader
@@ -723,17 +755,20 @@ struct LobbyScreen: View {
         let variant = quickSeatVariant
         let maxSeats = quickSeatMaxSeats
         let task = Task {
-            async let apiCall = api.launchQuickSeatTable(
+            let startedAt = Date()
+            let res = await api.launchQuickSeatTable(
                 serverUrl: session.serverUrl,
                 token: session.accessToken,
                 variant: variant,
                 maxSeats: maxSeats
             )
-            async let minDelay: Void = {
-                try? await Task.sleep(nanoseconds: UInt64(durationMs) * 1_000_000)
-            }()
-            let res = await apiCall
-            await minDelay
+            if case .success = res {
+                let elapsedMs = Int(Date().timeIntervalSince(startedAt) * 1000.0)
+                let remainingMs = max(0, durationMs - elapsedMs)
+                if remainingMs > 0 {
+                    try? await Task.sleep(nanoseconds: UInt64(remainingMs) * 1_000_000)
+                }
+            }
             guard !Task.isCancelled else { return }
             await MainActor.run {
                 quickSeatLaunchTask = nil

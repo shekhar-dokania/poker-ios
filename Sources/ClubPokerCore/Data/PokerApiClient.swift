@@ -101,7 +101,17 @@ public func formatUserFriendlyError(
         case "not_a_club_member":
             return "Only approved members of this club can access this."
         case "insufficient_credits":
-            return "You don't have enough hosting credits."
+            return "You don't have enough hosting credits. Top up your wallet to join or launch a table."
+        case "manager_cap_exceeded":
+            return (!stripped.isEmpty && !looksTechnicalError(stripped)) ? stripped : "Your club hosting spend limit has been reached."
+        case "billing_error":
+            if lower.contains("insufficientcredits") || lower.contains("insufficient credits") {
+                return "You don't have enough hosting credits. Top up your wallet to join or launch a table."
+            }
+            if !stripped.isEmpty && !looksTechnicalError(stripped) {
+                return stripped
+            }
+            return "You don't have enough hosting credits. Top up your wallet to continue."
         case "promo_not_found":
             return "Promo code not found. Check the spelling and try again."
         case "invalid_promo_code":
@@ -154,6 +164,11 @@ public func formatUserFriendlyError(
     if let status = extractedStatus {
         if status >= 500 { return "Something went wrong on our end. Please try again." }
         if status == 401 { return "Your session has expired. Please sign in again." }
+        if status == 402 {
+            if lower.contains("insufficientcredits") || looksTechnicalError(stripped) || stripped.isEmpty {
+                return "You don't have enough hosting credits. Top up your wallet to join or launch a table."
+            }
+        }
         if status == 429 { return "Too many requests. Please wait a moment and try again." }
     }
 
