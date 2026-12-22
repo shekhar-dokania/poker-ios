@@ -83,11 +83,13 @@ public func formatSignedCreditDelta(_ deltaCentiCredits: Int64) -> String {
 
 public func formatHourlyRateSubtitle(
     hourlyRateCentiCredits: Int64 = DEFAULT_HOURLY_RATE_CENTI_CREDITS,
-    tickCostCentiCredits: Int64 = DEFAULT_TICK_COST_CENTI_CREDITS
+    tickCostCentiCredits: Int64 = DEFAULT_TICK_COST_CENTI_CREDITS,
+    tickDurationSecs: Int64 = 900
 ) -> String {
     let hourly = formatCredits(hourlyRateCentiCredits)
     let tick = formatCredits(tickCostCentiCredits)
-    return "Rate: \(hourly) Credit/hr (\(tick) / 15m)"
+    let mins = max(1, tickDurationSecs / 60)
+    return "Rate: \(hourly) Credit/hr (\(tick) / \(mins)m)"
 }
 
 public func computePackHostingHours(

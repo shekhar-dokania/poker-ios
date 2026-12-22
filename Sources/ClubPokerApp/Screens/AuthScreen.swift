@@ -7,6 +7,7 @@ struct AuthScreen: View {
     let initialServerUrl: String
     let onServerUrlChanged: (String) -> Void
     let onAuthenticated: (UserSession) -> Void
+    var remoteConfig: RemoteConfig = .default
 
     @State private var serverUrl: String
     @State private var serverUrlError: String?
@@ -27,13 +28,15 @@ struct AuthScreen: View {
         api: PokerApiClient,
         initialServerUrl: String,
         onServerUrlChanged: @escaping (String) -> Void = { _ in },
-        onAuthenticated: @escaping (UserSession) -> Void
+        onAuthenticated: @escaping (UserSession) -> Void,
+        remoteConfig: RemoteConfig = .default
     ) {
         self.api = api
         let resolvedInitialUrl = ServerEnvironment.resolveAllowedServerUrl(initialServerUrl)
         self.initialServerUrl = resolvedInitialUrl
         self.onServerUrlChanged = onServerUrlChanged
         self.onAuthenticated = onAuthenticated
+        self.remoteConfig = remoteConfig
         _serverUrl = State(initialValue: resolvedInitialUrl)
         _socialService = State(initialValue: SocialAuthService(api: api))
     }
@@ -291,8 +294,10 @@ struct AuthScreen: View {
                     }
 
                     // Social Sign-In Card (when server advertises any allowed social provider)
-                    let showFacebook = isDebugBuild && providers.facebook.enabled
-                    if providers.apple.enabled || providers.google.enabled || showFacebook {
+                    let showFacebook = (isDebugBuild || remoteConfig.auth.facebookEnabled) && providers.facebook.enabled
+                    let showApple = providers.apple.enabled && remoteConfig.auth.appleEnabled
+                    let showGoogle = providers.google.enabled && remoteConfig.auth.googleEnabled
+                    if showApple || showGoogle || showFacebook {
                         VStack(alignment: .leading, spacing: 12) {
                             if providers.apple.enabled {
                                 Button {
@@ -507,11 +512,11 @@ struct AuthScreen: View {
                                     .foregroundColor(PokerColors.textMuted.opacity(0.7))
                                     .multilineTextAlignment(.center)
                                 HStack(spacing: 8) {
-                                    if let termsUrl = URL(string: "\(ServerEnvironment.publicWebUrl)/terms") {
+                                    if let termsUrl = URL(string: remoteConfig.urls.termsUrl) {
                                         Link("Terms of Service", destination: termsUrl)
                                     }
                                     Text("•")
-                                    if let privacyUrl = URL(string: "\(ServerEnvironment.publicWebUrl)/privacy") {
+                                    if let privacyUrl = URL(string: remoteConfig.urls.privacyUrl) {
                                         Link("Privacy Policy", destination: privacyUrl)
                                     }
                                 }
@@ -573,6 +578,9 @@ struct AuthScreen: View {
             if let pendingSession = gateState.pendingAgeSession {
                 AgeVerificationSheet(
                     gateState: gateState,
+                    ageGateCopy: remoteConfig.auth.ageGateCopy,
+                    termsUrlString: remoteConfig.urls.termsUrl,
+                    privacyUrlString: remoteConfig.urls.privacyUrl,
                     onConfirm: {
                         Task {
                             gateState = AuthFlowReducer.startAgeConfirm(gateState)
@@ -731,6 +739,9 @@ struct AuthScreen: View {
 
 private struct AgeVerificationSheet: View {
     let gateState: AuthGateState
+    var ageGateCopy: String = RemoteConfig.default.auth.ageGateCopy
+    var termsUrlString: String = RemoteConfig.default.urls.termsUrl
+    var privacyUrlString: String = RemoteConfig.default.urls.privacyUrl
     let onConfirm: () -> Void
     let onCancel: () -> Void
 
@@ -751,18 +762,18 @@ private struct AgeVerificationSheet: View {
                 .font(.system(size: 20, weight: .bold))
                 .foregroundColor(PokerColors.textPrimary)
 
-            Text("Ace Kicker hosts private play-chip poker games with zero real-world cash value. By continuing, you confirm you are at least 18 years old and agree to our Terms of Service and Privacy Policy, including zero tolerance for objectionable content or abusive behavior.")
+            Text(ageGateCopy)
                 .font(.system(size: 14))
                 .foregroundColor(PokerColors.textMuted)
                 .multilineTextAlignment(.center)
 
             HStack(spacing: 12) {
-                if let termsUrl = URL(string: "\(ServerEnvironment.publicWebUrl)/terms") {
+                if let termsUrl = URL(string: termsUrlString) {
                     Link("Terms of Service", destination: termsUrl)
                 }
                 Text("•")
                     .foregroundColor(PokerColors.textMuted)
-                if let privacyUrl = URL(string: "\(ServerEnvironment.publicWebUrl)/privacy") {
+                if let privacyUrl = URL(string: privacyUrlString) {
                     Link("Privacy Policy", destination: privacyUrl)
                 }
             }

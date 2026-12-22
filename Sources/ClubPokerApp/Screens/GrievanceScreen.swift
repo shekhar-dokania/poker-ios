@@ -17,6 +17,7 @@ struct GrievanceScreen: View {
     let session: UserSession
     let initialCategory: String
     let onBack: () -> Void
+    let remoteConfig: RemoteConfig
 
     @State private var selectedCategory: String
     @State private var subject: String = ""
@@ -29,15 +30,18 @@ struct GrievanceScreen: View {
         api: PokerApiClient,
         session: UserSession,
         initialCategory: String = "Gameplay",
-        onBack: @escaping () -> Void
+        onBack: @escaping () -> Void,
+        remoteConfig: RemoteConfig = .default
     ) {
         self.api = api
         self.session = session
         self.initialCategory = initialCategory
         self.onBack = onBack
-        let normalized = grievanceCategories.first {
-            $0.caseInsensitiveCompare(initialCategory.trimmingCharacters(in: .whitespacesAndNewlines)) == .orderedSame
-        } ?? "Gameplay"
+        self.remoteConfig = remoteConfig
+        let cats = remoteConfig.limits.grievanceCategories
+        let normalized = cats.first {
+            $0.id.caseInsensitiveCompare(initialCategory.trimmingCharacters(in: .whitespacesAndNewlines)) == .orderedSame
+        }?.id ?? cats.first?.id ?? "Gameplay"
         _selectedCategory = State(initialValue: normalized)
     }
 
@@ -158,12 +162,12 @@ struct GrievanceScreen: View {
                 .foregroundColor(PokerColors.gold)
 
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 95), spacing: 8)], spacing: 8) {
-                ForEach(grievanceCategories, id: \.self) { category in
-                    let selected = selectedCategory == category
+                ForEach(remoteConfig.limits.grievanceCategories) { category in
+                    let selected = selectedCategory == category.id
                     Button {
-                        selectedCategory = category
+                        selectedCategory = category.id
                     } label: {
-                        Text(category)
+                        Text(category.label)
                             .font(.system(size: 13, weight: selected ? .bold : .medium))
                             .foregroundColor(selected ? PokerColors.onGold : PokerColors.textPrimary)
                             .frame(maxWidth: .infinity)

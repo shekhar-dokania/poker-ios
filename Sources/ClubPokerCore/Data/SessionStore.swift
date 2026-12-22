@@ -388,7 +388,7 @@ public final class SessionStore: @unchecked Sendable {
     }
 
     public func saveServerUrl(_ url: String) {
-        #if DEBUG
+        #if DEBUG || CLUBPOKER_SANDBOX_BUILD
         lock.lock()
         defer { lock.unlock() }
         var clean = url.trimmingCharacters(in: .whitespacesAndNewlines)

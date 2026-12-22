@@ -59,6 +59,18 @@ public final class PokerWebSocketClient: ObservableObject {
     public static let staleConnectionTimeoutSec: TimeInterval = 20.0
     public static let foregroundStaleThresholdSec: TimeInterval = 12.0
 
+    private var activeHeartbeatIntervalSec: TimeInterval = 5.0
+    private var activeStaleTimeoutSec: TimeInterval = 20.0
+    private var activeForegroundStaleSec: TimeInterval = 12.0
+    private var activeConnectivityProbeUrl: String = "https://cp.cloudflare.com/generate_204"
+
+    public func applyRemoteConfig(_ config: RemoteConfig) {
+        activeHeartbeatIntervalSec = TimeInterval(config.limits.ws.heartbeatIntervalMs) / 1000.0
+        activeStaleTimeoutSec = TimeInterval(config.limits.ws.staleTimeoutMs) / 1000.0
+        activeForegroundStaleSec = TimeInterval(config.limits.ws.foregroundStaleMs) / 1000.0
+        activeConnectivityProbeUrl = config.urls.connectivityProbeUrl
+    }
+
     @Published public private(set) var connectionState: WsConnectionState = .disconnected {
         didSet {
             if oldValue != connectionState {
@@ -294,7 +306,14 @@ public final class PokerWebSocketClient: ObservableObject {
         config.timeoutIntervalForRequest = 10.0
         config.waitsForConnectivity = false
         let session = URLSession(configuration: config, delegate: proxy, delegateQueue: nil)
-        let task = session.webSocketTask(with: wsUrl)
+        var wsRequest = URLRequest(url: wsUrl)
+        let appVersion = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "1.0"
+        let appBuild = (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String) ?? "1"
+        wsRequest.setValue("ios", forHTTPHeaderField: "X-Platform")
+        wsRequest.setValue(appVersion, forHTTPHeaderField: "X-App-Version")
+        wsRequest.setValue(appBuild, forHTTPHeaderField: "X-App-Build")
+        wsRequest.setValue("AceKicker-iOS/\(appVersion) (\(appBuild))", forHTTPHeaderField: "User-Agent")
+        let task = session.webSocketTask(with: wsRequest)
 
         self.delegateProxy = proxy
         self.urlSession = session
@@ -522,11 +541,11 @@ public final class PokerWebSocketClient: ObservableObject {
 
     private func startHeartbeat(on task: URLSessionWebSocketTask) {
         heartbeatTask?.cancel()
-        let intervalNanos = UInt64(Self.heartbeatIntervalSec * 1_000_000_000)
+        let intervalNanos = UInt64(max(2.0, min(30.0, activeHeartbeatIntervalSec)) * 1_000_000_000)
         heartbeatTask = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self, self.isCurrentTask(task), self.isSocketOpen, !self.closedByUser else { break }
-                if Date().timeIntervalSince(self.lastReceivedFrameAt) > Self.staleConnectionTimeoutSec {
+                if Date().timeIntervalSince(self.lastReceivedFrameAt) > self.activeStaleTimeoutSec {
                     self.cleanupAfterDrop()
                     break
                 }
@@ -747,14 +766,15 @@ public final class PokerWebSocketClient: ObservableObject {
             if !healthzFailedOrOutage {
                 return
             }
-            let internetUp = await Self.isPublicInternetReachable()
+            let probeUrl = self.activeConnectivityProbeUrl
+            let internetUp = await Self.isPublicInternetReachable(probeUrlString: probeUrl)
             guard !Task.isCancelled, !self.closedByUser, self.connectionState != .connected else { return }
             self.disconnectKind = internetUp ? .serverOutage : .localNetwork
         }
     }
 
-    private nonisolated static func isPublicInternetReachable() async -> Bool {
-        guard let url = URL(string: "https://cp.cloudflare.com/generate_204") else { return false }
+    private nonisolated static func isPublicInternetReachable(probeUrlString: String = "https://cp.cloudflare.com/generate_204") async -> Bool {
+        guard let url = URL(string: probeUrlString) else { return false }
         var req = URLRequest(url: url)
         req.httpMethod = "GET"
         req.timeoutInterval = 2.0

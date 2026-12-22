@@ -22,8 +22,11 @@ final class AppCoordinator: ObservableObject {
     let sessionCoordinator: AuthSessionCoordinator
     let userPrefs: UserPreferencesStore
     let storeBilling: StoreKitBillingService
+    let remoteConfigStore: RemoteConfigStore
 
     @Published var session: UserSession
+    @Published var remoteConfig: RemoteConfig = .default
+    @Published var dismissedSoftUpdateBuild: Int = 0
     @Published var recentCodes: [String]
     @Published var recentTables: [RecentTableEntry]
     @Published var path: [AppRoute] = []
@@ -69,8 +72,10 @@ final class AppCoordinator: ObservableObject {
         self.sessionCoordinator = AuthSessionCoordinator(api: api, sessionStore: sessionStore)
         self.userPrefs = userPrefs
         self.storeBilling = storeBilling ?? StoreKitBillingService(api: api)
+        self.remoteConfigStore = RemoteConfigStore()
         let loaded = sessionStore.load()
         self.session = loaded
+        self.remoteConfig = self.remoteConfigStore.loadForServer(loaded.serverUrl)
         self.recentCodes = sessionStore.recentRoomCodes(serverUrl: loaded.serverUrl)
         self.recentTables = sessionStore.recentTableIds(serverUrl: loaded.serverUrl)
         if loaded.isSignedIn && loaded.ageVerified,
@@ -126,6 +131,15 @@ final class AppCoordinator: ObservableObject {
             PushNotificationCoordinator.shared.requestPermissionAndSync(api: api, session: session)
             refreshNotificationsBadge()
         }
+        Task { [weak self] in
+            guard let self else { return }
+            let previousSkus = self.remoteConfig.billing.packSkus
+            let updated = await self.remoteConfigStore.refresh(api: self.api, serverUrl: loaded.serverUrl, force: false)
+            self.remoteConfig = updated
+            if updated.billing.packSkus != previousSkus && !updated.billing.packSkus.isEmpty {
+                await self.storeBilling.loadProducts(skus: updated.billing.packSkus)
+            }
+        }
         PushNotificationCoordinator.shared.onNotificationTap = { [weak self] target in
             Task { @MainActor in
                 self?.handleNotificationDeepLink(target)
@@ -133,12 +147,31 @@ final class AppCoordinator: ObservableObject {
         }
     }
 
+    func refreshRemoteConfig(force: Bool = false) {
+        let currentServerUrl = session.serverUrl
+        Task { [weak self] in
+            guard let self else { return }
+            let previousSkus = self.remoteConfig.billing.packSkus
+            let updated = await self.remoteConfigStore.refresh(api: self.api, serverUrl: currentServerUrl, force: force)
+            self.remoteConfig = updated
+            if updated.billing.packSkus != previousSkus && !updated.billing.packSkus.isEmpty {
+                await self.storeBilling.loadProducts(skus: updated.billing.packSkus)
+            }
+        }
+    }
+
+    func dismissSoftUpdate(recommendedBuild: Int) {
+        dismissedSoftUpdateBuild = recommendedBuild
+        remoteConfigStore.dismissSoftUpdate(recommendedBuild)
+    }
+
     func startBillingRecoveryIfAuthenticated() {
         guard isAuthenticated else { return }
         let currentSession = session
+        let dynamicSkus = remoteConfig.billing.packSkus.isEmpty ? nil : remoteConfig.billing.packSkus
         Task { [weak self] in
             guard let self, self.isAuthenticated else { return }
-            await self.storeBilling.loadProducts()
+            await self.storeBilling.loadProducts(skus: dynamicSkus)
             await self.storeBilling.recoverUnfinishedTransactions(session: currentSession)
         }
     }
@@ -854,10 +887,12 @@ struct MainNavigationView: View {
                     initialServerUrl: coordinator.session.serverUrl,
                     onServerUrlChanged: { normalized in
                         coordinator.updateServerUrl(normalized)
+                        coordinator.refreshRemoteConfig(force: true)
                     },
                     onAuthenticated: { authed in
                         coordinator.completeAuthentication(authed)
-                    }
+                    },
+                    remoteConfig: coordinator.remoteConfig
                 )
             } else {
                 VStack(spacing: 0) {
@@ -905,6 +940,7 @@ struct MainNavigationView: View {
                         },
                         onOpenBilling: { coordinator.push(.billingRunway) },
                         onOpenGrievance: { coordinator.push(.grievance(initialCategory: "Gameplay")) },
+                        remoteConfig: coordinator.remoteConfig,
                         onOpenHandHistory: { idOrCode, tableName in
                             coordinator.push(.tableHands(tableIdOrCode: idOrCode, tableName: tableName))
                         },
@@ -971,6 +1007,28 @@ struct MainNavigationView: View {
         }
         .background(PokerColors.deepBg.ignoresSafeArea())
         .tint(PokerColors.gold)
+        .overlay {
+            let isInActiveTable: Bool = {
+                if case .table = coordinator.path.last { return true }
+                return false
+            }()
+            let currentBuild = Int((Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String) ?? "1") ?? 1
+            let rawGate = coordinator.remoteConfig.evaluateAppGate(currentBuild: currentBuild, isInActiveTable: isInActiveTable)
+            let visibleGate: AppGateState = {
+                if case let .softUpdate(recommended, _, _) = rawGate,
+                   (coordinator.remoteConfigStore.isSoftUpdateDismissed(recommended) || coordinator.dismissedSoftUpdateBuild >= recommended)
+                {
+                    return .none
+                }
+                return rawGate
+            }()
+            RemoteConfigGateOverlayView(
+                gate: visibleGate,
+                onDismissSoftUpdate: { build in
+                    coordinator.dismissSoftUpdate(recommendedBuild: build)
+                }
+            )
+        }
         .onChange(of: scenePhase, initial: true) { _, newPhase in
             if newPhase == .active {
                 if backgroundKeepaliveTaskId != .invalid {
@@ -979,6 +1037,7 @@ struct MainNavigationView: View {
                 }
                 coordinator.handleAppBecameActive()
                 coordinator.refreshSeatedTableFromServer()
+                coordinator.refreshRemoteConfig(force: false)
             } else if newPhase == .background {
                 if backgroundKeepaliveTaskId == .invalid {
                     backgroundKeepaliveTaskId = UIApplication.shared.beginBackgroundTask(withName: "PokerKeepalive") {
@@ -1107,6 +1166,7 @@ struct MainNavigationView: View {
                 onTableEndedNotice: { msg in
                     coordinator.lobbyNotice = msg
                 },
+                remoteConfig: coordinator.remoteConfig,
                 onLeaveTable: {
                     coordinator.pop()
                 }
@@ -1150,7 +1210,8 @@ struct MainNavigationView: View {
                 api: coordinator.api,
                 session: coordinator.session,
                 storeBilling: coordinator.storeBilling,
-                onBack: { coordinator.pop() }
+                onBack: { coordinator.pop() },
+                remoteConfig: coordinator.remoteConfig
             )
 
         case let .grievance(initialCategory):
@@ -1158,7 +1219,8 @@ struct MainNavigationView: View {
                 api: coordinator.api,
                 session: coordinator.session,
                 initialCategory: initialCategory,
-                onBack: { coordinator.pop() }
+                onBack: { coordinator.pop() },
+                remoteConfig: coordinator.remoteConfig
             )
         }
     }

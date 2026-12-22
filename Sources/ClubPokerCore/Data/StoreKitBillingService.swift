@@ -108,16 +108,30 @@ public final class StoreKitBillingService: ObservableObject, StoreBillingPort {
     }
 
     public func loadProducts() async {
+        await loadProducts(skus: nil)
+    }
+
+    public func loadProducts(skus: [String]?) async {
         if let existingTask = loadProductsTask {
             await existingTask.value
             return
         }
 
+        let targetProductIds: [String] = {
+            guard let skus else { return Self.productIds }
+            let mapped = skus
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+                .map { Self.appleProductId(for: $0) }
+            let deduped = Array(Set(mapped)).sorted()
+            return deduped.isEmpty ? Self.productIds : deduped
+        }()
+
         isLoadingProducts = true
         let task = Task<Void, Never> { @MainActor [weak self] in
             guard let self else { return }
             do {
-                let products = try await Product.products(for: Self.productIds)
+                let products = try await Product.products(for: targetProductIds)
                 var mapped: [String: StoreProductInfo] = [:]
                 var byId: [String: Product] = [:]
                 for product in products {

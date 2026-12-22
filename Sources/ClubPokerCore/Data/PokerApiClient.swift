@@ -351,6 +351,12 @@ public final class PokerApiClient: @unchecked Sendable {
         var request = URLRequest(url: url)
         request.httpMethod = method
         request.timeoutInterval = 15.0
+        let appVersion = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "1.0"
+        let appBuild = (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String) ?? "1"
+        request.setValue("ios", forHTTPHeaderField: "X-Platform")
+        request.setValue(appVersion, forHTTPHeaderField: "X-App-Version")
+        request.setValue(appBuild, forHTTPHeaderField: "X-App-Build")
+        request.setValue("AceKicker-iOS/\(appVersion) (\(appBuild))", forHTTPHeaderField: "User-Agent")
         if let token {
             let cleanToken = token.trimmingCharacters(in: .whitespacesAndNewlines)
             if !cleanToken.isEmpty {
@@ -933,6 +939,57 @@ public final class PokerApiClient: @unchecked Sendable {
     }
 
     // MARK: - Hosting Credits & Billing
+
+    public func fetchRemoteConfig(
+        serverUrl: String,
+        etag: String? = nil
+    ) async -> RemoteConfigFetchResult {
+        let root: String
+        do {
+            root = try resolveBaseUrl(serverUrl)
+        } catch {
+            return .failure(error.localizedDescription)
+        }
+        guard let url = URL(string: "\(root)/v1/config") else {
+            return .failure("Invalid remote config URL")
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.timeoutInterval = 10.0
+        let appVersion = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "1.0"
+        let appBuild = (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String) ?? "1"
+        request.setValue("ios", forHTTPHeaderField: "X-Platform")
+        request.setValue(appVersion, forHTTPHeaderField: "X-App-Version")
+        request.setValue(appBuild, forHTTPHeaderField: "X-App-Build")
+        request.setValue("AceKicker-iOS/\(appVersion) (\(appBuild))", forHTTPHeaderField: "User-Agent")
+        if let etag = etag?.trimmingCharacters(in: .whitespacesAndNewlines), !etag.isEmpty {
+            request.setValue(etag, forHTTPHeaderField: "If-None-Match")
+        }
+        do {
+            let (data, response) = try await session.data(for: request)
+            guard let httpResp = response as? HTTPURLResponse else {
+                return .failure("Non-HTTP response")
+            }
+            if httpResp.statusCode == 304 {
+                return .notModified
+            }
+            guard (200...299).contains(httpResp.statusCode) else {
+                return .failure("HTTP \(httpResp.statusCode)")
+            }
+            guard let parsed = try? JSONDecoder().decode(RemoteConfig.self, from: data),
+                  let rawJson = String(data: data, encoding: .utf8)
+            else {
+                return .failure("Invalid remote config payload")
+            }
+            return .updated(
+                rawJson: rawJson,
+                config: parsed,
+                etag: httpResp.value(forHTTPHeaderField: "ETag")
+            )
+        } catch {
+            return .failure(error.localizedDescription)
+        }
+    }
 
     public func getWalletCentiCredits(baseUrl: String, authJwt: String) async -> Result<Int64, Error> {
         await getWallet(serverUrl: baseUrl, token: authJwt).map { $0.balanceCentiCredits }
@@ -2144,7 +2201,7 @@ public final class PokerApiClient: @unchecked Sendable {
         serverUrl: String,
         token: String,
         variant: String = "NLH",
-        maxSeats: Int = 6
+        maxSeats: Int = 9
     ) async -> Result<LaunchQuickSeatResult, Error> {
         await catchResult {
             let root = try resolveBaseUrl(serverUrl)

@@ -950,7 +950,14 @@ public struct TableLedgerResponse: Sendable, Equatable {
 
 /// Maps API hostnames to their public non-API web share domain (`acekicker.app` / `staging.acekicker.app`)
 /// so shared hand, club invite, and table invite links use clean Universal Link URLs.
-public func canonicalShareBaseUrl(_ rawUrl: String) -> String {
+public func canonicalShareBaseUrl(_ rawUrl: String, overrideBaseUrl: String? = nil) -> String {
+    if let overrideBaseUrl {
+        var cleanOverride = overrideBaseUrl.trimmingCharacters(in: .whitespacesAndNewlines)
+        while cleanOverride.hasSuffix("/") { cleanOverride.removeLast() }
+        if cleanOverride.lowercased().hasPrefix("https://") {
+            return cleanOverride
+        }
+    }
     var trimmed = rawUrl.trimmingCharacters(in: .whitespacesAndNewlines)
     while trimmed.hasSuffix("/") { trimmed.removeLast() }
     guard !trimmed.isEmpty else { return "https://acekicker.app" }

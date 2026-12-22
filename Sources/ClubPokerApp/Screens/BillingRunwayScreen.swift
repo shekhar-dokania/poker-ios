@@ -6,6 +6,7 @@ struct BillingRunwayScreen: View {
     let session: UserSession
     @ObservedObject var storeBilling: StoreKitBillingService
     let onBack: () -> Void
+    var remoteConfig: RemoteConfig = .default
 
     @State private var wallet: WalletSnapshot?
     @State private var runway: RunwayEstimate?
@@ -70,7 +71,7 @@ struct BillingRunwayScreen: View {
                         walletHeroCard
                         runwayWarningBanner(warning: runway?.warning ?? "None")
                         runwayEstimateCard
-                        if ALLOW_DEV_BILLING_OPTIONS {
+                        if ALLOW_DEV_BILLING_OPTIONS || remoteConfig.billing.promoRedemptionEnabled.ios {
                             promoRedeemCard
                         }
                         creditPacksCard
@@ -194,7 +195,16 @@ struct BillingRunwayScreen: View {
                 .font(.system(size: 32, weight: .heavy))
                 .foregroundColor(PokerColors.gold)
 
-            Text(formatHourlyRateSubtitle(hourlyRateCentiCredits: hourlyRateCenti, tickCostCentiCredits: tickCostCenti))
+            let tickDurationSecs = (catalog?.tickDurationSecs ?? 0) > 0
+                ? (catalog?.tickDurationSecs ?? remoteConfig.billing.rates.tickDurationSecs)
+                : remoteConfig.billing.rates.tickDurationSecs
+            Text(
+                formatHourlyRateSubtitle(
+                    hourlyRateCentiCredits: hourlyRateCenti,
+                    tickCostCentiCredits: tickCostCenti,
+                    tickDurationSecs: tickDurationSecs
+                )
+            )
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundColor(PokerColors.textPrimary)
 
@@ -359,7 +369,7 @@ struct BillingRunwayScreen: View {
             }
 
             HStack(spacing: 8) {
-                TextField("e.g. HOMEGAME10", text: $promoInput)
+                TextField(remoteConfig.billing.promoPlaceholder, text: $promoInput)
                     .textInputAutocapitalization(.characters)
                     .autocorrectionDisabled()
                     .font(.system(size: 14, design: .monospaced))
@@ -406,26 +416,30 @@ struct BillingRunwayScreen: View {
                 .disabled(promoSubmitting || promoInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
 
-            // Promo code hints (HOMEGAME10 / BETA20 / FRIENDS50)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    Text("Try:")
-                        .font(.system(size: 11))
-                        .foregroundColor(PokerColors.textMuted)
-                    ForEach(promoHints, id: \.self) { hint in
-                        Button {
-                            promoInput = hint
-                            promoError = nil
-                        } label: {
-                            Text(hint)
-                                .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                                .foregroundColor(PokerColors.gold)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 4)
-                                .background(PokerColors.surfaceElevated)
-                                .clipShape(RoundedRectangle(cornerRadius: 6))
+            let activeHints = remoteConfig.billing.promoHints.isEmpty
+                ? (ALLOW_DEV_BILLING_OPTIONS ? promoHints : [])
+                : remoteConfig.billing.promoHints
+            if !activeHints.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        Text("Try:")
+                            .font(.system(size: 11))
+                            .foregroundColor(PokerColors.textMuted)
+                        ForEach(activeHints, id: \.self) { hint in
+                            Button {
+                                promoInput = hint
+                                promoError = nil
+                            } label: {
+                                Text(hint)
+                                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                                    .foregroundColor(PokerColors.gold)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 4)
+                                    .background(PokerColors.surfaceElevated)
+                                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                            }
+                            .disabled(promoSubmitting)
                         }
-                        .disabled(promoSubmitting)
                     }
                 }
             }
@@ -497,7 +511,7 @@ struct BillingRunwayScreen: View {
                         Text(
                             ALLOW_DEV_BILLING_OPTIONS
                                 ? "App Store in-app purchases are coming soon. During the Friends Beta, use Redeem Promo / Voucher Code above to add hosting credits."
-                                : "App Store in-app purchases are temporarily unavailable. Please check your connection and pull to refresh."
+                                : remoteConfig.billing.iapUnavailableCopy.ios
                         )
                             .font(.system(size: 12))
                             .foregroundColor(PokerColors.textPrimary)
@@ -523,7 +537,7 @@ struct BillingRunwayScreen: View {
                     )
                 }
 
-                Text(HOSTING_CREDITS_DISCLOSURE_COPY)
+                Text(remoteConfig.billing.hostingCreditsDisclosure)
                     .font(.system(size: 11))
                     .foregroundColor(PokerColors.textMuted)
                     .padding(.top, 2)
@@ -611,7 +625,7 @@ struct BillingRunwayScreen: View {
                     if isBuyingThis {
                         ProgressView().tint(.white)
                     } else {
-                        Text(isEnabled ? "Top Up" : (ALLOW_DEV_BILLING_OPTIONS ? "IAP Soon" : "Unavailable"))
+                        Text(isEnabled ? "Top Up" : (ALLOW_DEV_BILLING_OPTIONS ? "IAP Soon" : remoteConfig.billing.iapUnavailableButtonLabel))
                             .font(.system(size: 13, weight: .bold))
                     }
                 }

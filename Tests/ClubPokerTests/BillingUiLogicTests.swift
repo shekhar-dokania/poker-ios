@@ -127,4 +127,67 @@ final class BillingUiLogicTests: XCTestCase {
             HOSTING_CREDITS_DISCLOSURE_COPY
         )
     }
+
+    func testHourlyRateSubtitleUsesDynamicTickDuration() {
+        XCTAssertEqual(
+            "Rate: 1.00 Credit/hr (0.25 / 15m)",
+            formatHourlyRateSubtitle(hourlyRateCentiCredits: 100, tickCostCentiCredits: 25, tickDurationSecs: 900)
+        )
+        XCTAssertEqual(
+            "Rate: 1.00 Credit/hr (0.50 / 30m)",
+            formatHourlyRateSubtitle(hourlyRateCentiCredits: 100, tickCostCentiCredits: 50, tickDurationSecs: 1800)
+        )
+    }
+
+    func testRemoteConfigTolerantDecodingAndAppGateEvaluation() throws {
+        let json = """
+        {
+          "schema_version": 1,
+          "unknown_key": true,
+          "urls": {
+            "terms_url": "javascript:alert(1)",
+            "privacy_url": "https://legal.acekicker.app/privacy",
+            "support_url": "mailto:help@acekicker.app"
+          },
+          "platforms": {
+            "ios": {
+              "min_supported_build": 50,
+              "recommended_build": 55
+            }
+          },
+          "quick_seat": {
+            "lookup_min_ms": 99999,
+            "lookup_max_ms": 100
+          },
+          "limits": {
+            "ws": {
+              "heartbeat_interval_ms": 100
+            }
+          }
+        }
+        """
+        let cfg = try JSONDecoder().decode(RemoteConfig.self, from: Data(json.utf8))
+        XCTAssertEqual("https://acekicker.app/terms", cfg.urls.termsUrl)
+        XCTAssertEqual("https://legal.acekicker.app/privacy", cfg.urls.privacyUrl)
+        XCTAssertEqual("mailto:help@acekicker.app", cfg.urls.supportUrl)
+        XCTAssertEqual(15_000, cfg.quickSeat.lookupMinMs)
+        XCTAssertEqual(15_000, cfg.quickSeat.lookupMaxMs)
+        XCTAssertEqual(2_000, cfg.limits.ws.heartbeatIntervalMs)
+
+        if case .forceUpdate = cfg.evaluateAppGate(currentBuild: 46, isInActiveTable: false) {
+            // expected
+        } else {
+            XCTFail("Expected forceUpdate for build 46 < 50")
+        }
+
+        var maintCfg = RemoteConfig.default
+        maintCfg.maintenance.enabled = true
+        maintCfg.maintenance.allowActiveTables = true
+        if case .maintenance = maintCfg.evaluateAppGate(currentBuild: 46, isInActiveTable: false) {
+            // expected
+        } else {
+            XCTFail("Expected maintenance gate outside table")
+        }
+        XCTAssertEqual(.none, maintCfg.evaluateAppGate(currentBuild: 46, isInActiveTable: true))
+    }
 }

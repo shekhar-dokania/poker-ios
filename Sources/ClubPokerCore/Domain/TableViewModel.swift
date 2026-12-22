@@ -72,6 +72,10 @@ public final class TableViewModel: ObservableObject {
         }
     }
 
+    public func applyRemoteConfig(_ config: RemoteConfig) {
+        ws.applyRemoteConfig(config)
+    }
+
     private func makeWebSocketTokenProvider() -> (@Sendable (_ failedJwt: String?) async -> String?)? {
         guard let coordinator = api.sessionCoordinator else { return nil }
         let serverUrl = session.serverUrl
@@ -961,8 +965,8 @@ public final class TableViewModel: ObservableObject {
         purchaseRefillPack(pack)
     }
 
-    public func redeemRefillPromo(_ rawCode: String) {
-        guard ALLOW_DEV_BILLING_OPTIONS else { return }
+    public func redeemRefillPromo(_ rawCode: String, allowRemotePromo: Bool = false) {
+        guard ALLOW_DEV_BILLING_OPTIONS || allowRemotePromo else { return }
         guard uiState.isFundingOwner, !uiState.refillSubmitting else { return }
         if let validationErr = validatePromoCodeInput(rawCode) {
             uiState.refillError = validationErr

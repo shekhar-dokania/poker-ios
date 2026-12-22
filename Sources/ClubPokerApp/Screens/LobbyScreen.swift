@@ -19,6 +19,7 @@ struct LobbyScreen: View {
     var onSelectClub: (ClubSummary) -> Void = { _ in }
     let onOpenBilling: () -> Void
     let onOpenGrievance: () -> Void
+    var remoteConfig: RemoteConfig = .default
     let onOpenHandHistory: (_ tableIdOrCode: String, _ tableName: String) -> Void
     let onOpenTableLedger: (_ tableIdOrCode: String, _ tableName: String) -> Void
     var onTableClosed: (_ tableId: Int64) -> Void = { _ in }
@@ -290,7 +291,7 @@ struct LobbyScreen: View {
             if quickSeatLookupActive {
                 QuickSeatLookupView(
                     variant: quickSeatVariant,
-                    maxSeats: quickSeatMaxSeats,
+                    maxSeats: remoteConfig.quickSeat.defaultMaxSeats,
                     durationMs: quickSeatLookupDurationMs,
                     onCancel: {
                         quickSeatLaunchTask?.cancel()
@@ -747,13 +748,15 @@ struct LobbyScreen: View {
         infoNotice = nil
         onDismissLobbyNotice()
         showQuickSeatSheet = false
-        let durationMs = Int.random(in: 4_000...6_800)
+        let minLookup = max(0, min(15_000, remoteConfig.quickSeat.lookupMinMs))
+        let maxLookup = max(minLookup, min(15_000, remoteConfig.quickSeat.lookupMaxMs))
+        let durationMs = maxLookup > minLookup ? Int.random(in: minLookup...maxLookup) : minLookup
         quickSeatLookupDurationMs = durationMs
         withAnimation(.easeOut(duration: 0.22)) {
             quickSeatLookupActive = true
         }
         let variant = quickSeatVariant
-        let maxSeats = quickSeatMaxSeats
+        let maxSeats = remoteConfig.quickSeat.defaultMaxSeats
         let task = Task {
             let startedAt = Date()
             let res = await api.launchQuickSeatTable(

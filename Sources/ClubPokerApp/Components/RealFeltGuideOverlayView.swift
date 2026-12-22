@@ -425,3 +425,114 @@ struct FairDealTrustPill: View {
         .buttonStyle(.plain)
     }
 }
+
+
+struct RemoteConfigGateOverlayView: View {
+    let gate: AppGateState
+    let onDismissSoftUpdate: (Int) -> Void
+
+    var body: some View {
+        switch gate {
+        case .none:
+            EmptyView()
+        case let .softUpdate(recommendedBuild, message, storeUrl):
+            VStack {
+                HStack(spacing: 10) {
+                    Image(systemName: "arrow.down.app.fill")
+                        .font(.system(size: 18))
+                        .foregroundStyle(PokerColors.gold)
+                    Text(message)
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(PokerColors.textPrimary)
+                        .lineLimit(2)
+                    Spacer(minLength: 4)
+                    Button("Later") {
+                        onDismissSoftUpdate(recommendedBuild)
+                    }
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(PokerColors.textMuted)
+                    if let url = URL(string: storeUrl) {
+                        Link("Update", destination: url)
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(PokerColors.onGold)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(PokerColors.gold, in: Capsule())
+                    }
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .background(PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(PokerColors.goldSoft, lineWidth: 1))
+                .padding(.horizontal, 12)
+                .padding(.top, 8)
+                Spacer()
+            }
+        case let .forceUpdate(title, message, storeUrl, supportUrl):
+            blockingGate(
+                isMaintenance: false,
+                title: title,
+                message: message,
+                primaryTitle: "Update Now",
+                primaryUrlString: storeUrl,
+                supportUrlString: supportUrl
+            )
+        case let .maintenance(title, message, supportUrl):
+            blockingGate(
+                isMaintenance: true,
+                title: title,
+                message: message,
+                primaryTitle: nil,
+                primaryUrlString: nil,
+                supportUrlString: supportUrl
+            )
+        }
+    }
+
+    private func blockingGate(
+        isMaintenance: Bool,
+        title: String,
+        message: String,
+        primaryTitle: String?,
+        primaryUrlString: String?,
+        supportUrlString: String
+    ) -> some View {
+        ZStack {
+            PokerColors.deepBg.opacity(0.97).ignoresSafeArea()
+            VStack(spacing: 14) {
+                Image(systemName: isMaintenance ? "wrench.and.screwdriver.fill" : "arrow.down.app.fill")
+                    .font(.system(size: 40))
+                    .foregroundStyle(PokerColors.gold)
+                Text(title)
+                    .font(.system(size: 21, weight: .bold))
+                    .foregroundStyle(PokerColors.textPrimary)
+                    .multilineTextAlignment(.center)
+                Text(message)
+                    .font(.system(size: 14))
+                    .foregroundStyle(PokerColors.textMuted)
+                    .multilineTextAlignment(.center)
+                if let primaryTitle, let primaryUrlString, let url = URL(string: primaryUrlString) {
+                    Link(destination: url) {
+                        Text(primaryTitle)
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundStyle(PokerColors.onGold)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 46)
+                            .background(PokerColors.gold, in: RoundedRectangle(cornerRadius: 12))
+                    }
+                    .padding(.top, 4)
+                }
+                if let supportUrl = URL(string: supportUrlString), !supportUrlString.isEmpty {
+                    Link("Contact Support", destination: supportUrl)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(PokerColors.gold)
+                }
+            }
+            .padding(24)
+            .frame(maxWidth: 380)
+            .background(PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 20))
+            .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(PokerColors.goldSoft, lineWidth: 1))
+            .padding(24)
+        }
+    }
+}

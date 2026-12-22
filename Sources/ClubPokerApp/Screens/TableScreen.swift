@@ -12,6 +12,7 @@ public struct TableScreen: View {
     private let onOpenGrievance: () -> Void
     private let onTableEndedNotice: (String) -> Void
     private let onLeaveTable: () -> Void
+    private let remoteConfig: RemoteConfig
 
     private let prefsStore = UserPreferencesStore()
     private let feedback = PokerFeedbackEngine.shared
@@ -55,6 +56,7 @@ public struct TableScreen: View {
         onOpenTableLedger: @escaping (_ idOrCode: String, _ tableName: String) -> Void,
         onOpenGrievance: @escaping () -> Void,
         onTableEndedNotice: @escaping (String) -> Void = { _ in },
+        remoteConfig: RemoteConfig = .default,
         onLeaveTable: @escaping () -> Void
     ) {
         self.viewModel = viewModel
@@ -65,6 +67,7 @@ public struct TableScreen: View {
         self.onOpenTableLedger = onOpenTableLedger
         self.onOpenGrievance = onOpenGrievance
         self.onTableEndedNotice = onTableEndedNotice
+        self.remoteConfig = remoteConfig
         self.onLeaveTable = onLeaveTable
         _displayPrefs = State(initialValue: UserPreferencesStore().loadDisplayPrefs())
     }
@@ -270,6 +273,10 @@ public struct TableScreen: View {
         )
         .onAppear {
             recentChatEmojis = prefsStore.loadRecentChatEmojis()
+            viewModel.applyRemoteConfig(remoteConfig)
+        }
+        .task(id: remoteConfig) {
+            viewModel.applyRemoteConfig(remoteConfig)
         }
     }
 
@@ -835,7 +842,13 @@ public struct TableScreen: View {
                 onDismiss: { viewModel.closeRefillSheet() },
                 onRetryLoad: { viewModel.reloadRefillData() },
                 onPurchasePack: { pack in viewModel.purchaseRefillPack(pack) },
-                onRedeemPromo: { code in viewModel.redeemRefillPromo(code) }
+                onRedeemPromo: { code in
+                    viewModel.redeemRefillPromo(
+                        code,
+                        allowRemotePromo: remoteConfig.billing.promoRedemptionEnabled.ios
+                    )
+                },
+                remoteConfig: remoteConfig
             )
             .presentationDetents([.medium, .large])
         }
@@ -1218,10 +1231,11 @@ public struct TableScreen: View {
                 }
             )
             if state.isQuickSeat, let hero = state.heroSeat, hero.stack == 0, hero.status != .active, hero.status != .allIn {
+                let reloadAmount = remoteConfig.quickSeat.reloadAmount
                 Button {
-                    viewModel.reloadQuickSeatChips(amount: 2000)
+                    viewModel.reloadQuickSeatChips(amount: reloadAmount)
                 } label: {
-                    Text("Reload 2,000")
+                    Text("Reload \(reloadAmount.formatted())")
                         .font(.system(size: 14, weight: .bold))
                         .foregroundStyle(PokerColors.onGold)
                         .padding(.horizontal, 18)
@@ -2722,6 +2736,7 @@ private struct InTableRefillSheet: View {
     let onRetryLoad: () -> Void
     let onPurchasePack: (CreditPackItem) -> Void
     let onRedeemPromo: (String) -> Void
+    var remoteConfig: RemoteConfig = .default
 
     @State private var promoCode: String = ""
 
@@ -2796,7 +2811,10 @@ private struct InTableRefillSheet: View {
                         Text(
                             formatHourlyRateSubtitle(
                                 hourlyRateCentiCredits: catalog.hourlyRateCentiCredits,
-                                tickCostCentiCredits: catalog.tickCostCentiCredits
+                                tickCostCentiCredits: catalog.tickCostCentiCredits,
+                                tickDurationSecs: catalog.tickDurationSecs > 0
+                                    ? catalog.tickDurationSecs
+                                    : remoteConfig.billing.rates.tickDurationSecs
                             )
                         )
                         .font(PokerTypography.labelMedium)
@@ -2836,7 +2854,7 @@ private struct InTableRefillSheet: View {
                                             Text("+\(pack.credits) cr")
                                                 .font(.system(size: 14, weight: .heavy))
                                                 .foregroundStyle(packEnabled ? PokerColors.gold : PokerColors.textMuted)
-                                            Text(packEnabled ? displayPrice : (ALLOW_DEV_BILLING_OPTIONS ? "IAP Soon" : "Unavailable"))
+                                            Text(packEnabled ? displayPrice : (ALLOW_DEV_BILLING_OPTIONS ? "IAP Soon" : remoteConfig.billing.iapUnavailableButtonLabel))
                                                 .font(.system(size: 11))
                                                 .foregroundStyle(PokerColors.textMuted)
                                         }
@@ -2856,7 +2874,7 @@ private struct InTableRefillSheet: View {
                             Text(
                                 ALLOW_DEV_BILLING_OPTIONS
                                     ? "App Store in-app purchases are coming soon. Redeem a promo or voucher code below to refill hosting credits."
-                                    : "App Store in-app purchases are currently unavailable. Please try again in a moment."
+                                    : remoteConfig.billing.iapUnavailableCopy.ios
                             )
                                 .font(.system(size: 12.5))
                                 .foregroundStyle(PokerColors.textMuted)
@@ -2866,11 +2884,11 @@ private struct InTableRefillSheet: View {
                         }
                     }
 
-                    Text(HOSTING_CREDITS_DISCLOSURE_COPY)
+                    Text(remoteConfig.billing.hostingCreditsDisclosure)
                         .font(.system(size: 11))
                         .foregroundStyle(PokerColors.textMuted)
 
-                    if ALLOW_DEV_BILLING_OPTIONS {
+                    if ALLOW_DEV_BILLING_OPTIONS || remoteConfig.billing.promoRedemptionEnabled.ios {
                         Divider().overlay(PokerColors.surfaceElevated)
 
                         Text("Or Redeem Promo / Voucher Code")
@@ -2878,7 +2896,7 @@ private struct InTableRefillSheet: View {
                             .foregroundStyle(PokerColors.textPrimary)
 
                         HStack(spacing: 8) {
-                            TextField("e.g. HOMEGAME10", text: $promoCode)
+                            TextField(remoteConfig.billing.promoPlaceholder, text: $promoCode)
                                 .textInputAutocapitalization(.characters)
                                 .autocorrectionDisabled()
                                 .padding(10)
