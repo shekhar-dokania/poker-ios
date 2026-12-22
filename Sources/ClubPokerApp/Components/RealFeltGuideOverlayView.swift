@@ -420,6 +420,7 @@ struct FairDealTrustPill: View {
             .padding(.vertical, 6)
             .background(PokerColors.signalGood.opacity(0.12), in: Capsule())
             .overlay(Capsule().strokeBorder(PokerColors.signalGood.opacity(0.35), lineWidth: 1))
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
     }

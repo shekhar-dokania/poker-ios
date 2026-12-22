@@ -536,13 +536,13 @@ struct AuthScreen: View {
         .onDisappear {
             providerFetchTask?.cancel()
         }
-        #if DEBUG || CLUBPOKER_SANDBOX_BUILD
         .sheet(isPresented: $showFairDealGuide) {
             FairDealSecuritySheetView(
                 liveContext: nil,
                 onDismiss: { showFairDealGuide = false }
             )
         }
+        #if DEBUG || CLUBPOKER_SANDBOX_BUILD
         .sheet(isPresented: $showServerPicker) {
             ServerEnvironmentPickerView(
                 title: isDebugBuild ? "Select Server" : "Switch Environment",
