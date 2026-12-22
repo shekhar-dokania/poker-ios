@@ -710,6 +710,10 @@ public struct TableScreen: View {
                     settingsOpen = false
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { onOpenGrievance() }
                 },
+                onOpenFairness: {
+                    settingsOpen = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { showFairnessSheet = true }
+                },
                 onLeaveTable: {
                     settingsOpen = false
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
@@ -889,65 +893,24 @@ public struct TableScreen: View {
             Text("If a hand is currently in progress, \"\(state.tableName)\" will finish the hand first and then close and settle all stacks to the ledger. Otherwise it will close immediately. Ledger and hand history are kept.")
         }
         .sheet(isPresented: $showFairnessSheet) {
-            VStack(alignment: .leading, spacing: 14) {
-                SheetHeaderBar(title: "Provably Fair") {
-                    showFairnessSheet = false
+            let ceremonyMatchesHand = state.handId > 0 && state.seedCeremonyHandId == state.handId
+            let liveContext = FairDealLiveHandContext(
+                handId: state.handId,
+                fairnessHash: state.fairnessHash,
+                isQuickSeat: state.isQuickSeat,
+                heroParticipatedInShuffle: ceremonyMatchesHand && state.heroParticipatedInShuffle,
+                contributorCount: ceremonyMatchesHand ? state.seedCeremonyContributorCount : 0,
+                serverSeedCommitHex: ceremonyMatchesHand ? state.serverSeedCommitHex : "",
+                heroClientCommitHex: ceremonyMatchesHand ? state.heroClientCommitHex : ""
+            )
+            FairDealSecuritySheetView(
+                liveContext: liveContext,
+                onDismiss: { showFairnessSheet = false },
+                onOpenHandHistory: {
+                    let historyTarget = state.numericTableId.map(String.init) ?? state.tableIdOrCode
+                    onOpenHandHistory(historyTarget, state.tableName)
                 }
-                HStack(spacing: 10) {
-                    Image(systemName: "checkmark.shield.fill")
-                        .font(.system(size: 24))
-                        .foregroundStyle(PokerColors.signalGood)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Provably Fair Commitment")
-                            .font(.system(size: 16, weight: .bold))
-                            .foregroundStyle(PokerColors.textPrimary)
-                        Text("Hand #\(state.handId)")
-                            .font(.system(size: 12))
-                            .foregroundStyle(PokerColors.textMuted)
-                    }
-                    }
-
-                    Text("Published before the flop/runout. This SHA-256 hash locks the upcoming community card sequence for this hand without revealing any player's hole cards. After the hand finishes, open Hand Replay to verify the full preimage.")
-                        .font(.system(size: 13))
-                        .foregroundStyle(PokerColors.textMuted)
-
-                    Text(state.fairnessHash)
-                        .font(.system(size: 12, design: .monospaced))
-                        .foregroundStyle(PokerColors.gold)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(12)
-                        .background(PokerColors.deepBg)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 12)
-                                .strokeBorder(PokerColors.signalGood.opacity(0.35), lineWidth: 1)
-                        )
-
-                    Button {
-                        UIPasteboard.general.string = state.fairnessHash
-                        fairnessCopied = true
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: "doc.on.doc")
-                            Text(fairnessCopied ? "Hash Copied!" : "Copy Hash")
-                                .fontWeight(.bold)
-                        }
-                        .font(.system(size: 14))
-                        .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 46)
-                        .background(PokerColors.emeraldAction)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                    }
-
-                    Spacer()
-                }
-                .padding(.horizontal, 20)
-                .padding(.top, 18)
-                .padding(.bottom, 20)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                .background(PokerColors.surfaceDark.ignoresSafeArea())
-            .presentationDetents([.medium])
+            )
         }
     }
 
@@ -1101,18 +1064,17 @@ public struct TableScreen: View {
                 .padding(.trailing, 2)
             }
 
-            if !state.fairnessHash.isEmpty {
-                Button {
-                    fairnessCopied = false
-                    showFairnessSheet = true
-                } label: {
-                    Image(systemName: "checkmark.shield.fill")
-                        .font(.system(size: 15))
-                        .foregroundStyle(PokerColors.signalGood)
-                        .frame(width: 30, height: 34)
-                }
-                .accessibilityLabel("Provably Fair Hash")
+            let isHandSealed = !state.fairnessHash.isEmpty
+            Button {
+                fairnessCopied = false
+                showFairnessSheet = true
+            } label: {
+                Image(systemName: isHandSealed ? "checkmark.shield.fill" : "checkmark.shield")
+                    .font(.system(size: 15))
+                    .foregroundStyle(isHandSealed ? PokerColors.signalGood : PokerColors.textMuted.opacity(0.72))
+                    .frame(width: 30, height: 34)
             }
+            .accessibilityLabel("Fair Deal & Hand Security")
 
             if !state.isQuickSeat {
                 ShareLink(item: tableShareText) {
@@ -3312,6 +3274,7 @@ private struct TableSettingsSheet: View {
     let onOpenFloorControls: () -> Void
     let onTerminateTable: () -> Void
     let onOpenGrievance: () -> Void
+    let onOpenFairness: () -> Void
     let onLeaveTable: () -> Void
     let onDismiss: () -> Void
 
@@ -3456,6 +3419,7 @@ private struct TableSettingsSheet: View {
                     // Support & Exit
                     sectionHeader("SUPPORT")
                     VStack(spacing: 8) {
+                        actionLinkRow(title: "Fair Deal & Hand Security", icon: "checkmark.shield.fill", tint: PokerColors.signalGood, action: onOpenFairness)
                         actionLinkRow(title: "Real Felt Gesture Guide", icon: "questionmark.circle", tint: PokerColors.gold, action: onOpenRealFeltGuide)
                         actionLinkRow(title: "Report Issue", icon: "exclamationmark.bubble", tint: PokerColors.textPrimary, action: onOpenGrievance)
                         actionLinkRow(

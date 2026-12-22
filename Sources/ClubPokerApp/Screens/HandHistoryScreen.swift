@@ -57,6 +57,7 @@ struct HandHistoryScreen: View {
     @State private var hasMore: Bool = false
     @State private var errorMessage: String?
     @State private var shareHandId: ShareTarget?
+    @State private var showFairDealGuide = false
 
     private struct ShareTarget: Identifiable {
         let id: Int64
@@ -67,6 +68,32 @@ struct HandHistoryScreen: View {
             topHeaderBar
             Divider().overlay(PokerColors.surfaceElevated)
 
+            Button {
+                showFairDealGuide = true
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "checkmark.shield.fill")
+                        .font(.system(size: 13))
+                        .foregroundColor(PokerColors.signalGood)
+                    Text("Every hand is sealed before the flop — open Step Replay to verify.")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundColor(PokerColors.textPrimary)
+                        .lineLimit(1)
+                    Spacer()
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(PokerColors.signalGood.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10)
+                        .strokeBorder(PokerColors.signalGood.opacity(0.28), lineWidth: 1)
+                )
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 14)
+            .padding(.top, 8)
+            .padding(.bottom, 4)
+
             handsListSection
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -74,6 +101,12 @@ struct HandHistoryScreen: View {
         .task(id: "\(tableIdOrCode)|\(session.userId)|\(session.serverUrl)") {
             fourColorDeck = UserPreferencesStore().loadDisplayPrefs().fourColorDeck
             await loadFirstPageAsync()
+        }
+        .sheet(isPresented: $showFairDealGuide) {
+            FairDealSecuritySheetView(
+                liveContext: nil,
+                onDismiss: { showFairDealGuide = false }
+            )
         }
         .sheet(item: $shareHandId) { target in
             ShareHandSheet(
@@ -110,6 +143,15 @@ struct HandHistoryScreen: View {
             }
             Spacer()
             ActiveServerTag(serverUrl: session.serverUrl)
+            Button {
+                showFairDealGuide = true
+            } label: {
+                Image(systemName: "checkmark.shield.fill")
+                    .font(.system(size: 15))
+                    .foregroundColor(PokerColors.signalGood)
+                    .frame(width: 32, height: 32)
+            }
+            .accessibilityLabel("Fair Deal & Hand Security")
             Button {
                 Task { await loadFirstPageAsync() }
             } label: {

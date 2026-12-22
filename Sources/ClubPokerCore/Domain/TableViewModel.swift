@@ -144,7 +144,8 @@ public final class TableViewModel: ObservableObject {
 
     private func handleServerEnvelope(_ env: ServerEnvelope) {
         if case let .seedCeremony(ceremonyEvent) = env.payload {
-            switch seedCeremonyResponder.onEvent(ceremonyEvent) {
+            let response = seedCeremonyResponder.onEvent(ceremonyEvent)
+            switch response {
             case let .commit(handId, clientCommit):
                 ws.sendSeedCommit(handId: handId, clientCommit: clientCommit)
             case let .reveal(handId, clientSecret):
@@ -152,6 +153,7 @@ public final class TableViewModel: ObservableObject {
             case nil:
                 break
             }
+            uiState = TableStateReducer.recordSeedCeremony(uiState, event: ceremonyEvent, response: response)
             return
         }
         let prevBanner = uiState.noticeBanner

@@ -416,6 +416,11 @@ public struct TableUiState: Sendable, Equatable {
     public var viewerPreAction: PreActionKind
     public var viewerPreActionAmount: Int64
     public var fairnessHash: String
+    public var seedCeremonyHandId: UInt64
+    public var heroParticipatedInShuffle: Bool
+    public var seedCeremonyContributorCount: Int
+    public var serverSeedCommitHex: String
+    public var heroClientCommitHex: String
     public var viewerRatholeMinBuyin: Int64
     public var viewerRatholeExpiresAtMs: Int64
     public var tableCreatedAtMs: Int64
@@ -517,6 +522,11 @@ public struct TableUiState: Sendable, Equatable {
         viewerPreAction: PreActionKind = .none,
         viewerPreActionAmount: Int64 = 0,
         fairnessHash: String = "",
+        seedCeremonyHandId: UInt64 = 0,
+        heroParticipatedInShuffle: Bool = false,
+        seedCeremonyContributorCount: Int = 0,
+        serverSeedCommitHex: String = "",
+        heroClientCommitHex: String = "",
         viewerRatholeMinBuyin: Int64 = 0,
         viewerRatholeExpiresAtMs: Int64 = 0,
         tableCreatedAtMs: Int64 = 0
@@ -617,6 +627,11 @@ public struct TableUiState: Sendable, Equatable {
         self.viewerPreAction = viewerPreAction
         self.viewerPreActionAmount = viewerPreActionAmount
         self.fairnessHash = fairnessHash
+        self.seedCeremonyHandId = seedCeremonyHandId
+        self.heroParticipatedInShuffle = heroParticipatedInShuffle
+        self.seedCeremonyContributorCount = seedCeremonyContributorCount
+        self.serverSeedCommitHex = serverSeedCommitHex
+        self.heroClientCommitHex = heroClientCommitHex
         self.viewerRatholeMinBuyin = viewerRatholeMinBuyin
         self.viewerRatholeExpiresAtMs = viewerRatholeExpiresAtMs
         self.tableCreatedAtMs = tableCreatedAtMs
@@ -1047,7 +1062,68 @@ public enum TableStateReducer {
             reduced = state
         }
 
-        return clearFinishedHandIfPausedOrTerminated(reduced)
+        var cleaned = clearFinishedHandIfPausedOrTerminated(reduced)
+        let resetCeremony = cleaned.seedCeremonyHandId > 0 &&
+            (cleaned.handId == 0 || (cleaned.handId != state.handId && cleaned.handId != cleaned.seedCeremonyHandId))
+        if resetCeremony {
+            cleaned.seedCeremonyHandId = 0
+            cleaned.heroParticipatedInShuffle = false
+            cleaned.seedCeremonyContributorCount = 0
+            cleaned.serverSeedCommitHex = ""
+            cleaned.heroClientCommitHex = ""
+        }
+        return cleaned
+    }
+
+    public static func recordSeedCeremony(
+        _ state: TableUiState,
+        event: SeedCeremonyEvent,
+        response: SeedCeremonyResponse?
+    ) -> TableUiState {
+        guard event.handId > 0 else { return state }
+        var next = state
+        let serverHex: String
+        if !event.serverCommit.isEmpty {
+            serverHex = event.serverCommit.map { String(format: "%02x", $0) }.joined()
+        } else {
+            serverHex = state.seedCeremonyHandId == event.handId ? state.serverSeedCommitHex : ""
+        }
+        switch event.phase {
+        case .commit:
+            next.seedCeremonyHandId = event.handId
+            next.serverSeedCommitHex = serverHex
+            if case let .commit(_, clientCommit) = response {
+                next.heroParticipatedInShuffle = true
+                next.heroClientCommitHex = clientCommit.map { String(format: "%02x", $0) }.joined()
+                next.seedCeremonyContributorCount = max(event.clientCommits.count, 1)
+            } else {
+                next.heroParticipatedInShuffle = false
+                next.heroClientCommitHex = ""
+                next.seedCeremonyContributorCount = event.clientCommits.count
+            }
+        case .reveal:
+            let sameHand = state.seedCeremonyHandId == event.handId
+            next.seedCeremonyHandId = event.handId
+            next.serverSeedCommitHex = serverHex
+            let didReveal: Bool
+            if case .reveal = response {
+                didReveal = true
+            } else {
+                didReveal = false
+            }
+            next.heroParticipatedInShuffle = (sameHand && state.heroParticipatedInShuffle) || didReveal
+            next.seedCeremonyContributorCount = max(
+                sameHand ? state.seedCeremonyContributorCount : 0,
+                event.clientCommits.count,
+                didReveal ? 1 : 0
+            )
+            if !sameHand {
+                next.heroClientCommitHex = ""
+            }
+        case .unspecified:
+            return state
+        }
+        return next
     }
 
     public static func clearFinishedHandIfPausedOrTerminated(_ state: TableUiState) -> TableUiState {

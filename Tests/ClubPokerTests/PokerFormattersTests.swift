@@ -107,4 +107,74 @@ final class PokerFormattersTests: XCTestCase {
             formatAutoTableName(variant: "ROE", smallBlind: 10, bigBlind: 20, date: morningDate)
         )
     }
+
+    func testFairDealCopyProducesLaymanFriendlyCopyAndProtectsQuickSeat() {
+        XCTAssertEqual("Fair Deal Protection", FairDealCopy.liveHeaderTitle(nil))
+        XCTAssertEqual(
+            ["Multi-Player Shuffle", "Board Sealed Pre-Flop", "Mucked Cards Private"],
+            FairDealCopy.liveStatusPills(nil)
+        )
+
+        let betweenHands = FairDealLiveHandContext(
+            handId: 0,
+            fairnessHash: "",
+            isQuickSeat: false,
+            heroParticipatedInShuffle: false,
+            contributorCount: 0,
+            serverSeedCommitHex: "",
+            heroClientCommitHex: ""
+        )
+        XCTAssertEqual("Fair Deal Protection", FairDealCopy.liveHeaderTitle(betweenHands))
+        XCTAssertEqual(3, FairDealCopy.liveStatusPills(betweenHands).count)
+
+        let privateCtx = FairDealLiveHandContext(
+            handId: 42,
+            fairnessHash: "abc123",
+            isQuickSeat: false,
+            heroParticipatedInShuffle: true,
+            contributorCount: 3,
+            serverSeedCommitHex: "srv",
+            heroClientCommitHex: "cli"
+        )
+        XCTAssertEqual("Hand #42 is Sealed", FairDealCopy.liveHeaderTitle(privateCtx))
+        XCTAssertEqual(
+            ["Board Locked Pre-Flop", "Your Device + 2 Players Cut the Deck"],
+            FairDealCopy.liveStatusPills(privateCtx)
+        )
+
+        let quickCtx = FairDealLiveHandContext(
+            handId: 42,
+            fairnessHash: "abc123",
+            isQuickSeat: true,
+            heroParticipatedInShuffle: true,
+            contributorCount: 1,
+            serverSeedCommitHex: "srv",
+            heroClientCommitHex: "cli"
+        )
+        XCTAssertEqual(
+            ["Board Locked Pre-Flop", "Your Device Cut the Deck"],
+            FairDealCopy.liveStatusPills(quickCtx)
+        )
+
+        XCTAssertEqual("Fair Deal Verified ✓", FairDealCopy.replayHeadline(verified: true))
+        XCTAssertEqual("Verification Failed", FairDealCopy.replayHeadline(verified: false))
+        XCTAssertEqual(
+            "Community cards matched pre-flop seal • 3 players helped cut the deck",
+            FairDealCopy.replaySubtitle(verified: true, hasRunoutProof: true, hasSeedProof: true, verifiedContributors: 3, failureReason: nil)
+        )
+        XCTAssertEqual(
+            "Community cards matched pre-flop seal • Deck shuffle verified",
+            FairDealCopy.replaySubtitle(verified: true, hasRunoutProof: true, hasSeedProof: true, verifiedContributors: 1, failureReason: nil)
+        )
+        XCTAssertEqual(
+            "Hash mismatch",
+            FairDealCopy.replaySubtitle(verified: false, hasRunoutProof: true, hasSeedProof: true, verifiedContributors: 2, failureReason: "Hash mismatch")
+        )
+        let checklist = FairDealCopy.replayChecklist(runoutVerified: true, hasRunoutProof: true, seedVerified: true, hasSeedProof: true, verifiedContributors: 3)
+        XCTAssertEqual(3, checklist.count)
+        XCTAssertEqual("Deck cut by 3 players & dealer", checklist[0].label)
+        XCTAssertTrue(checklist[0].ok)
+        XCTAssertEqual("Flop, Turn & River matched the pre-flop seal", checklist[1].label)
+        XCTAssertEqual("Folded & mucked cards stayed private", checklist[2].label)
+    }
 }

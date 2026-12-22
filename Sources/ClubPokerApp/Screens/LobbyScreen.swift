@@ -32,6 +32,7 @@ struct LobbyScreen: View {
     @State private var terminatedTables: [TerminatedTableView] = []
     @State private var showTerminatedTab: Bool = false
     @State private var showAccountMenu: Bool = false
+    @State private var showFairDealGuide: Bool = false
     @State private var joinCode: String = ""
     @State private var joinError: String?
     @State private var joining: Bool = false
@@ -147,6 +148,10 @@ struct LobbyScreen: View {
                     showAccountMenu = false
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { showAvatarPicker = true }
                 },
+                onOpenFairDeal: {
+                    showAccountMenu = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { showFairDealGuide = true }
+                },
                 onOpenSupport: {
                     showAccountMenu = false
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { onOpenGrievance() }
@@ -157,8 +162,14 @@ struct LobbyScreen: View {
                 },
                 onDismiss: { showAccountMenu = false }
             )
-            .presentationDetents([.height(352), .medium])
+            .presentationDetents([.height(412), .medium])
             .presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: $showFairDealGuide) {
+            FairDealSecuritySheetView(
+                liveContext: nil,
+                onDismiss: { showFairDealGuide = false }
+            )
         }
         .sheet(isPresented: $showAvatarPicker) {
             PokerAvatarPickerSheet(
@@ -1964,6 +1975,7 @@ private struct LobbyAccountMenuSheet: View {
     let walletLabel: String
     let onOpenWallet: () -> Void
     let onOpenProfile: () -> Void
+    let onOpenFairDeal: () -> Void
     let onOpenSupport: () -> Void
     let onSignOut: () -> Void
     let onDismiss: () -> Void
@@ -1986,6 +1998,13 @@ private struct LobbyAccountMenuSheet: View {
                 systemImage: "person.crop.circle",
                 tint: PokerColors.textPrimary,
                 action: onOpenProfile
+            )
+            menuRow(
+                title: "Fair Deal & Security",
+                subtitle: "How every hand is shuffled & verified",
+                systemImage: "checkmark.shield.fill",
+                tint: PokerColors.signalGood,
+                action: onOpenFairDeal
             )
             menuRow(
                 title: "Support & Help",
@@ -2293,6 +2312,17 @@ private struct QuickSeatLookupView: View {
                     .multilineTextAlignment(.center)
 
                 Spacer()
+
+                HStack(spacing: 6) {
+                    Image(systemName: "checkmark.shield.fill")
+                        .font(.system(size: 12))
+                        .foregroundColor(PokerColors.signalGood.opacity(0.85))
+                    Text("Every hand is sealed before the flop")
+                        .font(.system(size: 12))
+                        .foregroundColor(PokerColors.textMuted)
+                }
+
+                Spacer().frame(height: 12)
 
                 Button(action: onCancel) {
                     Text("Cancel")

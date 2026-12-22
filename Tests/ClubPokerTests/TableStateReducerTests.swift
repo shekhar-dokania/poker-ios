@@ -1236,4 +1236,68 @@ final class TableStateReducerTests: XCTestCase {
         XCTAssertEqual(showdown.first, "Nice hand!")
         XCTAssertEqual(Set(showdown).count, showdown.count, "contextual phrases must be deduplicated")
     }
+
+    func testRecordSeedCeremonyTracksCommitRevealAndResetsOnNewHand() {
+        let base = TableUiState(handId: 0)
+        let serverCommit = Data([0x01, 0x0a, 0xff])
+        let clientCommit = Data([0xde, 0xad, 0xbe, 0xef])
+        let clientSecret = Data([0x11, 0x22, 0x33])
+
+        let commitEvent = SeedCeremonyEvent(
+            handId: 42,
+            phase: .commit,
+            serverCommit: serverCommit,
+            clientCommits: []
+        )
+        let afterCommit = TableStateReducer.recordSeedCeremony(
+            base,
+            event: commitEvent,
+            response: .commit(handId: 42, clientCommit: clientCommit)
+        )
+        XCTAssertEqual(afterCommit.seedCeremonyHandId, 42)
+        XCTAssertTrue(afterCommit.heroParticipatedInShuffle)
+        XCTAssertEqual(afterCommit.seedCeremonyContributorCount, 1)
+        XCTAssertEqual(afterCommit.serverSeedCommitHex, "010aff")
+        XCTAssertEqual(afterCommit.heroClientCommitHex, "deadbeef")
+
+        let revealEvent = SeedCeremonyEvent(
+            handId: 42,
+            phase: .reveal,
+            serverCommit: serverCommit,
+            clientCommits: [
+                SeatSeedCommit(seat: 0, clientCommit: clientCommit),
+                SeatSeedCommit(seat: 1, clientCommit: Data([0x02])),
+                SeatSeedCommit(seat: 2, clientCommit: Data([0x03])),
+            ]
+        )
+        let afterReveal = TableStateReducer.recordSeedCeremony(
+            afterCommit,
+            event: revealEvent,
+            response: .reveal(handId: 42, clientSecret: clientSecret)
+        )
+        XCTAssertEqual(afterReveal.seedCeremonyHandId, 42)
+        XCTAssertTrue(afterReveal.heroParticipatedInShuffle)
+        XCTAssertEqual(afterReveal.seedCeremonyContributorCount, 3)
+        XCTAssertEqual(afterReveal.heroClientCommitHex, "deadbeef")
+
+        let snap43 = ServerEnvelope(
+            serverSeq: 10,
+            serverTimeMs: 1000,
+            payload: .snapshot(TableSnapshot(
+                tableId: "1",
+                variant: .nlh,
+                maxSeats: 6,
+                smallBlind: 10,
+                bigBlind: 20,
+                handId: 43,
+                street: .preflop
+            ))
+        )
+        let afterNextHand = TableStateReducer.reduce(afterReveal, snap43)
+        XCTAssertEqual(afterNextHand.seedCeremonyHandId, 0)
+        XCTAssertFalse(afterNextHand.heroParticipatedInShuffle)
+        XCTAssertEqual(afterNextHand.seedCeremonyContributorCount, 0)
+        XCTAssertEqual(afterNextHand.serverSeedCommitHex, "")
+        XCTAssertEqual(afterNextHand.heroClientCommitHex, "")
+    }
 }

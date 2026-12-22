@@ -14,6 +14,7 @@ struct AuthScreen: View {
     @State private var displayNameError: String?
     @State private var gateState = AuthGateState()
     @State private var showServerPicker = false
+    @State private var showFairDealGuide = false
     @State private var logoTapCount = 0
     @State private var lastLogoTapAt: Date = .distantPast
     @State private var providers = AuthProvidersResponse()
@@ -145,6 +146,10 @@ struct AuthScreen: View {
                                         .font(.system(size: 14))
                                         .foregroundColor(PokerColors.textMuted)
                                         .multilineTextAlignment(.center)
+                                    FairDealTrustPill {
+                                        showFairDealGuide = true
+                                    }
+                                    .padding(.top, 4)
                                     if !isDebugBuild && ServerEnvironment.allowsSandboxProdSwitch && activePreset == .fly {
                                         ProdWarningPill {
                                             showServerPicker = true
@@ -532,6 +537,12 @@ struct AuthScreen: View {
             providerFetchTask?.cancel()
         }
         #if DEBUG || CLUBPOKER_SANDBOX_BUILD
+        .sheet(isPresented: $showFairDealGuide) {
+            FairDealSecuritySheetView(
+                liveContext: nil,
+                onDismiss: { showFairDealGuide = false }
+            )
+        }
         .sheet(isPresented: $showServerPicker) {
             ServerEnvironmentPickerView(
                 title: isDebugBuild ? "Select Server" : "Switch Environment",

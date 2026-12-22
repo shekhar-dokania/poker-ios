@@ -802,3 +802,113 @@ public func actingSeatOpacity(
     }
     return 0.80
 }
+
+// MARK: - Fair Deal & Hand Security Copy
+
+public struct FairDealLiveHandContext: Equatable, Sendable {
+    public let handId: UInt64
+    public let fairnessHash: String
+    public let isQuickSeat: Bool
+    public let heroParticipatedInShuffle: Bool
+    public let contributorCount: Int
+    public let serverSeedCommitHex: String
+    public let heroClientCommitHex: String
+
+    public init(
+        handId: UInt64,
+        fairnessHash: String,
+        isQuickSeat: Bool,
+        heroParticipatedInShuffle: Bool,
+        contributorCount: Int,
+        serverSeedCommitHex: String,
+        heroClientCommitHex: String
+    ) {
+        self.handId = handId
+        self.fairnessHash = fairnessHash
+        self.isQuickSeat = isQuickSeat
+        self.heroParticipatedInShuffle = heroParticipatedInShuffle
+        self.contributorCount = contributorCount
+        self.serverSeedCommitHex = serverSeedCommitHex
+        self.heroClientCommitHex = heroClientCommitHex
+    }
+}
+
+public enum FairDealCopy {
+    public static func liveHeaderTitle(_ ctx: FairDealLiveHandContext?) -> String {
+        if let ctx, ctx.handId > 0, !ctx.fairnessHash.isEmpty {
+            return "Hand #\(ctx.handId) is Sealed"
+        }
+        return "Fair Deal Protection"
+    }
+
+    public static func liveStatusPills(_ ctx: FairDealLiveHandContext?) -> [String] {
+        guard let ctx, !ctx.fairnessHash.isEmpty else {
+            return [
+                "Multi-Player Shuffle",
+                "Board Sealed Pre-Flop",
+                "Mucked Cards Private",
+            ]
+        }
+        var pills: [String] = ["Board Locked Pre-Flop"]
+        if ctx.heroParticipatedInShuffle {
+            if !ctx.isQuickSeat && ctx.contributorCount > 1 {
+                let others = ctx.contributorCount - 1
+                let label = others == 1 ? "Player" : "Players"
+                pills.append("Your Device + \(others) \(label) Cut the Deck")
+            } else {
+                pills.append("Your Device Cut the Deck")
+            }
+        }
+        return pills
+    }
+
+    public static func replayHeadline(verified: Bool) -> String {
+        verified ? "Fair Deal Verified ✓" : "Verification Failed"
+    }
+
+    public static func replaySubtitle(
+        verified: Bool,
+        hasRunoutProof: Bool,
+        hasSeedProof: Bool,
+        verifiedContributors: Int,
+        failureReason: String?
+    ) -> String {
+        if !verified {
+            return failureReason ?? "Verification check did not pass"
+        }
+        var parts: [String] = []
+        if hasRunoutProof {
+            parts.append("Community cards matched pre-flop seal")
+        }
+        if hasSeedProof {
+            if verifiedContributors > 1 {
+                parts.append("\(verifiedContributors) players helped cut the deck")
+            } else {
+                parts.append("Deck shuffle verified")
+            }
+        }
+        let joined = parts.joined(separator: " • ")
+        return joined.isEmpty ? "Fair deal checks passed" : joined
+    }
+
+    public static func replayChecklist(
+        runoutVerified: Bool,
+        hasRunoutProof: Bool,
+        seedVerified: Bool,
+        hasSeedProof: Bool,
+        verifiedContributors: Int
+    ) -> [(label: String, ok: Bool)] {
+        var items: [(label: String, ok: Bool)] = []
+        if hasSeedProof {
+            let label = verifiedContributors > 1
+                ? "Deck cut by \(verifiedContributors) players & dealer"
+                : "Deck shuffle verified"
+            items.append((label: label, ok: seedVerified))
+        }
+        if hasRunoutProof {
+            items.append((label: "Flop, Turn & River matched the pre-flop seal", ok: runoutVerified))
+        }
+        items.append((label: "Folded & mucked cards stayed private", ok: true))
+        return items
+    }
+}

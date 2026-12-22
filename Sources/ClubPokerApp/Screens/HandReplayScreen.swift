@@ -994,6 +994,7 @@ private struct ReplayFairnessCardView: View {
     let fourColorDeck: Bool
 
     @State private var expanded: Bool
+    @State private var showTechnical: Bool
     @State private var copiedKind: String?
 
     private let result: HandFairnessVerificationResult?
@@ -1016,6 +1017,7 @@ private struct ReplayFairnessCardView: View {
         let runoutOk = check == nil || check?.status == .verified
         let seedOk = seedCheck == nil || seedCheck?.status == .verified
         _expanded = State(initialValue: !(runoutOk && seedOk))
+        _showTechnical = State(initialValue: !(runoutOk && seedOk))
     }
 
     private var runoutVerified: Bool {
@@ -1034,21 +1036,39 @@ private struct ReplayFairnessCardView: View {
         verified ? PokerColors.signalGood : PokerColors.crimsonFold
     }
 
-    private var subtitleText: String {
-        if verified {
-            var parts: [String] = []
-            if proof != nil {
-                parts.append("SHA-256 runout commitment matches dealt boards")
-            }
-            if let seedResult {
-                parts.append("Multi-party seed verified (\(seedResult.verifiedContributors)/\(seedResult.totalContributors) seats)")
-            }
-            return parts.joined(separator: " • ")
-        }
+    private var verifiedContributors: Int {
+        seedResult?.verifiedContributors ?? 0
+    }
+
+    private var failureReason: String? {
         if let seedResult, seedResult.status != .verified {
-            return seedResult.reason ?? "Seed ceremony verification failed"
+            return seedResult.reason
         }
-        return result?.reason ?? "Commitment check did not pass"
+        return result?.reason
+    }
+
+    private var headlineText: String {
+        FairDealCopy.replayHeadline(verified: verified)
+    }
+
+    private var subtitleText: String {
+        FairDealCopy.replaySubtitle(
+            verified: verified,
+            hasRunoutProof: proof != nil,
+            hasSeedProof: seedProof != nil,
+            verifiedContributors: verifiedContributors,
+            failureReason: failureReason
+        )
+    }
+
+    private var checklistItems: [(label: String, ok: Bool)] {
+        FairDealCopy.replayChecklist(
+            runoutVerified: runoutVerified,
+            hasRunoutProof: proof != nil,
+            seedVerified: seedVerified,
+            hasSeedProof: seedProof != nil,
+            verifiedContributors: verifiedContributors
+        )
     }
 
     var body: some View {
@@ -1064,7 +1084,7 @@ private struct ReplayFairnessCardView: View {
                         .foregroundStyle(accentColor)
 
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(verified ? "Provably Fair • Verified ✓" : "Fairness Verification Failed")
+                        Text(headlineText)
                             .font(.system(size: 13, weight: .bold))
                             .foregroundStyle(accentColor)
                         Text(subtitleText)
@@ -1085,98 +1105,146 @@ private struct ReplayFairnessCardView: View {
             if expanded {
                 Divider().overlay(PokerColors.surfaceElevated)
 
-                if let proof {
-                    if !proof.runoutCards.isEmpty {
-                        Text("Committed Post-Hole-Card Runout (\(proof.runoutCards.count) cards)")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(PokerColors.textMuted)
+                // Plain-English verification checklist
+                VStack(alignment: .leading, spacing: 5) {
+                    ForEach(Array(checklistItems.enumerated()), id: \.offset) { _, item in
+                        HStack(spacing: 6) {
+                            Image(systemName: item.ok ? "checkmark.shield.fill" : "exclamationmark.triangle.fill")
+                                .font(.system(size: 12))
+                                .foregroundStyle(item.ok ? PokerColors.signalGood : PokerColors.crimsonFold)
+                            Text(item.label)
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(PokerColors.textPrimary)
+                        }
+                    }
+                }
 
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 5) {
-                                ForEach(Array(proof.runoutCards.enumerated()), id: \.offset) { _, raw in
-                                    let card = (0...51).contains(raw) ? PokerCard(raw) : nil
-                                    PlayingCardView(
-                                        card: card,
-                                        width: 30,
-                                        height: 42,
-                                        fourColorDeck: fourColorDeck
+                // Sealed Board Cards visual row
+                if let proof, !proof.runoutCards.isEmpty {
+                    Text("Sealed Board Cards (\(proof.runoutCards.count) cards)")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(PokerColors.textMuted)
+
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 5) {
+                            ForEach(Array(proof.runoutCards.enumerated()), id: \.offset) { _, raw in
+                                let card = (0...51).contains(raw) ? PokerCard(raw) : nil
+                                PlayingCardView(
+                                    card: card,
+                                    width: 30,
+                                    height: 42,
+                                    fourColorDeck: fourColorDeck
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Nested collapsible Technical Details drawer
+                VStack(alignment: .leading, spacing: 0) {
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.18)) {
+                            showTechnical.toggle()
+                        }
+                    } label: {
+                        HStack {
+                            Text("Technical Details")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(PokerColors.textPrimary)
+                            Spacer()
+                            Image(systemName: showTechnical ? "chevron.up" : "chevron.down")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(PokerColors.textMuted)
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 8)
+                    }
+                    .buttonStyle(.plain)
+
+                    if showTechnical {
+                        Divider().overlay(PokerColors.surfaceElevated)
+                        VStack(alignment: .leading, spacing: 8) {
+                            if let proof {
+                                fairnessMonoBlock(title: "SHA-256 Hash", value: proof.hash, color: PokerColors.gold)
+                                fairnessMonoBlock(title: "Salt (256-bit)", value: proof.salt, color: PokerColors.textPrimary)
+                                fairnessMonoBlock(title: "Canonical Preimage", value: proof.preimage, color: PokerColors.textPrimary)
+
+                                HStack(spacing: 8) {
+                                    Button {
+                                        UIPasteboard.general.string = proof.hash
+                                        copiedKind = "hash"
+                                    } label: {
+                                        HStack(spacing: 5) {
+                                            Image(systemName: "doc.on.doc")
+                                                .foregroundStyle(PokerColors.gold)
+                                            Text(copiedKind == "hash" ? "Hash Copied" : "Copy Hash")
+                                                .foregroundStyle(PokerColors.textPrimary)
+                                        }
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .frame(maxWidth: .infinity)
+                                        .frame(height: 36)
+                                        .background(PokerColors.surfaceElevated)
+                                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                                    }
+
+                                    Button {
+                                        UIPasteboard.general.string = proof.preimage
+                                        copiedKind = "preimage"
+                                    } label: {
+                                        HStack(spacing: 5) {
+                                            Image(systemName: "doc.on.doc")
+                                                .foregroundStyle(PokerColors.gold)
+                                            Text(copiedKind == "preimage" ? "Preimage Copied" : "Copy Preimage")
+                                                .foregroundStyle(PokerColors.textPrimary)
+                                        }
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .frame(maxWidth: .infinity)
+                                        .frame(height: 36)
+                                        .background(PokerColors.surfaceElevated)
+                                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                                    }
+                                }
+                            }
+
+                            if let seedProof, let seedResult {
+                                if proof != nil {
+                                    Divider().overlay(PokerColors.surfaceElevated)
+                                }
+                                Text(
+                                    seedVerified
+                                        ? "Multi-Party Seed Ceremony • Verified (\(seedResult.verifiedContributors)/\(seedResult.totalContributors) players)"
+                                        : "Multi-Party Seed Ceremony • Failed (\(seedResult.reason ?? "Mismatch"))"
+                                )
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(seedVerified ? PokerColors.signalGood : PokerColors.crimsonFold)
+
+                                fairnessMonoBlock(title: "Server Commit", value: seedProof.serverCommit, color: PokerColors.textPrimary)
+                                fairnessMonoBlock(title: "Server Seed (Revealed)", value: seedProof.serverSeed, color: PokerColors.gold)
+                                fairnessMonoBlock(title: "Final Mixed Seed (CP_SEED_V1)", value: seedProof.finalSeed, color: PokerColors.textPrimary)
+
+                                ForEach(Array(seedProof.contributions.sorted { $0.seat < $1.seat }.enumerated()), id: \.offset) { _, c in
+                                    let statusTag: String = {
+                                        if c.verified { return "Verified ✓" }
+                                        if c.clientSecret != nil { return "Hash Mismatch (Excluded)" }
+                                        return "Timed Out (Excluded)"
+                                    }()
+                                    let bodyText = c.clientSecret.map { "commit: \(c.clientCommit)\nsecret: \($0)" } ?? "commit: \(c.clientCommit)"
+                                    fairnessMonoBlock(
+                                        title: "Seat \(c.seat + 1) Commit • \(statusTag)",
+                                        value: bodyText,
+                                        color: c.verified ? PokerColors.signalGood : PokerColors.textMuted
                                     )
                                 }
                             }
                         }
-                    }
-
-                    fairnessMonoBlock(title: "SHA-256 Hash", value: proof.hash, color: PokerColors.gold)
-                    fairnessMonoBlock(title: "Salt (256-bit)", value: proof.salt, color: PokerColors.textPrimary)
-                    fairnessMonoBlock(title: "Canonical Preimage", value: proof.preimage, color: PokerColors.textPrimary)
-
-                    HStack(spacing: 8) {
-                        Button {
-                            UIPasteboard.general.string = proof.hash
-                            copiedKind = "hash"
-                        } label: {
-                            HStack(spacing: 5) {
-                                Image(systemName: "doc.on.doc")
-                                    .foregroundStyle(PokerColors.gold)
-                                Text(copiedKind == "hash" ? "Hash Copied" : "Copy Hash")
-                                    .foregroundStyle(PokerColors.textPrimary)
-                            }
-                            .font(.system(size: 12, weight: .semibold))
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 36)
-                            .background(PokerColors.surfaceElevated)
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
-                        }
-
-                        Button {
-                            UIPasteboard.general.string = proof.preimage
-                            copiedKind = "preimage"
-                        } label: {
-                            HStack(spacing: 5) {
-                                Image(systemName: "doc.on.doc")
-                                    .foregroundStyle(PokerColors.gold)
-                                Text(copiedKind == "preimage" ? "Preimage Copied" : "Copy Preimage")
-                                    .foregroundStyle(PokerColors.textPrimary)
-                            }
-                            .font(.system(size: 12, weight: .semibold))
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 36)
-                            .background(PokerColors.surfaceElevated)
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
-                        }
+                        .padding(10)
                     }
                 }
-
-                if let seedProof, let seedResult {
-                    if proof != nil {
-                        Divider().overlay(PokerColors.surfaceElevated)
-                    }
-                    Text(
-                        seedVerified
-                            ? "Multi-Party Seed Ceremony • Verified (\(seedResult.verifiedContributors)/\(seedResult.totalContributors) players)"
-                            : "Multi-Party Seed Ceremony • Failed (\(seedResult.reason ?? "Mismatch"))"
-                    )
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(seedVerified ? PokerColors.signalGood : PokerColors.crimsonFold)
-
-                    fairnessMonoBlock(title: "Server Commit", value: seedProof.serverCommit, color: PokerColors.textPrimary)
-                    fairnessMonoBlock(title: "Server Seed (Revealed)", value: seedProof.serverSeed, color: PokerColors.gold)
-                    fairnessMonoBlock(title: "Final Mixed Seed (CP_SEED_V1)", value: seedProof.finalSeed, color: PokerColors.textPrimary)
-
-                    ForEach(Array(seedProof.contributions.sorted { $0.seat < $1.seat }.enumerated()), id: \.offset) { _, c in
-                        let statusTag: String = {
-                            if c.verified { return "Verified ✓" }
-                            if c.clientSecret != nil { return "Hash Mismatch (Excluded)" }
-                            return "Timed Out (Excluded)"
-                        }()
-                        let bodyText = c.clientSecret.map { "commit: \(c.clientCommit)\nsecret: \($0)" } ?? "commit: \(c.clientCommit)"
-                        fairnessMonoBlock(
-                            title: "Seat \(c.seat + 1) Commit • \(statusTag)",
-                            value: bodyText,
-                            color: c.verified ? PokerColors.signalGood : PokerColors.textMuted
-                        )
-                    }
-                }
+                .background(PokerColors.deepBg, in: RoundedRectangle(cornerRadius: 10))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10)
+                        .strokeBorder(PokerColors.surfaceElevated.opacity(0.7), lineWidth: 1)
+                )
             }
         }
         .padding(.horizontal, 14)
