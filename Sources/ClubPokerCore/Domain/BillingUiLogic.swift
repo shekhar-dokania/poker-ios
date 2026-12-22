@@ -22,17 +22,29 @@ public let BILLING_HISTORY_PAGE_SIZE: Int = 30
 public let HOSTING_CREDITS_DISCLOSURE_COPY: String =
     "Hosting Credits pay for private table hosting time only; no cash value, cannot be exchanged for chips or cash"
 
+public let ALLOW_DEV_BILLING_OPTIONS: Bool = {
+    #if DEBUG || CLUBPOKER_SANDBOX_BUILD
+    return true
+    #else
+    return false
+    #endif
+}()
+
 public enum PurchaseMode: String, Sendable, Equatable {
     case storeIap
     case betaSandbox
     case unavailable
 }
 
-public func resolvePurchaseMode(hasStoreProduct: Bool, betaPurchaseEnabled: Bool) -> PurchaseMode {
+public func resolvePurchaseMode(
+    hasStoreProduct: Bool,
+    betaPurchaseEnabled: Bool,
+    allowDevBilling: Bool = ALLOW_DEV_BILLING_OPTIONS
+) -> PurchaseMode {
     if hasStoreProduct {
         return .storeIap
     }
-    if betaPurchaseEnabled {
+    if allowDevBilling && betaPurchaseEnabled {
         return .betaSandbox
     }
     return .unavailable

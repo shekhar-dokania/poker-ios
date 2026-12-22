@@ -110,6 +110,9 @@ final class BillingUiLogicTests: XCTestCase {
         XCTAssertEqual(.storeIap, resolvePurchaseMode(hasStoreProduct: true, betaPurchaseEnabled: true))
         XCTAssertEqual(.betaSandbox, resolvePurchaseMode(hasStoreProduct: false, betaPurchaseEnabled: true))
         XCTAssertEqual(.unavailable, resolvePurchaseMode(hasStoreProduct: false, betaPurchaseEnabled: false))
+        XCTAssertEqual(.unavailable, resolvePurchaseMode(hasStoreProduct: false, betaPurchaseEnabled: true, allowDevBilling: false))
+        XCTAssertEqual(.storeIap, resolvePurchaseMode(hasStoreProduct: true, betaPurchaseEnabled: true, allowDevBilling: false))
+        XCTAssertEqual(.betaSandbox, resolvePurchaseMode(hasStoreProduct: false, betaPurchaseEnabled: true, allowDevBilling: true))
     }
 
     func testResolvePackDisplayPriceUsesLocalizedStorePriceWhenAvailable() {

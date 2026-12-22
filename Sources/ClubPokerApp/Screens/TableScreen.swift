@@ -2802,16 +2802,17 @@ private struct InTableRefillSheet: View {
                         .font(PokerTypography.labelMedium)
                         .foregroundStyle(PokerColors.textMuted)
 
+                        let effectiveBetaEnabled = ALLOW_DEV_BILLING_OPTIONS && catalog.betaPurchaseEnabled
                         let anyPackAvailable = catalog.packs.contains { pack in
                             resolvePurchaseMode(
                                 hasStoreProduct: storeProducts[pack.sku] != nil,
-                                betaPurchaseEnabled: catalog.betaPurchaseEnabled
+                                betaPurchaseEnabled: effectiveBetaEnabled
                             ) != .unavailable
                         }
                         let anyStoreIap = catalog.packs.contains { storeProducts[$0.sku] != nil }
 
                         if anyPackAvailable {
-                            Text(anyStoreIap ? "Quick Top-Up" : "Quick Top-Up (Beta Sandbox)")
+                            Text(anyStoreIap || !ALLOW_DEV_BILLING_OPTIONS ? "Quick Top-Up" : "Quick Top-Up (Beta Sandbox)")
                                 .font(.system(size: 13, weight: .bold))
                                 .foregroundStyle(PokerColors.textPrimary)
 
@@ -2820,7 +2821,7 @@ private struct InTableRefillSheet: View {
                                     let storeProduct = storeProducts[pack.sku]
                                     let mode = resolvePurchaseMode(
                                         hasStoreProduct: storeProduct != nil,
-                                        betaPurchaseEnabled: catalog.betaPurchaseEnabled
+                                        betaPurchaseEnabled: effectiveBetaEnabled
                                     )
                                     let displayPrice = resolvePackDisplayPrice(
                                         storeDisplayPrice: storeProduct?.displayPrice,
@@ -2835,7 +2836,7 @@ private struct InTableRefillSheet: View {
                                             Text("+\(pack.credits) cr")
                                                 .font(.system(size: 14, weight: .heavy))
                                                 .foregroundStyle(packEnabled ? PokerColors.gold : PokerColors.textMuted)
-                                            Text(packEnabled ? displayPrice : "IAP Soon")
+                                            Text(packEnabled ? displayPrice : (ALLOW_DEV_BILLING_OPTIONS ? "IAP Soon" : "Unavailable"))
                                                 .font(.system(size: 11))
                                                 .foregroundStyle(PokerColors.textMuted)
                                         }
@@ -2852,7 +2853,11 @@ private struct InTableRefillSheet: View {
                                 }
                             }
                         } else {
-                            Text("App Store in-app purchases are coming soon. Redeem a promo or voucher code below to refill hosting credits.")
+                            Text(
+                                ALLOW_DEV_BILLING_OPTIONS
+                                    ? "App Store in-app purchases are coming soon. Redeem a promo or voucher code below to refill hosting credits."
+                                    : "App Store in-app purchases are currently unavailable. Please try again in a moment."
+                            )
                                 .font(.system(size: 12.5))
                                 .foregroundStyle(PokerColors.textMuted)
                                 .padding(10)
@@ -2865,40 +2870,42 @@ private struct InTableRefillSheet: View {
                         .font(.system(size: 11))
                         .foregroundStyle(PokerColors.textMuted)
 
-                    Divider().overlay(PokerColors.surfaceElevated)
+                    if ALLOW_DEV_BILLING_OPTIONS {
+                        Divider().overlay(PokerColors.surfaceElevated)
 
-                    Text("Or Redeem Promo / Voucher Code")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(PokerColors.textPrimary)
-
-                    HStack(spacing: 8) {
-                        TextField("e.g. HOMEGAME10", text: $promoCode)
-                            .textInputAutocapitalization(.characters)
-                            .autocorrectionDisabled()
-                            .padding(10)
-                            .background(PokerColors.surfaceElevated, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        Text("Or Redeem Promo / Voucher Code")
+                            .font(.system(size: 13, weight: .bold))
                             .foregroundStyle(PokerColors.textPrimary)
-                            .disabled(submitting)
-                            .onChange(of: promoCode) { _, newVal in
-                                let upper = newVal.uppercased()
-                                if upper != newVal { promoCode = upper }
-                            }
 
-                        Button {
-                            onRedeemPromo(promoCode)
-                        } label: {
-                            if submitting {
-                                ProgressView().tint(PokerColors.onGold)
-                            } else {
-                                Text("Redeem")
-                                    .font(.system(size: 13, weight: .bold))
-                                    .foregroundStyle(PokerColors.onGold)
+                        HStack(spacing: 8) {
+                            TextField("e.g. HOMEGAME10", text: $promoCode)
+                                .textInputAutocapitalization(.characters)
+                                .autocorrectionDisabled()
+                                .padding(10)
+                                .background(PokerColors.surfaceElevated, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                .foregroundStyle(PokerColors.textPrimary)
+                                .disabled(submitting)
+                                .onChange(of: promoCode) { _, newVal in
+                                    let upper = newVal.uppercased()
+                                    if upper != newVal { promoCode = upper }
+                                }
+
+                            Button {
+                                onRedeemPromo(promoCode)
+                            } label: {
+                                if submitting {
+                                    ProgressView().tint(PokerColors.onGold)
+                                } else {
+                                    Text("Redeem")
+                                        .font(.system(size: 13, weight: .bold))
+                                        .foregroundStyle(PokerColors.onGold)
+                                }
                             }
+                            .padding(.horizontal, 14)
+                            .frame(height: 40)
+                            .background(PokerColors.gold, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .disabled(submitting || promoCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         }
-                        .padding(.horizontal, 14)
-                        .frame(height: 40)
-                        .background(PokerColors.gold, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        .disabled(submitting || promoCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
 
                     if submitting {

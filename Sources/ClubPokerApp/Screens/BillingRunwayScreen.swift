@@ -70,7 +70,9 @@ struct BillingRunwayScreen: View {
                         walletHeroCard
                         runwayWarningBanner(warning: runway?.warning ?? "None")
                         runwayEstimateCard
-                        promoRedeemCard
+                        if ALLOW_DEV_BILLING_OPTIONS {
+                            promoRedeemCard
+                        }
                         creditPacksCard
                         transactionHistoryCard
                         activeHostedTablesCard
@@ -99,7 +101,7 @@ struct BillingRunwayScreen: View {
         .alert(
             "Confirm Beta Top-Up",
             isPresented: Binding(
-                get: { confirmPack != nil },
+                get: { ALLOW_DEV_BILLING_OPTIONS && confirmPack != nil },
                 set: { presented in
                     if !presented && purchasingSku == nil { confirmPack = nil }
                 }
@@ -111,7 +113,9 @@ struct BillingRunwayScreen: View {
             }
             Button("Top Up +\(pack.credits) cr") {
                 confirmPack = nil
-                executeBetaPackPurchase(pack)
+                if ALLOW_DEV_BILLING_OPTIONS {
+                    executeBetaPackPurchase(pack)
+                }
             }
         } message: { pack in
             let rateCenti = catalog?.hourlyRateCentiCredits ?? DEFAULT_HOURLY_RATE_CENTI_CREDITS
@@ -444,7 +448,8 @@ struct BillingRunwayScreen: View {
 
     private var creditPacksCard: some View {
         let hasAnyStoreProduct = catalog?.packs.contains { storeBilling.storeProducts[$0.sku] != nil } ?? false
-        let showBetaBadge = (catalog?.betaPurchaseEnabled == true) && !hasAnyStoreProduct
+        let effectiveBetaEnabled = ALLOW_DEV_BILLING_OPTIONS && (catalog?.betaPurchaseEnabled == true)
+        let showBetaBadge = effectiveBetaEnabled && !hasAnyStoreProduct
 
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
@@ -483,13 +488,17 @@ struct BillingRunwayScreen: View {
             }
 
             if let currentCatalog = catalog {
-                if !currentCatalog.betaPurchaseEnabled && !hasAnyStoreProduct {
+                if !effectiveBetaEnabled && !hasAnyStoreProduct {
                     HStack(alignment: .top, spacing: 8) {
-                        Image(systemName: "sparkles")
+                        Image(systemName: ALLOW_DEV_BILLING_OPTIONS ? "sparkles" : "info.circle")
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundColor(PokerColors.gold)
                             .padding(.top, 1)
-                        Text("App Store in-app purchases are coming soon. During the Friends Beta, use Redeem Promo / Voucher Code above to add hosting credits.")
+                        Text(
+                            ALLOW_DEV_BILLING_OPTIONS
+                                ? "App Store in-app purchases are coming soon. During the Friends Beta, use Redeem Promo / Voucher Code above to add hosting credits."
+                                : "App Store in-app purchases are temporarily unavailable. Please check your connection and pull to refresh."
+                        )
                             .font(.system(size: 12))
                             .foregroundColor(PokerColors.textPrimary)
                     }
@@ -510,7 +519,7 @@ struct BillingRunwayScreen: View {
                     creditPackRow(
                         pack: pack,
                         estimatedHours: hours,
-                        betaEnabled: currentCatalog.betaPurchaseEnabled
+                        betaEnabled: effectiveBetaEnabled
                     )
                 }
 
@@ -591,7 +600,9 @@ struct BillingRunwayScreen: View {
                 case .storeIap:
                     executeStoreKitPurchase(pack)
                 case .betaSandbox:
-                    confirmPack = pack
+                    if ALLOW_DEV_BILLING_OPTIONS {
+                        confirmPack = pack
+                    }
                 case .unavailable:
                     break
                 }
@@ -600,7 +611,7 @@ struct BillingRunwayScreen: View {
                     if isBuyingThis {
                         ProgressView().tint(.white)
                     } else {
-                        Text(isEnabled ? "Top Up" : "IAP Soon")
+                        Text(isEnabled ? "Top Up" : (ALLOW_DEV_BILLING_OPTIONS ? "IAP Soon" : "Unavailable"))
                             .font(.system(size: 13, weight: .bold))
                     }
                 }
@@ -956,7 +967,7 @@ struct BillingRunwayScreen: View {
             case .pending:
                 purchaseError = "Purchase is pending approval. Credits will be added once approved."
             case .unavailable:
-                if catalog?.betaPurchaseEnabled == true {
+                if ALLOW_DEV_BILLING_OPTIONS && catalog?.betaPurchaseEnabled == true {
                     confirmPack = pack
                 } else {
                     purchaseError = "In-app purchase is unavailable for \(pack.title)."

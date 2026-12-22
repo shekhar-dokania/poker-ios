@@ -870,7 +870,7 @@ public final class TableViewModel: ObservableObject {
     public func purchaseRefillPack(_ pack: CreditPackItem) {
         guard uiState.isFundingOwner, !uiState.refillSubmitting else { return }
         let currentProducts = storeBilling?.storeProducts ?? storeProducts
-        let betaEnabled = uiState.refillCatalog?.betaPurchaseEnabled ?? false
+        let betaEnabled = ALLOW_DEV_BILLING_OPTIONS && (uiState.refillCatalog?.betaPurchaseEnabled ?? false)
         let mode = resolvePurchaseMode(
             hasStoreProduct: currentProducts[pack.sku] != nil,
             betaPurchaseEnabled: betaEnabled
@@ -918,10 +918,12 @@ public final class TableViewModel: ObservableObject {
             }
 
         case .betaSandbox:
-            executeBetaSandboxRefill(pack)
+            if ALLOW_DEV_BILLING_OPTIONS {
+                executeBetaSandboxRefill(pack)
+            }
 
         case .unavailable:
-            uiState.refillError = "Direct pack purchases require store IAP on this server."
+            uiState.refillError = "In-app purchases are currently unavailable on this device."
         }
     }
 
@@ -960,6 +962,7 @@ public final class TableViewModel: ObservableObject {
     }
 
     public func redeemRefillPromo(_ rawCode: String) {
+        guard ALLOW_DEV_BILLING_OPTIONS else { return }
         guard uiState.isFundingOwner, !uiState.refillSubmitting else { return }
         if let validationErr = validatePromoCodeInput(rawCode) {
             uiState.refillError = validationErr
