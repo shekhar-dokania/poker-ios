@@ -43,6 +43,17 @@ struct TableLedgerScreen: View {
             VStack(spacing: 0) {
                 topBar
 
+                if let errorMessage, ledger != nil {
+                    TopMessageBannerView(
+                        message: errorMessage,
+                        tone: .error,
+                        onDismiss: { self.errorMessage = nil }
+                    )
+                    .frame(maxWidth: 760)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 6)
+                }
+
                 Group {
                     if loading && ledger == nil {
                         VStack {

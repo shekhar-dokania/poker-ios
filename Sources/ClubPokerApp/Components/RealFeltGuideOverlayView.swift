@@ -536,3 +536,92 @@ struct RemoteConfigGateOverlayView: View {
         }
     }
 }
+
+enum TopBannerTone {
+    case error
+    case notice
+    case success
+}
+
+struct TopMessageBannerView: View {
+    let message: String
+    var tone: TopBannerTone = .error
+    var opaqueBackground: Bool = false
+    var actionLabel: String? = nil
+    var actionStylePill: Bool = false
+    var onAction: (() -> Void)? = nil
+    var onDismiss: (() -> Void)? = nil
+
+    private var backgroundColor: Color {
+        switch tone {
+        case .error:
+            return opaqueBackground ? Color(hex: 0x2B1417) : PokerColors.crimsonFold.opacity(0.22)
+        case .notice:
+            return opaqueBackground ? Color(hex: 0x15221C) : PokerColors.surfaceDark
+        case .success:
+            return opaqueBackground ? Color(hex: 0x132A20) : PokerColors.emeraldAction.opacity(0.20)
+        }
+    }
+
+    private var borderColor: Color {
+        switch tone {
+        case .error: return PokerColors.crimsonFold.opacity(0.55)
+        case .notice: return PokerColors.goldSoft
+        case .success: return PokerColors.emeraldAction.opacity(0.55)
+        }
+    }
+
+    private var textColor: Color {
+        switch tone {
+        case .error: return PokerColors.errorTint
+        case .notice: return PokerColors.gold
+        case .success: return PokerColors.signalGood
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(message)
+                .font(.system(size: 12.5, weight: tone == .notice ? .medium : .regular))
+                .foregroundColor(textColor)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            if let actionLabel, let onAction {
+                if actionStylePill {
+                    Button(action: onAction) {
+                        Text(actionLabel)
+                            .font(.system(size: 11.5, weight: .bold))
+                            .foregroundColor(PokerColors.onGold)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(PokerColors.gold, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    Button(actionLabel, action: onAction)
+                        .font(.system(size: 12.5, weight: .bold))
+                        .foregroundColor(PokerColors.gold)
+                        .buttonStyle(.plain)
+                }
+            }
+
+            if let onDismiss {
+                Button(action: onDismiss) {
+                    Text("×")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundColor(PokerColors.textMuted)
+                        .padding(.horizontal, 4)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(backgroundColor, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(borderColor, lineWidth: 1)
+        )
+        .transition(.move(edge: .top).combined(with: .opacity))
+    }
+}

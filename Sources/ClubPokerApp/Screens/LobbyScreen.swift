@@ -63,6 +63,39 @@ struct LobbyScreen: View {
             topHeaderBar
             Divider().overlay(PokerColors.surfaceElevated)
 
+            if (infoNotice ?? lobbyNotice) != nil || statusError != nil {
+                VStack(spacing: 6) {
+                    if let activeNotice = infoNotice ?? lobbyNotice {
+                        TopMessageBannerView(
+                            message: activeNotice,
+                            tone: .notice,
+                            onDismiss: {
+                                infoNotice = nil
+                                onDismissLobbyNotice()
+                            }
+                        )
+                    }
+                    if let statusError {
+                        let isBillingErr = statusError.localizedCaseInsensitiveContains("credit") ||
+                            statusError.localizedCaseInsensitiveContains("wallet")
+                        TopMessageBannerView(
+                            message: statusError,
+                            tone: .error,
+                            actionLabel: isBillingErr ? "Top Up" : nil,
+                            actionStylePill: isBillingErr,
+                            onAction: isBillingErr ? {
+                                self.statusError = nil
+                                onOpenBilling()
+                            } : nil,
+                            onDismiss: { self.statusError = nil }
+                        )
+                    }
+                }
+                .frame(maxWidth: 760)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 6)
+            }
+
             ScrollView {
                 LazyVStack(spacing: 14) {
                     if hasLoadedLobby && myClubs.isEmpty && activeTables.isEmpty {
@@ -71,75 +104,6 @@ struct LobbyScreen: View {
                     myClubsSection
                     tablesSectionHeader
                     primaryActionRow
-
-                    if let activeNotice = infoNotice ?? lobbyNotice {
-                        HStack(spacing: 8) {
-                            Text(activeNotice)
-                                .font(.system(size: 12.5, weight: .medium))
-                                .foregroundColor(PokerColors.gold)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            Button {
-                                infoNotice = nil
-                                onDismissLobbyNotice()
-                            } label: {
-                                Image(systemName: "xmark")
-                                    .font(.system(size: 11, weight: .bold))
-                                    .foregroundColor(PokerColors.textMuted)
-                                    .frame(width: 24, height: 24)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 10)
-                        .background(PokerColors.surfaceDark)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 12)
-                                .strokeBorder(PokerColors.goldSoft, lineWidth: 1)
-                        )
-                    }
-
-                    if let statusError {
-                        let isBillingErr = statusError.localizedCaseInsensitiveContains("credit") ||
-                            statusError.localizedCaseInsensitiveContains("wallet")
-                        HStack(spacing: 8) {
-                            Text(statusError)
-                                .font(.system(size: 12))
-                                .foregroundColor(PokerColors.errorTint)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            if isBillingErr {
-                                Button {
-                                    self.statusError = nil
-                                    onOpenBilling()
-                                } label: {
-                                    Text("Top Up")
-                                        .font(.system(size: 11.5, weight: .bold))
-                                        .foregroundColor(PokerColors.onGold)
-                                        .padding(.horizontal, 10)
-                                        .padding(.vertical, 5)
-                                        .background(PokerColors.gold, in: Capsule())
-                                }
-                                .buttonStyle(.plain)
-                            }
-                            Button {
-                                self.statusError = nil
-                            } label: {
-                                Text("×")
-                                    .font(.system(size: 16, weight: .medium))
-                                    .foregroundColor(PokerColors.textMuted)
-                                    .padding(.horizontal, 4)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 10)
-                        .background(PokerColors.crimsonFold.opacity(0.2))
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 12)
-                                .strokeBorder(PokerColors.crimsonFold.opacity(0.55), lineWidth: 1)
-                        )
-                    }
 
                     tableTabsHeader
                     tablesListSection

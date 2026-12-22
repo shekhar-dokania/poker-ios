@@ -79,6 +79,22 @@ struct AuthScreen: View {
             )
             .ignoresSafeArea()
 
+            if let errMsg = gateState.errorMessage {
+                VStack {
+                    TopMessageBannerView(
+                        message: errMsg,
+                        tone: .error,
+                        opaqueBackground: true,
+                        onDismiss: { gateState.errorMessage = nil }
+                    )
+                    .frame(maxWidth: 460)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 10)
+                    Spacer()
+                }
+                .zIndex(20)
+            }
+
             GeometryReader { geo in
                 ScrollView(showsIndicators: false) {
                     VStack(spacing: 0) {
@@ -282,16 +298,6 @@ struct AuthScreen: View {
                             .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
                     )
                     #endif
-
-                    if let errMsg = gateState.errorMessage {
-                        Text(errMsg)
-                            .font(.system(size: 13))
-                            .foregroundColor(PokerColors.errorTint)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(12)
-                            .background(PokerColors.crimsonFold.opacity(0.2))
-                            .clipShape(RoundedRectangle(cornerRadius: 12))
-                    }
 
                     // Social Sign-In Card (when server advertises any allowed social provider)
                     let showFacebook = (isDebugBuild || remoteConfig.auth.facebookEnabled) && providers.facebook.enabled

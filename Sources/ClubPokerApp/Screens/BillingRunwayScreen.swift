@@ -44,25 +44,27 @@ struct BillingRunwayScreen: View {
             topHeaderBar
             Divider().overlay(PokerColors.surfaceElevated)
 
+            let activeTopError = errorMessage ?? purchaseError ?? promoError ?? catalogError
+            if let activeTopError {
+                TopMessageBannerView(
+                    message: activeTopError,
+                    tone: .error,
+                    actionLabel: errorMessage != nil ? "Retry" : nil,
+                    onAction: errorMessage != nil ? { Task { await loadBillingAsync() } } : nil,
+                    onDismiss: {
+                        if errorMessage != nil { errorMessage = nil }
+                        else if purchaseError != nil { purchaseError = nil }
+                        else if promoError != nil { promoError = nil }
+                        else if catalogError != nil { catalogError = nil }
+                    }
+                )
+                .frame(maxWidth: 680)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 6)
+            }
+
             ScrollView {
                 VStack(spacing: 14) {
-                    if let errorMessage {
-                        HStack {
-                            Text(errorMessage)
-                                .font(.system(size: 13))
-                                .foregroundColor(PokerColors.errorTint)
-                            Spacer()
-                            Button("Retry") {
-                                Task { await loadBillingAsync() }
-                            }
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundColor(PokerColors.gold)
-                        }
-                        .padding(12)
-                        .background(PokerColors.crimsonFold.opacity(0.2))
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                    }
-
                     if loading && wallet == nil && runway == nil {
                         ProgressView()
                             .tint(PokerColors.gold)
@@ -444,9 +446,6 @@ struct BillingRunwayScreen: View {
                 }
             }
 
-            if let promoError {
-                inlineFeedbackPill(text: promoError, isSuccess: false)
-            }
             if let promoSuccess {
                 inlineFeedbackPill(text: promoSuccess, isSuccess: true)
             }
@@ -494,9 +493,6 @@ struct BillingRunwayScreen: View {
                 }
             }
 
-            if let purchaseError {
-                inlineFeedbackPill(text: purchaseError, isSuccess: false)
-            }
             if let purchaseSuccess {
                 inlineFeedbackPill(text: purchaseSuccess, isSuccess: true)
             }

@@ -78,6 +78,17 @@ struct GrievanceScreen: View {
 
             Divider().overlay(PokerColors.surfaceElevated)
 
+            if let errorMessage {
+                TopMessageBannerView(
+                    message: errorMessage,
+                    tone: .error,
+                    onDismiss: { self.errorMessage = nil }
+                )
+                .frame(maxWidth: 680)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 6)
+            }
+
             ScrollView {
                 VStack(spacing: 14) {
                     if let ticketId = submittedTicketId {
@@ -244,16 +255,6 @@ struct GrievanceScreen: View {
                     RoundedRectangle(cornerRadius: 10)
                         .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
                 )
-            }
-
-            if let errorMessage {
-                Text(errorMessage)
-                    .font(.system(size: 13))
-                    .foregroundColor(PokerColors.errorTint)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(10)
-                    .background(PokerColors.crimsonFold.opacity(0.2))
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
             }
 
             Button {

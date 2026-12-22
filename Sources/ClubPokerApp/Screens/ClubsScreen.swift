@@ -62,6 +62,30 @@ struct ClubsScreen: View {
             topHeaderBar
             Divider().overlay(PokerColors.surfaceElevated)
 
+            if statusNotice != nil || errorMessage != nil {
+                VStack(spacing: 6) {
+                    if let statusNotice {
+                        TopMessageBannerView(
+                            message: statusNotice,
+                            tone: .success,
+                            onDismiss: { self.statusNotice = nil }
+                        )
+                    }
+                    if let errorMessage {
+                        TopMessageBannerView(
+                            message: errorMessage,
+                            tone: .error,
+                            actionLabel: "Retry",
+                            onAction: { Task { await refreshClubsAsync() } },
+                            onDismiss: { self.errorMessage = nil }
+                        )
+                    }
+                }
+                .frame(maxWidth: 760)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 6)
+            }
+
             ScrollView {
                 LazyVStack(spacing: 12) {
                     HStack(spacing: 10) {
@@ -101,38 +125,6 @@ struct ClubsScreen: View {
                                     .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
                             )
                         }
-                    }
-
-                    if let statusNotice {
-                        HStack {
-                            Text(statusNotice)
-                                .font(.system(size: 13))
-                                .foregroundColor(PokerColors.signalGood)
-                            Spacer()
-                            Button("OK") { self.statusNotice = nil }
-                                .font(.system(size: 13, weight: .bold))
-                                .foregroundColor(PokerColors.gold)
-                        }
-                        .padding(12)
-                        .background(PokerColors.emeraldAction.opacity(0.2))
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                    }
-
-                    if let errorMessage {
-                        HStack {
-                            Text(errorMessage)
-                                .font(.system(size: 13))
-                                .foregroundColor(PokerColors.errorTint)
-                            Spacer()
-                            Button("Retry") {
-                                Task { await refreshClubsAsync() }
-                            }
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundColor(PokerColors.gold)
-                        }
-                        .padding(12)
-                        .background(PokerColors.crimsonFold.opacity(0.2))
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
                     }
 
                     if loading && clubs.isEmpty {

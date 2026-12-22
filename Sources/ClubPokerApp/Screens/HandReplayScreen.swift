@@ -47,25 +47,21 @@ struct HandReplayScreen: View {
             topHeaderBar
             Divider().overlay(PokerColors.surfaceElevated)
 
+            if let errorMessage {
+                TopMessageBannerView(
+                    message: errorMessage,
+                    tone: .error,
+                    actionLabel: "Retry",
+                    onAction: { Task { await loadReplayAsync() } },
+                    onDismiss: { self.errorMessage = nil }
+                )
+                .frame(maxWidth: 760)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 6)
+            }
+
             ScrollView {
                 VStack(spacing: 12) {
-                    if let errorMessage {
-                        HStack {
-                            Text(errorMessage)
-                                .font(.system(size: 13))
-                                .foregroundColor(PokerColors.errorTint)
-                            Spacer()
-                            Button("Retry") {
-                                Task { await loadReplayAsync() }
-                            }
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundColor(PokerColors.gold)
-                        }
-                        .padding(12)
-                        .background(PokerColors.crimsonFold.opacity(0.2))
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                    }
-
                     if loading && replay == nil {
                         ProgressView()
                             .tint(PokerColors.gold)
