@@ -319,7 +319,7 @@ struct ClubDetailScreen: View {
                     .padding(.top, 12)
                 }
                 .refreshable {
-                    await refreshClubTablesAsync()
+                    await Task { await refreshClubTablesAsync() }.value
                 }
             }
             if selectedClubTab == 0 && selectMode {
@@ -1038,7 +1038,7 @@ struct ClubDetailScreen: View {
             .padding(.top, 12)
         }
         .refreshable {
-            await refreshTournamentsAsync()
+            await Task { await refreshTournamentsAsync() }.value
         }
     }
 
@@ -1771,25 +1771,15 @@ struct CreateTournamentSheet: View {
     let onCreated: (TournamentLobbyResponse) -> Void
 
     private enum TournamentQuickPreset: String, CaseIterable, Identifiable {
-        case sng6Max = "6-Max SNG"
-        case headsUp = "Heads-Up"
-        case sng9Max = "9-Max SNG"
-        case pkoSng = "PKO SNG"
         case clubMtt = "Club MTT"
         case turboReentry = "Turbo Re-entry"
         case bountyPko = "Bounty PKO"
 
         var id: String { rawValue }
-        var startMode: TournamentStartMode {
-            switch self {
-            case .sng6Max, .headsUp, .sng9Max, .pkoSng: return .sng
-            case .clubMtt, .turboReentry, .bountyPko: return .scheduled
-            }
-        }
     }
 
     @State private var startMode: TournamentStartMode = .sng
-    @State private var activePreset: TournamentQuickPreset? = .sng6Max
+    @State private var activePreset: TournamentQuickPreset? = nil
     @State private var name: String = "Club 6-Max SNG"
     @State private var nameEditedByUser: Bool = false
     @State private var variant: String = "Nlh"
@@ -1971,32 +1961,39 @@ struct CreateTournamentSheet: View {
                 get: { startMode },
                 set: { next in
                     guard next != startMode else { return }
-                    applyPreset(next == .sng ? .sng6Max : .clubMtt)
+                    if next == .sng {
+                        applySngDefaults()
+                    } else {
+                        applyPreset(.clubMtt)
+                    }
                 }
             )) {
                 Text("Sit & Go").tag(TournamentStartMode.sng)
                 Text("Scheduled MTT").tag(TournamentStartMode.scheduled)
             }
             .pickerStyle(.segmented)
+            .labelsHidden()
 
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(TournamentQuickPreset.allCases.filter { $0.startMode == startMode }) { tpl in
-                        let active = activePreset == tpl
-                        Button {
-                            applyPreset(tpl)
-                        } label: {
-                            Text(tpl.rawValue)
-                                .font(.system(size: 12.5, weight: active ? .bold : .semibold))
-                                .foregroundColor(active ? PokerColors.onGold : PokerColors.textPrimary)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 7)
-                                .background(active ? PokerColors.gold : PokerColors.surfaceElevated, in: Capsule())
+            if startMode == .scheduled {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(TournamentQuickPreset.allCases) { tpl in
+                            let active = activePreset == tpl
+                            Button {
+                                applyPreset(tpl)
+                            } label: {
+                                Text(tpl.rawValue)
+                                    .font(.system(size: 12.5, weight: active ? .bold : .semibold))
+                                    .foregroundColor(active ? PokerColors.onGold : PokerColors.textPrimary)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 7)
+                                    .background(active ? PokerColors.gold : PokerColors.surfaceElevated, in: Capsule())
+                            }
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
                     }
+                    .padding(.vertical, 2)
                 }
-                .padding(.vertical, 2)
             }
         } header: {
             Text("Format")
@@ -2068,10 +2065,20 @@ struct CreateTournamentSheet: View {
                         if sz == 2 || nextCap <= sz { multiTableSng = false }
                         if !multiTableSng {
                             minPlayers = 2
-                            maxPlayers = min(sz, nextCap)
+                            let nextMax = min(sz, nextCap)
+                            maxPlayers = nextMax
+                            payoutKey = defaultPayoutKey(for: nextMax)
                         } else {
                             maxPlayers = min(max(2, maxPlayers), nextCap)
                             minPlayers = min(minPlayers, maxPlayers)
+                        }
+                        if !nameEditedByUser {
+                            let short = String(clubName.prefix(18)).trimmingCharacters(in: .whitespacesAndNewlines)
+                            if sz == 2 {
+                                name = short.isEmpty ? "Heads-Up" : "\(short) Heads-Up"
+                            } else {
+                                name = short.isEmpty ? "\(sz)-Max SNG" : "\(short) \(sz)-Max SNG"
+                            }
                         }
                     } else {
                         maxPlayers = min(max(2, maxPlayers), nextCap)
@@ -2084,6 +2091,7 @@ struct CreateTournamentSheet: View {
                 }
             }
             .pickerStyle(.segmented)
+            .labelsHidden()
 
             if startMode == .sng && canMultiTable {
                 Toggle("Multi-Table Sit & Go", isOn: Binding(
@@ -2191,6 +2199,7 @@ struct CreateTournamentSheet: View {
                 Text("PKO").tag(TournamentBountyMode.progressive)
             }
             .pickerStyle(.segmented)
+            .labelsHidden()
 
             if bountyMode != .none {
                 labeledNumericRow("Bounty per Entry (chips)", text: $bountyChipsText) { activePreset = nil }
@@ -2235,6 +2244,7 @@ struct CreateTournamentSheet: View {
                 Text("Hyper").tag(TournamentBlindSpeed.hyper)
             }
             .pickerStyle(.segmented)
+            .labelsHidden()
         } header: {
             Text("Blind Structure")
         } footer: {
@@ -2400,6 +2410,7 @@ struct CreateTournamentSheet: View {
                         Text("45s").tag(45)
                     }
                     .pickerStyle(.segmented)
+                    .labelsHidden()
                 }
 
                 if actionClockSecs > 0 {
@@ -2510,73 +2521,36 @@ struct CreateTournamentSheet: View {
         }
     }
 
+    private func applySngDefaults() {
+        activePreset = nil
+        startMode = .sng
+        scheduleEdited = false
+        errorMessage = nil
+        let short = String(clubName.prefix(18)).trimmingCharacters(in: .whitespacesAndNewlines)
+        if !nameEditedByUser { name = short.isEmpty ? "6-Max SNG" : "\(short) 6-Max SNG" }
+        tableSize = 6
+        multiTableSng = false
+        minPlayers = 2
+        maxPlayers = min(6, capForTableSize(6))
+        startingStackText = "5000"
+        buyinText = "1000"
+        blindSpeed = .regular
+        entryMode = .freezeout
+        maxReentriesText = "0"
+        lateRegLevelsText = "0"
+        bountyMode = .none
+        bountyChipsText = "0"
+        payoutKey = "Top2"
+        blindLevels = generateDefaultBlindSchedule(speed: .regular, startingStack: 5_000, bigBlindAnte: bigBlindAnte)
+    }
+
     private func applyPreset(_ tpl: TournamentQuickPreset) {
         activePreset = tpl
-        startMode = tpl.startMode
+        startMode = .scheduled
         scheduleEdited = false
         errorMessage = nil
         let short = String(clubName.prefix(18)).trimmingCharacters(in: .whitespacesAndNewlines)
         switch tpl {
-        case .sng6Max:
-            if !nameEditedByUser { name = short.isEmpty ? "6-Max SNG" : "\(short) 6-Max SNG" }
-            tableSize = 6
-            multiTableSng = false
-            minPlayers = 2
-            maxPlayers = min(6, capForTableSize(6))
-            startingStackText = "5000"
-            buyinText = "1000"
-            blindSpeed = .regular
-            entryMode = .freezeout
-            maxReentriesText = "0"
-            lateRegLevelsText = "0"
-            bountyMode = .none
-            bountyChipsText = "0"
-            payoutKey = "Top2"
-        case .headsUp:
-            if !nameEditedByUser { name = short.isEmpty ? "Heads-Up" : "\(short) Heads-Up" }
-            tableSize = 2
-            multiTableSng = false
-            minPlayers = 2
-            maxPlayers = 2
-            startingStackText = "5000"
-            buyinText = "1000"
-            blindSpeed = .turbo
-            entryMode = .freezeout
-            maxReentriesText = "0"
-            lateRegLevelsText = "0"
-            bountyMode = .none
-            bountyChipsText = "0"
-            payoutKey = "WinnerTakeAll"
-        case .sng9Max:
-            if !nameEditedByUser { name = short.isEmpty ? "9-Max SNG" : "\(short) 9-Max SNG" }
-            tableSize = 9
-            multiTableSng = false
-            minPlayers = 2
-            maxPlayers = min(9, capForTableSize(9))
-            startingStackText = "5000"
-            buyinText = "1000"
-            blindSpeed = .regular
-            entryMode = .freezeout
-            maxReentriesText = "0"
-            lateRegLevelsText = "0"
-            bountyMode = .none
-            bountyChipsText = "0"
-            payoutKey = "Top3"
-        case .pkoSng:
-            if !nameEditedByUser { name = short.isEmpty ? "PKO SNG" : "\(short) PKO SNG" }
-            tableSize = 6
-            multiTableSng = false
-            minPlayers = 2
-            maxPlayers = min(6, capForTableSize(6))
-            startingStackText = "5000"
-            buyinText = "1000"
-            blindSpeed = .regular
-            entryMode = .freezeout
-            maxReentriesText = "0"
-            lateRegLevelsText = "0"
-            bountyMode = .progressive
-            bountyChipsText = "400"
-            payoutKey = "Top2"
         case .clubMtt:
             if !nameEditedByUser { name = short.isEmpty ? "Club MTT" : "\(short) Club MTT" }
             scheduledDate = Date().addingTimeInterval(3600)
@@ -2911,7 +2885,7 @@ struct TournamentLobbyScreen: View {
                     .padding(.top, 12)
                 }
                 .refreshable {
-                    await loadLobby()
+                    await Task { await loadLobby() }.value
                 }
             } else {
                 Spacer()

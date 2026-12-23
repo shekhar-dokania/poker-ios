@@ -257,6 +257,10 @@ public enum PokerApiError: Error, LocalizedError, Equatable, Sendable {
 public func isBenignCancellationError(_ error: Error) -> Bool {
     if error is CancellationError { return true }
     if let urlErr = error as? URLError, urlErr.code == .cancelled { return true }
+    if case let PokerApiError.transport(msg) = error {
+        let lower = msg.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if lower == "cancelled" || lower == "canceled" { return true }
+    }
     let ns = error as NSError
     if ns.domain == NSURLErrorDomain && ns.code == NSURLErrorCancelled { return true }
     return false
@@ -375,7 +379,25 @@ public final class PokerApiClient: @unchecked Sendable {
         do {
             (data, response) = try await session.data(for: request)
         } catch {
-            throw PokerApiError.transport(error.localizedDescription)
+            if isBenignCancellationError(error) {
+                throw error
+            }
+            if method == "GET",
+               !Task.isCancelled,
+               let urlErr = error as? URLError,
+               urlErr.code == .networkConnectionLost
+            {
+                do {
+                    (data, response) = try await session.data(for: request)
+                } catch let retryError {
+                    if isBenignCancellationError(retryError) {
+                        throw retryError
+                    }
+                    throw PokerApiError.transport(retryError.localizedDescription)
+                }
+            } else {
+                throw PokerApiError.transport(error.localizedDescription)
+            }
         }
 
         guard let httpResp = response as? HTTPURLResponse else {

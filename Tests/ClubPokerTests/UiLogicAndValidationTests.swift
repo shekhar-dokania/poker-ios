@@ -488,4 +488,12 @@ final class UiLogicAndValidationTests: XCTestCase {
         XCTAssertEqual(.disconnected, vm.uiState.connectionState)
         vm.cleanup()
     }
+
+    func testIsBenignCancellationErrorRecognizesWrappedTransportCancel() {
+        XCTAssertTrue(isBenignCancellationError(CancellationError()))
+        XCTAssertTrue(isBenignCancellationError(URLError(.cancelled)))
+        XCTAssertTrue(isBenignCancellationError(PokerApiError.transport("cancelled")))
+        XCTAssertTrue(isBenignCancellationError(PokerApiError.transport(" Canceled ")))
+        XCTAssertFalse(isBenignCancellationError(PokerApiError.transport("The Internet connection appears to be offline.")))
+    }
 }
