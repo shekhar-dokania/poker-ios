@@ -941,4 +941,12 @@ final class UiLogicAndValidationTests: XCTestCase {
         XCTAssertEqual(.poor, offline.tone)
         XCTAssertEqual("Offline, disconnected from table", offline.accessibilityLabel)
     }
+
+    func testTableTopBarMinTouchTargetMeetsAppleHigAndWcagMinimum() {
+        XCTAssertGreaterThanOrEqual(
+            tableTopBarMinTouchTarget,
+            44.0,
+            "Table top-bar controls must meet the 44x44pt Apple HIG / WCAG 2.2 AA minimum hit target"
+        )
+    }
 }

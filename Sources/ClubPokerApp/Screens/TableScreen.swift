@@ -683,6 +683,7 @@ public struct TableScreen: View {
                 displayPrefs: displayPrefs,
                 currentAvatarId: currentAvatarId,
                 heroDisplayName: resolvedHeroDisplayName,
+                tableShareText: state.isQuickSeat ? nil : tableShareText,
                 straddleEnabled: state.straddleEnabled && state.heroSeat != nil,
                 straddleSubtitle: straddleSubtitleText,
                 heroStraddleOptIn: state.heroStraddleOptIn,
@@ -1078,6 +1079,7 @@ public struct TableScreen: View {
 
     private var tableTopBar: some View {
         let canManage = state.canManageTable
+        let isHandSealed = !state.fairnessHash.isEmpty
 
         return HStack(spacing: 2) {
             Button {
@@ -1086,96 +1088,109 @@ public struct TableScreen: View {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(PokerColors.textPrimary)
-                    .frame(width: 34, height: 34)
+                    .frame(minWidth: tableTopBarMinTouchTarget, minHeight: tableTopBarMinTouchTarget)
+                    .contentShape(Rectangle())
             }
             .accessibilityLabel("Leave")
 
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(state.tableName)
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(PokerColors.textPrimary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                    if state.isRoe {
-                        Text("ROE")
-                            .font(.system(size: 9, weight: .heavy))
-                            .foregroundStyle(PokerColors.gold)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(PokerColors.gold.opacity(0.16), in: Capsule())
-                            .overlay(Capsule().strokeBorder(PokerColors.gold.opacity(0.45), lineWidth: 1))
-                            .accessibilityLabel("Round of Each mixed game")
-                    }
-                    if state.isQuickSeat {
-                        Text("QUICK SEAT")
-                            .font(.system(size: 9, weight: .heavy))
-                            .foregroundStyle(PokerColors.gold)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(PokerColors.gold.opacity(0.16), in: Capsule())
-                            .overlay(Capsule().strokeBorder(PokerColors.gold.opacity(0.45), lineWidth: 1))
-                    }
-                }
-
-                HStack(spacing: 5) {
-                    let badge = state.connectivityBadge
-                    let toneStyle: (color: Color, fillAlpha: Double, borderAlpha: Double) = {
-                        switch badge.tone {
-                        case .good: return (PokerColors.signalGood, 0.16, 0.45)
-                        case .fair: return (PokerColors.signalFair, 0.18, 0.50)
-                        case .poor: return (PokerColors.signalPoor, 0.20, 0.55)
-                        }
-                    }()
-
-                    HStack(spacing: 4) {
-                        HStack(alignment: .bottom, spacing: 1.5) {
-                            let barHeights: [CGFloat] = [4.5, 7, 9.5]
-                            ForEach(Array(barHeights.enumerated()), id: \.offset) { idx, height in
-                                RoundedRectangle(cornerRadius: 1)
-                                    .fill(idx + 1 <= badge.activeBars ? toneStyle.color : toneStyle.color.opacity(0.24))
-                                    .frame(width: 2.2, height: height)
-                            }
-                        }
-                        Text(badge.label)
-                            .font(.system(size: 10, weight: .bold).monospacedDigit())
-                            .foregroundStyle(toneStyle.color)
+            Button {
+                fairnessCopied = false
+                showFairnessSheet = true
+            } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 5) {
+                        Text(state.tableName)
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundStyle(PokerColors.textPrimary)
                             .lineLimit(1)
-                    }
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(toneStyle.color.opacity(toneStyle.fillAlpha), in: Capsule())
-                    .overlay(Capsule().strokeBorder(toneStyle.color.opacity(toneStyle.borderAlpha), lineWidth: 1))
-                    .fixedSize(horizontal: true, vertical: false)
-                    .layoutPriority(2)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(badge.accessibilityLabel)
-
-                    let handPart = state.handId > 0 ? "#\(state.handId)" : ""
-                    let elapsedPart: String = {
-                        guard state.tableCreatedAtMs > 0 else { return "" }
-                        let nowMs = Int64(Date().timeIntervalSince1970 * 1000.0)
-                        let diffSec = max(0, (nowMs - state.tableCreatedAtMs) / 1000)
-                        let hours = diffSec / 3600
-                        let mins = (diffSec % 3600) / 60
-                        if hours > 0 {
-                            return "\(hours)h\(mins)m"
+                            .truncationMode(.tail)
+                        Image(systemName: isHandSealed ? "checkmark.shield.fill" : "checkmark.shield")
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .foregroundStyle(isHandSealed ? PokerColors.signalGood : PokerColors.textMuted.opacity(0.72))
+                            .fixedSize()
+                        if state.isRoe {
+                            Text("ROE")
+                                .font(.system(size: 9, weight: .heavy))
+                                .foregroundStyle(PokerColors.gold)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(PokerColors.gold.opacity(0.16), in: Capsule())
+                                .overlay(Capsule().strokeBorder(PokerColors.gold.opacity(0.45), lineWidth: 1))
+                                .accessibilityLabel("Round of Each mixed game")
                         }
-                        return "\(max(1, mins))m"
-                    }()
-                    let trailingMeta = ["\(state.smallBlind)/\(state.bigBlind)", handPart, elapsedPart]
-                        .filter { !$0.isEmpty }
-                        .joined(separator: " · ")
+                        if state.isQuickSeat {
+                            Text("QUICK SEAT")
+                                .font(.system(size: 9, weight: .heavy))
+                                .foregroundStyle(PokerColors.gold)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(PokerColors.gold.opacity(0.16), in: Capsule())
+                                .overlay(Capsule().strokeBorder(PokerColors.gold.opacity(0.45), lineWidth: 1))
+                        }
+                    }
 
-                    Text(trailingMeta)
-                        .font(.system(size: 10.5, weight: .medium).monospacedDigit())
-                        .foregroundStyle(PokerColors.textMuted)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .layoutPriority(0)
+                    HStack(spacing: 5) {
+                        let badge = state.connectivityBadge
+                        let toneStyle: (color: Color, fillAlpha: Double, borderAlpha: Double) = {
+                            switch badge.tone {
+                            case .good: return (PokerColors.signalGood, 0.16, 0.45)
+                            case .fair: return (PokerColors.signalFair, 0.18, 0.50)
+                            case .poor: return (PokerColors.signalPoor, 0.20, 0.55)
+                            }
+                        }()
+
+                        HStack(spacing: 4) {
+                            HStack(alignment: .bottom, spacing: 1.5) {
+                                let barHeights: [CGFloat] = [4.5, 7, 9.5]
+                                ForEach(Array(barHeights.enumerated()), id: \.offset) { idx, height in
+                                    RoundedRectangle(cornerRadius: 1)
+                                        .fill(idx + 1 <= badge.activeBars ? toneStyle.color : toneStyle.color.opacity(0.24))
+                                        .frame(width: 2.2, height: height)
+                                }
+                            }
+                            Text(badge.label)
+                                .font(.system(size: 10, weight: .bold).monospacedDigit())
+                                .foregroundStyle(toneStyle.color)
+                                .lineLimit(1)
+                        }
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(toneStyle.color.opacity(toneStyle.fillAlpha), in: Capsule())
+                        .overlay(Capsule().strokeBorder(toneStyle.color.opacity(toneStyle.borderAlpha), lineWidth: 1))
+                        .fixedSize(horizontal: true, vertical: false)
+                        .layoutPriority(2)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(badge.accessibilityLabel)
+
+                        let handPart = state.handId > 0 ? "#\(state.handId)" : ""
+                        let elapsedPart: String = {
+                            guard state.tableCreatedAtMs > 0 else { return "" }
+                            let nowMs = Int64(Date().timeIntervalSince1970 * 1000.0)
+                            let diffSec = max(0, (nowMs - state.tableCreatedAtMs) / 1000)
+                            let hours = diffSec / 3600
+                            let mins = (diffSec % 3600) / 60
+                            if hours > 0 {
+                                return "\(hours)h\(mins)m"
+                            }
+                            return "\(max(1, mins))m"
+                        }()
+                        let trailingMeta = ["\(state.smallBlind)/\(state.bigBlind)", handPart, elapsedPart]
+                            .filter { !$0.isEmpty }
+                            .joined(separator: " · ")
+
+                        Text(trailingMeta)
+                            .font(.system(size: 10.5, weight: .medium).monospacedDigit())
+                            .foregroundStyle(PokerColors.textMuted)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                            .layoutPriority(0)
+                    }
                 }
+                .frame(maxWidth: .infinity, minHeight: tableTopBarMinTouchTarget, alignment: .leading)
+                .contentShape(Rectangle())
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(state.tableName), Fair Deal & Hand Security")
 
             if canManage && state.pendingBuyinRequestCount > 0 {
                 Button {
@@ -1190,30 +1205,10 @@ public struct TableScreen: View {
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
                         .background(PokerColors.gold, in: Capsule())
+                        .frame(minHeight: tableTopBarMinTouchTarget)
+                        .contentShape(Rectangle())
                 }
                 .padding(.trailing, 2)
-            }
-
-            let isHandSealed = !state.fairnessHash.isEmpty
-            Button {
-                fairnessCopied = false
-                showFairnessSheet = true
-            } label: {
-                Image(systemName: isHandSealed ? "checkmark.shield.fill" : "checkmark.shield")
-                    .font(.system(size: 15))
-                    .foregroundStyle(isHandSealed ? PokerColors.signalGood : PokerColors.textMuted.opacity(0.72))
-                    .frame(width: 30, height: 34)
-            }
-            .accessibilityLabel("Fair Deal & Hand Security")
-
-            if !state.isQuickSeat {
-                ShareLink(item: tableShareText) {
-                    Image(systemName: "square.and.arrow.up")
-                        .font(.system(size: 15))
-                        .foregroundStyle(PokerColors.gold)
-                        .frame(width: 30, height: 34)
-                }
-                .accessibilityLabel("Share Table")
             }
 
             Button {
@@ -1223,7 +1218,8 @@ public struct TableScreen: View {
                 Image(systemName: "list.bullet.rectangle.portrait")
                     .font(.system(size: 15.5))
                     .foregroundStyle(PokerColors.gold)
-                    .frame(width: 30, height: 34)
+                    .frame(minWidth: tableTopBarMinTouchTarget, minHeight: tableTopBarMinTouchTarget)
+                    .contentShape(Rectangle())
             }
             .accessibilityLabel("Table Ledger")
 
@@ -1234,7 +1230,8 @@ public struct TableScreen: View {
                 Image(systemName: "clock.arrow.circlepath")
                     .font(.system(size: 16))
                     .foregroundStyle(PokerColors.gold)
-                    .frame(width: 30, height: 34)
+                    .frame(minWidth: tableTopBarMinTouchTarget, minHeight: tableTopBarMinTouchTarget)
+                    .contentShape(Rectangle())
             }
             .accessibilityLabel("Hand History")
 
@@ -1244,12 +1241,13 @@ public struct TableScreen: View {
                 Image(systemName: "gearshape.fill")
                     .font(.system(size: 16))
                     .foregroundStyle(PokerColors.textPrimary)
-                    .frame(width: 30, height: 34)
+                    .frame(minWidth: tableTopBarMinTouchTarget, minHeight: tableTopBarMinTouchTarget)
+                    .contentShape(Rectangle())
             }
             .accessibilityLabel("Table Settings")
         }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 6)
+        .padding(.horizontal, 4)
+        .padding(.vertical, 2)
         .background(PokerColors.surfaceDark)
     }
 
@@ -3665,6 +3663,7 @@ private struct TableSettingsSheet: View {
     let displayPrefs: GameplayDisplayPrefs
     let currentAvatarId: String?
     let heroDisplayName: String
+    var tableShareText: String? = nil
     let straddleEnabled: Bool
     let straddleSubtitle: String
     let heroStraddleOptIn: Bool
@@ -3708,6 +3707,37 @@ private struct TableSettingsSheet: View {
                     Text("Saved automatically across all tables")
                         .font(.system(size: 12.5))
                         .foregroundStyle(PokerColors.textMuted)
+
+                    // Quick Table Actions (Share Table & Fair Deal)
+                    VStack(spacing: 8) {
+                        if let shareText = tableShareText, !shareText.isEmpty {
+                            ShareLink(item: shareText) {
+                                HStack {
+                                    Label("Share Table", systemImage: "square.and.arrow.up")
+                                        .font(.system(size: 14, weight: .semibold))
+                                        .foregroundStyle(PokerColors.gold)
+                                    Spacer()
+                                    Image(systemName: "chevron.right")
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .foregroundStyle(PokerColors.textMuted)
+                                }
+                                .padding(12)
+                                .frame(minHeight: tableTopBarMinTouchTarget)
+                                .background(Color(hex: 0x0E1B16), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        .strokeBorder(PokerColors.gold.opacity(0.35), lineWidth: 1)
+                                )
+                            }
+                            .accessibilityLabel("Share Table")
+                        }
+                        actionLinkRow(
+                            title: "Fair Deal & Hand Security",
+                            icon: "checkmark.shield.fill",
+                            tint: PokerColors.signalGood,
+                            action: onOpenFairness
+                        )
+                    }
 
                     // Avatar Picker Row
                     Button(action: onOpenAvatarPicker) {
@@ -3852,7 +3882,6 @@ private struct TableSettingsSheet: View {
                     // Support & Exit
                     sectionHeader("SUPPORT")
                     VStack(spacing: 8) {
-                        actionLinkRow(title: "Fair Deal & Hand Security", icon: "checkmark.shield.fill", tint: PokerColors.signalGood, action: onOpenFairness)
                         actionLinkRow(title: "Real Felt Gesture Guide", icon: "questionmark.circle", tint: PokerColors.gold, action: onOpenRealFeltGuide)
                         actionLinkRow(title: "Report Issue", icon: "exclamationmark.bubble", tint: PokerColors.textPrimary, action: onOpenGrievance)
                         actionLinkRow(

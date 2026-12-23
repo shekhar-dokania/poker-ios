@@ -48,9 +48,12 @@ This document tracks client-side security controls for the Ace Kicker iOS app (`
 - `PokerApiClient` uses `requestCachePolicy = .reloadIgnoringLocalCacheData` and `urlCache = nil`.
 - Local commit-reveal entropy uses `SecRandomCopyBytes` (`ProtoModels.swift`).
 - Compliance copy is verified by `python3 scripts/lint_compliance_copy.py --repo ios` (Play Chips, No Cash Value, Club Pool, BB/100).
+- **Privacy Manifest (`Sources/ClubPokerApp/PrivacyInfo.xcprivacy`):** Declares `NSPrivacyCollectedDataTypeCrashData` with `NSPrivacyCollectedDataTypeLinked = true` to accurately match `NSPrivacyCollectedDataTypeUserID` and backend `submit_diagnostic_report_handler` `user_id` tagging.
+- **CI Hardening (`.github/workflows/ci.yml`):** Enforces least-privilege top-level `permissions: contents: read` and runs a `secret-scan` job using `gitleaks/gitleaks-action@v2` (`fetch-depth: 0`) on every push and pull request.
 
-## Release Checklist Note
-- **`aps-environment` entitlement:** `Sources/ClubPokerApp/ClubPoker.entitlements` currently sets `aps-environment` to `development` to avoid breaking local development push builds. Confirm that App Store / TestFlight distribution provisioning profiles override `aps-environment` to `production` during archive export (or verify the exported `.ipa` entitlements with `codesign -d --entitlements -`).
+## Release Archive & Symbolication Controls (`scripts/archive_testflight.sh`)
+- **`aps-environment = production` Enforcement:** `Sources/ClubPokerApp/ClubPoker.entitlements` keeps `aps-environment = development` for local Debug builds, while `scripts/archive_testflight.sh` generates a validated `build/TestFlight/Release.entitlements` (`aps-environment = production`), passes it via `CODE_SIGN_ENTITLEMENTS` to `xcodebuild archive`, and verifies the archived `ClubPoker.app` embedded entitlements with `codesign -d --entitlements :-` before `-exportArchive` (aborting if `production` is missing or `development` remains).
+- **Sentry dSYM Symbol Upload:** Immediately after `xcodebuild archive` and entitlement verification succeed, `scripts/archive_testflight.sh` uploads `${ARCHIVE_PATH}/dSYMs` to Sentry (`SENTRY_ORG=ace-kicker`, `SENTRY_PROJECT=ace-kicker-ios`) via `sentry-cli debug-files upload` when `SENTRY_AUTH_TOKEN` and `sentry-cli` are present (or fails fast when `REQUIRE_SENTRY_DSYM_UPLOAD=1` is set). Stale archive artifacts are cleaned up after completion unless `KEEP_ARCHIVE=1` is set (retaining `${EXPORT_DIR}` for `EXPORT_ONLY=1`).
 
 ## Deferred Wave 2 Hardening (Planned)
 - `UIScreen.isCaptured` screen-capture / recording detection and privacy masking on live table views.

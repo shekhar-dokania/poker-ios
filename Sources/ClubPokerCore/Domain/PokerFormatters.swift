@@ -1,5 +1,8 @@
 import Foundation
 
+/// Minimum WCAG 2.2 AA / Apple HIG touch target dimension (in points) for table top-bar controls.
+public let tableTopBarMinTouchTarget: CGFloat = 44
+
 public struct BetSizingPreset: Sendable, Equatable {
     public let label: String
     public let amount: Int64
