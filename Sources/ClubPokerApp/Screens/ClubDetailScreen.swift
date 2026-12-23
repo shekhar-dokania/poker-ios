@@ -396,6 +396,7 @@ struct ClubDetailScreen: View {
                 ClubInviteSheet(
                     clubName: displayedClubName,
                     invite: inv,
+                    autoApproveJoinRequests: clubSettings.autoApproveJoinRequests,
                     onCopied: { msg in
                         statusNotice = msg
                         inviteData = nil
@@ -1348,7 +1349,7 @@ private struct ClubSettingsSheet: View {
                 Section("Member Permissions") {
                     Toggle("Allow Members to Host Tables", isOn: $settings.allowMembersToHost)
                         .tint(PokerColors.gold)
-                    Toggle("Allow Members to Combine Ledgers", isOn: $settings.showLedgerToAll)
+                    Toggle("Allow Members to View Club Ledgers", isOn: $settings.showLedgerToAll)
                         .tint(PokerColors.gold)
                     Toggle("Show Members to All", isOn: $settings.showMembersToAll)
                         .tint(PokerColors.gold)
@@ -1365,6 +1366,17 @@ private struct ClubSettingsSheet: View {
                         .tint(PokerColors.gold)
                     Toggle("Allow Bomb Pots", isOn: $settings.allowBombPots)
                         .tint(PokerColors.gold)
+                }
+
+                if remoteConfig.stats.enabled {
+                    Section {
+                        Toggle("Allow Opponent Stats HUD", isOn: $settings.allowOpponentHud)
+                            .tint(PokerColors.gold)
+                    } header: {
+                        Text("Table Intel & Smart HUD")
+                    } footer: {
+                        Text("When enabled, members can view opponent VPIP/PFR and historical tendencies in Play Chips games. Private color tags and notes remain visible only to their author.")
+                    }
                 }
 
                 if remoteConfig.tables.clubPoolEnabled {
@@ -1467,7 +1479,7 @@ private struct ClubSettingsSheet: View {
 
 
 private enum LeaderboardSortMetric: String, CaseIterable {
-    case netProfit = "Net Profit"
+    case netProfit = "Net Virtual Chips"
     case handsPlayed = "Hands"
 }
 
@@ -1813,7 +1825,8 @@ struct CreateTournamentSheet: View {
 
     @State private var startMode: TournamentStartMode = .sng
     @State private var activePreset: TournamentQuickPreset? = nil
-    @State private var name: String = "Club 6-Max SNG"
+    @State private var nameSeed: Int = 0
+    @State private var name: String = CreateTournamentSheet.pickPromoName(startMode: .sng, preset: nil, tableSize: 6, seed: 0)
     @State private var nameEditedByUser: Bool = false
     @State private var variant: String = "Nlh"
     @State private var scheduledDate: Date = Date().addingTimeInterval(3600)
@@ -1845,6 +1858,7 @@ struct CreateTournamentSheet: View {
     @State private var timebankSecs: Int = 15
     @State private var timebankChips: Int = 3
     @State private var requireApproval: Bool = false
+    @State private var allowGuestLink: Bool = true
     @State private var clubPoolEnabled: Bool = false
     @State private var clubPoolBps: Int = 0
     @State private var submitting: Bool = false
@@ -1964,8 +1978,7 @@ struct CreateTournamentSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .onAppear {
                 if !nameEditedByUser {
-                    let short = String(clubName.prefix(18)).trimmingCharacters(in: .whitespacesAndNewlines)
-                    name = short.isEmpty ? "6-Max SNG" : "\(short) 6-Max SNG"
+                    name = Self.pickPromoName(startMode: startMode, preset: activePreset, tableSize: tableSize, seed: nameSeed)
                 }
                 maxPlayers = min(maxPlayers, effectiveMaxCap)
             }
@@ -2041,12 +2054,27 @@ struct CreateTournamentSheet: View {
 
     private var basicsSection: some View {
         Section("Basics") {
-            TextField("Tournament Name (1–64 chars)", text: $name)
-                .foregroundStyle(PokerColors.textPrimary)
-                .onChange(of: name) { _, next in
-                    nameEditedByUser = true
-                    if next.count > 64 { name = String(next.prefix(64)) }
+            HStack(spacing: 8) {
+                TextField("Tournament Name (1–64 chars)", text: $name)
+                    .foregroundStyle(PokerColors.textPrimary)
+                    .onChange(of: name) { _, next in
+                        nameEditedByUser = true
+                        if next.count > 64 { name = String(next.prefix(64)) }
+                    }
+                Button {
+                    nameSeed += 1
+                    name = Self.pickPromoName(startMode: startMode, preset: activePreset, tableSize: tableSize, seed: nameSeed)
+                    nameEditedByUser = false
+                } label: {
+                    Image(systemName: "shuffle")
+                        .font(.system(size: 13.5, weight: .bold))
+                        .foregroundColor(PokerColors.gold)
+                        .padding(6)
+                        .background(PokerColors.gold.opacity(0.14), in: Circle())
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Shuffle tournament name")
+            }
 
             Picker("Game", selection: $variant) {
                 Text("NLH").tag("Nlh")
@@ -2298,7 +2326,7 @@ struct CreateTournamentSheet: View {
                     .font(.system(size: 13.5, weight: .semibold))
                     .foregroundColor(PokerColors.textPrimary)
             } else {
-                Picker("Payouts", selection: Binding(
+                Picker("Prizes", selection: Binding(
                     get: { resolvedPayoutKey },
                     set: { next in
                         payoutKey = next
@@ -2453,6 +2481,14 @@ struct CreateTournamentSheet: View {
 
                 Toggle("Require Director Approval", isOn: $requireApproval)
                     .tint(PokerColors.gold)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Toggle("Allow non-members via invite link", isOn: $allowGuestLink)
+                        .tint(PokerColors.gold)
+                    Text("Guests can register via link and are invited to join your club")
+                        .font(.system(size: 10.5))
+                        .foregroundColor(PokerColors.textMuted)
+                }
             } label: {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Advanced Options")
@@ -2559,8 +2595,9 @@ struct CreateTournamentSheet: View {
         startMode = .sng
         scheduleEdited = false
         errorMessage = nil
-        let short = String(clubName.prefix(18)).trimmingCharacters(in: .whitespacesAndNewlines)
-        if !nameEditedByUser { name = short.isEmpty ? "6-Max SNG" : "\(short) 6-Max SNG" }
+        if !nameEditedByUser {
+            name = Self.pickPromoName(startMode: .sng, preset: nil, tableSize: 6, seed: nameSeed)
+        }
         tableSize = 6
         multiTableSng = false
         minPlayers = 2
@@ -2582,10 +2619,9 @@ struct CreateTournamentSheet: View {
         startMode = .scheduled
         scheduleEdited = false
         errorMessage = nil
-        let short = String(clubName.prefix(18)).trimmingCharacters(in: .whitespacesAndNewlines)
         switch tpl {
         case .clubMtt:
-            if !nameEditedByUser { name = short.isEmpty ? "Club MTT" : "\(short) Club MTT" }
+            if !nameEditedByUser { name = Self.pickPromoName(startMode: .scheduled, preset: tpl, tableSize: 9, seed: nameSeed) }
             scheduledDate = Date().addingTimeInterval(3600)
             tableSize = 9
             minPlayers = 4
@@ -2600,7 +2636,7 @@ struct CreateTournamentSheet: View {
             bountyChipsText = "0"
             payoutKey = "Top15Pct"
         case .turboReentry:
-            if !nameEditedByUser { name = short.isEmpty ? "Turbo Re-entry" : "\(short) Turbo Re-entry" }
+            if !nameEditedByUser { name = Self.pickPromoName(startMode: .scheduled, preset: tpl, tableSize: 9, seed: nameSeed) }
             scheduledDate = Date().addingTimeInterval(1800)
             tableSize = 9
             minPlayers = 4
@@ -2615,7 +2651,7 @@ struct CreateTournamentSheet: View {
             bountyChipsText = "0"
             payoutKey = "Top3"
         case .bountyPko:
-            if !nameEditedByUser { name = short.isEmpty ? "PKO Brawl" : "\(short) PKO Brawl" }
+            if !nameEditedByUser { name = Self.pickPromoName(startMode: .scheduled, preset: tpl, tableSize: 9, seed: nameSeed) }
             scheduledDate = Date().addingTimeInterval(3600)
             tableSize = 9
             minPlayers = 4
@@ -2631,6 +2667,56 @@ struct CreateTournamentSheet: View {
             payoutKey = "Top3"
         }
         blindLevels = generateDefaultBlindSchedule(speed: blindSpeed, startingStack: max(100, Int64(startingStackText) ?? 5_000), bigBlindAnte: bigBlindAnte)
+    }
+
+    private static func pickPromoName(
+        startMode: TournamentStartMode,
+        preset: TournamentQuickPreset?,
+        tableSize: Int,
+        seed: Int
+    ) -> String {
+        let pool: [String]
+        if startMode == .sng && tableSize == 2 {
+            pool = [
+                "Heads-Up Duel",
+                "Ace vs Ace Showdown",
+                "One-on-One Clash",
+                "Pocket Rockets Duel",
+            ]
+        } else if startMode == .sng {
+            pool = [
+                "Evening Felt Sprint",
+                "Velvet Table Clash",
+                "Ace High Sit & Go",
+                "Golden Chip Showdown",
+                "Midnight Felt Express",
+                "Crown Table SNG",
+            ]
+        } else if preset == .turboReentry {
+            pool = [
+                "Turbo Reload Blitz",
+                "Lightning Re-Entry",
+                "After Hours Turbo",
+                "Velocity Felt Frenzy",
+            ]
+        } else if preset == .bountyPko {
+            pool = [
+                "Bounty Hunter Brawl",
+                "Knockout Royale",
+                "Headhunter Showdown",
+                "PKO Takedown",
+            ]
+        } else {
+            pool = [
+                "Grand Felt Championship",
+                "Club Main Event",
+                "Emerald Crown Classic",
+                "Spotlight Showdown",
+                "Royal Flush Invitational",
+            ]
+        }
+        let idx = abs(seed) % pool.count
+        return pool[idx]
     }
 
     private func parsePayoutScheme(for key: String) -> TournamentPayoutScheme? {
@@ -2749,7 +2835,7 @@ struct CreateTournamentSheet: View {
             return
         }
         guard let payoutScheme = parsePayoutScheme(for: resolvedPayoutKey) else {
-            errorMessage = "Custom payout weights must be positive integers summing to 10,000."
+            errorMessage = "Custom prize weights must be positive integers summing to 10,000."
             return
         }
         let clockMs = actionClockSecs > 0 ? Int64(actionClockSecs) * 1000 : 0
@@ -2786,7 +2872,8 @@ struct CreateTournamentSheet: View {
             timebankInitialMs: tbMs,
             timebankMaxChips: tbChips,
             requireApproval: requireApproval,
-            clubPoolEntryBps: effectiveClubPoolBps
+            clubPoolEntryBps: effectiveClubPoolBps,
+            allowGuestLink: allowGuestLink
         )
 
         submitting = true
@@ -2813,7 +2900,7 @@ private enum TournamentLobbyTab: String, CaseIterable, Identifiable {
     case players = "Players"
     case tables = "Tables"
     case blinds = "Blinds"
-    case payouts = "Payouts"
+    case payouts = "Prizes"
     var id: String { rawValue }
 }
 
@@ -2829,6 +2916,10 @@ struct TournamentLobbyScreen: View {
     let clubName: String
     let tournamentId: Int64
     let isAdminOrManager: Bool
+    var inviteCode: String? = nil
+    var initialOpenPlayers: Bool = false
+    var externalRefreshNonce: Int = 0
+    var externalOpenPlayers: Bool = false
     let onOpenTable: (_ tableId: Int64, _ tableName: String) -> Void
     let onOpenHandHistory: (_ tableIdOrCode: String, _ tableName: String) -> Void
     let onBack: () -> Void
@@ -2839,6 +2930,7 @@ struct TournamentLobbyScreen: View {
     @State private var liveHud: TournamentHudUpdatePayload?
     @State private var localRemainingMs: Int64 = 0
     @State private var selectedTab: TournamentLobbyTab = .overview
+    @State private var didApplyInitialTab: Bool = false
     @State private var loading: Bool = false
     @State private var busyAction: Bool = false
     @State private var statusNotice: String?
@@ -2851,6 +2943,8 @@ struct TournamentLobbyScreen: View {
     @State private var showCancelAlert: Bool = false
     @State private var removeTarget: TournamentEntryStanding?
     @State private var sharePayload: TournamentSharePayload?
+    @State private var showClubInviteSheet: Bool = false
+    @State private var joiningClub: Bool = false
 
     private var isDirector: Bool {
         lobby?.isDirector == true || isAdminOrManager
@@ -2905,10 +2999,33 @@ struct TournamentLobbyScreen: View {
                     VStack(spacing: 12) {
                         kpiBanner(lobby)
                         primaryPlayerCta(lobby)
+                        guestRecruitmentBanner(lobby)
+                        let pendingCount = lobby.standings.filter { $0.status == .pending }.count
+                        let showPendingAlert = lobby.isDirector && !effectiveStatus.isCompleted && pendingCount > 0
                         if isDirector && !effectiveStatus.isCompleted {
                             directorControlsBar(lobby)
                         }
-                        tabBar
+                        if showPendingAlert && selectedTab != .players {
+                            Button {
+                                selectedTab = .players
+                            } label: {
+                                HStack {
+                                    Text("\(pendingCount) pending registration \(pendingCount == 1 ? "request" : "requests")")
+                                        .font(.system(size: 12.5, weight: .semibold))
+                                        .foregroundColor(PokerColors.signalFair)
+                                    Spacer()
+                                    Text("Review →")
+                                        .font(.system(size: 12, weight: .bold))
+                                        .foregroundColor(PokerColors.gold)
+                                }
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 9)
+                                .background(PokerColors.signalFair.opacity(0.14), in: RoundedRectangle(cornerRadius: 10))
+                                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(PokerColors.signalFair.opacity(0.55), lineWidth: 1))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        tabBar(lobby)
                         tabContent(lobby)
                         Spacer().frame(height: 18)
                     }
@@ -2929,9 +3046,20 @@ struct TournamentLobbyScreen: View {
             }
         }
         .background(PokerColors.deepBg.ignoresSafeArea())
-        .task(id: "\(clubId)-\(tournamentId)") {
+        .task(id: "\(clubId)-\(tournamentId)-\(inviteCode ?? "")") {
+            if !didApplyInitialTab && initialOpenPlayers {
+                selectedTab = .players
+                didApplyInitialTab = true
+            }
             await loadLobby()
-            lobbyWs.connect(baseUrl: session.serverUrl, tournamentId: tournamentId, authJwt: session.accessToken)
+            lobbyWs.connect(baseUrl: session.serverUrl, tournamentId: tournamentId, authJwt: session.accessToken, inviteCode: inviteCode)
+        }
+        .onChange(of: externalRefreshNonce) { _, newValue in
+            guard newValue > 0 else { return }
+            if externalOpenPlayers {
+                selectedTab = .players
+            }
+            Task { await loadLobby() }
         }
         .task {
             while !Task.isCancelled {
@@ -2957,6 +3085,53 @@ struct TournamentLobbyScreen: View {
         }
         .sheet(item: $sharePayload) { payload in
             ActivityShareSheet(items: payload.items)
+        }
+        .sheet(isPresented: $showClubInviteSheet) {
+            if let l = lobby {
+                let hostName = l.clubName ?? clubName
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("You're In! Join \(hostName)")
+                        .font(.system(size: 20, weight: .bold))
+                        .foregroundColor(PokerColors.gold)
+                    Text("You're registered for \(l.name). Join \(hostName) so you never miss future games:")
+                        .font(.system(size: 14))
+                        .foregroundColor(PokerColors.textPrimary)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Label("Push alerts when new tournaments open", systemImage: "bell.badge.fill")
+                        Label("Access private club cash tables & leaderboards", systemImage: "suit.spade.fill")
+                        Label("One-tap registration next time", systemImage: "bolt.fill")
+                    }
+                    .font(.system(size: 13))
+                    .foregroundColor(PokerColors.textMuted)
+                    Spacer()
+                    Button {
+                        Task { await requestJoinClubFromTournament() }
+                    } label: {
+                        Text(joiningClub ? "Sending…" : (l.clubAutoApprove ? "Join \(hostName)" : "Request to Join \(hostName)"))
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundColor(PokerColors.onGold)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 46)
+                            .background(PokerColors.gold, in: RoundedRectangle(cornerRadius: 12))
+                    }
+                    .disabled(joiningClub)
+                    Button {
+                        showClubInviteSheet = false
+                        if l.status.isLive, let tid = l.myEntry?.tableId, l.myEntry?.status == .seated {
+                            onOpenTable(tid, l.name)
+                        }
+                    } label: {
+                        Text("Maybe Later")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundColor(PokerColors.textMuted)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 36)
+                    }
+                }
+                .padding(22)
+                .background(PokerColors.surfaceDark.ignoresSafeArea())
+                .presentationDetents([.medium])
+            }
         }
         .alert("Broadcast Announcement", isPresented: $showAnnounceAlert) {
             TextField("Message (1–160 chars)", text: $announceText)
@@ -3035,9 +3210,12 @@ struct TournamentLobbyScreen: View {
                     .foregroundColor(PokerColors.textPrimary)
                     .lineLimit(1)
                 HStack(spacing: 6) {
-                    Text(clubName)
+                    let hostClub = lobby?.clubName ?? clubName
+                    let memSuffix = (lobby?.clubMemberCount ?? 0) > 0 ? " • \(lobby?.clubMemberCount ?? 0) members" : ""
+                    Text("Hosted by \(hostClub)\(memSuffix)")
                         .font(.system(size: 11, weight: .medium))
                         .foregroundColor(PokerColors.textMuted)
+                        .lineLimit(1)
                     Text(effectiveStatus.displayLabel.uppercased())
                         .font(.system(size: 9.5, weight: .heavy))
                         .foregroundColor(statusColor)
@@ -3047,6 +3225,19 @@ struct TournamentLobbyScreen: View {
                 }
             }
             Spacer()
+            if let l = lobby, l.allowGuestLink, let url = l.inviteUrl, !url.isEmpty, (isDirector || l.myEntry != nil) {
+                Button {
+                    let hostClub = l.clubName ?? clubName
+                    let variantLabel = l.config.variant.caseInsensitiveCompare("Plo4") == .orderedSame ? "PLO4" : "NLH"
+                    let msg = "🃏 \(l.name)\nHosted by \(hostClub) • \(variantLabel) \(l.config.tableSize)-Max • \(l.config.startingStack.formatted()) starting chips\n\nSeats are open — tap to jump in on Ace Kicker:\n\(url)"
+                    sharePayload = TournamentSharePayload(items: [msg])
+                } label: {
+                    Image(systemName: "square.and.arrow.up")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(PokerColors.gold)
+                        .frame(width: 32, height: 32)
+                }
+            }
             Button {
                 Task { await loadLobby() }
             } label: {
@@ -3194,6 +3385,7 @@ struct TournamentLobbyScreen: View {
                 ctaPill("Take Seat (Table \(tblNum))", icon: "suit.spade.fill", bg: PokerColors.emeraldAction, fg: .white)
             }
             .buttonStyle(.plain)
+            .accessibilityIdentifier("tourney_enter_table_btn")
         } else if me?.status == .pending {
             ctaPill("Pending Director Approval", icon: "hourglass", bg: PokerColors.surfaceElevated, fg: PokerColors.gold)
         } else if effectiveStatus == .registering && me?.status == .registered {
@@ -3221,6 +3413,7 @@ struct TournamentLobbyScreen: View {
             }
             .disabled(busyAction)
             .buttonStyle(.plain)
+            .accessibilityIdentifier("tourney_register_btn")
         } else if let t = activeTable {
             Button {
                 onOpenTable(t.tableId, "\(l.name) • Table \(t.tableNumber)")
@@ -3311,26 +3504,62 @@ struct TournamentLobbyScreen: View {
         .buttonStyle(.plain)
     }
 
-    private var tabBar: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
+    private func tabBar(_ l: TournamentLobbyResponse) -> some View {
+        let pendingCount = l.standings.filter { $0.status == .pending }.count
+        let showPendingAlert = isDirector && !effectiveStatus.isCompleted && pendingCount > 0
+        let activeTablesCount = l.tables.filter { $0.status == .active }.count
+        let remainingPlayers = liveHud?.playersRemaining ?? l.playersRemaining
+
+        return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ForEach(TournamentLobbyTab.allCases) { tab in
                     let active = selectedTab == tab
-                    Button {
+                    let tabButton = Button {
                         selectedTab = tab
                         if tab == .payouts && results == nil {
                             Task { await loadResults() }
                         }
                     } label: {
-                        Text(tab.rawValue)
-                            .font(.system(size: 12.5, weight: active ? .bold : .semibold))
-                            .foregroundColor(active ? PokerColors.onGold : PokerColors.textMuted)
-                            .padding(.horizontal, 13)
-                            .padding(.vertical, 7)
-                            .background(active ? PokerColors.gold : PokerColors.surfaceDark, in: Capsule())
-                            .overlay(Capsule().strokeBorder(active ? PokerColors.gold : PokerColors.surfaceElevated, lineWidth: 1))
+                        HStack(spacing: 5) {
+                            Text(tab.rawValue)
+                                .font(.system(size: 12.5, weight: active ? .bold : .semibold))
+                                .foregroundColor(active ? PokerColors.onGold : PokerColors.textMuted)
+                            if tab == .players {
+                                Text("\(remainingPlayers)")
+                                    .font(.system(size: 10, weight: .bold))
+                                    .foregroundColor(active ? PokerColors.gold : PokerColors.textPrimary)
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 1)
+                                    .background(active ? PokerColors.onGold.opacity(0.22) : PokerColors.surfaceElevated, in: Capsule())
+                                if showPendingAlert {
+                                    Text("\(pendingCount) pending")
+                                        .font(.system(size: 10, weight: .bold))
+                                        .foregroundColor(.white)
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 1)
+                                        .background(PokerColors.crimsonFold, in: Capsule())
+                                        .accessibilityIdentifier("tourney_pending_badge")
+                                }
+                            } else if tab == .tables && activeTablesCount > 0 {
+                                Text("\(activeTablesCount)")
+                                    .font(.system(size: 10, weight: .bold))
+                                    .foregroundColor(active ? PokerColors.gold : PokerColors.textPrimary)
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 1)
+                                    .background(active ? PokerColors.onGold.opacity(0.22) : PokerColors.surfaceElevated, in: Capsule())
+                            }
+                        }
+                        .padding(.horizontal, 13)
+                        .padding(.vertical, 7)
+                        .background(active ? PokerColors.gold : PokerColors.surfaceDark, in: Capsule())
+                        .overlay(Capsule().strokeBorder(active ? PokerColors.gold : PokerColors.surfaceElevated, lineWidth: 1))
                     }
                     .buttonStyle(.plain)
+                    if tab == .players {
+                        tabButton.accessibilityIdentifier("tourney_players_tab")
+                    } else {
+                        tabButton
+                    }
                 }
             }
         }
@@ -3372,7 +3601,7 @@ struct TournamentLobbyScreen: View {
                 if l.config.bountyMode != .none {
                     infoRow("Bounty", value: "\(l.config.bountyMode.displayLabel) (\(l.config.bountyChips.formatted()) chips)")
                 }
-                infoRow("Payout Scheme", value: l.config.payoutScheme.displayLabel)
+                infoRow("Prize Structure", value: l.config.payoutScheme.displayLabel)
                 infoRow("Action Clock", value: l.config.actionClockMs > 0 ? "\(l.config.actionClockMs / 1000)s (+ \(l.config.timebankMaxChips)×\(l.config.timebankInitialMs / 1000)s TB)" : "Disabled")
                 infoRow("Approval Required", value: l.config.requireApproval ? "Yes" : "No")
             }
@@ -3380,7 +3609,7 @@ struct TournamentLobbyScreen: View {
             .background(PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 14))
 
             VStack(alignment: .leading, spacing: 8) {
-                Text("Director Activity Feed")
+                Text("Activity Feed")
                     .font(.system(size: 13.5, weight: .bold))
                     .foregroundColor(PokerColors.gold)
                 if l.events.isEmpty {
@@ -3412,6 +3641,38 @@ struct TournamentLobbyScreen: View {
         }
     }
 
+    @ViewBuilder
+    private func playerRecruitmentBadge(_ row: TournamentEntryStanding) -> some View {
+        if isDirector && row.clubMembershipStatus == "none" {
+            Text("GUEST")
+                .font(.system(size: 9, weight: .bold))
+                .foregroundColor(PokerColors.gold)
+                .padding(.horizontal, 5)
+                .padding(.vertical, 1)
+                .background(PokerColors.gold.opacity(0.16), in: Capsule())
+        } else if isDirector && row.clubMembershipStatus == "pending" {
+            Button("Approve Club") {
+                Task {
+                    let r = await api.approveClubRequest(
+                        serverUrl: session.serverUrl,
+                        token: session.accessToken,
+                        clubId: clubId,
+                        targetUserId: row.userId
+                    )
+                    if case .success = r {
+                        statusNotice = "Approved \(row.displayName) for \(lobby?.clubName ?? clubName)!"
+                        await loadLobby()
+                    }
+                }
+            }
+            .font(.system(size: 9.5, weight: .bold))
+            .foregroundColor(PokerColors.signalGood)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(PokerColors.signalGood.opacity(0.16), in: Capsule())
+        }
+    }
+
     private func infoRow(_ label: String, value: String) -> some View {
         HStack {
             Text(label)
@@ -3422,6 +3683,120 @@ struct TournamentLobbyScreen: View {
                 .font(.system(size: 12.5, weight: .semibold))
                 .foregroundColor(PokerColors.textPrimary)
         }
+    }
+
+    @ViewBuilder
+    private func playerStandingRow(
+        idx: Int,
+        row: TournamentEntryStanding,
+        lobby l: TournamentLobbyResponse,
+        tableNumMap: [Int64: Int]
+    ) -> some View {
+        let isHero = row.userId == session.userId
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Text(row.finishRank.map { "#\($0)" } ?? "\(idx + 1)")
+                    .font(.system(size: 12, weight: .bold, design: .monospaced))
+                    .foregroundColor(row.finishRank == 1 ? PokerColors.gold : PokerColors.textMuted)
+                    .frame(width: 28, alignment: .leading)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 5) {
+                        Text(row.displayName)
+                            .font(.system(size: 13.5, weight: isHero ? .bold : .semibold))
+                            .foregroundColor(PokerColors.textPrimary)
+                            .lineLimit(1)
+                        if isHero {
+                            Text("YOU")
+                                .font(.system(size: 9, weight: .bold))
+                                .foregroundColor(PokerColors.onGold)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1)
+                                .background(PokerColors.gold, in: Capsule())
+                        }
+                        if row.entryCount > 1 {
+                            Text("E×\(row.entryCount)")
+                                .font(.system(size: 9.5, weight: .bold))
+                                .foregroundColor(PokerColors.gold)
+                        }
+                        if row.rebuyCount > 0 {
+                            Text("R×\(row.rebuyCount)")
+                                .font(.system(size: 9.5, weight: .bold))
+                                .foregroundColor(PokerColors.signalFair)
+                        }
+                    }
+                    HStack(spacing: 6) {
+                        Text(row.status.displayLabel)
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundColor(row.status == .seated ? PokerColors.signalGood : (row.status == .pending ? PokerColors.gold : PokerColors.textMuted))
+                        if let tid = row.tableId, let tNum = tableNumMap[tid] {
+                            Text("• T\(tNum) S\((row.seatIdx ?? 0) + 1)")
+                                .font(.system(size: 10.5))
+                                .foregroundColor(PokerColors.textMuted)
+                        }
+                        if l.config.bountyMode != .none && (row.currentBountyChips > 0 || row.knockouts > 0) {
+                            Text("• KO \(row.knockouts) (\(row.currentBountyChips.formatted()))")
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .foregroundColor(PokerColors.signalFair)
+                        }
+                        playerRecruitmentBadge(row)
+                    }
+                }
+                Spacer()
+                VStack(alignment: .trailing, spacing: 1) {
+                    if row.status == .seated || row.status == .registered {
+                        Text(row.stackChips.formatted())
+                            .font(.system(size: 13.5, weight: .bold, design: .monospaced))
+                            .foregroundColor(PokerColors.gold)
+                    } else if row.payoutChips > 0 {
+                        Text("+\(row.payoutChips.formatted())")
+                            .font(.system(size: 13, weight: .bold, design: .monospaced))
+                            .foregroundColor(PokerColors.signalGood)
+                    }
+                    if row.bountiesWonChips > 0 {
+                        Text("+\(row.bountiesWonChips.formatted()) KO")
+                            .font(.system(size: 10, design: .monospaced))
+                            .foregroundColor(PokerColors.signalFair)
+                    }
+                }
+            }
+
+            if isDirector && !effectiveStatus.isCompleted {
+                HStack(spacing: 8) {
+                    Spacer()
+                    if row.status == .pending {
+                        Button("Approve") {
+                            Task { await runDirectorAction(.approveEntry, targetUserId: row.userId) }
+                        }
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(PokerColors.signalGood)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(PokerColors.signalGood.opacity(0.15), in: Capsule())
+
+                        Button("Reject") {
+                            Task { await runDirectorAction(.rejectEntry, targetUserId: row.userId) }
+                        }
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(PokerColors.errorTint)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(PokerColors.crimsonFold.opacity(0.20), in: Capsule())
+                    } else if row.status == .registered || row.status == .seated {
+                        Button("Remove") {
+                            removeTarget = row
+                        }
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(PokerColors.errorTint)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(PokerColors.crimsonFold.opacity(0.16), in: Capsule())
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(isHero ? PokerColors.gold.opacity(0.06) : Color.clear)
     }
 
     private func playersTab(_ l: TournamentLobbyResponse) -> some View {
@@ -3440,10 +3815,12 @@ struct TournamentLobbyScreen: View {
             }
             return a.displayName.lowercased() < b.displayName.lowercased()
         }
+        let pendingRows = l.isDirector ? sorted.filter { $0.status == .pending } : []
+        let otherRows = sorted.filter { $0.status != .pending || (!l.isDirector && $0.userId == session.userId) }
         let tableNumMap = Dictionary(uniqueKeysWithValues: l.tables.map { ($0.tableId, $0.tableNumber) })
 
-        return VStack(spacing: 0) {
-            if sorted.isEmpty {
+        return VStack(alignment: .leading, spacing: 0) {
+            if pendingRows.isEmpty && otherRows.isEmpty {
                 Text("No players registered yet.")
                     .font(.system(size: 13))
                     .foregroundColor(PokerColors.textMuted)
@@ -3451,114 +3828,38 @@ struct TournamentLobbyScreen: View {
                     .padding(16)
                     .background(PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 14))
             } else {
-                ForEach(Array(sorted.enumerated()), id: \.element.userId) { idx, row in
-                    let isHero = row.userId == session.userId
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack(spacing: 8) {
-                            Text(row.finishRank.map { "#\($0)" } ?? "\(idx + 1)")
-                                .font(.system(size: 12, weight: .bold, design: .monospaced))
-                                .foregroundColor(row.finishRank == 1 ? PokerColors.gold : PokerColors.textMuted)
-                                .frame(width: 28, alignment: .leading)
-                            VStack(alignment: .leading, spacing: 2) {
-                                HStack(spacing: 5) {
-                                    Text(row.displayName)
-                                        .font(.system(size: 13.5, weight: isHero ? .bold : .semibold))
-                                        .foregroundColor(PokerColors.textPrimary)
-                                        .lineLimit(1)
-                                    if isHero {
-                                        Text("YOU")
-                                            .font(.system(size: 9, weight: .bold))
-                                            .foregroundColor(PokerColors.onGold)
-                                            .padding(.horizontal, 5)
-                                            .padding(.vertical, 1)
-                                            .background(PokerColors.gold, in: Capsule())
-                                    }
-                                    if row.entryCount > 1 {
-                                        Text("E×\(row.entryCount)")
-                                            .font(.system(size: 9.5, weight: .bold))
-                                            .foregroundColor(PokerColors.gold)
-                                    }
-                                    if row.rebuyCount > 0 {
-                                        Text("R×\(row.rebuyCount)")
-                                            .font(.system(size: 9.5, weight: .bold))
-                                            .foregroundColor(PokerColors.signalFair)
-                                    }
-                                }
-                                HStack(spacing: 6) {
-                                    Text(row.status.displayLabel)
-                                        .font(.system(size: 10.5, weight: .semibold))
-                                        .foregroundColor(row.status == .seated ? PokerColors.signalGood : (row.status == .pending ? PokerColors.gold : PokerColors.textMuted))
-                                    if let tid = row.tableId, let tNum = tableNumMap[tid] {
-                                        Text("• T\(tNum) S\((row.seatIdx ?? 0) + 1)")
-                                            .font(.system(size: 10.5))
-                                            .foregroundColor(PokerColors.textMuted)
-                                    }
-                                    if l.config.bountyMode != .none && (row.currentBountyChips > 0 || row.knockouts > 0) {
-                                        Text("• KO \(row.knockouts) (\(row.currentBountyChips.formatted()))")
-                                            .font(.system(size: 10.5, weight: .semibold))
-                                            .foregroundColor(PokerColors.signalFair)
-                                    }
-                                }
-                            }
-                            Spacer()
-                            VStack(alignment: .trailing, spacing: 1) {
-                                if row.status == .seated || row.status == .registered {
-                                    Text(row.stackChips.formatted())
-                                        .font(.system(size: 13.5, weight: .bold, design: .monospaced))
-                                        .foregroundColor(PokerColors.gold)
-                                } else if row.payoutChips > 0 {
-                                    Text("+\(row.payoutChips.formatted())")
-                                        .font(.system(size: 13, weight: .bold, design: .monospaced))
-                                        .foregroundColor(PokerColors.signalGood)
-                                }
-                                if row.bountiesWonChips > 0 {
-                                    Text("+\(row.bountiesWonChips.formatted()) KO")
-                                        .font(.system(size: 10, design: .monospaced))
-                                        .foregroundColor(PokerColors.signalFair)
-                                }
-                            }
-                        }
+                if l.isDirector && !pendingRows.isEmpty {
+                    Text("PENDING APPROVAL (\(pendingRows.count))")
+                        .font(.system(size: 11, weight: .heavy))
+                        .tracking(0.7)
+                        .foregroundColor(PokerColors.signalFair)
+                        .padding(.horizontal, 12)
+                        .padding(.top, 10)
+                        .padding(.bottom, 4)
 
-                        if isDirector && !effectiveStatus.isCompleted {
-                            HStack(spacing: 8) {
-                                Spacer()
-                                if row.status == .pending {
-                                    Button("Approve") {
-                                        Task { await runDirectorAction(.approveEntry, targetUserId: row.userId) }
-                                    }
-                                    .font(.system(size: 11, weight: .bold))
-                                    .foregroundColor(PokerColors.signalGood)
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 4)
-                                    .background(PokerColors.signalGood.opacity(0.15), in: Capsule())
-
-                                    Button("Reject") {
-                                        Task { await runDirectorAction(.rejectEntry, targetUserId: row.userId) }
-                                    }
-                                    .font(.system(size: 11, weight: .bold))
-                                    .foregroundColor(PokerColors.errorTint)
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 4)
-                                    .background(PokerColors.crimsonFold.opacity(0.20), in: Capsule())
-                                } else if row.status == .registered || row.status == .seated {
-                                    Button("Remove") {
-                                        removeTarget = row
-                                    }
-                                    .font(.system(size: 11, weight: .bold))
-                                    .foregroundColor(PokerColors.errorTint)
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 4)
-                                    .background(PokerColors.crimsonFold.opacity(0.16), in: Capsule())
-                                }
-                            }
+                    ForEach(Array(pendingRows.enumerated()), id: \.element.userId) { idx, row in
+                        playerStandingRow(idx: idx, row: row, lobby: l, tableNumMap: tableNumMap)
+                        if idx < pendingRows.count - 1 {
+                            Divider().overlay(PokerColors.surfaceElevated.opacity(0.6))
                         }
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 10)
-                    .background(isHero ? PokerColors.gold.opacity(0.06) : Color.clear)
-
-                    if idx < sorted.count - 1 {
-                        Divider().overlay(PokerColors.surfaceElevated.opacity(0.6))
+                }
+                if !otherRows.isEmpty {
+                    if !pendingRows.isEmpty {
+                        Divider().overlay(PokerColors.surfaceElevated)
+                        Text("PLAYERS (\(otherRows.count))")
+                            .font(.system(size: 11, weight: .heavy))
+                            .tracking(0.7)
+                            .foregroundColor(PokerColors.textMuted)
+                            .padding(.horizontal, 12)
+                            .padding(.top, 10)
+                            .padding(.bottom, 4)
+                    }
+                    ForEach(Array(otherRows.enumerated()), id: \.element.userId) { idx, row in
+                        playerStandingRow(idx: idx, row: row, lobby: l, tableNumMap: tableNumMap)
+                        if idx < otherRows.count - 1 {
+                            Divider().overlay(PokerColors.surfaceElevated.opacity(0.6))
+                        }
                     }
                 }
             }
@@ -3694,7 +3995,7 @@ struct TournamentLobbyScreen: View {
                 .background(PokerColors.surfaceElevated)
 
                 if l.payouts.isEmpty {
-                    Text("Payout table updates as players register.")
+                    Text("Prize table updates as players register.")
                         .font(.system(size: 12.5))
                         .foregroundColor(PokerColors.textMuted)
                         .padding(14)
@@ -3729,7 +4030,15 @@ struct TournamentLobbyScreen: View {
                             .foregroundColor(PokerColors.textPrimary)
                         Spacer()
                         Button {
-                            let text = formatTournamentResultsShareText(res, includeClubPool: isDirector)
+                            let shareLink = lobby?.inviteUrl.flatMap { raw -> String? in
+                                let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                                return trimmed.isEmpty ? nil : trimmed
+                            }
+                            let text = formatTournamentResultsShareText(
+                                res,
+                                includeClubPool: false,
+                                shareUrl: shareLink
+                            )
                             sharePayload = TournamentSharePayload(items: [text])
                         } label: {
                             Label("Text", systemImage: "text.alignleft")
@@ -3767,6 +4076,7 @@ struct TournamentLobbyScreen: View {
                     }
 
                     TournamentScorecardCardView(results: res, includeClubPool: isDirector)
+                        .accessibilityIdentifier("tourney_results_card")
                 }
             }
         }
@@ -3781,7 +4091,8 @@ struct TournamentLobbyScreen: View {
             serverUrl: session.serverUrl,
             token: session.accessToken,
             clubId: clubId,
-            tournamentId: tournamentId
+            tournamentId: tournamentId,
+            inviteCode: inviteCode
         )
         loading = false
         switch res {
@@ -3817,7 +4128,7 @@ struct TournamentLobbyScreen: View {
         let res: Result<TournamentLobbyResponse, Error>
         switch action {
         case .register:
-            res = await api.registerForTournament(serverUrl: session.serverUrl, token: session.accessToken, clubId: clubId, tournamentId: tournamentId)
+            res = await api.registerForTournament(serverUrl: session.serverUrl, token: session.accessToken, clubId: clubId, tournamentId: tournamentId, inviteCode: inviteCode)
         case .unregister:
             res = await api.unregisterFromTournament(serverUrl: session.serverUrl, token: session.accessToken, clubId: clubId, tournamentId: tournamentId)
         case .reenter:
@@ -3829,7 +4140,9 @@ struct TournamentLobbyScreen: View {
             liveHud = nil
             lobby = updated
             localRemainingMs = updated.levelRemainingMs
-            if action == .register && updated.myEntry?.status == .seated, let tid = updated.myEntry?.tableId {
+            if action == .register && updated.clubMembershipStatus == "none" {
+                showClubInviteSheet = true
+            } else if action == .register && updated.myEntry?.status == .seated, let tid = updated.myEntry?.tableId {
                 onOpenTable(tid, updated.name)
             } else if action == .reenter && updated.myEntry?.status == .seated, let tid = updated.myEntry?.tableId {
                 onOpenTable(tid, updated.name)
@@ -3838,6 +4151,77 @@ struct TournamentLobbyScreen: View {
             }
         case let .failure(err):
             errorMessage = err.userFriendlyMessage(fallback: "Tournament action failed.")
+        }
+    }
+
+    @ViewBuilder
+    private func guestRecruitmentBanner(_ l: TournamentLobbyResponse) -> some View {
+        let hostName = l.clubName ?? clubName
+        if l.clubMembershipStatus == "none" {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Guest Invite • Join \(hostName)")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundColor(PokerColors.gold)
+                    Text(l.myEntry != nil
+                        ? "Get notified for future tournaments & club games."
+                        : "Register first to join \(hostName).")
+                        .font(.system(size: 11))
+                        .foregroundColor(PokerColors.textMuted)
+                }
+                Spacer()
+                if l.myEntry != nil {
+                    Button {
+                        Task { await requestJoinClubFromTournament() }
+                    } label: {
+                        Text(l.clubAutoApprove ? "Join" : "Request")
+                            .font(.system(size: 11.5, weight: .bold))
+                            .foregroundColor(PokerColors.onGold)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(PokerColors.gold, in: Capsule())
+                    }
+                    .disabled(joiningClub)
+                }
+            }
+            .padding(12)
+            .background(Color(hex: 0x132C24), in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(PokerColors.gold.opacity(0.45), lineWidth: 1))
+        } else if l.clubMembershipStatus == "pending" {
+            HStack {
+                Text("Join request sent to \(hostName) — awaiting host approval.")
+                    .font(.system(size: 11.5))
+                    .foregroundColor(PokerColors.textMuted)
+                Spacer()
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 10))
+        }
+    }
+
+    private func requestJoinClubFromTournament() async {
+        guard !joiningClub else { return }
+        joiningClub = true
+        errorMessage = nil
+        let hostName = lobby?.clubName ?? clubName
+        let res = await api.joinClubFromTournament(
+            serverUrl: session.serverUrl,
+            token: session.accessToken,
+            clubId: clubId,
+            tournamentId: tournamentId
+        )
+        joiningClub = false
+        switch res {
+        case let .success(summary):
+            showClubInviteSheet = false
+            let norm = summary.status.caseInsensitiveCompare("Active") == .orderedSame ? "active" : "pending"
+            lobby?.clubMembershipStatus = norm
+            statusNotice = norm == "active"
+                ? "Welcome to \(hostName)! You'll get alerts for future tournaments."
+                : "Join request sent to \(hostName) — awaiting host approval."
+        case let .failure(err):
+            errorMessage = err.userFriendlyMessage(fallback: "Unable to join club.")
         }
     }
 
@@ -3877,8 +4261,21 @@ struct TournamentLobbyScreen: View {
     private func handleWsEvent(_ env: TournamentWsEnvelope) {
         switch env.event {
         case let .hudUpdate(hud):
+            let wasPending = lobby?.myEntry?.status == .pending
+            let currentPending = lobby?.standings.filter { $0.status == .pending }.count ?? 0
+            let pendingChanged = (hud.pendingEntries != nil && hud.pendingEntries != currentPending) ||
+                (hud.pendingEntries == nil && isDirector && hud.status == .registering)
+            let rosterOrStateChanged = lobby != nil && (
+                hud.totalEntries != lobby?.totalEntries ||
+                    hud.playersRemaining != lobby?.playersRemaining ||
+                    hud.status != lobby?.status ||
+                    hud.lateRegClosed != lobby?.lateRegClosed
+            )
             liveHud = hud
             localRemainingMs = hud.levelRemainingMs
+            if wasPending || pendingChanged || rosterOrStateChanged {
+                Task { await loadLobby() }
+            }
         case let .announcement(ann):
             announcementBanner = ann.message
         case let .breakStarted(brk):

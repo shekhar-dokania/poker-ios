@@ -164,6 +164,26 @@ tests_target.add_dependency(core_target)
 tests_target.add_dependency(app_target) if has_app_sources
 tests_target.frameworks_build_phase.add_file_reference(core_target.product_reference, true)
 
+# 3b. Swift Package Dependencies (sentry-cocoa)
+sentry_pkg = project.new(Xcodeproj::Project::Object::XCRemoteSwiftPackageReference)
+sentry_pkg.repositoryURL = 'https://github.com/getsentry/sentry-cocoa.git'
+sentry_pkg.requirement = {
+  'kind' => 'upToNextMajorVersion',
+  'minimumVersion' => '8.40.0',
+}
+project.root_object.package_references << sentry_pkg
+
+[core_target, app_target].each do |target|
+  sentry_dep = project.new(Xcodeproj::Project::Object::XCSwiftPackageProductDependency)
+  sentry_dep.package = sentry_pkg
+  sentry_dep.product_name = 'Sentry'
+  target.package_product_dependencies << sentry_dep
+
+  sentry_build_file = project.new(Xcodeproj::Project::Object::PBXBuildFile)
+  sentry_build_file.product_ref = sentry_dep
+  target.frameworks_build_phase.files << sentry_build_file
+end
+
 # 4. Shared Schemes
 schemes_dir = PROJECT_PATH.join('xcshareddata/xcschemes')
 schemes_dir.mkpath

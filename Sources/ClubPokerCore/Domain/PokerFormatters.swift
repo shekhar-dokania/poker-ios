@@ -373,7 +373,7 @@ public func computeBetChipCenter(
         if pos.visualSlot == 0 {
             // In replay mode Hero's hole cards sit directly above the avatar, so place
             // the wager chip cleanly to the left of Hero's pod instead of over the cards.
-            bx = max(pillHalfW + 4, pos.left - pillHalfW - 8)
+            bx = max(pillHalfW + 4, pos.left - pillHalfW - 3)
             by = max(keepOutBottom + pillHalfH + 2, pos.centerY - 4)
         } else if abs(dx) < geom.rx * 0.25 && dy < 0 {
             let upperVisualBottom = pos.centerY + 23
@@ -396,8 +396,8 @@ public func computeBetChipCenter(
             } else if abs(dy) < 22 {
                 // Middle-side seats (e.g. 9-max Slots 2 & 7): drop cleanly below the board & clear adjacent lower corner seat
                 bx = dx < 0
-                    ? max(bx, geom.cx - 34 - pillHalfW - 4)
-                    : min(bx, geom.cx + 34 + pillHalfW + 4)
+                    ? max(bx, geom.cx - 34 - pillHalfW)
+                    : min(bx, geom.cx + 34 + pillHalfW)
                 by = keepOutBottom + pillHalfH + 3
             } else {
                 by = max(keepOutBottom + pillHalfH + 2, pos.centerY - 8)
@@ -447,6 +447,7 @@ public func computeBetChipCenter(
             other.centerY < geom.cy
     }
 
+    var potCornerClear = false
     if pos.visualSlot == 0 {
         let minClearY = keepOutBottom + pillHalfH + 2
         if heroInDock {
@@ -496,18 +497,33 @@ public func computeBetChipCenter(
     } else if isMidSideNineMax {
         // 9-max Mid-Left / Mid-Right seats (slots 2/7): on single-board, place ABOVE-INWARD of the player
         // in the open felt corner beside the POT pill and cleanly above the 5 community cards.
+        // On compact widths where the pill would collide with the POT pill, drop cleanly below the board.
         if !hasDualBoard {
-            bx = dx < 0 ? (pos.centerX + seatHalfW + visPillHalfW) : (pos.centerX - seatHalfW - visPillHalfW)
-            by = geom.cy - 24
+            let candidateX = dx < 0 ? (pos.centerX + seatHalfW + visPillHalfW) : (pos.centerX - seatHalfW - visPillHalfW)
+            let hitsPotX = (candidateX + visPillHalfW) > (geom.cx - 50) && (candidateX - visPillHalfW) < (geom.cx + 50)
+            bx = candidateX
+            if hitsPotX {
+                by = max(pos.centerY + 16, keepOutBottom + pillHalfH + 2)
+            } else {
+                by = geom.cy - 24
+                potCornerClear = true
+            }
         } else {
             bx = dx < 0 ? (pos.centerX + seatHalfW + visPillHalfW + 2) : (pos.centerX - seatHalfW - visPillHalfW - 2)
             by = max(pos.centerY + 16, keepOutBottom + pillHalfH + 2)
         }
     } else if dy < 0 {
         // Mid-upper side seats (9-max slots 3/6): strictly inward beside avatar
-        bx = dx < 0 ? (pos.centerX + seatHalfW + visPillHalfW + 1) : (pos.centerX - seatHalfW - visPillHalfW - 1)
+        let candidateX = dx < 0 ? (pos.centerX + seatHalfW + visPillHalfW + 1) : (pos.centerX - seatHalfW - visPillHalfW - 1)
+        bx = candidateX
         if isUpperSideNineMax && !hasDualBoard {
-            by = min(geom.cy - 52, max(134, max(pos.centerY + 24, keepOutTop - pillHalfH - 2)))
+            let hitsPotX = (candidateX + visPillHalfW) > (geom.cx - 50) && (candidateX - visPillHalfW) < (geom.cx + 50)
+            if hitsPotX {
+                by = min(geom.cy - 52, keepOutTop - pillHalfH - 2)
+            } else {
+                by = min(geom.cy - 52, max(134, max(pos.centerY + 24, keepOutTop - pillHalfH - 2)))
+                potCornerClear = true
+            }
         } else {
             by = min(keepOutTop - pillHalfH - 2, pos.centerY + (geom.compact ? 20 : 4))
         }
@@ -537,7 +553,7 @@ public func computeBetChipCenter(
     bx = min(max(pillHalfW + 4, geom.cx * 2 - pillHalfW - 4), max(pillHalfW + 4, bx))
     by = min(max(pillHalfH + 4, geom.cy * 2 - pillHalfH - 4), max(pillHalfH + 4, by))
 
-    let inSingleBoardPotCorner = (isMidSideNineMax || isUpperSideNineMax) && !hasDualBoard
+    let inSingleBoardPotCorner = potCornerClear && !hasDualBoard
     let hitsX = (bx + pillHalfW) > keepOutLeft && (bx - pillHalfW) < keepOutRight
     let hitsY = (by + pillHalfH) > keepOutTop && (by - pillHalfH) < keepOutBottom
     if !inSingleBoardPotCorner && hitsX && hitsY && pos.visualSlot != 0 {

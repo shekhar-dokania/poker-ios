@@ -371,6 +371,7 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                                                     cardFoldDragging = isFolding
                                                 }
                                             )
+                                            .accessibilityIdentifier("hole_cards_tray")
                                             .position(x: playCardGeo.cardsCenterX, y: playH / 2)
                                             .animation(.easeInOut(duration: 0.18), value: playCardGeo)
                                             .animation(.easeInOut(duration: 0.18), value: hasPrompt || hasQueuedPreAction)
@@ -590,6 +591,7 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                                     )
                                 }
                             )
+                            .accessibilityIdentifier("action_bet_raise")
                             .transition(.opacity.combined(with: .scale(scale: 0.56)))
                         } else if isCompactPreAction {
                             PreActionCasinoChipView(
@@ -1249,6 +1251,7 @@ struct ContextualTablePromptsView: View {
                                     .frame(height: 28)
                                     .background(PokerColors.emeraldAction, in: Capsule())
                             }
+                            .accessibilityIdentifier("rit_accept_btn")
 
                             Button {
                                 onRit(false)
@@ -2233,6 +2236,7 @@ struct HeroZoneView: View {
                             selectedShowMask ^= (1 << idx)
                         }
                     )
+                    .accessibilityIdentifier("hole_cards_tray")
                 }
             }
             .onChange(of: state.handId) { _, _ in
@@ -2473,24 +2477,47 @@ struct OneHandedActionBarView: View {
                     HStack(spacing: 5) {
                         ForEach(Array(presets.enumerated()), id: \.offset) { _, preset in
                             let isSelected = selectedRaise == preset.amount
-                            Button {
-                                sliderValue = Double(preset.amount)
-                            } label: {
-                                Text(preset.label)
-                                    .font(.system(size: 13, weight: .bold))
-                                    .foregroundStyle(isSelected ? Color(hex: 0x0A1611) : PokerColors.textPrimary)
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.75)
-                                    .frame(maxWidth: .infinity)
-                                    .frame(height: 34)
-                                    .background(
-                                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                            .fill(isSelected ? PokerColors.gold : Color(hex: 0x132D22))
-                                    )
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                            .strokeBorder(isSelected ? PokerColors.gold : PokerColors.surfaceElevated, lineWidth: 1)
-                                    )
+                            if preset.label == "All-In" {
+                                Button {
+                                    sliderValue = Double(preset.amount)
+                                } label: {
+                                    Text(preset.label)
+                                        .font(.system(size: 13, weight: .bold))
+                                        .foregroundStyle(isSelected ? Color(hex: 0x0A1611) : PokerColors.textPrimary)
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.75)
+                                        .frame(maxWidth: .infinity)
+                                        .frame(height: 34)
+                                        .background(
+                                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                                .fill(isSelected ? PokerColors.gold : Color(hex: 0x132D22))
+                                        )
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                                .strokeBorder(isSelected ? PokerColors.gold : PokerColors.surfaceElevated, lineWidth: 1)
+                                        )
+                                }
+                                .accessibilityIdentifier("action_allin_preset")
+                            } else {
+                                Button {
+                                    sliderValue = Double(preset.amount)
+                                } label: {
+                                    Text(preset.label)
+                                        .font(.system(size: 13, weight: .bold))
+                                        .foregroundStyle(isSelected ? Color(hex: 0x0A1611) : PokerColors.textPrimary)
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.75)
+                                        .frame(maxWidth: .infinity)
+                                        .frame(height: 34)
+                                        .background(
+                                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                                .fill(isSelected ? PokerColors.gold : Color(hex: 0x132D22))
+                                        )
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                                .strokeBorder(isSelected ? PokerColors.gold : PokerColors.surfaceElevated, lineWidth: 1)
+                                        )
+                                }
                             }
                         }
                     }
@@ -2551,6 +2578,7 @@ struct OneHandedActionBarView: View {
                             )
                     }
                     .disabled(!canFold || isPending)
+                    .accessibilityIdentifier("action_fold")
 
                     Button {
                         if toCall == 0 {
@@ -2576,6 +2604,7 @@ struct OneHandedActionBarView: View {
                             )
                     }
                     .disabled(isPending)
+                    .accessibilityIdentifier("action_check_call")
 
                     if canRaise {
                         let isAllIn = selectedRaise >= maxStackTotal
@@ -2607,6 +2636,7 @@ struct OneHandedActionBarView: View {
                         .frame(maxWidth: .infinity)
                         .layoutPriority(1.2)
                         .disabled(isPending)
+                        .accessibilityIdentifier("action_bet_raise")
                     }
                 }
             }

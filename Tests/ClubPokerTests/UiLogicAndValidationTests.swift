@@ -1,3 +1,4 @@
+import CryptoKit
 import XCTest
 @testable import ClubPokerCore
 
@@ -501,5 +502,87 @@ final class UiLogicAndValidationTests: XCTestCase {
         let client = PokerApiClient()
         XCTAssertEqual(.reloadIgnoringLocalCacheData, client.session.configuration.requestCachePolicy)
         XCTAssertNil(client.session.configuration.urlCache)
+    }
+
+    func testFairDealTamperedCommitAndZeroFiatFormattingSanity() {
+        func hex(_ data: Data) -> String {
+            data.map { String(format: "%02x", $0) }.joined()
+        }
+
+        // Unavailable when no ceremony recorded
+        let emptyReplay = HandReplayView(
+            handId: 1, tableId: 1, variant: "Nlh", smallBlind: 10, bigBlind: 20, totalPot: 40,
+            boardA: [], boardB: nil, rabbitHuntCards: [], participants: [], anonymized: false,
+            textSummary: "", seedCeremony: nil
+        )
+        XCTAssertEqual(.unavailable, verifySeedCeremony(emptyReplay).status)
+
+        // Build valid proof, then verify mismatch on tampered serverCommit and mismatched verified flag
+        let serverSeed = Data(repeating: 0x42, count: 32)
+        let clientSecret = Data(repeating: 0x24, count: 32)
+        let clientCommit = Data(SHA256.hash(data: clientSecret))
+        var preimage = Data("CP_SEED_V1".utf8)
+        preimage.append(serverSeed)
+        preimage.append(clientSecret)
+        let finalSeed = Data(SHA256.hash(data: preimage))
+
+        let baseReplay = HandReplayView(
+            handId: 9, tableId: 1, variant: "Nlh", smallBlind: 10, bigBlind: 20, totalPot: 40,
+            boardA: [], boardB: nil, rabbitHuntCards: [], participants: [], anonymized: false,
+            textSummary: "",
+            seedCeremony: SeedCeremonyProof(
+                serverSeed: hex(serverSeed),
+                serverCommit: hex(Data(SHA256.hash(data: serverSeed))),
+                finalSeed: hex(finalSeed),
+                contributions: [
+                    SeedCeremonyContribution(
+                        seat: 0, playerId: 1, clientCommit: hex(clientCommit),
+                        clientSecret: hex(clientSecret), verified: true
+                    )
+                ],
+                serverVerified: true
+            )
+        )
+        XCTAssertEqual(.verified, verifySeedCeremony(baseReplay).status)
+
+        var badServerCommit = baseReplay
+        badServerCommit.seedCeremony?.serverCommit = String(repeating: "aa", count: 32)
+        let serverMismatch = verifySeedCeremony(badServerCommit)
+        XCTAssertEqual(.mismatch, serverMismatch.status)
+        XCTAssertFalse(serverMismatch.serverCommitValid)
+
+        var badFlag = baseReplay
+        badFlag.seedCeremony?.contributions[0].verified = false
+        let flagMismatch = verifySeedCeremony(badFlag)
+        XCTAssertEqual(.mismatch, flagMismatch.status)
+        XCTAssertFalse(flagMismatch.finalSeedValid)
+
+        // Zero-fiat formatting sanity checks across chips, credits, notices & errors
+        let samples = [
+            formatChipAmount(chips: 1250, bigBlind: 50, displayInBigBlinds: false),
+            formatChipAmount(chips: 1250, bigBlind: 50, displayInBigBlinds: true),
+            formatCredits(400),
+            formatSignedCreditDelta(-25),
+            formatLobbyWalletLabel(375),
+            HOSTING_CREDITS_DISCLOSURE_COPY,
+            STATS_COMPLIANCE_DEFAULT_NOTICE,
+            formatUserFriendlyError("InsufficientCredits", statusCode: 402, errorCode: "billing_error"),
+            formatUserFriendlyError("insufficient_credits", statusCode: 402, errorCode: "insufficient_credits"),
+            formatUserFriendlyError("stats_disabled", statusCode: 403, errorCode: "stats_disabled"),
+            formatUserFriendlyError("pro_required", statusCode: 403, errorCode: "pro_required"),
+        ]
+        let fiatSymbols = ["₹", "$", "€", "£"]
+        let banned = ["rake", "real money", "real-money", "cashout", "cash out", "cash-out", "agent", "union", "withdraw", "withdrawal", "deposit", "payout", "settlement", "debt", "upi", "inr", "usd"]
+        for s in samples {
+            for sym in fiatSymbols {
+                XCTAssertFalse(s.contains(sym), "Unexpected fiat symbol '\(sym)' in: \(s)")
+            }
+            let lower = s.lowercased()
+            for term in banned {
+                let re = try! NSRegularExpression(pattern: "\\b" + NSRegularExpression.escapedPattern(for: term) + "\\b")
+                let range = NSRange(lower.startIndex..<lower.endIndex, in: lower)
+                XCTAssertNil(re.firstMatch(in: lower, range: range), "Unexpected compliance term '\(term)' in: \(s)")
+            }
+        }
     }
 }

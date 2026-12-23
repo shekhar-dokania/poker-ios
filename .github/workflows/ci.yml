@@ -1,0 +1,69 @@
+name: iOS CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    # Switch to [self-hosted, macOS, ARM64] to run on a local Mac mini at $0/mo
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Select available iPhone Simulator
+        id: simulator
+        run: |
+          SIM_ID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          data = json.load(sys.stdin)
+          devices = data.get("devices", {})
+          # Prefer iOS runtimes first, then any runtime with an available iPhone
+          ios_items = sorted(
+              (rt, devs) for rt, devs in devices.items()
+              if "iOS" in rt
+          )
+          fallback_items = sorted(
+              (rt, devs) for rt, devs in devices.items()
+              if "iOS" not in rt
+          )
+          for rt, devs in ios_items + fallback_items:
+              for dev in devs:
+                  if dev.get("isAvailable", True) and "iPhone" in dev.get("name", ""):
+                      name = dev["name"]
+                      udid = dev["udid"]
+                      print(udid)
+                      print(f"Selected simulator: {name} ({udid}) [{rt}]", file=sys.stderr)
+                      sys.exit(0)
+          print("ERROR: No available iPhone Simulator found.", file=sys.stderr)
+          sys.exit(1)
+          ')
+          if [ -z "$SIM_ID" ]; then
+            echo "ERROR: Simulator UDID is empty." >&2
+            exit 1
+          fi
+          echo "id=$SIM_ID" >> "$GITHUB_OUTPUT"
+
+      - name: Run ClubPokerCore unit tests
+        run: |
+          xcodebuild test \
+            -project ClubPoker.xcodeproj \
+            -scheme ClubPokerCore \
+            -destination "platform=iOS Simulator,id=${{ steps.simulator.outputs.id }}" \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Build ClubPoker app
+        run: |
+          xcodebuild build \
+            -project ClubPoker.xcodeproj \
+            -scheme ClubPoker \
+            -destination "platform=iOS Simulator,id=${{ steps.simulator.outputs.id }}" \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Lint compliance copy
+        run: |
+          python3 scripts/lint_compliance_copy.py --self-test && python3 scripts/lint_compliance_copy.py --repo ios

@@ -131,8 +131,13 @@ public final class PokerWebSocketClient: ObservableObject {
         receiveTask?.cancel()
         heartbeatTask?.cancel()
         reconnectTask?.cancel()
+        healthProbeTask?.cancel()
         tokenResolveTask?.cancel()
         resyncTask?.cancel()
+        for cont in streamContinuations.values {
+            cont.finish()
+        }
+        streamContinuations.removeAll()
         activeTask?.cancel(with: .goingAway, reason: nil)
         urlSession?.invalidateAndCancel()
     }
@@ -196,7 +201,7 @@ public final class PokerWebSocketClient: ObservableObject {
             return
         }
 
-        if Date().timeIntervalSince(lastReceivedFrameAt) >= Self.foregroundStaleThresholdSec {
+        if Date().timeIntervalSince(lastReceivedFrameAt) >= activeForegroundStaleSec {
             reconnectAttempts = 0
             openSocket(isReconnect: true)
             return
@@ -256,13 +261,20 @@ public final class PokerWebSocketClient: ObservableObject {
                 guard let resolved else {
                     if isReconnect {
                         self.probeHealthzForDisconnectKind()
+                        self.scheduleReconnect()
+                    } else {
+                        self.connectionState = .disconnected
                     }
-                    self.connectionState = .disconnected
                     return
                 }
                 let clean = resolved.trimmingCharacters(in: .whitespacesAndNewlines)
                 if clean.isEmpty {
-                    self.connectionState = .disconnected
+                    if isReconnect {
+                        self.probeHealthzForDisconnectKind()
+                        self.scheduleReconnect()
+                    } else {
+                        self.connectionState = .disconnected
+                    }
                     return
                 }
                 self.targetJwt = clean
@@ -434,6 +446,11 @@ public final class PokerWebSocketClient: ObservableObject {
                         self.lastReceivedFrameAt = Date()
                         if let tEnv = TournamentWsEnvelope.parse(jsonText: text) {
                             self.tournamentEventsPublisher.send(tEnv)
+                        } else {
+                            DiagnosticBreadcrumbBuffer.shared.record(
+                                category: "ws.decode",
+                                message: "tournament_json_failed bytes=\(text.utf8.count) table=\(self.targetTableId)"
+                            )
                         }
                     @unknown default:
                         break
@@ -450,7 +467,14 @@ public final class PokerWebSocketClient: ObservableObject {
     }
 
     private func handleBinaryFrame(_ data: Data, on task: URLSessionWebSocketTask) {
-        guard let env = try? ProtoCodec.decodeServerEnvelope(data) else {
+        let env: ServerEnvelope
+        do {
+            env = try ProtoCodec.decodeServerEnvelope(data)
+        } catch {
+            DiagnosticBreadcrumbBuffer.shared.record(
+                category: "ws.decode",
+                message: "proto_failed bytes=\(data.count) table=\(targetTableId) err=\(type(of: error))"
+            )
             return
         }
         receivedFrameSinceOpen = true
@@ -566,7 +590,8 @@ public final class PokerWebSocketClient: ObservableObject {
         reconnectTask?.cancel()
         let attempt = reconnectAttempts
         reconnectAttempts += 1
-        let backoffSec = min(8.0, 1.0 * pow(2.0, Double(min(attempt, 3))))
+        let baseBackoffSec = min(8.0, 1.0 * pow(2.0, Double(min(attempt, 3))))
+        let backoffSec = baseBackoffSec + Double.random(in: 0...(baseBackoffSec * 0.25))
         let nanos = UInt64(backoffSec * 1_000_000_000)
         reconnectTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: nanos)
@@ -839,7 +864,12 @@ public final class PokerWebSocketClient: ObservableObject {
         toWebSocketUrl(baseUrl: baseUrl, tableIdOrCode: tableId)
     }
 
-    public nonisolated static func toTournamentWebSocketUrl(baseUrl: String, tournamentId: Int64, token: String) -> String {
+    public nonisolated static func toTournamentWebSocketUrl(
+        baseUrl: String,
+        tournamentId: Int64,
+        token: String,
+        inviteCode: String? = nil
+    ) -> String {
         var trimmed = baseUrl.trimmingCharacters(in: .whitespacesAndNewlines)
         while trimmed.hasSuffix("/") { trimmed.removeLast() }
         let lower = trimmed.lowercased()
@@ -859,7 +889,14 @@ public final class PokerWebSocketClient: ObservableObject {
         allowed.remove(charactersIn: "&=+")
         let encToken = token.trimmingCharacters(in: .whitespacesAndNewlines)
             .addingPercentEncoding(withAllowedCharacters: allowed) ?? token
-        return "\(wsBase)/ws?tournament_id=\(tournamentId)&token=\(encToken)"
+        let invSuffix: String
+        if let code = inviteCode?.trimmingCharacters(in: .whitespacesAndNewlines), !code.isEmpty {
+            let encCode = code.uppercased().addingPercentEncoding(withAllowedCharacters: allowed) ?? code.uppercased()
+            invSuffix = "&invite_code=\(encCode)"
+        } else {
+            invSuffix = ""
+        }
+        return "\(wsBase)/ws?tournament_id=\(tournamentId)&token=\(encToken)\(invSuffix)"
     }
 }
 
@@ -880,6 +917,7 @@ public final class TournamentLobbyWebSocketClient: ObservableObject {
     private var targetBaseUrl = ""
     private var targetTournamentId: Int64 = 0
     private var targetJwt = ""
+    private var targetInviteCode: String? = nil
     private var reconnectAttempts = 0
 
     public init() {}
@@ -892,11 +930,12 @@ public final class TournamentLobbyWebSocketClient: ObservableObject {
         urlSession?.invalidateAndCancel()
     }
 
-    public func connect(baseUrl: String, tournamentId: Int64, authJwt: String) {
+    public func connect(baseUrl: String, tournamentId: Int64, authJwt: String, inviteCode: String? = nil) {
         closedByUser = false
         targetBaseUrl = baseUrl
         targetTournamentId = tournamentId
         targetJwt = authJwt
+        targetInviteCode = inviteCode
         reconnectAttempts = 0
         openSocket()
     }
@@ -929,7 +968,8 @@ public final class TournamentLobbyWebSocketClient: ObservableObject {
         let urlStr = PokerWebSocketClient.toTournamentWebSocketUrl(
             baseUrl: targetBaseUrl,
             tournamentId: targetTournamentId,
-            token: targetJwt
+            token: targetJwt,
+            inviteCode: targetInviteCode
         )
         guard let url = URL(string: urlStr) else { return }
 
@@ -1014,7 +1054,8 @@ public final class TournamentLobbyWebSocketClient: ObservableObject {
         guard !closedByUser else { return }
         let attempt = reconnectAttempts
         reconnectAttempts += 1
-        let delaySec = min(8.0, pow(2.0, Double(min(attempt, 3))))
+        let baseDelaySec = min(8.0, pow(2.0, Double(min(attempt, 3))))
+        let delaySec = baseDelaySec + Double.random(in: 0...(baseDelaySec * 0.25))
         reconnectTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(delaySec * 1_000_000_000))
             guard let self, !Task.isCancelled, !self.closedByUser else { return }

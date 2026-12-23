@@ -215,6 +215,7 @@ public struct ClubSettings: Sendable, Equatable {
     public var defaultClubPoolBps: Int
     public var defaultClubPoolCapChips: Int64
     public var defaultClubPoolNoFlopNoDrop: Bool
+    public var allowOpponentHud: Bool
 
     public init(
         clubId: Int64 = 0,
@@ -229,7 +230,8 @@ public struct ClubSettings: Sendable, Equatable {
         allowBombPots: Bool = true,
         defaultClubPoolBps: Int = 0,
         defaultClubPoolCapChips: Int64 = 0,
-        defaultClubPoolNoFlopNoDrop: Bool = true
+        defaultClubPoolNoFlopNoDrop: Bool = true,
+        allowOpponentHud: Bool = true
     ) {
         self.clubId = clubId
         self.name = name
@@ -244,6 +246,7 @@ public struct ClubSettings: Sendable, Equatable {
         self.defaultClubPoolBps = defaultClubPoolBps
         self.defaultClubPoolCapChips = defaultClubPoolCapChips
         self.defaultClubPoolNoFlopNoDrop = defaultClubPoolNoFlopNoDrop
+        self.allowOpponentHud = allowOpponentHud
     }
 }
 
@@ -356,40 +359,64 @@ public struct NotificationItem: Sendable, Equatable, Identifiable {
     public let kind: String
     public let clubId: Int64?
     public let tableId: Int64?
+    public let tournamentId: Int64?
     public let title: String
     public let body: String
     public var isRead: Bool
     public let createdAtSecs: Int64
+    public var actionRequired: Bool
+    public var resolvedAtSecs: Int64?
+    public var resolutionLabel: String?
+    public let applicantUserId: Int64?
 
     public var id: Int64 { notificationId }
+    public var isActionablePending: Bool {
+        actionRequired && !isRead && resolvedAtSecs == nil
+    }
 
     public init(
         notificationId: Int64,
         kind: String,
         clubId: Int64? = nil,
         tableId: Int64? = nil,
+        tournamentId: Int64? = nil,
         title: String,
         body: String,
         isRead: Bool = false,
-        createdAtSecs: Int64 = 0
+        createdAtSecs: Int64 = 0,
+        actionRequired: Bool = false,
+        resolvedAtSecs: Int64? = nil,
+        resolutionLabel: String? = nil,
+        applicantUserId: Int64? = nil
     ) {
         self.notificationId = notificationId
         self.kind = kind
         self.clubId = clubId
         self.tableId = tableId
+        self.tournamentId = tournamentId
         self.title = title
         self.body = body
         self.isRead = isRead
         self.createdAtSecs = createdAtSecs
+        self.actionRequired = actionRequired
+        self.resolvedAtSecs = resolvedAtSecs
+        self.resolutionLabel = resolutionLabel
+        self.applicantUserId = applicantUserId
     }
 }
 
 public struct NotificationsResponse: Sendable, Equatable {
     public var unreadCount: Int
+    public var actionRequiredCount: Int
     public var notifications: [NotificationItem]
 
-    public init(unreadCount: Int = 0, notifications: [NotificationItem] = []) {
+    public init(
+        unreadCount: Int = 0,
+        actionRequiredCount: Int = 0,
+        notifications: [NotificationItem] = []
+    ) {
         self.unreadCount = unreadCount
+        self.actionRequiredCount = actionRequiredCount
         self.notifications = notifications
     }
 }
@@ -433,6 +460,7 @@ public struct PushTokenRequest: Sendable, Equatable {
 
 public enum NotificationDeepLinkTarget: Sendable, Equatable {
     case openTable(tableId: Int64)
+    case openTournament(clubId: Int64, tournamentId: Int64, openPlayers: Bool = false)
     case openClubMembers(clubId: Int64)
     case openClubDetail(clubId: Int64)
     case openClubLedger(clubId: Int64)
@@ -444,11 +472,46 @@ public enum NotificationDeepLinkTarget: Sendable, Equatable {
 public func resolveNotificationDeepLink(
     kind: String,
     clubId: Int64?,
-    tableId: Int64?
+    tableId: Int64?,
+    tournamentId: Int64? = nil
 ) -> NotificationDeepLinkTarget {
     switch kind {
-    case "CLUB_TABLE_STARTED", "TABLE_RESUMED", "TABLE_RECOVERED", "TABLE_BUYIN_REQUEST", "TABLE_BUYIN_DECISION",
-         "TOURNAMENT_STARTED", "TOURNAMENT_TABLE_MOVED", "TOURNAMENT_FINAL_TABLE", "TOURNAMENT_FINISHED":
+    case "TOURNAMENT_STARTED", "TOURNAMENT_RESUMED", "TOURNAMENT_TABLE_MOVED", "TOURNAMENT_FINAL_TABLE":
+        if let tableId, tableId > 0 {
+            return .openTable(tableId: tableId)
+        }
+        if let clubId, clubId > 0, let tournamentId, tournamentId > 0 {
+            return .openTournament(clubId: clubId, tournamentId: tournamentId)
+        }
+        if let clubId, clubId > 0 {
+            return .openClubDetail(clubId: clubId)
+        }
+        return .openLobby
+    case "TOURNAMENT_ENTRY_REQUEST":
+        if let clubId, clubId > 0, let tournamentId, tournamentId > 0 {
+            return .openTournament(clubId: clubId, tournamentId: tournamentId, openPlayers: true)
+        }
+        if let tableId, tableId > 0 {
+            return .openTable(tableId: tableId)
+        }
+        if let clubId, clubId > 0 {
+            return .openClubDetail(clubId: clubId)
+        }
+        return .openClubs
+    case "TOURNAMENT_CREATED", "TOURNAMENT_STARTING_SOON",
+         "TOURNAMENT_ENTRY_APPROVED", "TOURNAMENT_ENTRY_REJECTED",
+         "TOURNAMENT_ENTRY_REMOVED", "TOURNAMENT_ANNOUNCEMENT", "TOURNAMENT_CANCELLED", "TOURNAMENT_FINISHED":
+        if let clubId, clubId > 0, let tournamentId, tournamentId > 0 {
+            return .openTournament(clubId: clubId, tournamentId: tournamentId)
+        }
+        if let tableId, tableId > 0 {
+            return .openTable(tableId: tableId)
+        }
+        if let clubId, clubId > 0 {
+            return .openClubDetail(clubId: clubId)
+        }
+        return .openClubs
+    case "CLUB_TABLE_STARTED", "TABLE_RESUMED", "TABLE_RECOVERED", "TABLE_BUYIN_REQUEST", "TABLE_BUYIN_DECISION":
         if let tableId, tableId > 0 {
             return .openTable(tableId: tableId)
         }
@@ -2756,6 +2819,7 @@ public struct TournamentConfig: Sendable, Equatable {
     public var requireApproval: Bool
     /// Owner/Manager-private (nil when omitted by server for regular members).
     public var clubPoolEntryBps: Int?
+    public var allowGuestLink: Bool
 
     public init(
         variant: String = "Nlh",
@@ -2782,7 +2846,8 @@ public struct TournamentConfig: Sendable, Equatable {
         timebankInitialMs: Int64 = 15_000,
         timebankMaxChips: Int = 3,
         requireApproval: Bool = false,
-        clubPoolEntryBps: Int? = nil
+        clubPoolEntryBps: Int? = nil,
+        allowGuestLink: Bool = true
     ) {
         self.variant = variant
         self.tableSize = tableSize
@@ -2809,6 +2874,7 @@ public struct TournamentConfig: Sendable, Equatable {
         self.timebankMaxChips = timebankMaxChips
         self.requireApproval = requireApproval
         self.clubPoolEntryBps = clubPoolEntryBps
+        self.allowGuestLink = allowGuestLink
     }
 
     public var variantWireValue: String {
@@ -2958,6 +3024,25 @@ public struct TournamentListResponse: Sendable, Equatable {
     }
 }
 
+public struct MyTournamentItem: Sendable, Equatable, Identifiable {
+    public var id: Int64 { tournamentId }
+    public var tournamentId: Int64
+    public var clubId: Int64
+    public var clubName: String
+    public var clubMembershipStatus: String
+    public var name: String
+    public var inviteCode: String
+    public var status: TournamentStatus
+    public var myStatus: TournamentEntryStatus
+    public var tableId: Int64?
+    public var variant: String
+    public var playersRemaining: Int
+    public var totalEntries: Int
+    public var scheduledStartMs: Int64?
+    public var updatedAtMs: Int64
+    public var endedAtMs: Int64?
+}
+
 public struct TournamentEntryStanding: Sendable, Equatable, Identifiable {
     public var id: Int64 { userId }
     public var userId: Int64
@@ -2977,6 +3062,7 @@ public struct TournamentEntryStanding: Sendable, Equatable, Identifiable {
     public var eliminatedBy: [Int64]
     public var eliminatedAtMs: Int64?
     public var canReenter: Bool
+    public var clubMembershipStatus: String? = nil
 }
 
 public struct TournamentActiveTableSummary: Sendable, Equatable, Identifiable {
@@ -3056,6 +3142,14 @@ public struct TournamentLobbyResponse: Sendable, Equatable {
     /// Owner/Manager-only (nil when omitted by server for regular members).
     public var clubPoolChips: Int64?
     public var totalBuyinCollected: Int64?
+    public var clubName: String? = nil
+    public var clubMemberCount: Int? = nil
+    public var inviteCode: String? = nil
+    public var inviteUrl: String? = nil
+    public var deepLink: String? = nil
+    public var allowGuestLink: Bool = true
+    public var clubMembershipStatus: String? = nil
+    public var clubAutoApprove: Bool = false
 
     public var playingLevelsStarted: Int {
         guard !blindLevels.isEmpty else { return currentLevelIdx + 1 }
@@ -3153,6 +3247,7 @@ public struct TournamentHudUpdatePayload: Sendable, Equatable {
     public var lateRegClosed: Bool
     public var handForHand: Bool
     public var paidPlaces: Int
+    public var pendingEntries: Int? = nil
 }
 
 public struct TournamentTableMovedPayload: Sendable, Equatable {
@@ -3269,7 +3364,8 @@ public struct TournamentWsEnvelope: Sendable, Equatable {
                 prizePoolChips: p.optInt64("prize_pool_chips") ?? 0,
                 lateRegClosed: p.optBool("late_reg_closed", default: false),
                 handForHand: p.optBool("hand_for_hand", default: false),
-                paidPlaces: p.optInt("paid_places") ?? 0
+                paidPlaces: p.optInt("paid_places") ?? 0,
+                pendingEntries: p.optInt("pending_entries")
             ))
         case "TournamentTableMoved":
             event = .tableMoved(TournamentTableMovedPayload(
@@ -3426,7 +3522,8 @@ public func generateDefaultBlindSchedule(
 
 public func formatTournamentResultsShareText(
     _ results: TournamentResultsResponse,
-    includeClubPool: Bool = false
+    includeClubPool: Bool = false,
+    shareUrl: String? = nil
 ) -> String {
     let fmt = NumberFormatter()
     fmt.numberStyle = .decimal
@@ -3481,8 +3578,11 @@ public func formatTournamentResultsShareText(
         lines.append("\(medal) \(rankTag) \(row.displayName) — \(suffix)")
     }
 
+    let trimmedLink = shareUrl?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    let link = trimmedLink.isEmpty ? "https://acekicker.app" : trimmedLink
     lines.append("")
-    lines.append("Play Chips • Shared from Ace Kicker")
+    lines.append("Play on Ace Kicker: \(link)")
+    lines.append("Virtual Play Chips • No Cash Value")
     return lines.joined(separator: "\n")
 }
 
@@ -3511,4 +3611,871 @@ public func formatTournamentResultsCsv(
         lines.append(",Club Pool (Play Chips),,\(pool),0,0,0,0,")
     }
     return lines.joined(separator: "\n")
+}
+
+// MARK: - Player & Opponent Stats ("Table Intel & Smart HUD")
+
+public let STATS_COMPLIANCE_DEFAULT_NOTICE = "Play Chips • Virtual Chip Win Rate (BB/100) • No Cash Value"
+
+public enum StatsColorTag: String, CaseIterable, Sendable, Equatable, Identifiable {
+    case none
+    case red
+    case green
+    case blue
+    case yellow
+    case purple
+
+    public var id: String { rawValue }
+
+    public var isProOnly: Bool {
+        self == .yellow || self == .purple
+    }
+
+    public var label: String {
+        switch self {
+        case .none: return "None"
+        case .red: return "Red"
+        case .green: return "Green"
+        case .blue: return "Blue"
+        case .yellow: return "Yellow"
+        case .purple: return "Purple"
+        }
+    }
+
+    public var hexColor: UInt32 {
+        switch self {
+        case .none: return 0x6B7280
+        case .red: return 0xEF4444
+        case .green: return 0x22C55E
+        case .blue: return 0x3B82F6
+        case .yellow: return 0xEAB308
+        case .purple: return 0xA855F7
+        }
+    }
+
+    public static func fromWire(_ raw: String?) -> StatsColorTag {
+        guard let raw else { return .none }
+        return allCases.first { $0.rawValue.caseInsensitiveCompare(raw.trimmingCharacters(in: .whitespacesAndNewlines)) == .orderedSame } ?? .none
+    }
+}
+
+public func parsePokerCardCode(_ raw: String) -> PokerCard? {
+    let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard s.count == 2 || s.count == 3 else { return nil }
+    let suitChar = s.last!.lowercased()
+    let rankStr = String(s.dropLast()).uppercased()
+    let rankIdx: Int
+    switch rankStr {
+    case "2": rankIdx = 0
+    case "3": rankIdx = 1
+    case "4": rankIdx = 2
+    case "5": rankIdx = 3
+    case "6": rankIdx = 4
+    case "7": rankIdx = 5
+    case "8": rankIdx = 6
+    case "9": rankIdx = 7
+    case "T", "10": rankIdx = 8
+    case "J": rankIdx = 9
+    case "Q": rankIdx = 10
+    case "K": rankIdx = 11
+    case "A": rankIdx = 12
+    default: return nil
+    }
+    let suitIdx: Int
+    switch suitChar {
+    case "c": suitIdx = 0
+    case "d": suitIdx = 1
+    case "h": suitIdx = 2
+    case "s": suitIdx = 3
+    default: return nil
+    }
+    return PokerCard(suitIdx * 13 + rankIdx)
+}
+
+public struct StatsCreditPassOption: Sendable, Equatable, Identifiable {
+    public var passKind: String
+    public var costCenti: Int64
+    public var durationSecs: Int64
+
+    public var id: String { passKind }
+
+    public var displayLabel: String {
+        switch passKind.lowercased() {
+        case "24h": return "24-Hour Pass"
+        case "7d": return "7-Day Pass"
+        case "30d": return "30-Day Pass"
+        default: return passKind.uppercased() + " Pass"
+        }
+    }
+
+    public var subtitle: String {
+        let days = durationSecs / 86_400
+        if days >= 1 {
+            return "\(days) day\(days == 1 ? "" : "s") of full Table Intel Pro"
+        }
+        let hrs = max(1, durationSecs / 3_600)
+        return "\(hrs) hour\(hrs == 1 ? "" : "s") of full Table Intel Pro"
+    }
+
+    public init(passKind: String, costCenti: Int64, durationSecs: Int64) {
+        self.passKind = passKind
+        self.costCenti = costCenti
+        self.durationSecs = durationSecs
+    }
+}
+
+public struct StatsEntitlement: Sendable, Equatable {
+    public var isPro: Bool
+    public var tier: String
+    public var source: String
+    public var expiresAtSecs: Int64?
+    public var trialAvailable: Bool
+    public var trialUsed: Bool
+    public var trialActive: Bool
+    public var trialStartedAtSecs: Int64?
+    public var passExpiresAtSecs: Int64?
+    public var subProvider: String?
+    public var subStatus: String?
+    public var subExpiresAtSecs: Int64?
+    public var creditPasses: [StatsCreditPassOption]
+    public var proMonthlySku: String
+    public var proAnnualSku: String
+    public var complianceNotice: String
+
+    public init(
+        isPro: Bool = false,
+        tier: String = "free",
+        source: String = "free",
+        expiresAtSecs: Int64? = nil,
+        trialAvailable: Bool = false,
+        trialUsed: Bool = false,
+        trialActive: Bool = false,
+        trialStartedAtSecs: Int64? = nil,
+        passExpiresAtSecs: Int64? = nil,
+        subProvider: String? = nil,
+        subStatus: String? = nil,
+        subExpiresAtSecs: Int64? = nil,
+        creditPasses: [StatsCreditPassOption] = [],
+        proMonthlySku: String = "",
+        proAnnualSku: String = "",
+        complianceNotice: String = STATS_COMPLIANCE_DEFAULT_NOTICE
+    ) {
+        self.isPro = isPro
+        self.tier = tier
+        self.source = source
+        self.expiresAtSecs = expiresAtSecs
+        self.trialAvailable = trialAvailable
+        self.trialUsed = trialUsed
+        self.trialActive = trialActive
+        self.trialStartedAtSecs = trialStartedAtSecs
+        self.passExpiresAtSecs = passExpiresAtSecs
+        self.subProvider = subProvider
+        self.subStatus = subStatus
+        self.subExpiresAtSecs = subExpiresAtSecs
+        self.creditPasses = creditPasses
+        self.proMonthlySku = proMonthlySku
+        self.proAnnualSku = proAnnualSku
+        self.complianceNotice = complianceNotice
+    }
+
+    public var sourceDisplayLabel: String {
+        switch source.lowercased() {
+        case "trial": return "Free Trial"
+        case "credit_pass": return "Credit Pass"
+        case "apple_sub": return "Pro Subscription"
+        case "google_sub": return "Pro Subscription"
+        default: return "Free Tier"
+        }
+    }
+}
+
+public struct StatsTrialActivationResponse: Sendable, Equatable {
+    public var activated: Bool
+    public var entitlement: StatsEntitlement
+
+    public init(activated: Bool, entitlement: StatsEntitlement) {
+        self.activated = activated
+        self.entitlement = entitlement
+    }
+}
+
+public struct StatsRedeemPassResponse: Sendable, Equatable {
+    public var passKind: String
+    public var chargedCenti: Int64
+    public var balanceAfterCenti: Int64
+    public var idempotentReplay: Bool
+    public var entitlement: StatsEntitlement
+
+    public init(
+        passKind: String,
+        chargedCenti: Int64,
+        balanceAfterCenti: Int64,
+        idempotentReplay: Bool,
+        entitlement: StatsEntitlement
+    ) {
+        self.passKind = passKind
+        self.chargedCenti = chargedCenti
+        self.balanceAfterCenti = balanceAfterCenti
+        self.idempotentReplay = idempotentReplay
+        self.entitlement = entitlement
+    }
+}
+
+public struct StatsArchetype: Sendable, Equatable {
+    public var key: String
+    public var label: String
+    public var summary: String
+
+    public init(key: String, label: String, summary: String) {
+        self.key = key
+        self.label = label
+        self.summary = summary
+    }
+}
+
+public struct PlayerBasicStats: Sendable, Equatable {
+    public var vpip: Double
+    public var pfr: Double
+    public var wtsd: Double?
+    public var wsd: Double?
+    public var wwsf: Double?
+    public var bbPer100: Double
+    public var af: Double?
+    public var afq: Double?
+
+    public init(
+        vpip: Double = 0,
+        pfr: Double = 0,
+        wtsd: Double? = nil,
+        wsd: Double? = nil,
+        wwsf: Double? = nil,
+        bbPer100: Double = 0,
+        af: Double? = nil,
+        afq: Double? = nil
+    ) {
+        self.vpip = vpip
+        self.pfr = pfr
+        self.wtsd = wtsd
+        self.wsd = wsd
+        self.wwsf = wwsf
+        self.bbPer100 = bbPer100
+        self.af = af
+        self.afq = afq
+    }
+}
+
+public struct PlayerAdvancedStats: Sendable, Equatable {
+    public var threebetPct: Double?
+    public var foldTo3betPct: Double?
+    public var fourbetPct: Double?
+    public var limpPct: Double?
+    public var limpFoldPct: Double?
+    public var atsPct: Double?
+    public var foldBbVsStealPct: Double?
+    public var squeezePct: Double?
+    public var straddlePct: Double
+    public var sawFlopPct: Double
+    public var cbetFlopPct: Double?
+    public var foldCbetFlopPct: Double?
+    public var xrFlopPct: Double?
+    public var turnBarrelPct: Double?
+    public var foldTurnBarrelPct: Double?
+    public var riverBetPct: Double?
+    public var foldRiverBetPct: Double?
+    public var donkFlopPct: Double?
+    public var riverBluffPct: Double?
+    public var ritAcceptPct: Double?
+
+    public init(
+        threebetPct: Double? = nil,
+        foldTo3betPct: Double? = nil,
+        fourbetPct: Double? = nil,
+        limpPct: Double? = nil,
+        limpFoldPct: Double? = nil,
+        atsPct: Double? = nil,
+        foldBbVsStealPct: Double? = nil,
+        squeezePct: Double? = nil,
+        straddlePct: Double = 0,
+        sawFlopPct: Double = 0,
+        cbetFlopPct: Double? = nil,
+        foldCbetFlopPct: Double? = nil,
+        xrFlopPct: Double? = nil,
+        turnBarrelPct: Double? = nil,
+        foldTurnBarrelPct: Double? = nil,
+        riverBetPct: Double? = nil,
+        foldRiverBetPct: Double? = nil,
+        donkFlopPct: Double? = nil,
+        riverBluffPct: Double? = nil,
+        ritAcceptPct: Double? = nil
+    ) {
+        self.threebetPct = threebetPct
+        self.foldTo3betPct = foldTo3betPct
+        self.fourbetPct = fourbetPct
+        self.limpPct = limpPct
+        self.limpFoldPct = limpFoldPct
+        self.atsPct = atsPct
+        self.foldBbVsStealPct = foldBbVsStealPct
+        self.squeezePct = squeezePct
+        self.straddlePct = straddlePct
+        self.sawFlopPct = sawFlopPct
+        self.cbetFlopPct = cbetFlopPct
+        self.foldCbetFlopPct = foldCbetFlopPct
+        self.xrFlopPct = xrFlopPct
+        self.turnBarrelPct = turnBarrelPct
+        self.foldTurnBarrelPct = foldTurnBarrelPct
+        self.riverBetPct = riverBetPct
+        self.foldRiverBetPct = foldRiverBetPct
+        self.donkFlopPct = donkFlopPct
+        self.riverBluffPct = riverBluffPct
+        self.ritAcceptPct = ritAcceptPct
+    }
+}
+
+public struct PlayerPositionStatRow: Sendable, Equatable, Identifiable {
+    public var position: String
+    public var handsDealt: Int64
+    public var vpip: Double
+    public var pfr: Double
+    public var threebetPct: Double?
+    public var atsPct: Double?
+    public var bbPer100: Double
+
+    public var id: String { position }
+
+    public var displayLabel: String { position.uppercased() }
+
+    public init(
+        position: String,
+        handsDealt: Int64,
+        vpip: Double,
+        pfr: Double,
+        threebetPct: Double? = nil,
+        atsPct: Double? = nil,
+        bbPer100: Double
+    ) {
+        self.position = position
+        self.handsDealt = handsDealt
+        self.vpip = vpip
+        self.pfr = pfr
+        self.threebetPct = threebetPct
+        self.atsPct = atsPct
+        self.bbPer100 = bbPer100
+    }
+}
+
+public struct PlayerStackStatRow: Sendable, Equatable, Identifiable {
+    public var stackBucket: String
+    public var handsDealt: Int64
+    public var vpip: Double
+    public var pfr: Double
+    public var threebetPct: Double?
+    public var bbPer100: Double
+
+    public var id: String { stackBucket }
+
+    public var displayLabel: String {
+        switch stackBucket.lowercased() {
+        case "lt15": return "<15 BB"
+        case "b15_30": return "15–30 BB"
+        case "b30_60": return "30–60 BB"
+        case "b60_100": return "60–100 BB"
+        case "gt100": return "100+ BB"
+        default: return stackBucket.uppercased()
+        }
+    }
+
+    public init(
+        stackBucket: String,
+        handsDealt: Int64,
+        vpip: Double,
+        pfr: Double,
+        threebetPct: Double? = nil,
+        bbPer100: Double
+    ) {
+        self.stackBucket = stackBucket
+        self.handsDealt = handsDealt
+        self.vpip = vpip
+        self.pfr = pfr
+        self.threebetPct = threebetPct
+        self.bbPer100 = bbPer100
+    }
+}
+
+public struct PlayerBetSizingStats: Sendable, Equatable {
+    public var smallCnt: Int64
+    public var medCnt: Int64
+    public var largeCnt: Int64
+    public var overbetCnt: Int64
+    public var smallPct: Double?
+    public var medPct: Double?
+    public var largePct: Double?
+    public var overbetPct: Double?
+
+    public init(
+        smallCnt: Int64 = 0,
+        medCnt: Int64 = 0,
+        largeCnt: Int64 = 0,
+        overbetCnt: Int64 = 0,
+        smallPct: Double? = nil,
+        medPct: Double? = nil,
+        largePct: Double? = nil,
+        overbetPct: Double? = nil
+    ) {
+        self.smallCnt = smallCnt
+        self.medCnt = medCnt
+        self.largeCnt = largeCnt
+        self.overbetCnt = overbetCnt
+        self.smallPct = smallPct
+        self.medPct = medPct
+        self.largePct = largePct
+        self.overbetPct = overbetPct
+    }
+}
+
+public struct PlayerProfitSplit: Sendable, Equatable {
+    public var totalBbWonX100: Int64
+    public var showdownBbWonX100: Int64
+    public var nonShowdownBbWonX100: Int64
+    public var bbPer100: Double
+    public var showdownBbPer100: Double
+    public var nonShowdownBbPer100: Double
+
+    public init(
+        totalBbWonX100: Int64 = 0,
+        showdownBbWonX100: Int64 = 0,
+        nonShowdownBbWonX100: Int64 = 0,
+        bbPer100: Double = 0,
+        showdownBbPer100: Double = 0,
+        nonShowdownBbPer100: Double = 0
+    ) {
+        self.totalBbWonX100 = totalBbWonX100
+        self.showdownBbWonX100 = showdownBbWonX100
+        self.nonShowdownBbWonX100 = nonShowdownBbWonX100
+        self.bbPer100 = bbPer100
+        self.showdownBbPer100 = showdownBbPer100
+        self.nonShowdownBbPer100 = nonShowdownBbPer100
+    }
+}
+
+public struct PlayerH2hStats: Sendable, Equatable {
+    public var handsTogether: Int64
+    public var heroNetChips: Int64
+    public var heroNetBbPer100: Double
+    public var biggestPotWon: Int64
+    public var biggestPotLost: Int64
+    public var hero3betVsPct: Double?
+    public var heroCbetWinPct: Double?
+    public var villainRiverBluffPct: Double?
+
+    public init(
+        handsTogether: Int64 = 0,
+        heroNetChips: Int64 = 0,
+        heroNetBbPer100: Double = 0,
+        biggestPotWon: Int64 = 0,
+        biggestPotLost: Int64 = 0,
+        hero3betVsPct: Double? = nil,
+        heroCbetWinPct: Double? = nil,
+        villainRiverBluffPct: Double? = nil
+    ) {
+        self.handsTogether = handsTogether
+        self.heroNetChips = heroNetChips
+        self.heroNetBbPer100 = heroNetBbPer100
+        self.biggestPotWon = biggestPotWon
+        self.biggestPotLost = biggestPotLost
+        self.hero3betVsPct = hero3betVsPct
+        self.heroCbetWinPct = heroCbetWinPct
+        self.villainRiverBluffPct = villainRiverBluffPct
+    }
+}
+
+public struct PlayerNoteView: Sendable, Equatable {
+    public var colorTag: String
+    public var noteText: String?
+    public var updatedAtMs: Int64
+
+    public init(colorTag: String = "none", noteText: String? = nil, updatedAtMs: Int64 = 0) {
+        self.colorTag = colorTag
+        self.noteText = noteText
+        self.updatedAtMs = updatedAtMs
+    }
+}
+
+public struct UpsertPlayerNoteResponse: Sendable, Equatable {
+    public var ownerUserId: Int64
+    public var targetUserId: Int64
+    public var colorTag: String
+    public var noteText: String?
+    public var updatedAtMs: Int64
+    public var isPro: Bool
+
+    public init(
+        ownerUserId: Int64,
+        targetUserId: Int64,
+        colorTag: String,
+        noteText: String? = nil,
+        updatedAtMs: Int64,
+        isPro: Bool
+    ) {
+        self.ownerUserId = ownerUserId
+        self.targetUserId = targetUserId
+        self.colorTag = colorTag
+        self.noteText = noteText
+        self.updatedAtMs = updatedAtMs
+        self.isPro = isPro
+    }
+}
+
+public struct PlayerTournamentCareerSummary: Sendable, Equatable {
+    public var tournamentsPlayed: Int64
+    public var itmCount: Int64
+    public var itmPct: Double?
+    public var wins: Int64
+    public var totalPayoutChips: Int64
+    public var totalKnockouts: Int64
+    public var bountiesWonChips: Int64
+    public var avgFinishRank: Double?
+    public var totalEntries: Int64
+    public var totalRebuys: Int64
+    public var totalAddons: Int64
+
+    public init(
+        tournamentsPlayed: Int64 = 0,
+        itmCount: Int64 = 0,
+        itmPct: Double? = nil,
+        wins: Int64 = 0,
+        totalPayoutChips: Int64 = 0,
+        totalKnockouts: Int64 = 0,
+        bountiesWonChips: Int64 = 0,
+        avgFinishRank: Double? = nil,
+        totalEntries: Int64 = 0,
+        totalRebuys: Int64 = 0,
+        totalAddons: Int64 = 0
+    ) {
+        self.tournamentsPlayed = tournamentsPlayed
+        self.itmCount = itmCount
+        self.itmPct = itmPct
+        self.wins = wins
+        self.totalPayoutChips = totalPayoutChips
+        self.totalKnockouts = totalKnockouts
+        self.bountiesWonChips = bountiesWonChips
+        self.avgFinishRank = avgFinishRank
+        self.totalEntries = totalEntries
+        self.totalRebuys = totalRebuys
+        self.totalAddons = totalAddons
+    }
+}
+
+public struct StatsExploitTip: Sendable, Equatable, Identifiable {
+    public var title: String
+    public var body: String
+    public var severity: String
+    public var tone: String
+
+    public var id: String { "\(severity)-\(title)" }
+
+    public init(title: String, body: String, severity: String = "info", tone: String = "info") {
+        self.title = title
+        self.body = body
+        self.severity = severity
+        self.tone = tone
+    }
+}
+
+public struct StatsHeroLeak: Sendable, Equatable, Identifiable {
+    public var title: String
+    public var body: String
+    public var estimatedImpact: String
+
+    public var id: String { title }
+
+    public init(title: String, body: String, estimatedImpact: String) {
+        self.title = title
+        self.body = body
+        self.estimatedImpact = estimatedImpact
+    }
+}
+
+public struct ShowdownSampleView: Sendable, Equatable, Identifiable {
+    public var handId: Int64
+    public var tableId: Int64
+    public var clubId: Int64?
+    public var userId: Int64
+    public var variant: String
+    public var holeCards: [String]
+    public var boardCards: [String]
+    public var handCategory: String
+    public var netDelta: Int64
+    public var potSize: Int64
+    public var timestampMs: Int64
+
+    public var id: String { "\(handId)-\(userId)" }
+
+    public init(
+        handId: Int64,
+        tableId: Int64,
+        clubId: Int64? = nil,
+        userId: Int64,
+        variant: String,
+        holeCards: [String] = [],
+        boardCards: [String] = [],
+        handCategory: String = "",
+        netDelta: Int64 = 0,
+        potSize: Int64 = 0,
+        timestampMs: Int64 = 0
+    ) {
+        self.handId = handId
+        self.tableId = tableId
+        self.clubId = clubId
+        self.userId = userId
+        self.variant = variant
+        self.holeCards = holeCards
+        self.boardCards = boardCards
+        self.handCategory = handCategory
+        self.netDelta = netDelta
+        self.potSize = potSize
+        self.timestampMs = timestampMs
+    }
+}
+
+public struct MyStatsResponse: Sendable, Equatable {
+    public var userId: Int64
+    public var scopeKind: String
+    public var clubId: Int64?
+    public var variant: String
+    public var format: String
+    public var isPro: Bool
+    public var proLocked: Bool
+    public var handsDealt: Int64
+    public var sampleConfidence: String
+    public var basics: PlayerBasicStats
+    public var archetype: StatsArchetype
+    public var tournamentCareer: PlayerTournamentCareerSummary
+    public var advanced: PlayerAdvancedStats?
+    public var byPosition: [PlayerPositionStatRow]?
+    public var byStack: [PlayerStackStatRow]?
+    public var sizing: PlayerBetSizingStats?
+    public var profitSplit: PlayerProfitSplit?
+    public var leaks: [StatsHeroLeak]?
+    public var showdowns: [ShowdownSampleView]?
+    public var complianceNotice: String
+
+    public init(
+        userId: Int64,
+        scopeKind: String = "global_self",
+        clubId: Int64? = nil,
+        variant: String = "all",
+        format: String = "all",
+        isPro: Bool = false,
+        proLocked: Bool = true,
+        handsDealt: Int64 = 0,
+        sampleConfidence: String = "low",
+        basics: PlayerBasicStats = PlayerBasicStats(),
+        archetype: StatsArchetype = StatsArchetype(key: "unknown", label: "Analyzing", summary: ""),
+        tournamentCareer: PlayerTournamentCareerSummary = PlayerTournamentCareerSummary(),
+        advanced: PlayerAdvancedStats? = nil,
+        byPosition: [PlayerPositionStatRow]? = nil,
+        byStack: [PlayerStackStatRow]? = nil,
+        sizing: PlayerBetSizingStats? = nil,
+        profitSplit: PlayerProfitSplit? = nil,
+        leaks: [StatsHeroLeak]? = nil,
+        showdowns: [ShowdownSampleView]? = nil,
+        complianceNotice: String = STATS_COMPLIANCE_DEFAULT_NOTICE
+    ) {
+        self.userId = userId
+        self.scopeKind = scopeKind
+        self.clubId = clubId
+        self.variant = variant
+        self.format = format
+        self.isPro = isPro
+        self.proLocked = proLocked
+        self.handsDealt = handsDealt
+        self.sampleConfidence = sampleConfidence
+        self.basics = basics
+        self.archetype = archetype
+        self.tournamentCareer = tournamentCareer
+        self.advanced = advanced
+        self.byPosition = byPosition
+        self.byStack = byStack
+        self.sizing = sizing
+        self.profitSplit = profitSplit
+        self.leaks = leaks
+        self.showdowns = showdowns
+        self.complianceNotice = complianceNotice
+    }
+}
+
+public struct TableHudPlayer: Sendable, Equatable, Identifiable {
+    public var seat: Int
+    public var userId: Int64
+    public var displayName: String
+    public var isSelf: Bool
+    public var statsSuppressed: Bool
+    public var proLocked: Bool?
+    public var note: PlayerNoteView?
+    public var handsDealt: Int64?
+    public var sampleConfidence: String?
+    public var vpip: Double?
+    public var pfr: Double?
+    public var archetype: StatsArchetype?
+    public var af: Double?
+    public var threebetPct: Double?
+    public var cbetFlopPct: Double?
+    public var foldCbetFlopPct: Double?
+    public var foldBbVsStealPct: Double?
+    public var riverBluffPct: Double?
+    public var wtsd: Double?
+    public var wsd: Double?
+
+    public var id: Int { seat }
+
+    public init(
+        seat: Int,
+        userId: Int64,
+        displayName: String,
+        isSelf: Bool = false,
+        statsSuppressed: Bool = false,
+        proLocked: Bool? = nil,
+        note: PlayerNoteView? = nil,
+        handsDealt: Int64? = nil,
+        sampleConfidence: String? = nil,
+        vpip: Double? = nil,
+        pfr: Double? = nil,
+        archetype: StatsArchetype? = nil,
+        af: Double? = nil,
+        threebetPct: Double? = nil,
+        cbetFlopPct: Double? = nil,
+        foldCbetFlopPct: Double? = nil,
+        foldBbVsStealPct: Double? = nil,
+        riverBluffPct: Double? = nil,
+        wtsd: Double? = nil,
+        wsd: Double? = nil
+    ) {
+        self.seat = seat
+        self.userId = userId
+        self.displayName = displayName
+        self.isSelf = isSelf
+        self.statsSuppressed = statsSuppressed
+        self.proLocked = proLocked
+        self.note = note
+        self.handsDealt = handsDealt
+        self.sampleConfidence = sampleConfidence
+        self.vpip = vpip
+        self.pfr = pfr
+        self.archetype = archetype
+        self.af = af
+        self.threebetPct = threebetPct
+        self.cbetFlopPct = cbetFlopPct
+        self.foldCbetFlopPct = foldCbetFlopPct
+        self.foldBbVsStealPct = foldBbVsStealPct
+        self.riverBluffPct = riverBluffPct
+        self.wtsd = wtsd
+        self.wsd = wsd
+    }
+}
+
+public struct TableHudResponse: Sendable, Equatable {
+    public var tableId: Int64
+    public var clubId: Int64?
+    public var variant: String
+    public var format: String
+    public var clubHudEnabled: Bool
+    public var hudAllowed: Bool
+    public var isPro: Bool
+    public var players: [TableHudPlayer]
+    public var complianceNotice: String
+
+    public init(
+        tableId: Int64,
+        clubId: Int64? = nil,
+        variant: String = "Nlh",
+        format: String = "cash",
+        clubHudEnabled: Bool = false,
+        hudAllowed: Bool = false,
+        isPro: Bool = false,
+        players: [TableHudPlayer] = [],
+        complianceNotice: String = STATS_COMPLIANCE_DEFAULT_NOTICE
+    ) {
+        self.tableId = tableId
+        self.clubId = clubId
+        self.variant = variant
+        self.format = format
+        self.clubHudEnabled = clubHudEnabled
+        self.hudAllowed = hudAllowed
+        self.isPro = isPro
+        self.players = players
+        self.complianceNotice = complianceNotice
+    }
+}
+
+public struct OpponentIntelResponse: Sendable, Equatable {
+    public var targetUserId: Int64
+    public var clubId: Int64?
+    public var variant: String
+    public var isSelf: Bool
+    public var hudAllowed: Bool
+    public var statsSuppressed: Bool
+    public var isPro: Bool
+    public var proLocked: Bool
+    public var note: PlayerNoteView?
+    public var handsDealt: Int64?
+    public var sampleConfidence: String?
+    public var basics: PlayerBasicStats?
+    public var archetype: StatsArchetype?
+    public var advanced: PlayerAdvancedStats?
+    public var byPosition: [PlayerPositionStatRow]?
+    public var byStack: [PlayerStackStatRow]?
+    public var sizing: PlayerBetSizingStats?
+    public var profitSplit: PlayerProfitSplit?
+    public var h2h: PlayerH2hStats?
+    public var exploitTips: [StatsExploitTip]?
+    public var showdowns: [ShowdownSampleView]?
+    public var complianceNotice: String
+
+    public init(
+        targetUserId: Int64,
+        clubId: Int64? = nil,
+        variant: String = "all",
+        isSelf: Bool = false,
+        hudAllowed: Bool = true,
+        statsSuppressed: Bool = false,
+        isPro: Bool = false,
+        proLocked: Bool = true,
+        note: PlayerNoteView? = nil,
+        handsDealt: Int64? = nil,
+        sampleConfidence: String? = nil,
+        basics: PlayerBasicStats? = nil,
+        archetype: StatsArchetype? = nil,
+        advanced: PlayerAdvancedStats? = nil,
+        byPosition: [PlayerPositionStatRow]? = nil,
+        byStack: [PlayerStackStatRow]? = nil,
+        sizing: PlayerBetSizingStats? = nil,
+        profitSplit: PlayerProfitSplit? = nil,
+        h2h: PlayerH2hStats? = nil,
+        exploitTips: [StatsExploitTip]? = nil,
+        showdowns: [ShowdownSampleView]? = nil,
+        complianceNotice: String = STATS_COMPLIANCE_DEFAULT_NOTICE
+    ) {
+        self.targetUserId = targetUserId
+        self.clubId = clubId
+        self.variant = variant
+        self.isSelf = isSelf
+        self.hudAllowed = hudAllowed
+        self.statsSuppressed = statsSuppressed
+        self.isPro = isPro
+        self.proLocked = proLocked
+        self.note = note
+        self.handsDealt = handsDealt
+        self.sampleConfidence = sampleConfidence
+        self.basics = basics
+        self.archetype = archetype
+        self.advanced = advanced
+        self.byPosition = byPosition
+        self.byStack = byStack
+        self.sizing = sizing
+        self.profitSplit = profitSplit
+        self.h2h = h2h
+        self.exploitTips = exploitTips
+        self.showdowns = showdowns
+        self.complianceNotice = complianceNotice
+    }
 }

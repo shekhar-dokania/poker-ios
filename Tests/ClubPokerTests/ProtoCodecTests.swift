@@ -484,4 +484,306 @@ final class ProtoCodecTests: XCTestCase {
             XCTAssertEqual(error as? ProtoError, .invalidWireType(2))
         }
     }
+
+    // MARK: - Layer 2 Cross-Repo Protobuf Wire Goldens
+
+    private static func contractsProtoDir() throws -> URL {
+        let dir = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent() // ClubPokerTests
+            .deletingLastPathComponent() // Tests
+            .deletingLastPathComponent() // poker-ios
+            .deletingLastPathComponent() // workspace
+            .appendingPathComponent("poker-backend/contracts/v1/proto", isDirectory: true)
+        guard FileManager.default.fileExists(atPath: dir.path) else {
+            throw XCTSkip("Cross-repo contracts directory not found at \(dir.path)")
+        }
+        return dir
+    }
+
+    private func loadProtoGolden(_ name: String) throws -> Data {
+        let url = try Self.contractsProtoDir().appendingPathComponent(name)
+        return try Data(contentsOf: url)
+    }
+
+    func testClientProtoGoldensMatchRustByteForByte() throws {
+        let joinGolden = try loadProtoGolden("client_join_or_resume.bin")
+        let joinEncoded = ProtoCodec.encodeClientEnvelope(
+            ClientEnvelope(
+                clientMsgId: 1,
+                payload: .join(
+                    JoinOrResume(
+                        tableId: "tbl-7001",
+                        authJwt: "contract.golden.jwt",
+                        lastSeenServerSeq: 42,
+                        takeOver: false,
+                        clientProtocolVersion: 1
+                    )
+                )
+            )
+        )
+        XCTAssertEqual(joinGolden, joinEncoded, "client_join_or_resume.bin byte mismatch")
+
+        let actionGolden = try loadProtoGolden("client_player_action.bin")
+        let actionEncoded = ProtoCodec.encodeClientEnvelope(
+            ClientEnvelope(
+                clientMsgId: 2,
+                payload: .action(
+                    PlayerAction(
+                        handId: 1001,
+                        turnToken: 17,
+                        actionKind: .raiseTo,
+                        amount: 600
+                    )
+                )
+            )
+        )
+        XCTAssertEqual(actionGolden, actionEncoded, "client_player_action.bin byte mismatch")
+
+        let chatGolden = try loadProtoGolden("client_chat_command.bin")
+        let chatEncoded = ProtoCodec.encodeClientEnvelope(
+            ClientEnvelope(
+                clientMsgId: 3,
+                payload: .chat(
+                    ChatCommand(
+                        content: .presetReaction(4),
+                        targetSeat: 3
+                    )
+                )
+            )
+        )
+        XCTAssertEqual(chatGolden, chatEncoded, "client_chat_command.bin byte mismatch")
+    }
+
+    func testServerProtoGoldensDecodeAllKeyFields() throws {
+        let expectedFairnessHash = "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90"
+        let fixedNowMs: Int64 = 1_766_500_000_000
+
+        // 1. server_table_snapshot_plo4_rit.bin
+        let snapEnv = try ProtoCodec.decodeServerEnvelope(try loadProtoGolden("server_table_snapshot_plo4_rit.bin"))
+        XCTAssertEqual(55, snapEnv.serverSeq)
+        XCTAssertEqual(UInt64(fixedNowMs), snapEnv.serverTimeMs)
+        guard case let .snapshot(snap) = snapEnv.payload else {
+            return XCTFail("Expected Snapshot payload in server_table_snapshot_plo4_rit.bin")
+        }
+        XCTAssertEqual("tbl-7001", snap.tableId)
+        XCTAssertEqual("PLO4 High Society", snap.tableName)
+        XCTAssertEqual(.plo4, snap.variant)
+        XCTAssertEqual(6, snap.maxSeats)
+        XCTAssertEqual(25, snap.smallBlind)
+        XCTAssertEqual(50, snap.bigBlind)
+        XCTAssertEqual(10, snap.ante)
+        XCTAssertEqual(1001, snap.handId)
+        XCTAssertEqual(.ritConsent, snap.street)
+        XCTAssertEqual(0, snap.dealerSeat)
+        XCTAssertEqual(2, snap.actingSeat)
+        XCTAssertEqual(18, snap.turnToken)
+        XCTAssertEqual(7_500, snap.turnRemainingMs)
+        XCTAssertFalse(snap.isDisconnectGrace)
+        XCTAssertFalse(snap.isPaused)
+        XCTAssertFalse(snap.isDoubleBoard)
+        XCTAssertEqual([PokerCard(12), PokerCard(24), PokerCard(36)], snap.boardA)
+        XCTAssertTrue(snap.boardB.isEmpty)
+        XCTAssertEqual(
+            [
+                PotView(amount: 2_400, eligibleSeats: [0, 2, 4]),
+                PotView(amount: 800, eligibleSeats: [0, 2]),
+            ],
+            snap.pots
+        )
+        XCTAssertEqual(2, snap.seats.count)
+        let alice = snap.seats[0]
+        XCTAssertEqual(0, alice.seat)
+        XCTAssertEqual(101, alice.userId)
+        XCTAssertEqual("Alice", alice.displayName)
+        XCTAssertEqual(0, alice.stack)
+        XCTAssertEqual(1_200, alice.streetBet)
+        XCTAssertEqual(.allIn, alice.status)
+        XCTAssertEqual([51, 50, 49, 48].map(PokerCard.init), alice.holeCards)
+        XCTAssertEqual(4, alice.holeCardCount)
+        XCTAssertEqual(.good, alice.signal)
+        XCTAssertEqual(30_000, alice.timebankRemainingMs)
+        XCTAssertFalse(alice.isStraddling)
+        XCTAssertEqual("avatar_ace", alice.avatarId)
+        XCTAssertEqual(6_150, alice.equityBps)
+        XCTAssertEqual(3, alice.timebankChips)
+
+        let bob = snap.seats[1]
+        XCTAssertEqual(2, bob.seat)
+        XCTAssertEqual(102, bob.userId)
+        XCTAssertEqual("Bob", bob.displayName)
+        XCTAssertEqual(1_850, bob.stack)
+        XCTAssertEqual(1_200, bob.streetBet)
+        XCTAssertEqual(.allIn, bob.status)
+        XCTAssertTrue(bob.holeCards.isEmpty, "Opponent hole cards must stay redacted")
+        XCTAssertEqual(4, bob.holeCardCount)
+        XCTAssertEqual(.fair, bob.signal)
+        XCTAssertEqual(15_000, bob.timebankRemainingMs)
+        XCTAssertTrue(bob.isStraddling)
+        XCTAssertEqual("avatar_king", bob.avatarId)
+        XCTAssertEqual(3_850, bob.equityBps)
+        XCTAssertEqual(2, bob.timebankChips)
+
+        XCTAssertEqual(1_200, snap.currentBet)
+        XCTAssertEqual(2_400, snap.minRaiseTo)
+        XCTAssertEqual([201, 202], snap.waitlistUserIds)
+        XCTAssertTrue(snap.ritOffered)
+        XCTAssertEqual(6_200, snap.ritRemainingMs)
+        XCTAssertFalse(snap.rabbitHuntAvailable)
+        XCTAssertTrue(snap.allowUtgStraddle)
+        XCTAssertTrue(snap.allowMississippiStraddle)
+        XCTAssertFalse(snap.viewerStraddleOptIn)
+        XCTAssertFalse(snap.isAllInRunout)
+        XCTAssertEqual(0, snap.postHandRemainingMs)
+        XCTAssertFalse(snap.isTimebankActive)
+        XCTAssertFalse(snap.isRoe)
+        XCTAssertTrue(snap.requireBuyinApproval)
+        XCTAssertEqual(1, snap.pendingBuyinRequestCount)
+        XCTAssertEqual(15_000, snap.timebankChipMs)
+        XCTAssertEqual(.call, snap.viewerPreAction)
+        XCTAssertEqual(1_200, snap.viewerPreActionAmount)
+        XCTAssertEqual(expectedFairnessHash, snap.fairnessHash)
+        XCTAssertEqual(1_500, snap.viewerRatholeMinBuyin)
+        XCTAssertEqual(fixedNowMs + 1_800_000, snap.viewerRatholeExpiresAtMs)
+        XCTAssertEqual(fixedNowMs - 3_600_000, snap.tableCreatedAtMs)
+        XCTAssertEqual(
+            [
+                RitSeatChoice(seat: 0, choice: .twice),
+                RitSeatChoice(seat: 2, choice: .pending),
+            ],
+            snap.ritChoices
+        )
+        XCTAssertEqual(.none, snap.ritDecision)
+
+        // 2. server_delta_deal_event.bin
+        let dealEnv = try ProtoCodec.decodeServerEnvelope(try loadProtoGolden("server_delta_deal_event.bin"))
+        XCTAssertEqual(56, dealEnv.serverSeq)
+        XCTAssertEqual(UInt64(fixedNowMs + 1_000), dealEnv.serverTimeMs)
+        guard case let .delta(dealDelta) = dealEnv.payload, case let .deal(deal) = dealDelta.kind else {
+            return XCTFail("Expected DealEvent in server_delta_deal_event.bin")
+        }
+        XCTAssertEqual(1002, dealDelta.handId)
+        XCTAssertEqual(.preflop, deal.street)
+        XCTAssertTrue(deal.boardACards.isEmpty)
+        XCTAssertTrue(deal.boardBCards.isEmpty)
+        XCTAssertEqual([51, 38, 25, 12].map(PokerCard.init), deal.viewerHoleCards)
+        XCTAssertEqual(1, deal.dealerSeat)
+        XCTAssertEqual(3, deal.nextActorSeat)
+        XCTAssertEqual(20_000, deal.turnRemainingMs)
+        XCTAssertEqual(22, deal.turnToken)
+        XCTAssertFalse(deal.isBombPot)
+        XCTAssertFalse(deal.isDoubleBoard)
+        XCTAssertEqual(135, deal.potTotal)
+        XCTAssertEqual(expectedFairnessHash, deal.fairnessHash)
+
+        // 3. server_delta_action_applied.bin
+        let actionEnv = try ProtoCodec.decodeServerEnvelope(try loadProtoGolden("server_delta_action_applied.bin"))
+        XCTAssertEqual(57, actionEnv.serverSeq)
+        XCTAssertEqual(UInt64(fixedNowMs + 2_500), actionEnv.serverTimeMs)
+        guard case let .delta(actionDelta) = actionEnv.payload, case let .action(action) = actionDelta.kind else {
+            return XCTFail("Expected ActionApplied in server_delta_action_applied.bin")
+        }
+        XCTAssertEqual(1002, actionDelta.handId)
+        XCTAssertEqual(3, action.seat)
+        XCTAssertEqual(.raiseTo, action.actionKind)
+        XCTAssertEqual(175, action.amount)
+        XCTAssertEqual(4_825, action.newStack)
+        XCTAssertEqual(310, action.potTotal)
+        XCTAssertEqual(4, action.nextActorSeat)
+        XCTAssertEqual(20_000, action.turnRemainingMs)
+        XCTAssertFalse(action.isAutoAction)
+
+        // 4. server_delta_rit_offer.bin
+        let ritEnv = try ProtoCodec.decodeServerEnvelope(try loadProtoGolden("server_delta_rit_offer.bin"))
+        XCTAssertEqual(58, ritEnv.serverSeq)
+        XCTAssertEqual(UInt64(fixedNowMs + 3_000), ritEnv.serverTimeMs)
+        guard case let .delta(ritDelta) = ritEnv.payload, case let .ritOffer(rit) = ritDelta.kind else {
+            return XCTFail("Expected RitOfferEvent in server_delta_rit_offer.bin")
+        }
+        XCTAssertEqual(1002, ritDelta.handId)
+        XCTAssertEqual(8_000, rit.timeoutMs)
+        XCTAssertEqual([0, 2], rit.eligibleSeats)
+        XCTAssertTrue(rit.isResolved)
+        XCTAssertTrue(rit.accepted)
+        XCTAssertEqual(
+            [
+                RitSeatChoice(seat: 0, choice: .twice),
+                RitSeatChoice(seat: 2, choice: .twice),
+            ],
+            rit.choices
+        )
+
+        // 5. server_delta_double_board_award.bin
+        let awardEnv = try ProtoCodec.decodeServerEnvelope(try loadProtoGolden("server_delta_double_board_award.bin"))
+        XCTAssertEqual(59, awardEnv.serverSeq)
+        XCTAssertEqual(UInt64(fixedNowMs + 4_500), awardEnv.serverTimeMs)
+        guard case let .delta(awardDelta) = awardEnv.payload, case let .award(award) = awardDelta.kind else {
+            return XCTFail("Expected DoubleBoardAwardEvent in server_delta_double_board_award.bin")
+        }
+        XCTAssertEqual(1002, awardDelta.handId)
+        XCTAssertEqual(4_000, award.postHandTimeoutMs)
+        XCTAssertEqual(2, award.awards.count)
+        XCTAssertEqual(
+            BoardPotAward(
+                boardIndex: 0,
+                potIndex: 0,
+                winnerSeats: [0],
+                amountEach: 1_201,
+                oddChipSeat: 0,
+                handDescription: "Full House, Aces full of Kings",
+                winningCards: [51, 38, 25, 12, 37].map(PokerCard.init)
+            ),
+            award.awards[0]
+        )
+        XCTAssertEqual(
+            BoardPotAward(
+                boardIndex: 1,
+                potIndex: 0,
+                winnerSeats: [2],
+                amountEach: 1_200,
+                oddChipSeat: nil,
+                handDescription: "Nut Flush, Ace-high",
+                winningCards: [49, 45, 42, 40, 39].map(PokerCard.init)
+            ),
+            award.awards[1]
+        )
+        XCTAssertEqual(
+            [
+                RevealedHand(seat: 0, cards: [51, 50, 49, 48].map(PokerCard.init)),
+                RevealedHand(seat: 2, cards: [47, 46, 45, 44].map(PokerCard.init)),
+            ],
+            award.revealedHands
+        )
+
+        // 6. server_action_ack.bin
+        let ackEnv = try ProtoCodec.decodeServerEnvelope(try loadProtoGolden("server_action_ack.bin"))
+        XCTAssertEqual(60, ackEnv.serverSeq)
+        XCTAssertEqual(UInt64(fixedNowMs + 5_000), ackEnv.serverTimeMs)
+        guard case let .ack(ack) = ackEnv.payload else {
+            return XCTFail("Expected ActionAck in server_action_ack.bin")
+        }
+        XCTAssertEqual(2, ack.clientMsgId)
+        XCTAssertEqual(1001, ack.handId)
+        XCTAssertEqual(17, ack.turnToken)
+        XCTAssertTrue(ack.accepted)
+        XCTAssertFalse(ack.duplicate)
+        XCTAssertEqual(.none, ack.reason)
+
+        // 7. server_seed_ceremony.bin
+        let seedEnv = try ProtoCodec.decodeServerEnvelope(try loadProtoGolden("server_seed_ceremony.bin"))
+        XCTAssertEqual(61, seedEnv.serverSeq)
+        XCTAssertEqual(UInt64(fixedNowMs + 6_000), seedEnv.serverTimeMs)
+        guard case let .seedCeremony(seed) = seedEnv.payload else {
+            return XCTFail("Expected SeedCeremonyEvent in server_seed_ceremony.bin")
+        }
+        XCTAssertEqual(1003, seed.handId)
+        XCTAssertEqual(.reveal, seed.phase)
+        XCTAssertEqual(Data(repeating: 0xAB, count: 32), seed.serverCommit)
+        XCTAssertEqual(
+            [
+                SeatSeedCommit(seat: 0, clientCommit: Data(repeating: 0x11, count: 32)),
+                SeatSeedCommit(seat: 2, clientCommit: Data(repeating: 0x22, count: 32)),
+            ],
+            seed.clientCommits
+        )
+    }
 }

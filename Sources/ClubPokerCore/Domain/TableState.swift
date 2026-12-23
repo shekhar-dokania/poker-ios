@@ -450,6 +450,7 @@ public struct TableUiState: Sendable, Equatable {
     public var tournamentFinished: TournamentFinishedPayload?
     public var showTournamentEndSheet: Bool
     public var tournamentActionBusy: Bool
+    public var tableHud: TableHudResponse?
 
     public init(
         serverUrl: String = "",
@@ -567,7 +568,8 @@ public struct TableUiState: Sendable, Equatable {
         tournamentElimination: TournamentEliminatedPayload? = nil,
         tournamentFinished: TournamentFinishedPayload? = nil,
         showTournamentEndSheet: Bool = false,
-        tournamentActionBusy: Bool = false
+        tournamentActionBusy: Bool = false,
+        tableHud: TableHudResponse? = nil
     ) {
         self.serverUrl = serverUrl
         self.tableIdOrCode = tableIdOrCode
@@ -685,6 +687,7 @@ public struct TableUiState: Sendable, Equatable {
         self.tournamentFinished = tournamentFinished
         self.showTournamentEndSheet = showTournamentEndSheet
         self.tournamentActionBusy = tournamentActionBusy
+        self.tableHud = tableHud
     }
 
     public var statusBanner: String? { noticeBanner }

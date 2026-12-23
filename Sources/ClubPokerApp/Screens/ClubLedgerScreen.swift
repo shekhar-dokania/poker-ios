@@ -211,7 +211,7 @@ struct ClubLedgerScreen: View {
                     Spacer()
                     statBlock(label: "Total Buy-In", value: data.totalBuyIn.formatted())
                     Spacer()
-                    statBlock(label: "Total Cash-Out", value: data.totalChipsOut.formatted())
+                    statBlock(label: "Total Chips Out", value: data.totalChipsOut.formatted())
                 }
             }
             .padding(14)
@@ -603,7 +603,7 @@ private struct ClubScorecardCardView: View {
                         Spacer()
                         scorecardStat(label: "Total Buy-In", value: totalBuyIn.formatted())
                         Spacer()
-                        scorecardStat(label: "Total Cash-Out", value: totalChipsOut.formatted())
+                        scorecardStat(label: "Total Chips Out", value: totalChipsOut.formatted())
                     }
                 }
                 .padding(12)

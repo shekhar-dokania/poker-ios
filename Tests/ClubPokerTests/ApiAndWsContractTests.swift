@@ -1,4 +1,5 @@
 import Combine
+import CryptoKit
 import Foundation
 import Network
 import XCTest
@@ -1169,6 +1170,435 @@ final class ApiAndWsContractTests: XCTestCase {
         XCTAssertEqual("Poker Table", sanitizeDisplayTableName("Table #701"))
         XCTAssertEqual("Poker Table", sanitizeDisplayTableName("1797075569"))
         XCTAssertEqual("Sunday Game", sanitizeDisplayTableName(" Sunday Game "))
+    }
+
+    func testTournamentListLobbyAndResultsContractsEnforceClubPoolPrivacy() async throws {
+        let requests = LockedBox<[RecordedMockRequest]>([])
+        let directorMode = LockedBox(false)
+        let api = makeMockApiClient { req in
+            requests.withLock { $0.append(req) }
+            let isDir = directorMode.value
+            switch (req.method, req.path) {
+            case ("GET", "/v1/clubs/7/tournaments"):
+                return MockHttpResponse(
+                    status: 200,
+                    contentType: "application/json",
+                    body: Data(#"{"tournaments":[{"id":11,"club_id":7,"creator_user_id":100,"name":"Friday PKO","status":"running","variant":"Nlh","table_size":9,"min_players":4,"max_players":27,"buyin_chips":1000,"starting_stack":10000,"start_mode":"Scheduled","entry_mode":"Reentry","bounty_mode":"Progressive","bounty_chips":400,"blind_speed":"Turbo","current_level":3,"small_blind":100,"big_blind":200,"ante":200,"big_blind_ante":true,"level_remaining_ms":245000,"late_reg_closed":false,"prize_pool_chips":15000,"bounty_pool_chips":10000,"players_remaining":14,"total_entries":25,"active_tables":2,"created_at_ms":1699990000000}],"upcoming":[],"live":[{"id":11,"club_id":7,"creator_user_id":100,"name":"Friday PKO","status":"running","variant":"Nlh","table_size":9,"min_players":4,"max_players":27,"buyin_chips":1000,"starting_stack":10000,"start_mode":"Scheduled","entry_mode":"Reentry","bounty_mode":"Progressive","bounty_chips":400,"blind_speed":"Turbo","current_level":3,"small_blind":100,"big_blind":200,"ante":200,"big_blind_ante":true,"level_remaining_ms":245000,"late_reg_closed":false,"prize_pool_chips":15000,"bounty_pool_chips":10000,"players_remaining":14,"total_entries":25,"active_tables":2,"created_at_ms":1699990000000,"club_pool_chips":1250,"club_pool_entry_bps":500}],"completed":[]}"#.utf8)
+                )
+            case ("GET", "/v1/clubs/7/tournaments/5"):
+                return MockHttpResponse(
+                    status: 200,
+                    contentType: "application/json",
+                    body: Data(#"{"id":5,"club_id":7,"creator_user_id":9,"name":"Quick SNG","status":"registering","config":{"variant":"Plo4","table_size":6,"min_players":2,"max_players":6,"starting_stack":5000,"buyin_chips":500,"start_mode":"Sng","entry_mode":"Freezeout","bounty_mode":"None","blind_speed":"Regular","payout_scheme":"Top2","allow_guest_link":true},"blind_levels":[],"current_level_idx":0,"level_remaining_ms":600000,"current_blinds":{"level":1,"small_blind":25,"big_blind":50,"ante":0,"big_blind_ante":false,"is_break":false},"next_blinds":null,"late_reg_closed":false,"prize_pool_chips":0,"bounty_pool_chips":0,"total_entries":0,"total_rebuys":0,"total_addons":0,"players_remaining":0,"avg_stack":0,"payouts":[],"standings":[],"tables":[],"events":[],"my_entry":null,"is_director":false,"invite_code":"ABCD2345","invite_url":"https://acekicker.app/tourney/ABCD2345","created_at_ms":1,"updated_at_ms":1}"#.utf8)
+                )
+            case ("GET", "/v1/clubs/7/tournaments/42/results"):
+                let extra = isDir ? #","club_pool_chips":1400,"club_pool_entry_bps":500,"total_buyin_collected":28000"# : ""
+                return MockHttpResponse(
+                    status: 200,
+                    contentType: "application/json",
+                    body: Data((#"{"tournament_id":42,"club_id":7,"name":"Sunday Main Event","status":"finished","prize_pool_chips":21000,"bounty_pool_chips":5600,"total_payouts_chips":21000,"total_bounties_won_chips":5600,"total_entries":28,"total_rebuys":0,"total_addons":0,"payouts":[10500,6300,4200],"rankings":[],"is_director":"# + (isDir ? "true" : "false") + extra + "}").utf8)
+                )
+            default:
+                return MockHttpResponse(status: 404, contentType: "application/json", body: Data(#"{"error":"not_found"}"#.utf8))
+            }
+        }
+        defer { MockURLProtocol.clearHandler() }
+
+        let base = "http://127.0.0.1:8443"
+        let tok = "jwt-tourney"
+
+        let list = try await api.listClubTournaments(serverUrl: base, token: tok, clubId: 7).get()
+        XCTAssertEqual(list.tournaments.count, 1)
+        XCTAssertNil(list.tournaments[0].clubPoolChips)
+        XCTAssertNil(list.tournaments[0].clubPoolEntryBps)
+        XCTAssertEqual(list.live[0].status, .running)
+        XCTAssertEqual(list.live[0].clubPoolChips, 1250)
+        XCTAssertEqual(list.live[0].clubPoolEntryBps, 500)
+
+        let lobby = try await api.getTournamentLobby(serverUrl: base, token: tok, clubId: 7, tournamentId: 5).get()
+        XCTAssertEqual(lobby.config.startMode, .sng)
+        XCTAssertEqual(lobby.config.entryMode, .freezeout)
+        XCTAssertEqual(lobby.config.bountyMode, .none)
+        XCTAssertNil(lobby.clubPoolChips)
+        XCTAssertNil(lobby.config.clubPoolEntryBps)
+        XCTAssertEqual(lobby.inviteUrl, "https://acekicker.app/tourney/ABCD2345")
+
+        let memberRes = try await api.getTournamentResults(serverUrl: base, token: tok, clubId: 7, tournamentId: 42).get()
+        XCTAssertFalse(memberRes.isDirector)
+        XCTAssertNil(memberRes.clubPoolChips)
+
+        directorMode.withLock { $0 = true }
+        let dirRes = try await api.getTournamentResults(serverUrl: base, token: tok, clubId: 7, tournamentId: 42).get()
+        XCTAssertTrue(dirRes.isDirector)
+        XCTAssertEqual(dirRes.clubPoolChips, 1400)
+        XCTAssertEqual(dirRes.totalBuyinCollected, 28000)
+        XCTAssertEqual(requests.value.count, 4)
+    }
+
+    // MARK: - 12. Layer 2 Cross-Repo JSON & Manifest Wire Goldens
+
+    private static func contractsRootDir() throws -> URL {
+        let dir = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent() // ClubPokerTests
+            .deletingLastPathComponent() // Tests
+            .deletingLastPathComponent() // poker-ios
+            .deletingLastPathComponent() // workspace
+            .appendingPathComponent("poker-backend/contracts/v1", isDirectory: true)
+        guard FileManager.default.fileExists(atPath: dir.path) else {
+            throw XCTSkip("Cross-repo contracts directory not found at \(dir.path)")
+        }
+        return dir
+    }
+
+    private func loadContractFile(_ relPath: String) throws -> Data {
+        let url = try Self.contractsRootDir().appendingPathComponent(relPath)
+        return try Data(contentsOf: url)
+    }
+
+    func testContractManifestChecksumsMatchAll17Goldens() throws {
+        let manifestData = try loadContractFile("manifest.json")
+        let manifestObj = try MiniJson.parseObject(String(decoding: manifestData, as: UTF8.self))
+        XCTAssertEqual(1, manifestObj.optInt("schema_version"))
+        XCTAssertEqual(1_766_500_000, manifestObj.optInt64("generated_at_secs"))
+
+        let files = manifestObj.optObjList("files")
+        XCTAssertEqual(17, files.count, "Expected 17 contract golden files in manifest.json")
+
+        for entry in files {
+            let relPath = try entry.reqString("path")
+            let expectedBytes = try entry.reqInt64("bytes")
+            let expectedSha = try entry.reqString("sha256")
+            let data = try loadContractFile(relPath)
+            XCTAssertEqual(Int(expectedBytes), data.count, "Byte size mismatch for \(relPath)")
+            let actualSha = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+            XCTAssertEqual(expectedSha, actualSha, "SHA-256 mismatch for \(relPath)")
+        }
+    }
+
+    func testRemoteConfigDefaultGoldenDecodesCleanly() throws {
+        let data = try loadContractFile("json/remote_config_default.json")
+        let cfg = try JSONDecoder().decode(RemoteConfig.self, from: data)
+
+        XCTAssertEqual(1, cfg.schemaVersion)
+        XCTAssertEqual(1, cfg.configVersion)
+        XCTAssertEqual(60, cfg.ttlSecs)
+        XCTAssertFalse(cfg.maintenance.enabled)
+        XCTAssertTrue(cfg.maintenance.allowActiveTables)
+        XCTAssertEqual(1, cfg.ios.minSupportedBuild)
+        XCTAssertEqual(46, cfg.ios.recommendedBuild)
+        XCTAssertEqual("1.0", cfg.ios.latestVersion)
+        XCTAssertEqual("1.0", cfg.ios.minSupportedVersion)
+        XCTAssertEqual("https://apps.apple.com/app/id6846965652", cfg.ios.storeUrl)
+        XCTAssertEqual("https://acekicker.app", cfg.urls.shareWebBaseUrl)
+        XCTAssertEqual("https://acekicker.app/privacy", cfg.urls.privacyUrl)
+        XCTAssertEqual("https://acekicker.app/terms", cfg.urls.termsUrl)
+        XCTAssertEqual("support@acekicker.app", cfg.urls.supportEmail)
+        XCTAssertFalse(cfg.auth.devLoginEnabled)
+        XCTAssertFalse(cfg.auth.googleEnabled)
+        XCTAssertFalse(cfg.auth.appleEnabled)
+        XCTAssertFalse(cfg.auth.facebookEnabled)
+        XCTAssertEqual("https://www.facebook.com/v21.0/dialog/oauth", cfg.auth.facebookOauthDialogUrl)
+        XCTAssertTrue(cfg.billing.iapEnabled.ios)
+        XCTAssertFalse(cfg.billing.betaPurchaseEnabled)
+        XCTAssertFalse(cfg.billing.promoRedemptionEnabled.ios)
+        XCTAssertEqual(["pack_starter_10", "pack_regular_45", "pack_club_125"], cfg.billing.packSkus)
+        XCTAssertEqual(100, cfg.billing.rates.hourlyRateCentiCredits)
+        XCTAssertEqual(25, cfg.billing.rates.tickCostCentiCredits)
+        XCTAssertEqual(900, cfg.billing.rates.tickDurationSecs)
+        XCTAssertEqual(400, cfg.billing.rates.starterGrantCentiCredits)
+        XCTAssertEqual(100, cfg.billing.rates.preflightMinCentiCredits)
+        XCTAssertEqual(30, cfg.billing.historyPageSize)
+        XCTAssertTrue(cfg.quickSeat.enabled)
+        XCTAssertEqual(["NLH", "PLO4", "ROE"], cfg.quickSeat.variants)
+        XCTAssertEqual("NLH", cfg.quickSeat.defaultVariant)
+        XCTAssertEqual([9], cfg.quickSeat.allowedSeatCounts)
+        XCTAssertEqual(10, cfg.quickSeat.smallBlind)
+        XCTAssertEqual(20, cfg.quickSeat.bigBlind)
+        XCTAssertEqual(2000, cfg.quickSeat.reloadAmount)
+        XCTAssertEqual(4000, cfg.quickSeat.lookupMinMs)
+        XCTAssertEqual(6800, cfg.quickSeat.lookupMaxMs)
+        XCTAssertFalse(cfg.tables.clubPoolEnabled)
+        XCTAssertEqual(1000, cfg.tables.clubPoolMaxBps)
+        XCTAssertFalse(cfg.tournaments.enabled)
+        XCTAssertEqual(90, cfg.tournaments.maxPlayers)
+        XCTAssertEqual(10, cfg.tournaments.maxTablesPerTournament)
+        XCTAssertFalse(cfg.stats.enabled)
+        XCTAssertTrue(cfg.stats.opponentHudEnabled)
+        XCTAssertEqual(30, cfg.stats.minHandsForArchetype)
+        XCTAssertEqual(100, cfg.stats.minHandsForReliable)
+        XCTAssertEqual(7, cfg.stats.proTrialDays)
+        XCTAssertEqual(200, cfg.stats.creditPass24hCostCenti)
+        XCTAssertEqual(500, cfg.stats.creditPass7dCostCenti)
+        XCTAssertEqual(1500, cfg.stats.creditPass30dCostCenti)
+        XCTAssertEqual(50, cfg.limits.handHistoryPageSize)
+        XCTAssertEqual(40, cfg.limits.notificationsPageSize)
+        XCTAssertEqual(150, cfg.limits.clubTablesPageSize)
+        XCTAssertEqual(120, cfg.limits.chatMaxLength)
+        XCTAssertEqual(5, cfg.limits.grievanceCategories.count)
+        XCTAssertEqual(5000, cfg.limits.ws.heartbeatIntervalMs)
+        XCTAssertEqual(20000, cfg.limits.ws.staleTimeoutMs)
+        XCTAssertEqual(12000, cfg.limits.ws.foregroundStaleMs)
+        XCTAssertEqual(8000, cfg.limits.ws.reconnectMaxBackoffMs)
+    }
+
+    func testStatsMeFreeAndProGoldensVerifyRedactionAndFullMetrics() throws {
+        let free = try PokerApiClient.parseMyStatsResponse(try loadContractFile("json/stats_me_free.json"))
+        XCTAssertEqual(101, free.userId)
+        XCTAssertEqual("club", free.scopeKind)
+        XCTAssertEqual(7, free.clubId)
+        XCTAssertEqual("all", free.variant)
+        XCTAssertEqual("all", free.format)
+        XCTAssertFalse(free.isPro)
+        XCTAssertTrue(free.proLocked)
+        XCTAssertEqual(40, free.handsDealt)
+        XCTAssertEqual("reliable", free.sampleConfidence)
+        XCTAssertEqual("calling_station", free.archetype.key)
+        XCTAssertEqual("Calling Station", free.archetype.label)
+        XCTAssertEqual(72.5, free.basics.vpip, accuracy: 0.01)
+        XCTAssertEqual(42.5, free.basics.pfr, accuracy: 0.01)
+        XCTAssertEqual(85.0, free.basics.bbPer100, accuracy: 0.01)
+        XCTAssertEqual(0.8, free.basics.af ?? -1, accuracy: 0.01)
+        XCTAssertNil(free.advanced)
+        XCTAssertNil(free.byPosition)
+        XCTAssertNil(free.byStack)
+        XCTAssertNil(free.sizing)
+        XCTAssertNil(free.profitSplit)
+        XCTAssertNil(free.leaks)
+        XCTAssertNil(free.showdowns)
+        XCTAssertTrue(free.complianceNotice.contains("No Cash Value"))
+
+        let pro = try PokerApiClient.parseMyStatsResponse(try loadContractFile("json/stats_me_pro.json"))
+        XCTAssertEqual(101, pro.userId)
+        XCTAssertTrue(pro.isPro)
+        XCTAssertFalse(pro.proLocked)
+        XCTAssertEqual(40, pro.handsDealt)
+        XCTAssertEqual(free.basics, pro.basics)
+        XCTAssertNotNil(pro.advanced)
+        XCTAssertEqual(57.1, pro.advanced?.atsPct ?? -1, accuracy: 0.01)
+        XCTAssertEqual(25.0, pro.advanced?.cbetFlopPct ?? -1, accuracy: 0.01)
+        XCTAssertNil(pro.advanced?.foldCbetFlopPct)
+        XCTAssertNil(pro.advanced?.ritAcceptPct)
+        XCTAssertEqual(20.0, pro.advanced?.threebetPct ?? -1, accuracy: 0.01)
+        XCTAssertEqual(4, pro.byPosition?.count)
+        XCTAssertEqual(["co", "btn", "sb", "bb"], pro.byPosition?.map(\.position))
+        XCTAssertNil(pro.byPosition?.last?.atsPct)
+        XCTAssertEqual(2, pro.byStack?.count)
+        XCTAssertEqual(["b60_100", "gt100"], pro.byStack?.map(\.stackBucket))
+        XCTAssertEqual(15, pro.sizing?.smallCnt)
+        XCTAssertEqual(2, pro.sizing?.medCnt)
+        XCTAssertEqual(88.2, pro.sizing?.smallPct ?? -1, accuracy: 0.01)
+        XCTAssertEqual(3400, pro.profitSplit?.totalBbWonX100)
+        XCTAssertEqual(-3200, pro.profitSplit?.showdownBbWonX100)
+        XCTAssertEqual(6600, pro.profitSplit?.nonShowdownBbWonX100)
+        XCTAssertEqual(2, pro.leaks?.count)
+        XCTAssertEqual("Passive preflop entry gap", pro.leaks?.first?.title)
+        XCTAssertEqual(7, pro.showdowns?.count)
+        XCTAssertEqual(38_659_000_631_329, pro.showdowns?.first?.handId)
+        XCTAssertEqual(["2d", "Ah"], pro.showdowns?.first?.holeCards)
+        XCTAssertEqual(["Kd", "As", "4h", "3s", "9d"], pro.showdowns?.first?.boardCards)
+        XCTAssertEqual("One Pair", pro.showdowns?.first?.handCategory)
+    }
+
+    func testTournamentLobbyMemberAndDirectorGoldensEnforcePrivacyIsolation() async throws {
+        let memberData = try loadContractFile("json/tournament_lobby_member.json")
+        let directorData = try loadContractFile("json/tournament_lobby_director.json")
+
+        let api = makeMockApiClient { req in
+            switch (req.method, req.path) {
+            case ("GET", "/v1/clubs/7/tournaments/1"):
+                let body = (req.authorization == "Bearer director-jwt") ? directorData : memberData
+                return MockHttpResponse(status: 200, contentType: "application/json", body: body)
+            default:
+                return MockHttpResponse(status: 404, contentType: "application/json", body: Data(#"{"error":"not_found"}"#.utf8))
+            }
+        }
+        defer { MockURLProtocol.clearHandler() }
+
+        let member = try await api.getTournamentLobby(
+            serverUrl: "http://127.0.0.1:8443",
+            token: "member-jwt",
+            clubId: 7,
+            tournamentId: 1
+        ).get()
+        XCTAssertEqual(1, member.id)
+        XCTAssertEqual(7, member.clubId)
+        XCTAssertEqual("Friday Night PKO Championship", member.name)
+        XCTAssertEqual(.registering, member.status)
+        XCTAssertFalse(member.isDirector)
+        XCTAssertNil(member.clubPoolChips, "Member lobby must omit club_pool_chips")
+        XCTAssertNil(member.config.clubPoolEntryBps, "Member lobby must omit club_pool_entry_bps")
+        XCTAssertNil(member.totalBuyinCollected, "Member lobby must omit total_buyin_collected")
+        XCTAssertEqual(1, member.standings.count)
+        XCTAssertEqual("Alice", member.standings[0].displayName)
+        XCTAssertEqual(.registered, member.standings[0].status)
+        XCTAssertEqual(2, member.events.count)
+        XCTAssertFalse(member.events.contains { $0.kind == "ENTRY_PENDING" })
+        XCTAssertEqual(23, member.blindLevels.count)
+        XCTAssertEqual(750, member.prizePoolChips)
+        XCTAssertEqual(200, member.bountyPoolChips)
+        XCTAssertEqual("ACEKICK1", member.inviteCode)
+        XCTAssertTrue(member.allowGuestLink)
+
+        let director = try await api.getTournamentLobby(
+            serverUrl: "http://127.0.0.1:8443",
+            token: "director-jwt",
+            clubId: 7,
+            tournamentId: 1
+        ).get()
+        XCTAssertTrue(director.isDirector)
+        XCTAssertEqual(50, director.clubPoolChips)
+        XCTAssertEqual(500, director.config.clubPoolEntryBps)
+        XCTAssertEqual(1000, director.totalBuyinCollected)
+        XCTAssertEqual(2, director.standings.count)
+        XCTAssertEqual("Bob", director.standings[1].displayName)
+        XCTAssertEqual(.pending, director.standings[1].status)
+        XCTAssertEqual(3, director.events.count)
+        XCTAssertEqual("ENTRY_PENDING", director.events[0].kind)
+        XCTAssertTrue(director.config.requireApproval)
+        XCTAssertEqual(.reentry, director.config.entryMode)
+        XCTAssertEqual(.progressive, director.config.bountyMode)
+    }
+
+    func testNotificationsInboxGoldenParsesActionRequiredResolvedAndEphemeralFyi() throws {
+        let resp = try PokerApiClient.parseNotificationsResponse(try loadContractFile("json/notifications_inbox.json"))
+        XCTAssertEqual(2, resp.unreadCount)
+        XCTAssertEqual(1, resp.actionRequiredCount)
+        XCTAssertEqual(3, resp.notifications.count)
+
+        let fyi = resp.notifications[0]
+        XCTAssertEqual(3, fyi.notificationId)
+        XCTAssertEqual("CLUB_TABLE_STARTED", fyi.kind)
+        XCTAssertEqual(7, fyi.clubId)
+        XCTAssertEqual(9001, fyi.tableId)
+        XCTAssertFalse(fyi.isRead)
+        XCTAssertFalse(fyi.actionRequired)
+        XCTAssertNil(fyi.resolvedAtSecs)
+        XCTAssertNil(fyi.resolutionLabel)
+        XCTAssertFalse(fyi.isActionablePending)
+
+        let resolved = resp.notifications[1]
+        XCTAssertEqual(2, resolved.notificationId)
+        XCTAssertEqual("TABLE_BUYIN_REQUEST", resolved.kind)
+        XCTAssertTrue(resolved.isRead)
+        XCTAssertTrue(resolved.actionRequired)
+        XCTAssertEqual(1_766_499_880, resolved.resolvedAtSecs)
+        XCTAssertEqual("Approved", resolved.resolutionLabel)
+        XCTAssertEqual(101, resolved.applicantUserId)
+        XCTAssertFalse(resolved.isActionablePending)
+
+        let pending = resp.notifications[2]
+        XCTAssertEqual(1, pending.notificationId)
+        XCTAssertEqual("CLUB_JOIN_REQUEST", pending.kind)
+        XCTAssertFalse(pending.isRead)
+        XCTAssertTrue(pending.actionRequired)
+        XCTAssertNil(pending.resolvedAtSecs)
+        XCTAssertNil(pending.resolutionLabel)
+        XCTAssertEqual(203, pending.applicantUserId)
+        XCTAssertTrue(pending.isActionablePending)
+    }
+
+    func testTournamentWsEventsGoldenParsesAll7Variants() throws {
+        let raw = try String(decoding: loadContractFile("json/tournament_ws_events.json"), as: UTF8.self)
+        let arr = try MiniJson.parseArray(raw)
+        XCTAssertEqual(7, arr.count)
+
+        let envelopes = try arr.map { item -> TournamentWsEnvelope in
+            guard let obj = item.objectValue else {
+                throw MiniJsonError.expectedObject
+            }
+            let pairs = obj.map { ($0.key, $0.value) }
+            let text = MiniJson.stringifyObject(pairs)
+            guard let parsed = TournamentWsEnvelope.parse(jsonText: text) else {
+                throw MiniJsonError.missingField("TournamentWsEnvelope")
+            }
+            return parsed
+        }
+
+        XCTAssertEqual([1, 2, 3, 4, 5, 6, 7], envelopes.map(\.serverSeq))
+        XCTAssertTrue(envelopes.allSatisfy { $0.tournamentId == 42 })
+
+        guard case let .hudUpdate(hud) = envelopes[0].event else {
+            return XCTFail("Expected hudUpdate at index 0")
+        }
+        XCTAssertEqual(.running, hud.status)
+        XCTAssertEqual(3, hud.currentLevel)
+        XCTAssertEqual(2, hud.currentLevelIdx)
+        XCTAssertEqual(100, hud.smallBlind)
+        XCTAssertEqual(200, hud.bigBlind)
+        XCTAssertEqual(200, hud.ante)
+        XCTAssertTrue(hud.bigBlindAnte)
+        XCTAssertEqual(150, hud.nextSmallBlind)
+        XCTAssertEqual(300, hud.nextBigBlind)
+        XCTAssertEqual(300, hud.nextAnte)
+        XCTAssertEqual(true, hud.nextBigBlindAnte)
+        XCTAssertEqual(420_000, hud.levelRemainingMs)
+        XCTAssertEqual(14, hud.playersRemaining)
+        XCTAssertEqual(18, hud.totalEntries)
+        XCTAssertEqual(2, hud.activeTables)
+        XCTAssertEqual(12_857, hud.avgStack)
+        XCTAssertEqual(13_500, hud.prizePoolChips)
+        XCTAssertEqual(3, hud.paidPlaces)
+        XCTAssertEqual(2, hud.pendingEntries)
+
+        guard case let .tableMoved(moved) = envelopes[1].event else {
+            return XCTFail("Expected tableMoved at index 1")
+        }
+        XCTAssertEqual(104, moved.userId)
+        XCTAssertEqual(9102, moved.fromTableId)
+        XCTAssertEqual(5, moved.fromSeat)
+        XCTAssertEqual(9101, moved.toTableId)
+        XCTAssertEqual(1, moved.toTableNumber)
+        XCTAssertEqual(7, moved.toSeat)
+        XCTAssertEqual(9450, moved.stackChips)
+        XCTAssertFalse(moved.isFinalTable)
+        XCTAssertEqual("balance", moved.reason)
+
+        guard case let .breakStarted(bs) = envelopes[2].event else {
+            return XCTFail("Expected breakStarted at index 2")
+        }
+        XCTAssertEqual(300, bs.durationSecs)
+        XCTAssertEqual(300_000, bs.remainingMs)
+        XCTAssertFalse(bs.manual)
+        XCTAssertEqual("5-minute break.", bs.message)
+
+        guard case let .breakEnded(be) = envelopes[3].event else {
+            return XCTFail("Expected breakEnded at index 3")
+        }
+        XCTAssertEqual(4, be.currentLevel)
+        XCTAssertEqual(150, be.smallBlind)
+        XCTAssertEqual(300, be.bigBlind)
+        XCTAssertEqual(300, be.ante)
+        XCTAssertTrue(be.bigBlindAnte)
+
+        guard case let .announcement(ann) = envelopes[4].event else {
+            return XCTFail("Expected announcement at index 4")
+        }
+        XCTAssertEqual(1, ann.actorUserId)
+        XCTAssertEqual("Final table starts in 2 minutes.", ann.message)
+
+        guard case let .eliminated(elim) = envelopes[5].event else {
+            return XCTFail("Expected eliminated at index 5")
+        }
+        XCTAssertEqual(109, elim.userId)
+        XCTAssertEqual("Dave", elim.displayName)
+        XCTAssertEqual(9101, elim.tableId)
+        XCTAssertEqual(3, elim.seat)
+        XCTAssertEqual(4, elim.finishRank)
+        XCTAssertEqual([101], elim.eliminatedBy)
+        XCTAssertEqual(100, elim.bountyLockedChips)
+        XCTAssertEqual(100, elim.bountyHeadAddedChips)
+        XCTAssertEqual(3, elim.playersRemaining)
+        XCTAssertFalse(elim.canReenter)
+
+        guard case let .finished(fin) = envelopes[6].event else {
+            return XCTFail("Expected finished at index 6")
+        }
+        XCTAssertEqual(101, fin.winnerUserId)
+        XCTAssertEqual("Alice", fin.winnerDisplayName)
+        XCTAssertEqual(6_750, fin.winnerPayoutChips)
+        XCTAssertEqual(1_100, fin.winnerBountiesWonChips)
+        XCTAssertEqual(13_500, fin.prizePoolChips)
+        XCTAssertEqual(18, fin.totalEntries)
     }
 
     // MARK: - Helpers

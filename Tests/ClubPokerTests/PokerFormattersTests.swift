@@ -95,15 +95,15 @@ final class PokerFormattersTests: XCTestCase {
         let eveningDate = cal.date(from: DateComponents(year: 2026, month: 12, day: 12, hour: 20, minute: 15))!
 
         XCTAssertEqual(
-            "NLH 10/20 • 12:43 AM",
+            "Saturday Night Hold'em",
             formatAutoTableName(variant: "NLH", smallBlind: 10, bigBlind: 20, date: morningDate)
         )
         XCTAssertEqual(
-            "PLO4 25/50 • 8:15 PM",
+            "Saturday Evening Omaha",
             formatAutoTableName(variant: "plo4", smallBlind: 25, bigBlind: 50, date: eveningDate)
         )
         XCTAssertEqual(
-            "ROE 10/20 • 12:43 AM",
+            "Saturday Night Mixed",
             formatAutoTableName(variant: "ROE", smallBlind: 10, bigBlind: 20, date: morningDate)
         )
     }

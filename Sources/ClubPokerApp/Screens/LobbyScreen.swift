@@ -17,8 +17,10 @@ struct LobbyScreen: View {
     let onOpenTable: (_ tableIdOrCode: String, _ roomCode: String?, _ tableName: String?, _ numericTableId: Int64?) -> Void
     let onOpenClubs: () -> Void
     var onSelectClub: (ClubSummary) -> Void = { _ in }
+    var onOpenTournament: (_ clubId: Int64, _ clubName: String, _ tournamentId: Int64, _ inviteCode: String?) -> Void = { _, _, _, _ in }
     let onOpenBilling: () -> Void
     let onOpenGrievance: () -> Void
+    var onOpenStats: () -> Void = {}
     var remoteConfig: RemoteConfig = .default
     let onOpenHandHistory: (_ tableIdOrCode: String, _ tableName: String) -> Void
     let onOpenTableLedger: (_ tableIdOrCode: String, _ tableName: String) -> Void
@@ -57,6 +59,8 @@ struct LobbyScreen: View {
     @State private var terminateTarget: ActiveTableView?
     @State private var terminating: Bool = false
     @State private var clubNameById: [Int64: String] = [:]
+    @State private var myTournaments: [MyTournamentItem] = []
+    @State private var showAllTournaments: Bool = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -101,7 +105,13 @@ struct LobbyScreen: View {
                     if hasLoadedLobby && myClubs.isEmpty && activeTables.isEmpty {
                         quickSeatHeroCard
                     }
+                    if !myTournaments.isEmpty {
+                        myTournamentsSection
+                    }
                     myClubsSection
+                    if remoteConfig.stats.enabled {
+                        myStatsSection
+                    }
                     tablesSectionHeader
                     primaryActionRow
 
@@ -141,6 +151,10 @@ struct LobbyScreen: View {
                     showAccountMenu = false
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { onOpenBilling() }
                 },
+                onOpenMyStats: remoteConfig.stats.enabled ? {
+                    showAccountMenu = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { onOpenStats() }
+                } : nil,
                 onOpenProfile: {
                     showAccountMenu = false
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { showAvatarPicker = true }
@@ -159,7 +173,7 @@ struct LobbyScreen: View {
                 },
                 onDismiss: { showAccountMenu = false }
             )
-            .presentationDetents([.height(412), .medium])
+            .presentationDetents([.height(remoteConfig.stats.enabled ? 476 : 412), .medium])
             .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showFairDealGuide) {
@@ -368,6 +382,82 @@ struct LobbyScreen: View {
         .background(PokerColors.surfaceDark)
     }
 
+    private var myStatsSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Divider()
+                .overlay(PokerColors.surfaceElevated.opacity(0.75))
+            HStack {
+                HStack(spacing: 8) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 9)
+                            .fill(PokerColors.gold.opacity(0.14))
+                            .frame(width: 30, height: 30)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 9)
+                                    .strokeBorder(PokerColors.gold.opacity(0.35), lineWidth: 1)
+                            )
+                        Image(systemName: "chart.bar.xaxis")
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .foregroundColor(PokerColors.gold)
+                    }
+                    Text("Stats")
+                        .font(.system(size: 18, weight: .bold))
+                        .tracking(-0.2)
+                        .foregroundColor(PokerColors.textPrimary)
+                }
+                Spacer()
+                Button(action: onOpenStats) {
+                    HStack(spacing: 2) {
+                        Text("Open")
+                            .font(.system(size: 12, weight: .semibold))
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 10, weight: .bold))
+                    }
+                    .foregroundColor(PokerColors.gold)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(PokerColors.gold.opacity(0.12))
+                    .clipShape(Capsule())
+                    .overlay(
+                        Capsule()
+                            .strokeBorder(PokerColors.gold.opacity(0.35), lineWidth: 1)
+                    )
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("lobby_stats_open_btn")
+            }
+            Button(action: onOpenStats) {
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Table Intel")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundColor(PokerColors.textPrimary)
+                            .lineLimit(1)
+                        Text("VPIP, PFR, BB/100 & leaks • Play Chips")
+                            .font(.system(size: 11.5))
+                            .foregroundColor(PokerColors.textMuted)
+                            .lineLimit(1)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(PokerColors.textMuted)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 14))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14)
+                        .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
+                )
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("lobby_stats_card")
+        }
+        .padding(.top, 4)
+    }
+
     private var myClubsSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
@@ -486,6 +576,85 @@ struct LobbyScreen: View {
                     }
                 }
             }
+        }
+    }
+
+    private var myTournamentsSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 9)
+                        .fill(PokerColors.gold.opacity(0.14))
+                        .frame(width: 30, height: 30)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 9)
+                                .strokeBorder(PokerColors.gold.opacity(0.35), lineWidth: 1)
+                        )
+                    Image(systemName: "trophy.fill")
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundColor(PokerColors.gold)
+                }
+                Text("Tournaments")
+                    .font(.system(size: 18, weight: .bold))
+                    .tracking(-0.2)
+                    .foregroundColor(PokerColors.textPrimary)
+                Spacer()
+                if myTournaments.count > 3 {
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            showAllTournaments.toggle()
+                        }
+                    } label: {
+                        Text(showAllTournaments ? "Show Less" : "Show All (\(myTournaments.count))")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundColor(PokerColors.gold)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(PokerColors.gold.opacity(0.12), in: Capsule())
+                            .overlay(Capsule().strokeBorder(PokerColors.gold.opacity(0.35), lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("lobby_tournaments_toggle")
+                }
+            }
+            VStack(spacing: 8) {
+                ForEach(showAllTournaments ? myTournaments : Array(myTournaments.prefix(3))) { mt in
+                    Button {
+                        onOpenTournament(
+                            mt.clubId,
+                            mt.clubName,
+                            mt.tournamentId,
+                            mt.inviteCode.isEmpty ? nil : mt.inviteCode
+                        )
+                    } label: {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(mt.name)
+                                    .font(.system(size: 13.5, weight: .bold))
+                                    .foregroundColor(PokerColors.textPrimary)
+                                    .lineLimit(1)
+                                let guestSuffix = mt.clubMembershipStatus == "active" ? "" : " • Guest"
+                                Text("\(mt.clubName) • \(mt.status.displayLabel)\(guestSuffix)")
+                                    .font(.system(size: 11))
+                                    .foregroundColor(PokerColors.gold)
+                                    .lineLimit(1)
+                            }
+                            Spacer()
+                            Text((mt.myStatus == .seated && mt.tableId != nil) ? "Play →" : "Open →")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundColor(PokerColors.gold)
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 10)
+                        .background(Color(hex: 0x10261F), in: RoundedRectangle(cornerRadius: 12))
+                        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(PokerColors.gold.opacity(0.45), lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            Divider()
+                .overlay(PokerColors.surfaceElevated.opacity(0.75))
+                .padding(.top, 4)
         }
     }
 
@@ -830,6 +999,7 @@ struct LobbyScreen: View {
                 .clipShape(RoundedRectangle(cornerRadius: 14))
             }
             .buttonStyle(.plain)
+            .accessibilityIdentifier("lobby_quick_seat_btn")
         }
     }
 
@@ -1216,6 +1386,7 @@ struct LobbyScreen: View {
         return NavigationStack {
             VStack(alignment: .leading, spacing: 14) {
                 TextField("Paste table link or code", text: $joinCode)
+                    .accessibilityIdentifier("lobby_join_code_input")
                     .textInputAutocapitalization(.characters)
                     .autocorrectionDisabled()
                     .font(.system(size: 16, design: .monospaced))
@@ -1288,6 +1459,7 @@ struct LobbyScreen: View {
                     )
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                 }
+                .accessibilityIdentifier("lobby_join_btn")
                 .disabled(joinCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || joining)
             }
             .padding(20)
@@ -1323,6 +1495,10 @@ struct LobbyScreen: View {
         async let profileTask = api.getMyProfile(baseUrl: session.serverUrl, authJwt: session.accessToken)
         async let activeTask = api.listActiveTables(baseUrl: session.serverUrl, authJwt: session.accessToken)
         async let termTask = api.listTerminatedTables(baseUrl: session.serverUrl, authJwt: session.accessToken)
+        let myTourneyRes = await api.getMyTournaments(serverUrl: session.serverUrl, token: session.accessToken)
+        if case let .success(list) = myTourneyRes {
+            myTournaments = list
+        }
 
         async let clubsTask = api.listClubs(serverUrl: session.serverUrl, token: session.accessToken)
         let (walletRes, profileRes, activeRes, termRes, clubsRes) = await (walletTask, profileTask, activeTask, termTask, clubsTask)
@@ -1976,6 +2152,7 @@ private struct LobbyAccountMenuSheet: View {
     let displayName: String
     let walletLabel: String
     let onOpenWallet: () -> Void
+    var onOpenMyStats: (() -> Void)? = nil
     let onOpenProfile: () -> Void
     let onOpenFairDeal: () -> Void
     let onOpenSupport: () -> Void
@@ -1994,6 +2171,15 @@ private struct LobbyAccountMenuSheet: View {
                 tint: PokerColors.gold,
                 action: onOpenWallet
             )
+            if let onOpenMyStats {
+                menuRow(
+                    title: "My Stats",
+                    subtitle: "Table Intel • Play Chips • BB/100",
+                    systemImage: "chart.bar.xaxis",
+                    tint: PokerColors.gold,
+                    action: onOpenMyStats
+                )
+            }
             menuRow(
                 title: "Edit Profile & Avatar",
                 subtitle: displayName,
@@ -2365,6 +2551,1353 @@ private struct QuickSeatLookupView: View {
                     }
                 }
             }
+        }
+    }
+}
+
+// MARK: - Shared Table Intel & Smart HUD Formatters & Components
+
+func statsPctText(_ value: Double?) -> String {
+    guard let value, value.isFinite else { return "—" }
+    return String(format: "%.1f%%", value)
+}
+
+func statsRatioText(_ value: Double?) -> String {
+    guard let value, value.isFinite else { return "—" }
+    return String(format: "%.2f", value)
+}
+
+func statsBb100Text(_ value: Double) -> String {
+    guard value.isFinite else { return "—" }
+    if value > 0 { return String(format: "+%.1f", value) }
+    return String(format: "%.1f", value)
+}
+
+func statsArchetypeColor(_ key: String?) -> Color {
+    switch (key ?? "").lowercased() {
+    case "tag": return PokerColors.signalGood
+    case "lag": return Color(hex: 0xF59E0B)
+    case "nit", "rock": return Color(hex: 0x60A5FA)
+    case "calling_station", "station", "loose_passive": return Color(hex: 0xFB923C)
+    case "maniac": return Color(hex: 0xF87171)
+    default: return PokerColors.gold
+    }
+}
+
+func statsConfidenceLabel(_ raw: String?) -> String {
+    switch (raw ?? "low").lowercased() {
+    case "reliable": return "Reliable Sample"
+    case "developing": return "Developing Sample"
+    default: return "Low Sample"
+    }
+}
+
+func statsConfidenceColor(_ raw: String?) -> Color {
+    switch (raw ?? "low").lowercased() {
+    case "reliable": return PokerColors.signalGood
+    case "developing": return PokerColors.signalFair
+    default: return PokerColors.textMuted
+    }
+}
+
+struct StatsMiniKpiTile: View {
+    let label: String
+    let value: String
+    var subtitle: String? = nil
+    var accent: Color = PokerColors.textPrimary
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(label)
+                .font(.system(size: 10.5, weight: .semibold))
+                .foregroundStyle(PokerColors.textMuted)
+                .lineLimit(1)
+            Text(value)
+                .font(.system(size: 16, weight: .heavy, design: .monospaced))
+                .foregroundStyle(accent)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+            if let subtitle, !subtitle.isEmpty {
+                Text(subtitle)
+                    .font(.system(size: 9.5, weight: .medium))
+                    .foregroundStyle(PokerColors.textMuted.opacity(0.85))
+                    .lineLimit(1)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 9)
+        .background(PokerColors.deepBg, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
+        )
+    }
+}
+
+struct StatsSizingBarsView: View {
+    let sizing: PlayerBetSizingStats
+
+    var body: some View {
+        VStack(spacing: 8) {
+            barRow(label: "Small (≤40%)", count: sizing.smallCnt, pct: sizing.smallPct, color: Color(hex: 0x34D399))
+            barRow(label: "Medium (41–75%)", count: sizing.medCnt, pct: sizing.medPct, color: PokerColors.gold)
+            barRow(label: "Large (76–100%)", count: sizing.largeCnt, pct: sizing.largePct, color: Color(hex: 0xFB923C))
+            barRow(label: "Overbet (>100%)", count: sizing.overbetCnt, pct: sizing.overbetPct, color: Color(hex: 0xF87171))
+        }
+    }
+
+    private func barRow(label: String, count: Int64, pct: Double?, color: Color) -> some View {
+        let frac = min(1.0, max(0.0, (pct ?? 0) / 100.0))
+        return VStack(alignment: .leading, spacing: 3) {
+            HStack {
+                Text(label)
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(PokerColors.textPrimary)
+                Spacer()
+                Text("\(statsPctText(pct)) (\(count))")
+                    .font(.system(size: 11, weight: .bold, design: .monospaced))
+                    .foregroundStyle(PokerColors.textMuted)
+            }
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(PokerColors.deepBg)
+                        .frame(height: 7)
+                    Capsule()
+                        .fill(color)
+                        .frame(width: max(frac > 0 ? 6 : 0, geo.size.width * frac), height: 7)
+                }
+            }
+            .frame(height: 7)
+        }
+    }
+}
+
+struct StatsShowdownRowView: View {
+    let sample: ShowdownSampleView
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                HStack(spacing: 3) {
+                    ForEach(Array(sample.holeCards.prefix(4).enumerated()), id: \.offset) { _, code in
+                        miniCard(code)
+                    }
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(sample.handCategory.isEmpty ? sample.variant.uppercased() : sample.handCategory)
+                        .font(.system(size: 12.5, weight: .bold))
+                        .foregroundStyle(PokerColors.textPrimary)
+                        .lineLimit(1)
+                    Text("\(sample.variant.uppercased()) • Pot \(sample.potSize.formatted())")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(PokerColors.textMuted)
+                }
+                Spacer()
+                Text(sample.netDelta >= 0 ? "+\(sample.netDelta.formatted())" : sample.netDelta.formatted())
+                    .font(.system(size: 12.5, weight: .heavy, design: .monospaced))
+                    .foregroundStyle(sample.netDelta >= 0 ? PokerColors.signalGood : PokerColors.signalPoor)
+            }
+            if !sample.boardCards.isEmpty {
+                HStack(spacing: 3) {
+                    Text("Board")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(PokerColors.textMuted)
+                        .padding(.trailing, 2)
+                    ForEach(Array(sample.boardCards.prefix(5).enumerated()), id: \.offset) { _, code in
+                        miniCard(code, width: 22, height: 30)
+                    }
+                }
+            }
+        }
+        .padding(10)
+        .background(PokerColors.deepBg, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
+        )
+    }
+
+    @ViewBuilder
+    private func miniCard(_ code: String, width: CGFloat = 24, height: CGFloat = 34) -> some View {
+        if let card = parsePokerCardCode(code) {
+            PlayingCardView(card: card, width: width, height: height, fourColorDeck: true)
+        } else {
+            Text(code)
+                .font(.system(size: 9, weight: .bold, design: .monospaced))
+                .foregroundStyle(PokerColors.textPrimary)
+                .padding(.horizontal, 4)
+                .padding(.vertical, 3)
+                .background(PokerColors.surfaceElevated, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+        }
+    }
+}
+
+struct StatsProSectionHeader: View {
+    let title: String
+    var icon: String = "chart.bar.fill"
+    var isProBadge: Bool = false
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: icon)
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(PokerColors.gold)
+            Text(title)
+                .font(.system(size: 13.5, weight: .bold))
+                .foregroundStyle(PokerColors.textPrimary)
+            if isProBadge {
+                Text("PRO")
+                    .font(.system(size: 9, weight: .heavy))
+                    .foregroundStyle(PokerColors.onGold)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(PokerColors.gold, in: Capsule())
+            }
+            Spacer()
+        }
+    }
+}
+
+// MARK: - Table Intel Pro Paywall Sheet (Shared)
+
+struct StatsProPaywallSheetView: View {
+    let initialEntitlement: StatsEntitlement?
+    let trialDays: Int
+    let initialWalletCenti: Int64?
+    let complianceNotice: String
+    let onLoadEntitlement: () async -> Result<StatsEntitlement, Error>
+    let onLoadWalletCenti: () async -> Int64?
+    let onStartTrial: () async -> Result<StatsTrialActivationResponse, Error>
+    let onRedeemPass: (_ passKind: String, _ idempotencyKey: String) async -> Result<StatsRedeemPassResponse, Error>
+    let onOpenBilling: (() -> Void)?
+    let onEntitlementUpdated: (StatsEntitlement) -> Void
+    let onDismiss: () -> Void
+
+    @State private var entitlement: StatsEntitlement?
+    @State private var walletCenti: Int64?
+    @State private var loading = false
+    @State private var busyAction: String? = nil
+    @State private var errorMessage: String? = nil
+    @State private var insufficientCredits = false
+    @State private var successMessage: String? = nil
+    @State private var confirmPassTarget: StatsCreditPassOption? = nil
+    @State private var pendingIdempotencyKeys: [String: String] = [:]
+
+    init(
+        initialEntitlement: StatsEntitlement? = nil,
+        trialDays: Int = 7,
+        initialWalletCenti: Int64? = nil,
+        complianceNotice: String = STATS_COMPLIANCE_DEFAULT_NOTICE,
+        onLoadEntitlement: @escaping () async -> Result<StatsEntitlement, Error>,
+        onLoadWalletCenti: @escaping () async -> Int64? = { nil },
+        onStartTrial: @escaping () async -> Result<StatsTrialActivationResponse, Error>,
+        onRedeemPass: @escaping (_ passKind: String, _ idempotencyKey: String) async -> Result<StatsRedeemPassResponse, Error>,
+        onOpenBilling: (() -> Void)? = nil,
+        onEntitlementUpdated: @escaping (StatsEntitlement) -> Void = { _ in },
+        onDismiss: @escaping () -> Void
+    ) {
+        self.initialEntitlement = initialEntitlement
+        self.trialDays = trialDays
+        self.initialWalletCenti = initialWalletCenti
+        self.complianceNotice = complianceNotice
+        self.onLoadEntitlement = onLoadEntitlement
+        self.onLoadWalletCenti = onLoadWalletCenti
+        self.onStartTrial = onStartTrial
+        self.onRedeemPass = onRedeemPass
+        self.onOpenBilling = onOpenBilling
+        self.onEntitlementUpdated = onEntitlementUpdated
+        self.onDismiss = onDismiss
+        _entitlement = State(initialValue: initialEntitlement)
+        _walletCenti = State(initialValue: initialWalletCenti)
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            SheetHeaderBar(title: "Table Intel Pro", onDismiss: onDismiss)
+                .padding(.horizontal, 18)
+                .padding(.top, 16)
+                .padding(.bottom, 10)
+
+            ScrollView {
+                VStack(spacing: 14) {
+                    heroCard
+                    if let errorMessage {
+                        statusBanner(
+                            errorMessage,
+                            isError: true,
+                            actionTitle: (insufficientCredits && onOpenBilling != nil) ? "Top Up Credits" : nil,
+                            onAction: (insufficientCredits && onOpenBilling != nil) ? {
+                                onOpenBilling?()
+                            } : nil
+                        )
+                    }
+                    if let successMessage {
+                        statusBanner(successMessage, isError: false)
+                    }
+                    trialSection
+                    creditPassesSection
+                    comparisonCard
+                    complianceFooter
+                }
+                .padding(.horizontal, 18)
+                .padding(.bottom, 24)
+            }
+        }
+        .background(PokerColors.surfaceDark.ignoresSafeArea())
+        .alert(
+            confirmPassTarget.map { "Redeem \($0.displayLabel)?" } ?? "Redeem Pro Pass?",
+            isPresented: Binding(
+                get: { confirmPassTarget != nil },
+                set: { if !$0 { confirmPassTarget = nil } }
+            ),
+            presenting: confirmPassTarget
+        ) { pass in
+            Button("Cancel", role: .cancel) {
+                confirmPassTarget = nil
+            }
+            Button("Redeem \(formatCredits(pass.costCenti)) Cr") {
+                confirmPassTarget = nil
+                Task { await redeemPass(pass) }
+            }
+        } message: { pass in
+            Text("This will deduct \(formatCredits(pass.costCenti)) Hosting Credits from your balance for \(pass.subtitle).")
+        }
+        .task {
+            await loadData()
+        }
+    }
+
+    @ViewBuilder
+    private var heroCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(PokerColors.gold.opacity(0.18))
+                        .frame(width: 44, height: 44)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .strokeBorder(PokerColors.gold.opacity(0.55), lineWidth: 1)
+                        )
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 19, weight: .bold))
+                        .foregroundStyle(PokerColors.gold)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Upgrade to Table Intel Pro")
+                        .font(.system(size: 17, weight: .heavy))
+                        .foregroundStyle(PokerColors.textPrimary)
+                    if let ent = entitlement, ent.isPro {
+                        Text("Active • \(ent.sourceDisplayLabel)\(expiryLabel(ent.expiresAtSecs))")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(PokerColors.signalGood)
+                    } else {
+                        Text("Full opponent HUD, leaks, splits & private notes")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(PokerColors.textMuted)
+                    }
+                }
+                Spacer()
+            }
+            if let walletCenti {
+                HStack(spacing: 6) {
+                    Image(systemName: "wallet.pass.fill")
+                        .font(.system(size: 11))
+                        .foregroundStyle(PokerColors.gold)
+                    Text("Hosting Credits Balance: \(formatCredits(walletCenti))")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(PokerColors.gold)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(PokerColors.deepBg, in: Capsule())
+            }
+        }
+        .padding(14)
+        .background(PokerColors.feltCenter.opacity(0.55), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(PokerColors.gold.opacity(0.45), lineWidth: 1)
+        )
+    }
+
+    @ViewBuilder
+    private var trialSection: some View {
+        let ent = entitlement
+        VStack(alignment: .leading, spacing: 8) {
+            StatsProSectionHeader(title: "\(trialDays)-Day Free Trial", icon: "gift.fill")
+            if ent?.trialActive == true {
+                Text("Your free trial is active\(expiryLabel(ent?.expiresAtSecs)). Enjoy full Table Intel Pro.")
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(PokerColors.signalGood)
+            } else if ent?.trialAvailable == true {
+                Text("Try every Pro stat, leak diagnostic, H2H breakdown, and unlimited opponent note for \(trialDays) days — no charge.")
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(PokerColors.textMuted)
+                Button {
+                    Task { await activateTrial() }
+                } label: {
+                    HStack {
+                        Spacer()
+                        if busyAction == "trial" {
+                            ProgressView().tint(PokerColors.onGold)
+                        } else {
+                            Text("Start \(trialDays)-Day Free Trial")
+                                .font(.system(size: 14.5, weight: .heavy))
+                                .foregroundStyle(PokerColors.onGold)
+                        }
+                        Spacer()
+                    }
+                    .frame(height: 44)
+                    .background(PokerColors.gold, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+                .accessibilityIdentifier("stats_trial_btn")
+                .disabled(busyAction != nil)
+            } else if ent?.trialUsed == true {
+                Text("Your one-time free trial has already been used. Redeem a Hosting Credit pass below anytime.")
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(PokerColors.textMuted)
+            } else if loading {
+                HStack(spacing: 8) {
+                    ProgressView().tint(PokerColors.gold)
+                    Text("Checking eligibility…")
+                        .font(.system(size: 12))
+                        .foregroundStyle(PokerColors.textMuted)
+                }
+            }
+        }
+        .padding(14)
+        .background(PokerColors.deepBg, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
+        )
+    }
+
+    @ViewBuilder
+    private var creditPassesSection: some View {
+        let passes = (entitlement?.creditPasses.isEmpty == false)
+            ? (entitlement?.creditPasses ?? [])
+            : [
+                StatsCreditPassOption(passKind: "24h", costCenti: 200, durationSecs: 86_400),
+                StatsCreditPassOption(passKind: "7d", costCenti: 500, durationSecs: 604_800),
+                StatsCreditPassOption(passKind: "30d", costCenti: 1500, durationSecs: 2_592_000),
+            ]
+        VStack(alignment: .leading, spacing: 10) {
+            StatsProSectionHeader(title: "Redeem with Hosting Credits", icon: "clock.badge.checkmark.fill")
+            ForEach(passes) { pass in
+                let isPopular = pass.passKind.lowercased() == "7d"
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Text(pass.displayLabel)
+                                .font(.system(size: 14, weight: .bold))
+                                .foregroundStyle(PokerColors.textPrimary)
+                            if isPopular {
+                                Text("POPULAR")
+                                    .font(.system(size: 9, weight: .heavy))
+                                    .foregroundStyle(PokerColors.onGold)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(PokerColors.gold, in: Capsule())
+                            }
+                        }
+                        Text(pass.subtitle)
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(PokerColors.textMuted)
+                    }
+                    Spacer()
+                    Button {
+                        confirmPassTarget = pass
+                    } label: {
+                        Group {
+                            if busyAction == pass.passKind {
+                                ProgressView()
+                                    .tint(PokerColors.onGold)
+                                    .frame(width: 74, height: 34)
+                            } else {
+                                Text("\(formatCredits(pass.costCenti)) Cr")
+                                    .font(.system(size: 12.5, weight: .heavy))
+                                    .foregroundStyle(PokerColors.onGold)
+                                    .padding(.horizontal, 12)
+                                    .frame(height: 34)
+                            }
+                        }
+                        .background(PokerColors.gold, in: Capsule())
+                    }
+                    .disabled(busyAction != nil)
+                }
+                .padding(10)
+                .background(PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(isPopular ? PokerColors.gold.opacity(0.6) : PokerColors.surfaceElevated, lineWidth: 1)
+                )
+            }
+            if let ent = entitlement, (!ent.proMonthlySku.isEmpty || !ent.proAnnualSku.isEmpty) {
+                Text("App Store subscriptions coming soon.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(PokerColors.textMuted)
+            }
+        }
+        .padding(14)
+        .background(PokerColors.deepBg, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
+        )
+    }
+
+    @ViewBuilder
+    private var comparisonCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            StatsProSectionHeader(title: "Free vs Pro", icon: "checkmark.seal.fill")
+            HStack(spacing: 8) {
+                Text("Feature")
+                    .font(.system(size: 10.5, weight: .bold))
+                    .foregroundStyle(PokerColors.textMuted)
+                Spacer()
+                Text("Free")
+                    .font(.system(size: 10.5, weight: .bold))
+                    .foregroundStyle(PokerColors.textMuted)
+                    .frame(width: 34)
+                Text("Pro")
+                    .font(.system(size: 10.5, weight: .heavy))
+                    .foregroundStyle(PokerColors.gold)
+                    .frame(width: 34)
+            }
+            Divider().overlay(PokerColors.surfaceElevated)
+            comparisonRow("VPIP, PFR, BB/100, AF, WTSD, W$SD", free: true, pro: true)
+            comparisonRow("Archetype & Tournament Career", free: true, pro: true)
+            comparisonRow("Basic Tags (Red, Green, Blue)", free: true, pro: true)
+            comparisonRow("Yellow/Purple Tags & Private Notes", free: false, pro: true)
+            comparisonRow("3-Bet, C-Bet, Steal & Sizing Splits", free: false, pro: true)
+            comparisonRow("Position & Stack-Depth Breakdowns", free: false, pro: true)
+            comparisonRow("Showdown vs Non-Showdown BB/100", free: false, pro: true)
+            comparisonRow("Head-to-Head, Exploit Tips & Top Leaks", free: false, pro: true)
+            comparisonRow("Recent Revealed Showdowns", free: false, pro: true)
+        }
+        .padding(14)
+        .background(PokerColors.deepBg, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
+        )
+    }
+
+    private func comparisonRow(_ title: String, free: Bool, pro: Bool) -> some View {
+        HStack(spacing: 8) {
+            Text(title)
+                .font(.system(size: 11.5))
+                .foregroundStyle(PokerColors.textPrimary)
+            Spacer()
+            Image(systemName: free ? "checkmark.circle.fill" : "minus.circle")
+                .font(.system(size: 12))
+                .foregroundStyle(free ? PokerColors.textMuted : PokerColors.textMuted.opacity(0.35))
+                .frame(width: 34)
+            Image(systemName: pro ? "checkmark.circle.fill" : "minus.circle")
+                .font(.system(size: 12))
+                .foregroundStyle(pro ? PokerColors.gold : PokerColors.textMuted.opacity(0.35))
+                .frame(width: 34)
+        }
+    }
+
+    private var complianceFooter: some View {
+        Text("\(complianceNotice.isEmpty ? STATS_COMPLIANCE_DEFAULT_NOTICE : complianceNotice). Hosting Credits unlock analytics features only and carry no cash value.")
+            .font(.system(size: 10.5))
+            .foregroundStyle(PokerColors.textMuted)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 8)
+    }
+
+    private func statusBanner(
+        _ message: String,
+        isError: Bool,
+        actionTitle: String? = nil,
+        onAction: (() -> Void)? = nil
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(message)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(isError ? PokerColors.errorTint : PokerColors.signalGood)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if let actionTitle, let onAction {
+                Button(action: onAction) {
+                    Text(actionTitle)
+                        .font(.system(size: 12, weight: .heavy))
+                        .foregroundStyle(PokerColors.onGold)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(PokerColors.gold, in: Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(10)
+        .background(
+            (isError ? PokerColors.crimsonFold : PokerColors.emeraldAction).opacity(0.18),
+            in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+        )
+    }
+
+    private func expiryLabel(_ secs: Int64?) -> String {
+        guard let secs, secs > 0 else { return "" }
+        let date = Date(timeIntervalSince1970: TimeInterval(secs))
+        let fmt = DateFormatter()
+        fmt.dateStyle = .medium
+        fmt.timeStyle = .short
+        return " • Ends \(fmt.string(from: date))"
+    }
+
+    private func loadData() async {
+        loading = true
+        defer { loading = false }
+        async let entRes = onLoadEntitlement()
+        async let balRes = onLoadWalletCenti()
+        let (ent, bal) = await (entRes, balRes)
+        if case let .success(loaded) = ent {
+            entitlement = loaded
+            onEntitlementUpdated(loaded)
+        } else if case let .failure(err) = ent, entitlement == nil {
+            errorMessage = err.userFriendlyMessage(fallback: "Could not load entitlement details.")
+        }
+        if let bal {
+            walletCenti = bal
+        }
+    }
+
+    private func activateTrial() async {
+        busyAction = "trial"
+        errorMessage = nil
+        successMessage = nil
+        defer { busyAction = nil }
+        let res = await onStartTrial()
+        switch res {
+        case let .success(resp):
+            entitlement = resp.entitlement
+            onEntitlementUpdated(resp.entitlement)
+            successMessage = resp.activated
+                ? "Your \(trialDays)-day Table Intel Pro trial is now active!"
+                : "Trial was already activated previously."
+        case let .failure(err):
+            errorMessage = err.userFriendlyMessage(fallback: "Could not activate trial.")
+        }
+    }
+
+    private func redeemPass(_ pass: StatsCreditPassOption) async {
+        busyAction = pass.passKind
+        errorMessage = nil
+        successMessage = nil
+        insufficientCredits = false
+        defer { busyAction = nil }
+        let idemKey = pendingIdempotencyKeys[pass.passKind] ?? UUID().uuidString
+        pendingIdempotencyKeys[pass.passKind] = idemKey
+        let res = await onRedeemPass(pass.passKind, idemKey)
+        switch res {
+        case let .success(resp):
+            pendingIdempotencyKeys.removeValue(forKey: pass.passKind)
+            entitlement = resp.entitlement
+            walletCenti = resp.balanceAfterCenti
+            onEntitlementUpdated(resp.entitlement)
+            let passName = pass.displayLabel.replacingOccurrences(of: " Pass", with: "")
+            successMessage = "Activated \(passName) Pro Pass! Balance: \(formatCredits(resp.balanceAfterCenti)) Credits."
+        case let .failure(err):
+            let is402: Bool = {
+                if case let PokerApiError.http(statusCode, msg) = err {
+                    if statusCode == 402 { return true }
+                    let lower = msg.lowercased()
+                    return lower.contains("insufficient") && lower.contains("credit")
+                }
+                let lower = err.localizedDescription.lowercased()
+                return lower.contains("insufficient") && lower.contains("credit")
+            }()
+            if is402 {
+                pendingIdempotencyKeys.removeValue(forKey: pass.passKind)
+                insufficientCredits = true
+                errorMessage = "Insufficient Hosting Credits for this pass. Top up your balance to redeem."
+            } else {
+                errorMessage = err.userFriendlyMessage(fallback: "Could not redeem pass.")
+            }
+        }
+    }
+}
+
+// MARK: - Player Stats Screen ("My Stats")
+
+struct PlayerStatsScreen: View {
+    let api: PokerApiClient
+    let session: UserSession
+    let remoteConfig: RemoteConfig
+    var onOpenBilling: (() -> Void)? = nil
+    let onBack: () -> Void
+
+    @State private var selectedFormat: String = "all"
+    @State private var selectedVariant: String = "all"
+    @State private var stats: MyStatsResponse?
+    @State private var entitlement: StatsEntitlement?
+    @State private var walletCenti: Int64?
+    @State private var loading = false
+    @State private var errorMessage: String?
+    @State private var showPaywall = false
+
+    private let formatOptions: [(id: String, label: String)] = [
+        ("all", "All"),
+        ("cash", "Cash"),
+        ("tournament", "Tournament"),
+    ]
+
+    private let variantOptions: [(id: String, label: String)] = [
+        ("all", "All"),
+        ("Nlh", "NLH"),
+        ("Plo4", "PLO4"),
+        ("Roe", "ROE"),
+    ]
+
+    var body: some View {
+        VStack(spacing: 0) {
+            headerBar
+            Divider().overlay(PokerColors.surfaceElevated)
+            contentArea
+        }
+        .background(PokerColors.deepBg.ignoresSafeArea())
+        .task(id: "\(selectedFormat)|\(selectedVariant)") {
+            await refreshAll()
+        }
+        .sheet(isPresented: $showPaywall) {
+            StatsProPaywallSheetView(
+                initialEntitlement: entitlement,
+                trialDays: remoteConfig.stats.proTrialDays,
+                initialWalletCenti: walletCenti,
+                complianceNotice: stats?.complianceNotice ?? STATS_COMPLIANCE_DEFAULT_NOTICE,
+                onLoadEntitlement: {
+                    await api.getStatsEntitlement(serverUrl: session.serverUrl, token: session.accessToken)
+                },
+                onLoadWalletCenti: {
+                    if case let .success(bal) = await api.getWalletCentiCredits(baseUrl: session.serverUrl, authJwt: session.accessToken) {
+                        return bal
+                    }
+                    return nil
+                },
+                onStartTrial: {
+                    await api.startStatsTrial(serverUrl: session.serverUrl, token: session.accessToken)
+                },
+                onRedeemPass: { kind, idemKey in
+                    await api.redeemStatsPass(
+                        serverUrl: session.serverUrl,
+                        token: session.accessToken,
+                        passKind: kind,
+                        idempotencyKey: idemKey
+                    )
+                },
+                onOpenBilling: onOpenBilling.map { openBilling in
+                    {
+                        showPaywall = false
+                        openBilling()
+                    }
+                },
+                onEntitlementUpdated: { updated in
+                    entitlement = updated
+                    Task { await refreshAll() }
+                },
+                onDismiss: { showPaywall = false }
+            )
+            .presentationDetents([.large])
+        }
+    }
+
+    @ViewBuilder
+    private var headerBar: some View {
+        HStack(spacing: 10) {
+            Button(action: onBack) {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(PokerColors.textPrimary)
+                    .frame(width: 34, height: 34)
+                    .background(PokerColors.surfaceElevated, in: Circle())
+            }
+            .buttonStyle(.plain)
+
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 6) {
+                    Text("My Stats")
+                        .font(.system(size: 18, weight: .heavy))
+                        .foregroundStyle(PokerColors.textPrimary)
+                    if stats?.isPro == true || entitlement?.isPro == true {
+                        Text("PRO")
+                            .font(.system(size: 9.5, weight: .heavy))
+                            .foregroundStyle(PokerColors.onGold)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(PokerColors.gold, in: Capsule())
+                    }
+                }
+                Text("Play Chips • Virtual Chip Win Rate (BB/100)")
+                    .font(.system(size: 11))
+                    .foregroundStyle(PokerColors.textMuted)
+            }
+
+            Spacer()
+
+            if stats?.proLocked == true || (entitlement != nil && entitlement?.isPro == false) {
+                Button {
+                    showPaywall = true
+                } label: {
+                    Text("Upgrade")
+                        .font(.system(size: 12, weight: .heavy))
+                        .foregroundStyle(PokerColors.onGold)
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 6)
+                        .background(PokerColors.gold, in: Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+
+            Button {
+                Task { await refreshAll() }
+            } label: {
+                Image(systemName: "arrow.clockwise")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(PokerColors.textMuted)
+                    .frame(width: 32, height: 32)
+            }
+            .buttonStyle(.plain)
+            .disabled(loading)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(PokerColors.surfaceDark)
+    }
+
+    @ViewBuilder
+    private var contentArea: some View {
+        ScrollView {
+            LazyVStack(spacing: 12) {
+                filtersBar
+                if let errorMessage {
+                    errorCard(errorMessage)
+                } else if loading && stats == nil {
+                    loadingCard
+                } else if let stats {
+                    archetypeBanner(stats)
+                    careerKpisCard(stats)
+                    if stats.proLocked {
+                        proUpgradeCtaCard
+                    } else {
+                        if let split = stats.profitSplit {
+                            profitSplitCard(split)
+                        }
+                        if let adv = stats.advanced {
+                            preflopCard(adv)
+                            postflopCard(adv)
+                        }
+                        if let sizing = stats.sizing {
+                            sizingCard(sizing)
+                        }
+                        if let byPos = stats.byPosition, !byPos.isEmpty {
+                            positionsCard(byPos)
+                        }
+                        if let byStack = stats.byStack, !byStack.isEmpty {
+                            stackSplitsCard(byStack)
+                        }
+                    }
+                    tournamentCareerCard(stats.tournamentCareer)
+                    if !stats.proLocked {
+                        if let leaks = stats.leaks, !leaks.isEmpty {
+                            leaksCard(leaks)
+                        } else {
+                            leaksEmptyOrProgressCard(handsDealt: stats.handsDealt)
+                        }
+                        if let showdowns = stats.showdowns, !showdowns.isEmpty {
+                            showdownsCard(showdowns)
+                        } else {
+                            showdownsEmptyCard
+                        }
+                    }
+                    Text(stats.complianceNotice.isEmpty ? STATS_COMPLIANCE_DEFAULT_NOTICE : stats.complianceNotice)
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(PokerColors.textMuted)
+                        .multilineTextAlignment(.center)
+                        .padding(.vertical, 8)
+                }
+            }
+            .frame(maxWidth: 760)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+        }
+        .refreshable {
+            await refreshAll()
+        }
+    }
+
+    @ViewBuilder
+    private var filtersBar: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                ForEach(formatOptions, id: \.id) { opt in
+                    filterChip(title: opt.label, selected: selectedFormat == opt.id) {
+                        selectedFormat = opt.id
+                    }
+                }
+                Spacer()
+            }
+            HStack(spacing: 6) {
+                ForEach(variantOptions, id: \.id) { opt in
+                    filterChip(title: opt.label, selected: selectedVariant == opt.id) {
+                        selectedVariant = opt.id
+                    }
+                }
+                Spacer()
+            }
+        }
+    }
+
+    private func filterChip(title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(selected ? PokerColors.onGold : PokerColors.textPrimary)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(selected ? PokerColors.gold : PokerColors.surfaceDark, in: Capsule())
+                .overlay(
+                    Capsule().strokeBorder(selected ? PokerColors.gold : PokerColors.surfaceElevated, lineWidth: 1)
+                )
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    private func archetypeBanner(_ stats: MyStatsResponse) -> some View {
+        let archColor = statsArchetypeColor(stats.archetype.key)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(stats.archetype.label)
+                    .font(.system(size: 13, weight: .heavy))
+                    .foregroundStyle(archColor)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(archColor.opacity(0.16), in: Capsule())
+                    .overlay(Capsule().strokeBorder(archColor.opacity(0.45), lineWidth: 1))
+                Spacer()
+                Text("\(stats.handsDealt.formatted()) hands • \(statsConfidenceLabel(stats.sampleConfidence))")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(statsConfidenceColor(stats.sampleConfidence))
+            }
+            if !stats.archetype.summary.isEmpty {
+                Text(stats.archetype.summary)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(PokerColors.textPrimary.opacity(0.92))
+            }
+            if stats.handsDealt < 30 {
+                let target: Int64 = 30
+                let progress = min(max(stats.handsDealt, 0), target)
+                VStack(alignment: .leading, spacing: 5) {
+                    ProgressView(value: Double(progress), total: Double(target))
+                        .tint(PokerColors.gold)
+                    Text("\(progress) / \(target) hands to unlock Archetype & Leaks")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(PokerColors.textMuted)
+                }
+                .padding(.top, 2)
+            }
+        }
+        .padding(14)
+        .background(PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(archColor.opacity(0.35), lineWidth: 1)
+        )
+    }
+
+    @ViewBuilder
+    private func careerKpisCard(_ stats: MyStatsResponse) -> some View {
+        let b = stats.basics
+        let winColor: Color = b.bbPer100 > 0 ? PokerColors.signalGood : (b.bbPer100 < 0 ? PokerColors.signalPoor : PokerColors.textPrimary)
+        VStack(alignment: .leading, spacing: 10) {
+            StatsProSectionHeader(title: "Career Play Chips KPIs", icon: "gauge.with.dots.needle.67percent")
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+                StatsMiniKpiTile(label: "VPIP", value: statsPctText(b.vpip))
+                StatsMiniKpiTile(label: "PFR", value: statsPctText(b.pfr))
+                StatsMiniKpiTile(
+                    label: "Virtual Chip Win Rate",
+                    value: "\(statsBb100Text(b.bbPer100))",
+                    subtitle: "BB/100 • No Cash Value",
+                    accent: winColor
+                )
+                StatsMiniKpiTile(label: "Aggression Factor (AF)", value: statsRatioText(b.af))
+                StatsMiniKpiTile(label: "AFq", value: statsPctText(b.afq))
+                StatsMiniKpiTile(label: "WTSD", value: statsPctText(b.wtsd))
+                StatsMiniKpiTile(label: "W$SD", value: statsPctText(b.wsd))
+                StatsMiniKpiTile(label: "WWSF", value: statsPctText(b.wwsf))
+            }
+        }
+        .padding(14)
+        .background(PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
+        )
+    }
+
+    @ViewBuilder
+    private func profitSplitCard(_ split: PlayerProfitSplit) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            StatsProSectionHeader(title: "Showdown vs Non-Showdown", icon: "chart.line.uptrend.xyaxis", isProBadge: true)
+            HStack(spacing: 8) {
+                StatsMiniKpiTile(
+                    label: "Total BB/100",
+                    value: statsBb100Text(split.bbPer100),
+                    subtitle: "Play Chips",
+                    accent: split.bbPer100 >= 0 ? PokerColors.signalGood : PokerColors.signalPoor
+                )
+                StatsMiniKpiTile(
+                    label: "Showdown BB/100",
+                    value: statsBb100Text(split.showdownBbPer100),
+                    accent: split.showdownBbPer100 >= 0 ? Color(hex: 0x60A5FA) : PokerColors.signalPoor
+                )
+                StatsMiniKpiTile(
+                    label: "Non-SD BB/100",
+                    value: statsBb100Text(split.nonShowdownBbPer100),
+                    accent: split.nonShowdownBbPer100 >= 0 ? PokerColors.signalGood : Color(hex: 0xF87171)
+                )
+            }
+        }
+        .padding(14)
+        .background(PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(PokerColors.surfaceElevated, lineWidth: 1))
+    }
+
+    @ViewBuilder
+    private func preflopCard(_ adv: PlayerAdvancedStats) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            StatsProSectionHeader(title: "Preflop Frequencies", icon: "rectangle.stack.fill", isProBadge: true)
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+                StatsMiniKpiTile(label: "3-Bet", value: statsPctText(adv.threebetPct))
+                StatsMiniKpiTile(label: "Fold vs 3B", value: statsPctText(adv.foldTo3betPct))
+                StatsMiniKpiTile(label: "4-Bet", value: statsPctText(adv.fourbetPct))
+                StatsMiniKpiTile(label: "Limp", value: statsPctText(adv.limpPct))
+                StatsMiniKpiTile(label: "Limp-Fold", value: statsPctText(adv.limpFoldPct))
+                StatsMiniKpiTile(label: "Squeeze", value: statsPctText(adv.squeezePct))
+                StatsMiniKpiTile(label: "ATS", value: statsPctText(adv.atsPct))
+                StatsMiniKpiTile(label: "Fold BB Steal", value: statsPctText(adv.foldBbVsStealPct))
+                StatsMiniKpiTile(label: "Straddle", value: statsPctText(adv.straddlePct))
+            }
+        }
+        .padding(14)
+        .background(PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(PokerColors.surfaceElevated, lineWidth: 1))
+    }
+
+    @ViewBuilder
+    private func postflopCard(_ adv: PlayerAdvancedStats) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            StatsProSectionHeader(title: "Postflop Frequencies", icon: "suit.spade.fill", isProBadge: true)
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+                StatsMiniKpiTile(label: "Saw Flop", value: statsPctText(adv.sawFlopPct))
+                StatsMiniKpiTile(label: "C-Bet Flop", value: statsPctText(adv.cbetFlopPct))
+                StatsMiniKpiTile(label: "Fold C-Bet", value: statsPctText(adv.foldCbetFlopPct))
+                StatsMiniKpiTile(label: "XR Flop", value: statsPctText(adv.xrFlopPct))
+                StatsMiniKpiTile(label: "Turn Barrel", value: statsPctText(adv.turnBarrelPct))
+                StatsMiniKpiTile(label: "Fold Turn", value: statsPctText(adv.foldTurnBarrelPct))
+                StatsMiniKpiTile(label: "River Bet", value: statsPctText(adv.riverBetPct))
+                StatsMiniKpiTile(label: "Fold River", value: statsPctText(adv.foldRiverBetPct))
+                StatsMiniKpiTile(label: "Donk Flop", value: statsPctText(adv.donkFlopPct))
+                StatsMiniKpiTile(label: "River Bluff", value: statsPctText(adv.riverBluffPct))
+                StatsMiniKpiTile(label: "RIT Accept", value: statsPctText(adv.ritAcceptPct))
+            }
+        }
+        .padding(14)
+        .background(PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(PokerColors.surfaceElevated, lineWidth: 1))
+    }
+
+    @ViewBuilder
+    private func sizingCard(_ sizing: PlayerBetSizingStats) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            StatsProSectionHeader(title: "Postflop Bet Sizing", icon: "chart.bar.fill", isProBadge: true)
+            StatsSizingBarsView(sizing: sizing)
+        }
+        .padding(14)
+        .background(PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(PokerColors.surfaceElevated, lineWidth: 1))
+    }
+
+    @ViewBuilder
+    private func positionsCard(_ rows: [PlayerPositionStatRow]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            StatsProSectionHeader(title: "Positional Breakdown", icon: "circle.grid.3x3.fill", isProBadge: true)
+            HStack {
+                Text("POS").frame(width: 44, alignment: .leading)
+                Text("H").frame(width: 42, alignment: .trailing)
+                Text("VPIP").frame(maxWidth: .infinity, alignment: .trailing)
+                Text("PFR").frame(maxWidth: .infinity, alignment: .trailing)
+                Text("3B").frame(maxWidth: .infinity, alignment: .trailing)
+                Text("BB/100").frame(width: 60, alignment: .trailing)
+            }
+            .font(.system(size: 10, weight: .bold))
+            .foregroundStyle(PokerColors.textMuted)
+            Divider().overlay(PokerColors.surfaceElevated)
+            ForEach(rows) { r in
+                HStack {
+                    Text(r.displayLabel).fontWeight(.bold).foregroundStyle(PokerColors.gold).frame(width: 44, alignment: .leading)
+                    Text("\(r.handsDealt)").foregroundStyle(PokerColors.textMuted).frame(width: 42, alignment: .trailing)
+                    Text(statsPctText(r.vpip)).frame(maxWidth: .infinity, alignment: .trailing)
+                    Text(statsPctText(r.pfr)).frame(maxWidth: .infinity, alignment: .trailing)
+                    Text(statsPctText(r.threebetPct)).frame(maxWidth: .infinity, alignment: .trailing)
+                    Text(statsBb100Text(r.bbPer100))
+                        .foregroundStyle(r.bbPer100 >= 0 ? PokerColors.signalGood : PokerColors.signalPoor)
+                        .frame(width: 60, alignment: .trailing)
+                }
+                .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                .foregroundStyle(PokerColors.textPrimary)
+            }
+        }
+        .padding(14)
+        .background(PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(PokerColors.surfaceElevated, lineWidth: 1))
+    }
+
+    @ViewBuilder
+    private func stackSplitsCard(_ rows: [PlayerStackStatRow]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            StatsProSectionHeader(title: "Stack-Depth Splits", icon: "square.3.layers.3d", isProBadge: true)
+            HStack {
+                Text("DEPTH").frame(width: 72, alignment: .leading)
+                Text("H").frame(width: 38, alignment: .trailing)
+                Text("VPIP").frame(maxWidth: .infinity, alignment: .trailing)
+                Text("PFR").frame(maxWidth: .infinity, alignment: .trailing)
+                Text("BB/100").frame(width: 60, alignment: .trailing)
+            }
+            .font(.system(size: 10, weight: .bold))
+            .foregroundStyle(PokerColors.textMuted)
+            Divider().overlay(PokerColors.surfaceElevated)
+            ForEach(rows) { r in
+                HStack {
+                    Text(r.displayLabel).fontWeight(.bold).foregroundStyle(PokerColors.gold).frame(width: 72, alignment: .leading)
+                    Text("\(r.handsDealt)").foregroundStyle(PokerColors.textMuted).frame(width: 38, alignment: .trailing)
+                    Text(statsPctText(r.vpip)).frame(maxWidth: .infinity, alignment: .trailing)
+                    Text(statsPctText(r.pfr)).frame(maxWidth: .infinity, alignment: .trailing)
+                    Text(statsBb100Text(r.bbPer100))
+                        .foregroundStyle(r.bbPer100 >= 0 ? PokerColors.signalGood : PokerColors.signalPoor)
+                        .frame(width: 60, alignment: .trailing)
+                }
+                .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                .foregroundStyle(PokerColors.textPrimary)
+            }
+        }
+        .padding(14)
+        .background(PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(PokerColors.surfaceElevated, lineWidth: 1))
+    }
+
+    @ViewBuilder
+    private func tournamentCareerCard(_ tc: PlayerTournamentCareerSummary) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            StatsProSectionHeader(title: "Tournament Career (Play Chips)", icon: "trophy.fill")
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+                StatsMiniKpiTile(label: "Played", value: "\(tc.tournamentsPlayed)")
+                StatsMiniKpiTile(label: "Wins", value: "\(tc.wins)", accent: PokerColors.gold)
+                StatsMiniKpiTile(label: "ITM", value: statsPctText(tc.itmPct), subtitle: "\(tc.itmCount) finishes")
+                StatsMiniKpiTile(label: "Prizes", value: tc.totalPayoutChips.formatted(), subtitle: "Play Chips")
+                StatsMiniKpiTile(label: "Knockouts", value: "\(tc.totalKnockouts)")
+                StatsMiniKpiTile(label: "Bounties", value: tc.bountiesWonChips.formatted())
+                StatsMiniKpiTile(
+                    label: "Avg Finish",
+                    value: tc.avgFinishRank.map { String(format: "#%.1f", $0) } ?? "—"
+                )
+                StatsMiniKpiTile(label: "Entries", value: "\(tc.totalEntries)")
+                StatsMiniKpiTile(label: "Rebuys / Add", value: "\(tc.totalRebuys) / \(tc.totalAddons)")
+            }
+        }
+        .padding(14)
+        .background(PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(PokerColors.surfaceElevated, lineWidth: 1))
+    }
+
+    @ViewBuilder
+    private func leaksCard(_ leaks: [StatsHeroLeak]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            StatsProSectionHeader(title: "Top Leaks", icon: "exclamationmark.triangle.fill", isProBadge: true)
+            ForEach(leaks) { leak in
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text(leak.title)
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(PokerColors.textPrimary)
+                        Spacer()
+                        if !leak.estimatedImpact.isEmpty {
+                            Text(leak.estimatedImpact)
+                                .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                                .foregroundStyle(PokerColors.signalFair)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .background(PokerColors.signalFair.opacity(0.14), in: Capsule())
+                        }
+                    }
+                    Text(leak.body)
+                        .font(.system(size: 12))
+                        .foregroundStyle(PokerColors.textMuted)
+                }
+                .padding(10)
+                .background(PokerColors.deepBg, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(PokerColors.signalFair.opacity(0.28), lineWidth: 1))
+            }
+        }
+        .padding(14)
+        .background(PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(PokerColors.surfaceElevated, lineWidth: 1))
+    }
+
+    @ViewBuilder
+    private func showdownsCard(_ showdowns: [ShowdownSampleView]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            StatsProSectionHeader(title: "Recent Showdowns", icon: "suit.heart.fill", isProBadge: true)
+            ForEach(showdowns.prefix(15)) { sample in
+                StatsShowdownRowView(sample: sample)
+            }
+        }
+        .padding(14)
+        .background(PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(PokerColors.surfaceElevated, lineWidth: 1))
+    }
+
+    @ViewBuilder
+    private func leaksEmptyOrProgressCard(handsDealt: Int64) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            StatsProSectionHeader(title: "Top Leaks", icon: "exclamationmark.triangle.fill", isProBadge: true)
+            if handsDealt < 30 {
+                let target: Int64 = 30
+                let progress = min(max(handsDealt, 0), target)
+                ProgressView(value: Double(progress), total: Double(target))
+                    .tint(PokerColors.gold)
+                Text("\(progress) / \(target) hands to unlock Archetype & Leaks")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(PokerColors.textMuted)
+            } else {
+                Text("No major leaks detected in this sample yet.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(PokerColors.textMuted)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(PokerColors.surfaceElevated, lineWidth: 1))
+    }
+
+    @ViewBuilder
+    private var showdownsEmptyCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            StatsProSectionHeader(title: "Recent Showdowns", icon: "suit.heart.fill", isProBadge: true)
+            Text("No revealed showdowns yet for this filter.")
+                .font(.system(size: 12))
+                .foregroundStyle(PokerColors.textMuted)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(PokerColors.surfaceElevated, lineWidth: 1))
+    }
+
+    @ViewBuilder
+    private var proUpgradeCtaCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: "lock.open.fill")
+                    .foregroundStyle(PokerColors.gold)
+                Text("Unlock Full Table Intel Pro")
+                    .font(.system(size: 15, weight: .heavy))
+                    .foregroundStyle(PokerColors.textPrimary)
+            }
+            Text("Access Showdown vs Non-Showdown BB/100, Preflop & Postflop Frequencies, Bet Sizing, Positional & Stack-Depth Splits, Top Leaks, Recent Showdowns, H2H scouting, and unlimited opponent notes.")
+                .font(.system(size: 12))
+                .foregroundStyle(PokerColors.textMuted)
+            Button {
+                showPaywall = true
+            } label: {
+                Text(entitlement?.trialAvailable == true ? "Start \(remoteConfig.stats.proTrialDays)-Day Free Trial or Redeem Pass" : "View Pro Passes")
+                    .font(.system(size: 13.5, weight: .heavy))
+                    .foregroundStyle(PokerColors.onGold)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 42)
+                    .background(PokerColors.gold, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("stats_unlock_pass_btn")
+        }
+        .padding(14)
+        .background(PokerColors.feltCenter.opacity(0.45), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(PokerColors.gold.opacity(0.5), lineWidth: 1))
+    }
+
+    private var loadingCard: some View {
+        HStack(spacing: 10) {
+            ProgressView().tint(PokerColors.gold)
+            Text("Loading your Play Chips stats…")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(PokerColors.textMuted)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(24)
+        .background(PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
+    private func errorCard(_ msg: String) -> some View {
+        VStack(spacing: 10) {
+            Image(systemName: "chart.bar.xaxis")
+                .font(.system(size: 26))
+                .foregroundStyle(PokerColors.textMuted)
+            Text(msg)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(PokerColors.errorTint)
+                .multilineTextAlignment(.center)
+            Button("Retry") {
+                Task { await refreshAll() }
+            }
+            .font(.system(size: 13, weight: .bold))
+            .foregroundStyle(PokerColors.onGold)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 8)
+            .background(PokerColors.gold, in: Capsule())
+        }
+        .frame(maxWidth: .infinity)
+        .padding(24)
+        .background(PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
+    private func refreshAll() async {
+        loading = true
+        defer { loading = false }
+        errorMessage = nil
+        async let statsTask = api.getMyStats(
+            serverUrl: session.serverUrl,
+            token: session.accessToken,
+            variant: selectedVariant,
+            format: selectedFormat
+        )
+        async let entTask = api.getStatsEntitlement(
+            serverUrl: session.serverUrl,
+            token: session.accessToken
+        )
+        async let balTask = api.getWalletCentiCredits(
+            baseUrl: session.serverUrl,
+            authJwt: session.accessToken
+        )
+        let (statsRes, entRes, balRes) = await (statsTask, entTask, balTask)
+        switch statsRes {
+        case let .success(loaded):
+            stats = loaded
+        case let .failure(err):
+            errorMessage = err.userFriendlyMessage(fallback: "Could not load stats.")
+        }
+        if case let .success(loadedEnt) = entRes {
+            entitlement = loadedEnt
+        }
+        if case let .success(bal) = balRes {
+            walletCenti = bal
         }
     }
 }

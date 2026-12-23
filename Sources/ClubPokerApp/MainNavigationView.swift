@@ -6,7 +6,7 @@ import UIKit
 enum AppRoute: Hashable, Sendable {
     case clubs
     case clubDetail(clubId: Int64, clubName: String, role: String, status: String, nickname: String, initialOpenMembers: Bool)
-    case tournamentLobby(clubId: Int64, clubName: String, tournamentId: Int64, isAdminOrManager: Bool)
+    case tournamentLobby(clubId: Int64, clubName: String, tournamentId: Int64, isAdminOrManager: Bool, inviteCode: String? = nil, initialOpenPlayers: Bool = false)
     case combinedLedger(clubId: Int64, clubName: String, tableIds: [Int64])
     case table(tableIdOrCode: String, roomCode: String?, tableName: String?, numericTableId: Int64?, instanceId: String)
     case tableHands(tableIdOrCode: String, tableName: String)
@@ -14,6 +14,7 @@ enum AppRoute: Hashable, Sendable {
     case handReplay(handId: Int64?, shareSlug: String?)
     case billingRunway
     case grievance(initialCategory: String)
+    case playerStats
 }
 
 @MainActor
@@ -33,10 +34,17 @@ final class AppCoordinator: ObservableObject {
     @Published var path: [AppRoute] = []
     @Published var pendingInviteCode: String?
     @Published var pendingTableCode: String?
+    @Published var pendingTournamentCode: String?
+    @Published var pendingNotificationTarget: NotificationDeepLinkTarget?
+    @Published var tournamentLobbyFocusNonce: Int = 0
+    @Published var tournamentLobbyFocusClubId: Int64 = 0
+    @Published var tournamentLobbyFocusTournamentId: Int64 = 0
+    @Published var tournamentLobbyFocusOpenPlayers: Bool = false
     @Published var pendingHandShareSlug: String?
     @Published var unreadNotificationsCount: Int = 0
     @Published var showNotificationsSheet: Bool = false
     @Published var lobbyNotice: String? = nil
+    @Published var deepLinkErrorBanner: String? = nil
     @Published var notifClubs: [ClubSummary] = []
     @Published var activeSeatedBanner: SeatedTableBannerState?
     @Published var dismissedSeatedBannerKey: String?
@@ -83,7 +91,23 @@ final class AppCoordinator: ObservableObject {
         self.userPrefs = userPrefs
         self.storeBilling = storeBilling ?? StoreKitBillingService(api: api)
         self.remoteConfigStore = RemoteConfigStore()
-        let loaded = sessionStore.load()
+        let loaded: UserSession
+        #if DEBUG
+        if let e2eServerUrl = Self.parseE2EServerUrlArgument() {
+            let existing = sessionStore.load()
+            if ServerEnvironment.normalizeKey(existing.serverUrl) != ServerEnvironment.normalizeKey(e2eServerUrl) {
+                let fresh = UserSession(serverUrl: e2eServerUrl)
+                sessionStore.save(fresh)
+                loaded = fresh
+            } else {
+                loaded = existing
+            }
+        } else {
+            loaded = sessionStore.load()
+        }
+        #else
+        loaded = sessionStore.load()
+        #endif
         self.session = loaded
         self.remoteConfig = self.remoteConfigStore.loadForServer(loaded.serverUrl)
         self.recentCodes = sessionStore.recentRoomCodes(serverUrl: loaded.serverUrl)
@@ -150,12 +174,35 @@ final class AppCoordinator: ObservableObject {
                 await self.storeBilling.loadProducts(skus: updated.billing.packSkus)
             }
         }
+        PushNotificationCoordinator.shared.onNotificationTappedId = { [weak self] notifId in
+            Task { @MainActor in
+                self?.markPushNotificationRead(notificationId: notifId)
+            }
+        }
         PushNotificationCoordinator.shared.onNotificationTap = { [weak self] target in
             Task { @MainActor in
-                self?.handleNotificationDeepLink(target)
+                self?.pendingNotificationTarget = target
             }
         }
     }
+
+    #if DEBUG
+    private static func parseE2EServerUrlArgument() -> String? {
+        let args = CommandLine.arguments
+        guard let idx = args.firstIndex(of: "--e2e-server-url"), idx + 1 < args.count else {
+            return nil
+        }
+        let raw = args[idx + 1].trimmingCharacters(in: .whitespacesAndNewlines)
+        let lower = raw.lowercased()
+        guard lower.hasPrefix("http://") || lower.hasPrefix("https://") else {
+            return nil
+        }
+        guard case let .success(normalized) = ServerEnvironment.normalizeAndValidateServerUrl(raw) else {
+            return nil
+        }
+        return normalized
+    }
+    #endif
 
     func refreshRemoteConfig(force: Bool = false) {
         let currentServerUrl = session.serverUrl
@@ -204,6 +251,16 @@ final class AppCoordinator: ObservableObject {
             }
             return
         }
+        if let tourneyCode = extractTournamentInviteCode(url.absoluteString), !tourneyCode.isEmpty {
+            if isAuthenticated {
+                pendingTournamentCode = nil
+                dismissAutoResumedTableIfSoleRoute()
+                openTournamentByInviteCode(tourneyCode)
+            } else {
+                pendingTournamentCode = tourneyCode
+            }
+            return
+        }
         if let tableCode = extractTableRoomCode(url.absoluteString), !tableCode.isEmpty {
             if isAuthenticated {
                 pendingTableCode = nil
@@ -235,6 +292,28 @@ final class AppCoordinator: ObservableObject {
         }
     }
 
+    func openTournamentByInviteCode(_ code: String) {
+        Task {
+            let res = await api.resolveTournamentInvite(
+                serverUrl: session.serverUrl,
+                token: session.accessToken,
+                inviteCode: code
+            )
+            if case let .success(lobby) = res {
+                deepLinkErrorBanner = nil
+                push(.tournamentLobby(
+                    clubId: lobby.clubId,
+                    clubName: lobby.clubName ?? "Club",
+                    tournamentId: lobby.id,
+                    isAdminOrManager: lobby.isDirector,
+                    inviteCode: code
+                ))
+            } else {
+                deepLinkErrorBanner = "Tournament invite link is expired or disabled."
+            }
+        }
+    }
+
     func consumeInviteCode() {
         pendingInviteCode = nil
     }
@@ -255,6 +334,9 @@ final class AppCoordinator: ObservableObject {
         if let pendingSlug = pendingHandShareSlug, !pendingSlug.isEmpty {
             pendingHandShareSlug = nil
             push(.handReplay(handId: nil, shareSlug: pendingSlug))
+        } else if let pendingTourney = pendingTournamentCode, !pendingTourney.isEmpty {
+            pendingTournamentCode = nil
+            openTournamentByInviteCode(pendingTourney)
         } else if let pendingTable = pendingTableCode, !pendingTable.isEmpty {
             pendingTableCode = nil
             openTable(
@@ -298,6 +380,18 @@ final class AppCoordinator: ObservableObject {
     func push(_ route: AppRoute) {
         if path.last != route {
             path.append(route)
+            switch route {
+            case let .clubDetail(clubId, _, _, _, _, _):
+                markContextNotificationsRead(clubId: clubId)
+            case let .tournamentLobby(clubId, _, tournamentId, _, _, _):
+                markContextNotificationsRead(clubId: clubId, tournamentId: tournamentId)
+            case let .table(_, _, _, numericTableId, _):
+                if let tid = numericTableId, tid > 0 {
+                    markContextNotificationsRead(tableId: tid)
+                }
+            default:
+                break
+            }
         }
     }
 
@@ -316,7 +410,7 @@ final class AppCoordinator: ObservableObject {
             return nil
         }
         for key in matchingIds {
-            tableViewModels[key]?.disconnect()
+            tableViewModels[key]?.cleanup()
             tableViewModels.removeValue(forKey: key)
             retainedTableRoutes.removeValue(forKey: key)
             tableObservers.removeValue(forKey: key)?.cancel()
@@ -336,6 +430,9 @@ final class AppCoordinator: ObservableObject {
         guard !cleanId.isEmpty else { return }
         autoResumedTableInstanceId = nil
         let resolvedNumericId = numericTableId ?? Int64(cleanId)
+        if let tid = resolvedNumericId, tid > 0 {
+            markContextNotificationsRead(tableId: tid)
+        }
         if let existingPair = tableViewModels.first(where: { _, vm in
             !vm.uiState.tableTerminated && (
                 (resolvedNumericId != nil && vm.uiState.numericTableId == resolvedNumericId) ||
@@ -382,7 +479,7 @@ final class AppCoordinator: ObservableObject {
         syncActiveTablePersistence()
     }
 
-    func handleSessionInvalidated() {
+    private func resetSessionState(serverUrl: String, pushUnregisterAccessToken: String? = nil) {
         for vm in tableViewModels.values {
             vm.cleanup()
         }
@@ -399,7 +496,17 @@ final class AppCoordinator: ObservableObject {
         showNotificationsSheet = false
         unreadNotificationsCount = 0
         notifClubs = []
-        sessionStore.clearActiveTable(serverUrl: session.serverUrl)
+        PushNotificationCoordinator.shared.unregisterIfSignedOut(
+            api: api,
+            serverUrl: serverUrl,
+            accessToken: pushUnregisterAccessToken ?? ""
+        )
+    }
+
+    func handleSessionInvalidated() {
+        let prevServerUrl = session.serverUrl
+        resetSessionState(serverUrl: prevServerUrl)
+        sessionStore.clearActiveTable(serverUrl: prevServerUrl)
         let next = sessionStore.load()
         session = next
         recentCodes = sessionStore.recentRoomCodes(serverUrl: next.serverUrl)
@@ -412,30 +519,10 @@ final class AppCoordinator: ObservableObject {
         let prevRefreshToken = session.refreshToken?.trimmingCharacters(in: .whitespacesAndNewlines)
         let apiClient = self.api
 
-        for vm in tableViewModels.values {
-            vm.cleanup()
-        }
-        tableViewModels.removeAll()
-        tableObservers.values.forEach { $0.cancel() }
-        tableObservers.removeAll()
-        retainedTableRoutes.removeAll()
-        serverSeatedFallback = nil
-        activeSeatedBanner = nil
-        unavailableTableInstanceIds.removeAll()
-        lastPersistedTableInstanceId = nil
-        autoResumedTableInstanceId = nil
-        path.removeAll()
-        showNotificationsSheet = false
-        unreadNotificationsCount = 0
-        notifClubs = []
-
-        if !prevAccessToken.isEmpty {
-            PushNotificationCoordinator.shared.unregisterIfSignedOut(
-                api: apiClient,
-                serverUrl: prevServerUrl,
-                accessToken: prevAccessToken
-            )
-        }
+        resetSessionState(
+            serverUrl: prevServerUrl,
+            pushUnregisterAccessToken: prevAccessToken.isEmpty ? nil : prevAccessToken
+        )
 
         sessionStore.clearActiveTable(serverUrl: prevServerUrl)
         sessionStore.clearAuth()
@@ -463,17 +550,7 @@ final class AppCoordinator: ObservableObject {
         let current = session
         let res = await api.deleteMyAccount(baseUrl: current.serverUrl, authJwt: current.accessToken)
         if case .success = res {
-            for vm in tableViewModels.values {
-                vm.cleanup()
-            }
-            tableViewModels.removeAll()
-            unavailableTableInstanceIds.removeAll()
-            lastPersistedTableInstanceId = nil
-            autoResumedTableInstanceId = nil
-            path.removeAll()
-            showNotificationsSheet = false
-            unreadNotificationsCount = 0
-            notifClubs = []
+            resetSessionState(serverUrl: current.serverUrl)
             sessionStore.clearActiveTable(serverUrl: current.serverUrl)
             sessionStore.clearAuth()
             let next = sessionStore.load()
@@ -869,6 +946,43 @@ final class AppCoordinator: ObservableObject {
         }
     }
 
+    func markPushNotificationRead(notificationId: Int64) {
+        guard isAuthenticated, !session.accessToken.isEmpty, notificationId > 0 else { return }
+        let currentSession = session
+        Task {
+            let res = await api.markNotificationsRead(
+                serverUrl: currentSession.serverUrl,
+                token: currentSession.accessToken,
+                notificationIds: [notificationId]
+            )
+            if case let .success(unread) = res {
+                unreadNotificationsCount = unread
+            }
+            refreshNotificationsBadge()
+        }
+    }
+
+    func markContextNotificationsRead(
+        clubId: Int64? = nil,
+        tableId: Int64? = nil,
+        tournamentId: Int64? = nil
+    ) {
+        guard isAuthenticated, !session.accessToken.isEmpty else { return }
+        let currentSession = session
+        Task {
+            let res = await api.markNotificationContextRead(
+                serverUrl: currentSession.serverUrl,
+                token: currentSession.accessToken,
+                clubId: clubId,
+                tableId: tableId,
+                tournamentId: tournamentId
+            )
+            if case let .success(counts) = res {
+                unreadNotificationsCount = counts.unreadCount
+            }
+        }
+    }
+
     func handleNotificationDeepLink(_ target: NotificationDeepLinkTarget) {
         showNotificationsSheet = false
         guard isAuthenticated else { return }
@@ -887,6 +1001,27 @@ final class AppCoordinator: ObservableObject {
                 tableName: "Poker Table",
                 numericTableId: tableId
             )
+        case let .openTournament(clubId, tournamentId, openPlayers):
+            dismissAutoResumedTableIfSoleRoute()
+            if case let .tournamentLobby(existingClubId, _, existingTid, _, _, _) = path.last,
+               existingClubId == clubId && existingTid == tournamentId
+            {
+                tournamentLobbyFocusClubId = clubId
+                tournamentLobbyFocusTournamentId = tournamentId
+                tournamentLobbyFocusOpenPlayers = openPlayers
+                tournamentLobbyFocusNonce += 1
+                return
+            }
+            let cached = notifClubs.first(where: { $0.clubId == clubId })
+                ?? sessionStore.savedClubs(serverUrl: session.serverUrl).first(where: { $0.clubId == clubId })
+            push(.tournamentLobby(
+                clubId: clubId,
+                clubName: cached?.name ?? "Club",
+                tournamentId: tournamentId,
+                isAdminOrManager: cached?.isAdminOrManager == true,
+                inviteCode: nil,
+                initialOpenPlayers: openPlayers
+            ))
         case let .openClubMembers(clubId):
             autoResumedTableInstanceId = nil
             Task {
@@ -944,6 +1079,24 @@ final class AppCoordinator: ObservableObject {
             initialOpenMembers: openMembers
         )
         if openLedger {
+            let tablesRes = await api.listClubTables(
+                serverUrl: session.serverUrl,
+                token: session.accessToken,
+                clubId: club.clubId
+            )
+            if case let .success(tables) = tablesRes {
+                let tableIds = tables.map(\.tableId).filter { $0 > 0 }
+                if !tableIds.isEmpty {
+                    let ledgerRoute = AppRoute.combinedLedger(
+                        clubId: club.clubId,
+                        clubName: club.name,
+                        tableIds: tableIds
+                    )
+                    path = [.clubs, detailRoute, ledgerRoute]
+                    pruneStaleTableViewModels()
+                    return
+                }
+            }
             path = [.clubs, detailRoute]
         } else {
             path = [.clubs, detailRoute]
@@ -974,6 +1127,17 @@ struct MainNavigationView: View {
                 )
             } else {
                 VStack(spacing: 0) {
+                    if let deepLinkErr = coordinator.deepLinkErrorBanner {
+                        TopMessageBannerView(
+                            message: deepLinkErr,
+                            tone: .error,
+                            onDismiss: { coordinator.deepLinkErrorBanner = nil }
+                        )
+                        .frame(maxWidth: 760)
+                        .padding(.horizontal, 14)
+                        .padding(.top, 8)
+                        .padding(.bottom, 4)
+                    }
                     NavigationStack(path: $coordinator.path) {
                     LobbyScreen(
                         api: coordinator.api,
@@ -1016,8 +1180,20 @@ struct MainNavigationView: View {
                                 )
                             )
                         },
+                        onOpenTournament: { clubId, clubName, tournamentId, inviteCode in
+                            coordinator.push(
+                                .tournamentLobby(
+                                    clubId: clubId,
+                                    clubName: clubName,
+                                    tournamentId: tournamentId,
+                                    isAdminOrManager: false,
+                                    inviteCode: inviteCode
+                                )
+                            )
+                        },
                         onOpenBilling: { coordinator.push(.billingRunway) },
                         onOpenGrievance: { coordinator.push(.grievance(initialCategory: "Gameplay")) },
+                        onOpenStats: { coordinator.push(.playerStats) },
                         remoteConfig: coordinator.remoteConfig,
                         onOpenHandHistory: { idOrCode, tableName in
                             coordinator.push(.tableHands(tableIdOrCode: idOrCode, tableName: tableName))
@@ -1054,7 +1230,8 @@ struct MainNavigationView: View {
                             let target = resolveNotificationDeepLink(
                                 kind: item.kind,
                                 clubId: item.clubId,
-                                tableId: item.tableId
+                                tableId: item.tableId,
+                                tournamentId: item.tournamentId
                             )
                             coordinator.handleNotificationDeepLink(target)
                         },
@@ -1063,6 +1240,17 @@ struct MainNavigationView: View {
                 }
                 .onChange(of: coordinator.path) { _, _ in
                     coordinator.pruneStaleTableViewModels()
+                }
+                .onChange(of: coordinator.pendingNotificationTarget) { _, target in
+                    guard let target, coordinator.isAuthenticated else { return }
+                    coordinator.pendingNotificationTarget = nil
+                    coordinator.handleNotificationDeepLink(target)
+                }
+                .onAppear {
+                    if let target = coordinator.pendingNotificationTarget, coordinator.isAuthenticated {
+                        coordinator.pendingNotificationTarget = nil
+                        coordinator.handleNotificationDeepLink(target)
+                    }
                 }
                     if let banner = coordinator.visibleSeatedBanner {
                         ReturnToTableBannerView(
@@ -1214,7 +1402,9 @@ struct MainNavigationView: View {
                 onBack: { coordinator.pop() }
             )
 
-        case let .tournamentLobby(clubId, clubName, tournamentId, isAdminOrManager):
+        case let .tournamentLobby(clubId, clubName, tournamentId, isAdminOrManager, inviteCode, initialOpenPlayers):
+            let isFocusedLobby = coordinator.tournamentLobbyFocusClubId == clubId &&
+                coordinator.tournamentLobbyFocusTournamentId == tournamentId
             TournamentLobbyScreen(
                 api: coordinator.api,
                 session: coordinator.session,
@@ -1222,6 +1412,10 @@ struct MainNavigationView: View {
                 clubName: clubName,
                 tournamentId: tournamentId,
                 isAdminOrManager: isAdminOrManager,
+                inviteCode: inviteCode,
+                initialOpenPlayers: initialOpenPlayers,
+                externalRefreshNonce: isFocusedLobby ? coordinator.tournamentLobbyFocusNonce : 0,
+                externalOpenPlayers: isFocusedLobby && coordinator.tournamentLobbyFocusOpenPlayers,
                 onOpenTable: { tableId, tableName in
                     coordinator.openTable(
                         idOrCode: String(tableId),
@@ -1275,6 +1469,9 @@ struct MainNavigationView: View {
                 },
                 onOpenGrievance: {
                     coordinator.push(.grievance(initialCategory: "Gameplay"))
+                },
+                onOpenBilling: {
+                    coordinator.push(.billingRunway)
                 },
                 onTableEndedNotice: { msg in
                     coordinator.lobbyNotice = msg
@@ -1344,6 +1541,15 @@ struct MainNavigationView: View {
                 initialCategory: initialCategory,
                 onBack: { coordinator.pop() },
                 remoteConfig: coordinator.remoteConfig
+            )
+
+        case .playerStats:
+            PlayerStatsScreen(
+                api: coordinator.api,
+                session: coordinator.session,
+                remoteConfig: coordinator.remoteConfig,
+                onOpenBilling: { coordinator.push(.billingRunway) },
+                onBack: { coordinator.pop() }
             )
         }
     }

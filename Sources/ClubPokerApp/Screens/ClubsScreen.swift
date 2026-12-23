@@ -29,7 +29,7 @@ struct ClubsScreen: View {
     @State private var showCreateDialog: Bool = false
     @State private var showJoinDialog: Bool = false
     @State private var prefilledInviteCode: String?
-    @State private var inviteDialogData: (club: ClubSummary, invite: ClubInviteResponse)?
+    @State private var inviteDialogData: (club: ClubSummary, invite: ClubInviteResponse, autoApproveJoinRequests: Bool?)?
 
     init(
         api: PokerApiClient,
@@ -201,14 +201,26 @@ struct ClubsScreen: View {
                                 onInvite: {
                                     Task {
                                         errorMessage = nil
-                                        let res = await api.createClubInvite(
+                                        async let inviteTask = api.createClubInvite(
                                             serverUrl: session.serverUrl,
                                             token: session.accessToken,
                                             clubId: club.clubId
                                         )
+                                        async let settingsTask = api.getClubSettings(
+                                            serverUrl: session.serverUrl,
+                                            token: session.accessToken,
+                                            clubId: club.clubId
+                                        )
+                                        let (res, settingsRes) = await (inviteTask, settingsTask)
+                                        let autoApprove: Bool? = {
+                                            if case let .success(s) = settingsRes {
+                                                return s.autoApproveJoinRequests
+                                            }
+                                            return nil
+                                        }()
                                         switch res {
                                         case let .success(inv):
-                                            inviteDialogData = (club, inv)
+                                            inviteDialogData = (club, inv, autoApprove)
                                         case let .failure(err):
                                             errorMessage = err.userFriendlyMessage(fallback: "Failed to create invite")
                                         }
@@ -290,6 +302,7 @@ struct ClubsScreen: View {
                 ClubInviteSheet(
                     clubName: pair.club.name,
                     invite: pair.invite,
+                    autoApproveJoinRequests: pair.autoApproveJoinRequests,
                     onCopied: { msg in
                         statusNotice = msg
                         inviteDialogData = nil
@@ -473,6 +486,7 @@ private struct ClubSummaryCard: View {
 struct ClubInviteSheet: View {
     let clubName: String
     let invite: ClubInviteResponse
+    var autoApproveJoinRequests: Bool? = nil
     let onCopied: (String) -> Void
     let onDismiss: () -> Void
 
@@ -481,19 +495,38 @@ struct ClubInviteSheet: View {
     }
 
     private var shareBody: String {
-        """
+        let approvalLine: String
+        switch autoApproveJoinRequests {
+        case true:
+            approvalLine = "\n(Open the link to join immediately.)"
+        case false:
+            approvalLine = "\n(Your join request will be approved by the club admin/manager.)"
+        case nil:
+            approvalLine = ""
+        }
+        return """
         Join my private poker club "\(clubName)"!
         Invite Code: \(invite.clubCode)
-        Link: \(displayInviteUrl)
-        (Your join request will be approved by the club admin/manager.)
+        Link: \(displayInviteUrl)\(approvalLine)
         """
+    }
+
+    private var sheetSubtitle: String {
+        switch autoApproveJoinRequests {
+        case true:
+            return "Share this code or invite link. Invited players join the club immediately."
+        case false:
+            return "Share this code or invite link. Invited players will submit a join request for admin/manager approval."
+        case nil:
+            return "Share this code or invite link to invite players to \(clubName)."
+        }
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             SheetHeaderBar(title: "Invite to \(clubName)", onDismiss: onDismiss)
 
-            Text("Share this code or invite link. Invited players will submit a join request for admin/manager approval.")
+            Text(sheetSubtitle)
                     .font(.system(size: 13))
                     .foregroundColor(PokerColors.textMuted)
 
@@ -600,7 +633,7 @@ private struct CreateClubSheet: View {
                             VStack(spacing: 10) {
                                 Toggle("Allow Members to Host Tables", isOn: $allowMembersToHost)
                                     .tint(PokerColors.gold)
-                                Toggle("Allow Members to Combine Ledgers", isOn: $showLedgerToAll)
+                                Toggle("Allow Members to View Club Ledgers", isOn: $showLedgerToAll)
                                     .tint(PokerColors.gold)
                                 Toggle("Show Members to All", isOn: $showMembersToAll)
                                     .tint(PokerColors.gold)

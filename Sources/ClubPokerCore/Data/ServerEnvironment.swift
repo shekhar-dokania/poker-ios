@@ -58,7 +58,7 @@ public enum ServerEnvironment {
     public static let flySandboxUrl = "https://staging-api.acekicker.app"
     public static let publicWebUrl = "https://acekicker.app"
     public static let localUrl = "http://127.0.0.1:8443"
-    public static let macLanUrl = "http://192.168.1.169:8443"
+    public static let macLanUrl = "http://192.168.1.158:8443"
     #if DEBUG
     public static let defaultServerUrl = localUrl
     public static let allowsFullServerPicker = true

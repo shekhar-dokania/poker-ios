@@ -94,6 +94,7 @@ public struct GameplayDisplayPrefs: Sendable, Equatable {
     public var chatFloatingWidth: Float
     public var chatFloatingHeight: Float
     public var hasSeenRealFeltGuide: Bool
+    public var showTableHud: Bool
 
     public init(
         fourColorDeck: Bool = true,
@@ -111,7 +112,8 @@ public struct GameplayDisplayPrefs: Sendable, Equatable {
         chatFloatingPosY: Float = 0.02,
         chatFloatingWidth: Float = 0,
         chatFloatingHeight: Float = 0,
-        hasSeenRealFeltGuide: Bool = false
+        hasSeenRealFeltGuide: Bool = false,
+        showTableHud: Bool = true
     ) {
         self.fourColorDeck = fourColorDeck
         self.displayInBigBlinds = displayInBigBlinds
@@ -129,6 +131,7 @@ public struct GameplayDisplayPrefs: Sendable, Equatable {
         self.chatFloatingWidth = chatFloatingWidth
         self.chatFloatingHeight = chatFloatingHeight
         self.hasSeenRealFeltGuide = hasSeenRealFeltGuide
+        self.showTableHud = showTableHud
     }
 }
 
@@ -151,6 +154,7 @@ public final class UserPreferencesStore {
         static let chatFloatingHeight = "club_poker.prefs.chat_floating_height"
         static let recentChatEmojis = "club_poker.prefs.recent_chat_emojis"
         static let hasSeenRealFeltGuide = "has_seen_real_felt_guide"
+        static let showTableHud = "club_poker.prefs.show_table_hud"
         static let buyInPref = "club_poker.prefs.buyin_pref"
 
         static let tblVariant = "club_poker.prefs.tbl_variant"
@@ -208,7 +212,8 @@ public final class UserPreferencesStore {
             chatFloatingPosY: min(1, max(0, floatOrDefault(Keys.chatFloatingPosY, defaultValue: 0.02))),
             chatFloatingWidth: max(0, floatOrDefault(Keys.chatFloatingWidth, defaultValue: 0)),
             chatFloatingHeight: max(0, floatOrDefault(Keys.chatFloatingHeight, defaultValue: 0)),
-            hasSeenRealFeltGuide: boolOrDefault(Keys.hasSeenRealFeltGuide, defaultValue: false)
+            hasSeenRealFeltGuide: boolOrDefault(Keys.hasSeenRealFeltGuide, defaultValue: false),
+            showTableHud: boolOrDefault(Keys.showTableHud, defaultValue: true)
         )
     }
 
@@ -281,6 +286,10 @@ public final class UserPreferencesStore {
 
     public func setHasSeenRealFeltGuide(_ seen: Bool) {
         defaults.set(seen, forKey: Keys.hasSeenRealFeltGuide)
+    }
+
+    public func setShowTableHud(_ enabled: Bool) {
+        defaults.set(enabled, forKey: Keys.showTableHud)
     }
 
     public func loadBuyInPreference() -> BuyInPreference {
@@ -988,6 +997,71 @@ public struct RemoteTournamentsConfig: Sendable, Equatable, Codable {
     }
 }
 
+public struct RemoteStatsConfig: Sendable, Equatable, Codable {
+    public var enabled: Bool
+    public var opponentHudEnabled: Bool
+    public var minHandsForArchetype: Int
+    public var minHandsForReliable: Int
+    public var proTrialDays: Int
+    public var creditPass24hCostCenti: Int64
+    public var creditPass7dCostCenti: Int64
+    public var creditPass30dCostCenti: Int64
+    public var proMonthlySku: String
+    public var proAnnualSku: String
+
+    public init(
+        enabled: Bool = false,
+        opponentHudEnabled: Bool = true,
+        minHandsForArchetype: Int = 30,
+        minHandsForReliable: Int = 100,
+        proTrialDays: Int = 7,
+        creditPass24hCostCenti: Int64 = 200,
+        creditPass7dCostCenti: Int64 = 500,
+        creditPass30dCostCenti: Int64 = 1500,
+        proMonthlySku: String = "",
+        proAnnualSku: String = ""
+    ) {
+        self.enabled = enabled
+        self.opponentHudEnabled = opponentHudEnabled
+        self.minHandsForArchetype = minHandsForArchetype
+        self.minHandsForReliable = minHandsForReliable
+        self.proTrialDays = proTrialDays
+        self.creditPass24hCostCenti = creditPass24hCostCenti
+        self.creditPass7dCostCenti = creditPass7dCostCenti
+        self.creditPass30dCostCenti = creditPass30dCostCenti
+        self.proMonthlySku = proMonthlySku
+        self.proAnnualSku = proAnnualSku
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case enabled
+        case opponentHudEnabled = "opponent_hud_enabled"
+        case minHandsForArchetype = "min_hands_for_archetype"
+        case minHandsForReliable = "min_hands_for_reliable"
+        case proTrialDays = "pro_trial_days"
+        case creditPass24hCostCenti = "credit_pass_24h_cost_centi"
+        case creditPass7dCostCenti = "credit_pass_7d_cost_centi"
+        case creditPass30dCostCenti = "credit_pass_30d_cost_centi"
+        case proMonthlySku = "pro_monthly_sku"
+        case proAnnualSku = "pro_annual_sku"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = RemoteStatsConfig()
+        enabled = (try? c.decodeIfPresent(Bool.self, forKey: .enabled)) ?? d.enabled
+        opponentHudEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .opponentHudEnabled)) ?? d.opponentHudEnabled
+        minHandsForArchetype = max(1, (try? c.decodeIfPresent(Int.self, forKey: .minHandsForArchetype)) ?? d.minHandsForArchetype)
+        minHandsForReliable = max(minHandsForArchetype, (try? c.decodeIfPresent(Int.self, forKey: .minHandsForReliable)) ?? d.minHandsForReliable)
+        proTrialDays = max(1, (try? c.decodeIfPresent(Int.self, forKey: .proTrialDays)) ?? d.proTrialDays)
+        creditPass24hCostCenti = max(0, (try? c.decodeIfPresent(Int64.self, forKey: .creditPass24hCostCenti)) ?? d.creditPass24hCostCenti)
+        creditPass7dCostCenti = max(0, (try? c.decodeIfPresent(Int64.self, forKey: .creditPass7dCostCenti)) ?? d.creditPass7dCostCenti)
+        creditPass30dCostCenti = max(0, (try? c.decodeIfPresent(Int64.self, forKey: .creditPass30dCostCenti)) ?? d.creditPass30dCostCenti)
+        proMonthlySku = ((try? c.decodeIfPresent(String.self, forKey: .proMonthlySku)) ?? d.proMonthlySku).trimmingCharacters(in: .whitespacesAndNewlines)
+        proAnnualSku = ((try? c.decodeIfPresent(String.self, forKey: .proAnnualSku)) ?? d.proAnnualSku).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
 public struct RemoteConfig: Sendable, Equatable, Codable {
     public static let `default` = RemoteConfig()
 
@@ -1002,6 +1076,7 @@ public struct RemoteConfig: Sendable, Equatable, Codable {
     public var quickSeat: RemoteQuickSeatConfig
     public var tables: RemoteTablesConfig
     public var tournaments: RemoteTournamentsConfig
+    public var stats: RemoteStatsConfig
     public var limits: RemoteLimitsConfig
 
     public init(
@@ -1016,6 +1091,7 @@ public struct RemoteConfig: Sendable, Equatable, Codable {
         quickSeat: RemoteQuickSeatConfig = RemoteQuickSeatConfig(),
         tables: RemoteTablesConfig = RemoteTablesConfig(),
         tournaments: RemoteTournamentsConfig = RemoteTournamentsConfig(),
+        stats: RemoteStatsConfig = RemoteStatsConfig(),
         limits: RemoteLimitsConfig = RemoteLimitsConfig()
     ) {
         self.schemaVersion = schemaVersion
@@ -1029,6 +1105,7 @@ public struct RemoteConfig: Sendable, Equatable, Codable {
         self.quickSeat = quickSeat
         self.tables = tables
         self.tournaments = tournaments
+        self.stats = stats
         self.limits = limits
     }
 
@@ -1041,6 +1118,7 @@ public struct RemoteConfig: Sendable, Equatable, Codable {
         case quickSeat = "quick_seat"
         case tables
         case tournaments
+        case stats
         case limits
     }
 
@@ -1058,6 +1136,7 @@ public struct RemoteConfig: Sendable, Equatable, Codable {
         quickSeat = (try? c.decodeIfPresent(RemoteQuickSeatConfig.self, forKey: .quickSeat)) ?? d.quickSeat
         tables = (try? c.decodeIfPresent(RemoteTablesConfig.self, forKey: .tables)) ?? d.tables
         tournaments = (try? c.decodeIfPresent(RemoteTournamentsConfig.self, forKey: .tournaments)) ?? d.tournaments
+        stats = (try? c.decodeIfPresent(RemoteStatsConfig.self, forKey: .stats)) ?? d.stats
         limits = (try? c.decodeIfPresent(RemoteLimitsConfig.self, forKey: .limits)) ?? d.limits
     }
 
@@ -1074,6 +1153,7 @@ public struct RemoteConfig: Sendable, Equatable, Codable {
         try c.encode(quickSeat, forKey: .quickSeat)
         try c.encode(tables, forKey: .tables)
         try c.encode(tournaments, forKey: .tournaments)
+        try c.encode(stats, forKey: .stats)
         try c.encode(limits, forKey: .limits)
     }
 

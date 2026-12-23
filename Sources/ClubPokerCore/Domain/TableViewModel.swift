@@ -25,8 +25,13 @@ public final class TableViewModel: ObservableObject {
     private nonisolated(unsafe) var announcementTask: Task<Void, Never>?
     private nonisolated(unsafe) var pendingActionTimeoutTask: Task<Void, Never>?
     private nonisolated(unsafe) var metadataTask: Task<Void, Never>?
+    private nonisolated(unsafe) var hudTask: Task<Void, Never>?
     private nonisolated(unsafe) var chatPreviewTask: Task<Void, Never>?
     private nonisolated(unsafe) var reactionTasks: [Int: Task<Void, Never>] = [:]
+    private var statsEnabled: Bool = false
+    private var lastHudHandId: UInt64 = 0
+    private var lastHudTableId: Int64? = nil
+    private var lastHudSeatSignature: String = ""
 
     public init(
         api: PokerApiClient,
@@ -78,6 +83,19 @@ public final class TableViewModel: ObservableObject {
 
     public func applyRemoteConfig(_ config: RemoteConfig) {
         ws.applyRemoteConfig(config)
+        let nextEnabled = config.stats.enabled
+        let changed = nextEnabled != statsEnabled
+        statsEnabled = nextEnabled
+        if !nextEnabled {
+            hudTask?.cancel()
+            hudTask = nil
+            uiState.tableHud = nil
+            lastHudTableId = nil
+            lastHudHandId = 0
+            lastHudSeatSignature = ""
+        } else if changed || (uiState.tableHud == nil && uiState.numericTableId != nil) {
+            refreshTableHud()
+        }
     }
 
     private func makeWebSocketTokenProvider() -> (@Sendable (_ failedJwt: String?) async -> String?)? {
@@ -100,6 +118,7 @@ public final class TableViewModel: ObservableObject {
         announcementTask?.cancel()
         pendingActionTimeoutTask?.cancel()
         metadataTask?.cancel()
+        hudTask?.cancel()
         chatPreviewTask?.cancel()
         for task in reactionTasks.values {
             task.cancel()
@@ -115,7 +134,11 @@ public final class TableViewModel: ObservableObject {
                     self.pendingActionTimeoutTask = nil
                     self.uiState.pendingActionMsgId = nil
                 }
+                let wasConnected = self.uiState.connectionState == .connected
                 self.uiState.connectionState = conn
+                if conn == .connected && !wasConnected && self.statsEnabled && self.uiState.numericTableId != nil {
+                    self.refreshTableHud()
+                }
             }
             .store(in: &cancellables)
 
@@ -252,6 +275,21 @@ public final class TableViewModel: ObservableObject {
 
         if let resolvedId = after.numericTableId, prevNumericId == nil {
             onResolvedTableInfo(resolvedId, after.tableName, after.roomCode)
+            if statsEnabled {
+                refreshTableHud()
+            }
+        }
+        if statsEnabled, let tid = after.numericTableId, tid > 0 {
+            let seatSig = after.seats
+                .filter { $0.userId > 0 && $0.status != .empty }
+                .sorted { $0.seat < $1.seat }
+                .map { "\($0.seat):\($0.userId)" }
+                .joined(separator: ",")
+            let handChanged = after.handId > 0 && after.handId != lastHudHandId
+            let seatsChanged = !seatSig.isEmpty && seatSig != lastHudSeatSignature
+            if handChanged || seatsChanged || lastHudTableId != tid {
+                refreshTableHud(handIdOverride: after.handId, seatSignature: seatSig)
+            }
         }
         if after.tableTerminated {
             ws.disconnect()
@@ -352,6 +390,9 @@ public final class TableViewModel: ObservableObject {
                 if detail.isTournamentMode {
                     self.refreshTournamentLobby()
                 }
+                if self.statsEnabled {
+                    self.refreshTableHud()
+                }
 
             case let .failure(err):
                 let raw = err.localizedDescription
@@ -423,6 +464,10 @@ public final class TableViewModel: ObservableObject {
         pendingActionTimeoutTask = nil
         metadataTask?.cancel()
         metadataTask = nil
+        hudTask?.cancel()
+        hudTask = nil
+        chatPreviewTask?.cancel()
+        chatPreviewTask = nil
         for task in reactionTasks.values {
             task.cancel()
         }
@@ -432,6 +477,7 @@ public final class TableViewModel: ObservableObject {
 
     public func cleanup() {
         disconnect()
+        cancellables.removeAll()
     }
 
     private func startCountdownTicker() {
@@ -448,7 +494,10 @@ public final class TableViewModel: ObservableObject {
     }
 
     internal func tickCountdownsForTesting(deltaMs: Int = 100) {
-        uiState = TableStateReducer.advanceCountdowns(uiState, deltaMs: deltaMs)
+        let next = TableStateReducer.advanceCountdowns(uiState, deltaMs: deltaMs)
+        if next != uiState {
+            uiState = next
+        }
     }
 
     internal func setUiStateForTesting(_ state: TableUiState) {
@@ -527,6 +576,28 @@ public final class TableViewModel: ObservableObject {
             guard !Task.isCancelled else { return }
             if case let .success(results) = res {
                 self.uiState.tournamentResults = results
+            }
+        }
+    }
+
+    public func joinClubFromTournament(clubId: Int64, tournamentId: Int64) {
+        Task { [weak self] in
+            guard let self else { return }
+            let res = await self.api.joinClubFromTournament(
+                serverUrl: self.session.serverUrl,
+                token: self.session.accessToken,
+                clubId: clubId,
+                tournamentId: tournamentId
+            )
+            switch res {
+            case let .success(summary):
+                let norm = summary.status.caseInsensitiveCompare("Active") == .orderedSame ? "active" : "pending"
+                self.uiState.tournamentLobby?.clubMembershipStatus = norm
+                self.uiState.noticeBanner = norm == "active"
+                    ? "Welcome to \(summary.name)!"
+                    : "Join request sent to \(summary.name)."
+            case let .failure(err):
+                self.uiState.noticeBanner = err.userFriendlyMessage(fallback: "Unable to join club.")
             }
         }
     }
@@ -977,8 +1048,9 @@ public final class TableViewModel: ObservableObject {
     }
 
     public func loadBlockedUsers() {
-        Task {
-            let res = await api.listBlockedUsers(baseUrl: session.serverUrl, authJwt: session.accessToken)
+        Task { [weak self] in
+            guard let self else { return }
+            let res = await self.api.listBlockedUsers(baseUrl: self.session.serverUrl, authJwt: self.session.accessToken)
             if case let .success(ids) = res {
                 self.blockedUserIds = Set(ids)
             }
@@ -1363,5 +1435,109 @@ public final class TableViewModel: ObservableObject {
             showNotice(msg)
         }
         return res
+    }
+
+    // MARK: - Table Intel & Smart HUD
+
+    public func refreshTableHud(handIdOverride: UInt64? = nil, seatSignature: String? = nil) {
+        guard statsEnabled, let tableId = uiState.numericTableId, tableId > 0 else { return }
+        let effectiveHandId = handIdOverride ?? uiState.handId
+        let effectiveSeatSig = seatSignature ?? uiState.seats
+            .filter { $0.userId > 0 && $0.status != .empty }
+            .sorted { $0.seat < $1.seat }
+            .map { "\($0.seat):\($0.userId)" }
+            .joined(separator: ",")
+        lastHudTableId = tableId
+        lastHudHandId = effectiveHandId
+        lastHudSeatSignature = effectiveSeatSig
+
+        hudTask?.cancel()
+        hudTask = Task { [weak self] in
+            guard let self else { return }
+            let res = await self.api.getTableHud(
+                serverUrl: self.session.serverUrl,
+                token: self.session.accessToken,
+                tableId: tableId
+            )
+            guard !Task.isCancelled else { return }
+            switch res {
+            case let .success(hud):
+                self.uiState.tableHud = hud
+            case let .failure(err):
+                if err.localizedDescription.localizedCaseInsensitiveContains("stats_disabled") {
+                    self.uiState.tableHud = nil
+                }
+            }
+        }
+    }
+
+    public func fetchPlayerIntel(targetUserId: Int64, variant: String = "all") async -> Result<OpponentIntelResponse, Error> {
+        await api.getPlayerIntel(
+            serverUrl: session.serverUrl,
+            token: session.accessToken,
+            targetUserId: targetUserId,
+            clubId: uiState.clubId,
+            variant: variant
+        )
+    }
+
+    public func savePlayerNote(
+        targetUserId: Int64,
+        colorTag: String,
+        noteText: String?
+    ) async -> Result<UpsertPlayerNoteResponse, Error> {
+        let res = await api.savePlayerNote(
+            serverUrl: session.serverUrl,
+            token: session.accessToken,
+            targetUserId: targetUserId,
+            colorTag: colorTag,
+            noteText: noteText
+        )
+        if case let .success(saved) = res, var hud = uiState.tableHud {
+            if let idx = hud.players.firstIndex(where: { $0.userId == targetUserId }) {
+                hud.players[idx].note = PlayerNoteView(
+                    colorTag: saved.colorTag,
+                    noteText: saved.noteText,
+                    updatedAtMs: saved.updatedAtMs
+                )
+                uiState.tableHud = hud
+            }
+        }
+        return res
+    }
+
+    public func getStatsEntitlement() async -> Result<StatsEntitlement, Error> {
+        await api.getStatsEntitlement(serverUrl: session.serverUrl, token: session.accessToken)
+    }
+
+    public func startStatsTrial() async -> Result<StatsTrialActivationResponse, Error> {
+        let res = await api.startStatsTrial(serverUrl: session.serverUrl, token: session.accessToken)
+        if case .success = res {
+            refreshTableHud()
+        }
+        return res
+    }
+
+    public func redeemStatsPass(
+        passKind: String,
+        idempotencyKey: String? = nil
+    ) async -> Result<StatsRedeemPassResponse, Error> {
+        let res = await api.redeemStatsPass(
+            serverUrl: session.serverUrl,
+            token: session.accessToken,
+            passKind: passKind,
+            idempotencyKey: idempotencyKey ?? UUID().uuidString
+        )
+        if case .success = res {
+            refreshTableHud()
+        }
+        return res
+    }
+
+    public func fetchStatsWalletCenti() async -> Int64? {
+        if case let .success(bal) = await api.getWalletCentiCredits(baseUrl: session.serverUrl, authJwt: session.accessToken) {
+            return bal
+        }
+        return nil
     }
 }

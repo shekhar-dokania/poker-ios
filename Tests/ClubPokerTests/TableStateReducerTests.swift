@@ -327,7 +327,10 @@ final class TableStateReducerTests: XCTestCase {
             )
         )
         XCTAssertTrue(afterPaused.isPaused)
-        XCTAssertEqual("Table paused: Out of hosting credits", afterPaused.noticeBanner)
+        XCTAssertTrue(afterPaused.pausedZeroBalance)
+        XCTAssertEqual("Out of hosting credits", afterPaused.pauseReason)
+        // Paused state renders via the dedicated paused card/overlay instead of a jumping notice banner.
+        XCTAssertNil(afterPaused.noticeBanner)
 
         let afterResync = TableStateReducer.reduce(
             afterPaused,
@@ -336,7 +339,7 @@ final class TableStateReducerTests: XCTestCase {
                 payload: .notice(.needsSnapshotResync(expectedSeq: 1))
             )
         )
-        XCTAssertEqual("Resyncing table state...", afterResync.noticeBanner)
+        XCTAssertNil(afterResync.noticeBanner)
 
         let msg = Array("Replaced by new login".utf8)
         var takeOverBody: [UInt8] = [0x0A, UInt8(msg.count)] + msg
@@ -348,8 +351,9 @@ final class TableStateReducerTests: XCTestCase {
 
         let afterTakeOver = TableStateReducer.reduce(afterResync, decodedTakeOver)
         XCTAssertTrue(afterTakeOver.takenOverByOtherDevice)
-        XCTAssertEqual("Session taken over by another device", afterTakeOver.noticeBanner)
-        XCTAssertEqual("Session taken over by another device", afterTakeOver.statusBanner)
+        // Session takeover renders via the blocking overlay instead of a floating notice banner.
+        XCTAssertNil(afterTakeOver.noticeBanner)
+        XCTAssertNil(afterTakeOver.statusBanner)
     }
 
     func testProtoCodecBoundaryValuesPlo4UnknownFieldsAndActionAckRejections() throws {
@@ -485,7 +489,8 @@ final class TableStateReducerTests: XCTestCase {
             LowCreditsAlert(remainingMinutes: 15, balanceCentiCredits: 25, dismissed: false),
             afterLowCredits.lowCreditsAlert
         )
-        XCTAssertEqual("Low hosting credits: ~15m remaining", afterLowCredits.noticeBanner)
+        // Low-credits warning renders via LowCreditsAlertPillView instead of a jumping notice banner.
+        XCTAssertNil(afterLowCredits.noticeBanner)
         XCTAssertTrue(afterLowCredits.showLowCreditsAlertPill)
 
         var dismissedState = afterLowCredits
@@ -503,7 +508,7 @@ final class TableStateReducerTests: XCTestCase {
             LowCreditsAlert(remainingMinutes: 5, balanceCentiCredits: 5, dismissed: false),
             afterFiveMinWarning.lowCreditsAlert
         )
-        XCTAssertEqual("Low hosting credits: ~5m remaining", afterFiveMinWarning.noticeBanner)
+        XCTAssertNil(afterFiveMinWarning.noticeBanner)
 
         let afterZeroPaused = TableStateReducer.reduce(
             afterFiveMinWarning,

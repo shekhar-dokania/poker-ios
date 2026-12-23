@@ -15,12 +15,27 @@ final class PushNotificationCoordinator: NSObject, UIApplicationDelegate, UNUser
     var onNotificationTap: ((NotificationDeepLinkTarget) -> Void)? {
         didSet {
             if let onNotificationTap, let pending = pendingTapTarget {
+                let pendingId = pendingTapNotificationId
                 pendingTapTarget = nil
+                pendingTapNotificationId = nil
+                if let pendingId {
+                    onNotificationTappedId?(pendingId)
+                }
                 onNotificationTap(pending)
             }
         }
     }
+    var onNotificationTappedId: ((Int64) -> Void)? {
+        didSet {
+            if let onNotificationTappedId, let pendingId = pendingNotificationIdOnly {
+                pendingNotificationIdOnly = nil
+                onNotificationTappedId(pendingId)
+            }
+        }
+    }
     private var pendingTapTarget: NotificationDeepLinkTarget?
+    private var pendingTapNotificationId: Int64?
+    private var pendingNotificationIdOnly: Int64?
     private weak var boundApi: PokerApiClient?
     private var currentSession: UserSession?
     private var lastSyncedTokenKey: String?
@@ -144,21 +159,33 @@ final class PushNotificationCoordinator: NSObject, UIApplicationDelegate, UNUser
             ?? (userInfo["club_id"] as? String).flatMap(Int64.init)
         let tableId = (userInfo["table_id"] as? NSNumber)?.int64Value
             ?? (userInfo["table_id"] as? String).flatMap(Int64.init)
-        let target = resolveNotificationDeepLink(kind: kind, clubId: clubId, tableId: tableId)
+        let tournamentId = (userInfo["tournament_id"] as? NSNumber)?.int64Value
+            ?? (userInfo["tournament_id"] as? String).flatMap(Int64.init)
+        let notificationId = (userInfo["notification_id"] as? NSNumber)?.int64Value
+            ?? (userInfo["notification_id"] as? String).flatMap(Int64.init)
+        let target = resolveNotificationDeepLink(kind: kind, clubId: clubId, tableId: tableId, tournamentId: tournamentId)
         nonisolated(unsafe) let handler = completionHandler
         DispatchQueue.main.async {
             MainActor.assumeIsolated {
-                Self.shared.deliverOrQueueNotificationTap(target)
+                Self.shared.deliverOrQueueNotificationTap(target, notificationId: notificationId)
             }
             handler()
         }
     }
 
-    private func deliverOrQueueNotificationTap(_ target: NotificationDeepLinkTarget) {
+    private func deliverOrQueueNotificationTap(_ target: NotificationDeepLinkTarget, notificationId: Int64?) {
+        if let notificationId, notificationId > 0 {
+            if let idHandler = onNotificationTappedId {
+                idHandler(notificationId)
+            } else {
+                pendingNotificationIdOnly = notificationId
+            }
+        }
         if let handler = onNotificationTap {
             handler(target)
         } else {
             pendingTapTarget = target
+            pendingTapNotificationId = notificationId
         }
     }
 

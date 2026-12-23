@@ -1,0 +1,45 @@
+appId: com.shekhardokania.clubpoker
+name: "01 - Auth & Remote Config (iOS)"
+env:
+  E2E_SERVER_URL: "http://127.0.0.1:8443"
+  E2E_PLAYER_NAME: "QaHero"
+---
+# Pre-launch with target backend before running (see maestro/README.md):
+#   xcrun simctl launch booted com.shekhardokania.clubpoker --e2e-server-url "${E2E_SERVER_URL}"
+- launchApp:
+    stopApp: false
+
+# Wait past AnimatedSplashOverlay for AuthScreen Dev Sign-In controls
+- extendedWaitUntil:
+    visible:
+      id: "auth_dev_name_input"
+    timeout: 15000
+
+- assertVisible:
+    id: "auth_dev_signin_btn"
+
+# Verify remote-config-driven auth screen brand & compliance copy render cleanly
+- assertVisible: "Ace Kicker"
+
+# Perform debug Dev Sign-In
+- tapOn:
+    id: "auth_dev_name_input"
+- eraseText: 32
+- inputText: ${E2E_PLAYER_NAME}
+- hideKeyboard
+- tapOn:
+    id: "auth_dev_signin_btn"
+
+# Complete mandatory 18+ age gate on first sign-in for a fresh user
+- tapOn:
+    id: "auth_age_confirm_btn"
+    optional: true
+
+# Verify Lobby loads and core entry points are reachable
+- extendedWaitUntil:
+    visible:
+      id: "lobby_notif_bell"
+    timeout: 15000
+
+- assertVisible:
+    id: "lobby_quick_seat_btn"

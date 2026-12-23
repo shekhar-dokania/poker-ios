@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import Network
+import Security
 import XCTest
 @testable import ClubPoker
 @testable import ClubPokerCore
@@ -160,15 +161,85 @@ final class SocialAuthAndRefreshTests: XCTestCase {
 
     // MARK: - 2. Keychain Storage & Legacy UserDefaults Migration
 
-    func testKeychainTokenStorageAndLegacyUserDefaultsMigration() {
-        let serviceName = "com.example.clubpoker.tests.\(UUID().uuidString)"
-        let keychain = KeychainTokenStorage(service: serviceName)
+    func testKeychainTokenStorageAndLegacyUserDefaultsMigration() throws {
         let suiteName = "clubpoker.keychain.tests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        // Probe whether the test host has Keychain entitlements (unsigned CODE_SIGNING_ALLOWED=NO
+        // simulator builds return errSecMissingEntitlement / -34018).
+        let probeService = "com.example.clubpoker.tests.probe.\(UUID().uuidString)"
+        let probeQuery: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: probeService,
+            kSecAttrAccount as String: "probe",
+            kSecValueData as String: Data("ok".utf8),
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+        ]
+        let probeStatus = SecItemAdd(probeQuery as CFDictionary, nil)
+        if probeStatus == errSecSuccess {
+            SecItemDelete([
+                kSecClass as String: kSecClassGenericPassword,
+                kSecAttrService as String: probeService,
+                kSecAttrAccount as String: "probe",
+            ] as CFDictionary)
+        }
+
+        // Legacy UserDefaults migration assertions run even without Keychain entitlements.
+        let serverUrl = "http://127.0.0.1:8443"
+        let runMigrationAssertions: (any TokenStorage) -> Void = { storage in
+            defaults.set(serverUrl, forKey: "club_poker.server_url")
+            defaults.set("legacy-jwt-token", forKey: "club_poker.access_token")
+            defaults.set(Int64(55), forKey: "club_poker.user_id")
+            defaults.set("LegacyUser", forKey: "club_poker.display_name")
+            defaults.set(true, forKey: "club_poker.age_verified")
+
+            let store = SessionStore(defaults: defaults, tokenStorage: storage)
+            let scope = store.serverScopeKey(serverUrl)
+
+            let migrated = store.load()
+            XCTAssertEqual("legacy-jwt-token", migrated.accessToken)
+            XCTAssertEqual(55, migrated.userId)
+            XCTAssertNil(defaults.string(forKey: "club_poker.access_token"), "Legacy UserDefaults token must be cleared after migration")
+            XCTAssertEqual("legacy-jwt-token", storage.loadTokens(scopeKey: scope)?.accessToken)
+
+            // Saving new session persists tokens in tokenStorage, never in UserDefaults
+            store.save(
+                UserSession(
+                    serverUrl: serverUrl,
+                    accessToken: "new-jwt",
+                    userId: 55,
+                    displayName: "LegacyUser",
+                    ageVerified: true,
+                    refreshToken: "new-rt",
+                    expiresAtSecs: 1765500900,
+                    refreshExpiresAtSecs: 1768092900,
+                    sessionId: "sess-55",
+                    provider: "apple"
+                )
+            )
+            XCTAssertNil(defaults.string(forKey: "club_poker.access_token"))
+            let reloaded = SessionStore(defaults: defaults, tokenStorage: storage).load()
+            XCTAssertEqual("new-jwt", reloaded.accessToken)
+            XCTAssertEqual("new-rt", reloaded.refreshToken)
+            XCTAssertEqual("sess-55", reloaded.sessionId)
+            XCTAssertEqual("apple", reloaded.provider)
+
+            store.clearAuth()
+            XCTAssertNil(storage.loadTokens(scopeKey: scope))
+            XCTAssertFalse(store.load().isSignedIn)
+        }
+
+        if probeStatus == errSecMissingEntitlement {
+            runMigrationAssertions(InMemoryTokenStorage())
+            throw XCTSkip("Keychain unavailable under unsigned test host (errSecMissingEntitlement / OSStatus \(probeStatus)); legacy UserDefaults migration verified via InMemoryTokenStorage.")
+        }
+
+        let serviceName = "com.example.clubpoker.tests.\(UUID().uuidString)"
+        let keychain = KeychainTokenStorage(service: serviceName)
         defer {
             keychain.deleteTokens(scopeKey: "scope-a")
             keychain.deleteTokens(scopeKey: "scope-b")
-            defaults.removePersistentDomain(forName: suiteName)
         }
 
         // Direct KeychainTokenStorage CRUD + scope isolation
@@ -202,48 +273,9 @@ final class SocialAuthAndRefreshTests: XCTestCase {
         // Legacy UserDefaults migration into Keychain
         let migService = "com.example.clubpoker.tests.mig.\(UUID().uuidString)"
         let migKeychain = KeychainTokenStorage(service: migService)
-        let serverUrl = "http://127.0.0.1:8443"
-        defaults.set(serverUrl, forKey: "club_poker.server_url")
-        defaults.set("legacy-jwt-token", forKey: "club_poker.access_token")
-        defaults.set(Int64(55), forKey: "club_poker.user_id")
-        defaults.set("LegacyUser", forKey: "club_poker.display_name")
-        defaults.set(true, forKey: "club_poker.age_verified")
-
-        let store = SessionStore(defaults: defaults, tokenStorage: migKeychain)
-        let scope = store.serverScopeKey(serverUrl)
+        let scope = SessionStore(defaults: defaults, tokenStorage: migKeychain).serverScopeKey(serverUrl)
         defer { migKeychain.deleteTokens(scopeKey: scope) }
-
-        let migrated = store.load()
-        XCTAssertEqual("legacy-jwt-token", migrated.accessToken)
-        XCTAssertEqual(55, migrated.userId)
-        XCTAssertNil(defaults.string(forKey: "club_poker.access_token"), "Legacy UserDefaults token must be cleared after migration")
-        XCTAssertEqual("legacy-jwt-token", migKeychain.loadTokens(scopeKey: scope)?.accessToken)
-
-        // Saving new session persists tokens in Keychain, never in UserDefaults
-        store.save(
-            UserSession(
-                serverUrl: serverUrl,
-                accessToken: "new-jwt",
-                userId: 55,
-                displayName: "LegacyUser",
-                ageVerified: true,
-                refreshToken: "new-rt",
-                expiresAtSecs: 1765500900,
-                refreshExpiresAtSecs: 1768092900,
-                sessionId: "sess-55",
-                provider: "apple"
-            )
-        )
-        XCTAssertNil(defaults.string(forKey: "club_poker.access_token"))
-        let reloaded = SessionStore(defaults: defaults, tokenStorage: migKeychain).load()
-        XCTAssertEqual("new-jwt", reloaded.accessToken)
-        XCTAssertEqual("new-rt", reloaded.refreshToken)
-        XCTAssertEqual("sess-55", reloaded.sessionId)
-        XCTAssertEqual("apple", reloaded.provider)
-
-        store.clearAuth()
-        XCTAssertNil(migKeychain.loadTokens(scopeKey: scope))
-        XCTAssertFalse(store.load().isSignedIn)
+        runMigrationAssertions(migKeychain)
     }
 
     // MARK: - 3. Single-Flight Auto 401 Refresh & Single Retry

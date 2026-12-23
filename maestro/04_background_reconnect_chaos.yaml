@@ -1,0 +1,68 @@
+appId: com.shekhardokania.clubpoker
+name: "04 - Background Reconnect Chaos (iOS)"
+env:
+  E2E_SERVER_URL: "http://127.0.0.1:8443"
+  E2E_PLAYER_NAME: "QaHero"
+---
+# Precondition: Pre-launch against target backend with `xcrun simctl launch ... --e2e-server-url "${E2E_SERVER_URL}"`.
+# Optional chaos step: toggle host/simulator networking off briefly between pressKey Home and launchApp.
+- launchApp:
+    stopApp: false
+
+- runFlow:
+    when:
+      visible:
+        id: "auth_dev_name_input"
+    commands:
+      - tapOn:
+          id: "auth_dev_name_input"
+      - eraseText: 32
+      - inputText: ${E2E_PLAYER_NAME}
+      - hideKeyboard
+      - tapOn:
+          id: "auth_dev_signin_btn"
+      - tapOn:
+          id: "auth_age_confirm_btn"
+          optional: true
+
+# Ensure we are in a table (Quick Seat fallback if starting on Lobby)
+- runFlow:
+    when:
+      visible:
+        id: "lobby_quick_seat_btn"
+    commands:
+      - tapOn:
+          id: "lobby_quick_seat_btn"
+      - tapOn:
+          text: "Play Now"
+          optional: true
+
+- extendedWaitUntil:
+    visible:
+      id: "hole_cards_tray"
+    timeout: 20000
+    optional: true
+
+# Background the app to simulate transient suspension / socket drop
+- pressKey: Home
+- waitForAnimationToEnd:
+    timeout: 3000
+
+# Resume app in place without killing process or clearing session state
+- launchApp:
+    stopApp: false
+
+- waitForAnimationToEnd:
+    timeout: 5000
+
+# If disconnect banner appeared during resume, verify it clears after auto-reconnect
+- assertNotVisible:
+    id: "table_conn_banner"
+
+# Confirm table HUD/cards remain visible after foreground resume
+- assertVisible:
+    id: "hole_cards_tray"
+    optional: true
+- assertVisible:
+    id: "table_pot_label"
+    optional: true

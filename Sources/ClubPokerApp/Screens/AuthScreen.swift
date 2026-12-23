@@ -305,7 +305,7 @@ struct AuthScreen: View {
                     let showGoogle = providers.google.enabled && remoteConfig.auth.googleEnabled
                     if showApple || showGoogle || showFacebook {
                         VStack(alignment: .leading, spacing: 12) {
-                            if providers.apple.enabled {
+                            if showApple {
                                 Button {
                                     submitSocialSignIn { normalizedUrl in
                                         try await socialService.signInWithApple(baseUrl: normalizedUrl, config: providers.apple)
@@ -323,10 +323,11 @@ struct AuthScreen: View {
                                     .background(Color.white)
                                     .clipShape(RoundedRectangle(cornerRadius: 13))
                                 }
+                                .accessibilityIdentifier("auth_apple_btn")
                                 .disabled(gateState.loading)
                             }
 
-                            if providers.google.enabled {
+                            if showGoogle {
                                 Button {
                                     submitSocialSignIn { normalizedUrl in
                                         try await socialService.signInWithGoogle(baseUrl: normalizedUrl, config: providers.google)
@@ -352,6 +353,7 @@ struct AuthScreen: View {
                                             .strokeBorder(PokerColors.textMuted.opacity(0.35), lineWidth: 1)
                                     )
                                 }
+                                .accessibilityIdentifier("auth_google_btn")
                                 .disabled(gateState.loading)
                             }
 
@@ -375,6 +377,7 @@ struct AuthScreen: View {
                                     .background(Color(hex: 0x1877F2))
                                     .clipShape(RoundedRectangle(cornerRadius: 13))
                                 }
+                                .accessibilityIdentifier("auth_facebook_btn")
                                 .disabled(gateState.loading)
                             }
                         }
@@ -409,6 +412,7 @@ struct AuthScreen: View {
                                 .font(.system(size: 11, weight: .medium))
                                 .foregroundColor(PokerColors.textMuted)
                             TextField("Enter nickname", text: $displayName)
+                                .accessibilityIdentifier("auth_dev_name_input")
                                 .textInputAutocapitalization(.words)
                                 .autocorrectionDisabled()
                                 .font(.system(size: 15))
@@ -455,6 +459,7 @@ struct AuthScreen: View {
                             .background(PokerColors.gold)
                             .clipShape(RoundedRectangle(cornerRadius: 14))
                         }
+                        .accessibilityIdentifier("auth_dev_signin_btn")
                         .disabled(gateState.loading)
                     }
                     .padding(16)
@@ -817,6 +822,7 @@ private struct AgeVerificationSheet: View {
                     .background(PokerColors.gold)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                 }
+                .accessibilityIdentifier("auth_age_confirm_btn")
                 .disabled(gateState.loading)
 
                 Button("Cancel", action: onCancel)

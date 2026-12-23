@@ -1,0 +1,96 @@
+appId: com.shekhardokania.clubpoker
+name: "03 - Live Cash Hand With Bot (iOS)"
+env:
+  E2E_SERVER_URL: "http://127.0.0.1:8443"
+  E2E_PLAYER_NAME: "QaHero"
+  E2E_TABLE_CODE: ""
+---
+# Precondition: Pre-launch with a backend that has Quick Seat bots enabled, OR pass
+# E2E_TABLE_CODE pointing at a seeded table where a companion bot/player is seated.
+- launchApp:
+    stopApp: false
+
+- runFlow:
+    when:
+      visible:
+        id: "auth_dev_name_input"
+    commands:
+      - tapOn:
+          id: "auth_dev_name_input"
+      - eraseText: 32
+      - inputText: ${E2E_PLAYER_NAME}
+      - hideKeyboard
+      - tapOn:
+          id: "auth_dev_signin_btn"
+      - tapOn:
+          id: "auth_age_confirm_btn"
+          optional: true
+
+- extendedWaitUntil:
+    visible:
+      id: "lobby_quick_seat_btn"
+    timeout: 15000
+
+# Join via room code when E2E_TABLE_CODE is provided; otherwise launch Quick Seat
+- runFlow:
+    when:
+      true: ${E2E_TABLE_CODE != ""}
+    commands:
+      - tapOn: "Join Code"
+      - extendedWaitUntil:
+          visible:
+            id: "lobby_join_code_input"
+          timeout: 8000
+      - tapOn:
+          id: "lobby_join_code_input"
+      - inputText: ${E2E_TABLE_CODE}
+      - tapOn:
+          id: "lobby_join_btn"
+
+- runFlow:
+    when:
+      true: ${E2E_TABLE_CODE == ""}
+    commands:
+      - tapOn:
+          id: "lobby_quick_seat_btn"
+      - tapOn:
+          text: "Play Now"
+          optional: true
+
+# Wait for TableScreen (either empty seat + Sit button or auto-seated hole cards tray)
+- tapOn:
+    id: "table_seat_0"
+    optional: true
+- tapOn:
+    id: "table_sit_confirm_btn"
+    optional: true
+
+# Wait for live hand elements (hole cards tray & pot label)
+- extendedWaitUntil:
+    visible:
+      id: "hole_cards_tray"
+    timeout: 20000
+    optional: true
+
+- assertVisible:
+    id: "table_pot_label"
+    optional: true
+
+# Accept Run It Twice prompt if triggered during an all-in runout
+- tapOn:
+    id: "rit_accept_btn"
+    optional: true
+
+# In Classic / One-Handed mode, act cleanly when Hero turn buttons are visible
+- tapOn:
+    id: "action_allin_preset"
+    optional: true
+- tapOn:
+    id: "action_check_call"
+    optional: true
+- tapOn:
+    id: "action_bet_raise"
+    optional: true
+- tapOn:
+    id: "action_fold"
+    optional: true

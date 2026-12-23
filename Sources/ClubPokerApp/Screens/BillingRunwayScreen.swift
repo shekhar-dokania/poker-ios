@@ -211,7 +211,7 @@ struct BillingRunwayScreen: View {
                 .foregroundColor(PokerColors.textPrimary)
 
             let accountName = session.displayName.trimmingCharacters(in: .whitespacesAndNewlines)
-            Text("\(balanceCenti) CentiCredits • \(accountName.isEmpty ? "Account" : accountName)")
+            Text("\(creditsFormatted) Credits • \(accountName.isEmpty ? "Account" : accountName)")
                 .font(.system(size: 12))
                 .foregroundColor(PokerColors.textMuted)
         }
@@ -312,9 +312,6 @@ struct BillingRunwayScreen: View {
                     Text("\(burnFormatted) Credits/hr")
                         .font(.system(size: 16, weight: .bold))
                         .foregroundColor(PokerColors.textPrimary)
-                    Text("\(burn) CentiCredits/hr")
-                        .font(.system(size: 11, design: .monospaced))
-                        .foregroundColor(PokerColors.textMuted)
                 }
                 Spacer()
                 VStack(alignment: .trailing, spacing: 2) {

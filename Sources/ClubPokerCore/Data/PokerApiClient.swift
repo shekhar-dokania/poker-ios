@@ -11,6 +11,10 @@ public final class DiagnosticBreadcrumbBuffer: @unchecked Sendable {
     private let maxEntries: Int
     private var entries: [String] = []
     private let formatter: ISO8601DateFormatter
+    private static let redactionRegex = try? NSRegularExpression(
+        pattern: "(Bearer\\s+[A-Za-z0-9._-]+|eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9._-]+)",
+        options: [.caseInsensitive]
+    )
 
     public init(maxEntries: Int = 100) {
         self.maxEntries = max(1, maxEntries)
@@ -21,10 +25,10 @@ public final class DiagnosticBreadcrumbBuffer: @unchecked Sendable {
 
     public func record(category: String, message: String) {
         let sanitized = Self.sanitize(message)
-        let ts = formatter.string(from: Date())
-        let line = String("[\(ts)] \(category): \(sanitized)".prefix(256))
         lock.lock()
         defer { lock.unlock() }
+        let ts = formatter.string(from: Date())
+        let line = String("[\(ts)] \(category): \(sanitized)".prefix(256))
         if entries.count >= maxEntries {
             entries.removeFirst(entries.count - maxEntries + 1)
         }
@@ -49,7 +53,7 @@ public final class DiagnosticBreadcrumbBuffer: @unchecked Sendable {
     static func sanitize(_ raw: String) -> String {
         var text = raw.replacingOccurrences(of: "\n", with: " ")
             .replacingOccurrences(of: "\r", with: " ")
-        if let regex = try? NSRegularExpression(pattern: "(Bearer\\s+[A-Za-z0-9._-]+|eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9._-]+)", options: [.caseInsensitive]) {
+        if let regex = redactionRegex {
             let range = NSRange(text.startIndex..<text.endIndex, in: text)
             text = regex.stringByReplacingMatches(in: text, options: [], range: range, withTemplate: "[REDACTED]")
         }
@@ -131,6 +135,10 @@ public func formatUserFriendlyError(
             return (!stripped.isEmpty && !looksTechnicalError(stripped) && lower != "not found") ? stripped : "This item could not be found."
         case "tournaments_disabled":
             return "Club tournaments are currently disabled."
+        case "stats_disabled":
+            return "Table Intel & Smart HUD is currently disabled."
+        case "pro_required":
+            return (!stripped.isEmpty && !looksTechnicalError(stripped)) ? stripped : "This feature requires Table Intel Pro."
         default:
             break
         }
@@ -1363,6 +1371,7 @@ public final class PokerApiClient: @unchecked Sendable {
                 "default_club_pool_bps": settings.defaultClubPoolBps,
                 "default_club_pool_cap_chips": settings.defaultClubPoolCapChips,
                 "default_club_pool_no_flop_no_drop": settings.defaultClubPoolNoFlopNoDrop,
+                "allow_opponent_hud": settings.allowOpponentHud,
             ]
             if let trimmedName = settings.name?.trimmingCharacters(in: .whitespacesAndNewlines),
                !trimmedName.isEmpty {
@@ -1540,14 +1549,38 @@ public final class PokerApiClient: @unchecked Sendable {
         serverUrl: String,
         token: String,
         notificationIds: [Int64] = [],
-        all: Bool = false
+        all: Bool = false,
+        fyiOnly: Bool = false
     ) async -> Result<Int, Error> {
         await catchResult {
             let root = try resolveBaseUrl(serverUrl)
             let idVals: [MiniJsonValue] = notificationIds.map { .int($0) }
-            let payload = MiniJson.stringifyObject([
+            var pairs: [(String, MiniJsonValue)] = [
                 ("notification_ids", .array(idVals)),
                 ("all", .bool(all)),
+            ]
+            if fyiOnly {
+                pairs.append(("fyi_only", .bool(true)))
+            }
+            let data = try await performRequest(
+                urlString: "\(root)/v1/notifications/read",
+                method: "POST",
+                token: token,
+                jsonBody: MiniJson.stringifyObject(pairs)
+            )
+            let obj = try parseObjectResponse(data)
+            return obj.optInt("unread_count") ?? 0
+        }
+    }
+
+    public func markFyiNotificationsRead(
+        serverUrl: String,
+        token: String
+    ) async -> Result<(unreadCount: Int, actionRequiredCount: Int?), Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let payload = MiniJson.stringifyObject([
+                ("fyi_only", .bool(true)),
             ])
             let data = try await performRequest(
                 urlString: "\(root)/v1/notifications/read",
@@ -1556,7 +1589,46 @@ public final class PokerApiClient: @unchecked Sendable {
                 jsonBody: payload
             )
             let obj = try parseObjectResponse(data)
-            return obj.optInt("unread_count") ?? 0
+            return (
+                unreadCount: obj.optInt("unread_count") ?? 0,
+                actionRequiredCount: obj.optInt("action_required_count")
+            )
+        }
+    }
+
+    public func markNotificationContextRead(
+        serverUrl: String,
+        token: String,
+        clubId: Int64? = nil,
+        tableId: Int64? = nil,
+        tournamentId: Int64? = nil
+    ) async -> Result<(unreadCount: Int, actionRequiredCount: Int?), Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            var pairs: [(String, MiniJsonValue)] = []
+            if let clubId, clubId > 0 {
+                pairs.append(("club_id", .int(clubId)))
+            }
+            if let tableId, tableId > 0 {
+                pairs.append(("table_id", .int(tableId)))
+            }
+            if let tournamentId, tournamentId > 0 {
+                pairs.append(("tournament_id", .int(tournamentId)))
+            }
+            guard !pairs.isEmpty else {
+                return (unreadCount: 0, actionRequiredCount: nil)
+            }
+            let data = try await performRequest(
+                urlString: "\(root)/v1/notifications/read-context",
+                method: "POST",
+                token: token,
+                jsonBody: MiniJson.stringifyObject(pairs)
+            )
+            let obj = try parseObjectResponse(data)
+            return (
+                unreadCount: obj.optInt("unread_count") ?? 0,
+                actionRequiredCount: obj.optInt("action_required_count")
+            )
         }
     }
 
@@ -1645,19 +1717,40 @@ public final class PokerApiClient: @unchecked Sendable {
         let text = String(data: data, encoding: .utf8) ?? "{}"
         let obj = try MiniJson.parseObject(text)
         let unread = obj.optInt("unread_count") ?? 0
+        let actionReqCount = obj.optInt("action_required_count") ?? 0
         let items: [NotificationItem] = try obj.optObjList("notifications").map { n in
-            NotificationItem(
+            let payloadObj: [String: MiniJsonValue]? = {
+                if let o = n["payload_json"]?.objectValue { return o }
+                if let s = n["payload_json"]?.stringValue, let parsed = try? MiniJson.parseObject(s) {
+                    return parsed
+                }
+                return nil
+            }()
+            let applicantUid = payloadObj?.optInt64("applicant_user_id").flatMap { $0 > 0 ? $0 : nil }
+                ?? payloadObj?.optInt64("requester_user_id").flatMap { $0 > 0 ? $0 : nil }
+                ?? payloadObj?.optInt64("user_id").flatMap { $0 > 0 ? $0 : nil }
+            let resLabelRaw = n.optString("resolution_label")?.trimmingCharacters(in: .whitespacesAndNewlines)
+            return NotificationItem(
                 notificationId: try n.reqInt64("notification_id"),
                 kind: n.optString("kind") ?? "GENERAL",
                 clubId: n.optInt64("club_id"),
                 tableId: n.optInt64("table_id"),
+                tournamentId: payloadObj?.optInt64("tournament_id").flatMap { $0 > 0 ? $0 : nil },
                 title: n.optString("title") ?? "Notification",
                 body: n.optString("body") ?? "",
                 isRead: n.optBool("is_read", default: false),
-                createdAtSecs: n.optInt64("created_at_secs") ?? 0
+                createdAtSecs: n.optInt64("created_at_secs") ?? 0,
+                actionRequired: n.optBool("action_required", default: false),
+                resolvedAtSecs: n.optInt64("resolved_at_secs"),
+                resolutionLabel: (resLabelRaw?.isEmpty == false) ? resLabelRaw : nil,
+                applicantUserId: applicantUid
             )
         }
-        return NotificationsResponse(unreadCount: unread, notifications: items)
+        return NotificationsResponse(
+            unreadCount: unread,
+            actionRequiredCount: actionReqCount,
+            notifications: items
+        )
     }
 
     public static func parseNotificationPreferences(_ obj: [String: MiniJsonValue]) -> NotificationPreferences {
@@ -1686,6 +1779,10 @@ public final class PokerApiClient: @unchecked Sendable {
     }
 
     private func parseClubSettings(_ obj: [String: MiniJsonValue], clubId: Int64) -> ClubSettings {
+        Self.parseClubSettingsObject(obj, clubId: clubId)
+    }
+
+    public static func parseClubSettingsObject(_ obj: [String: MiniJsonValue], clubId: Int64) -> ClubSettings {
         let parsedName = obj.optString("name")?.trimmingCharacters(in: .whitespacesAndNewlines)
         return ClubSettings(
             clubId: obj.optInt64("club_id") ?? clubId,
@@ -1700,7 +1797,8 @@ public final class PokerApiClient: @unchecked Sendable {
             allowBombPots: obj.optBool("allow_bomb_pots", default: true),
             defaultClubPoolBps: obj.optInt("default_club_pool_bps") ?? 0,
             defaultClubPoolCapChips: obj.optInt64("default_club_pool_cap_chips") ?? 0,
-            defaultClubPoolNoFlopNoDrop: obj.optBool("default_club_pool_no_flop_no_drop", default: true)
+            defaultClubPoolNoFlopNoDrop: obj.optBool("default_club_pool_no_flop_no_drop", default: true),
+            allowOpponentHud: obj.optBool("allow_opponent_hud", default: true)
         )
     }
 
@@ -2782,6 +2880,7 @@ public final class PokerApiClient: @unchecked Sendable {
                 ("timebank_initial_ms", .int(cfg.timebankInitialMs)),
                 ("timebank_max_chips", .int(Int64(cfg.timebankMaxChips))),
                 ("require_approval", .bool(cfg.requireApproval)),
+                ("allow_guest_link", .bool(cfg.allowGuestLink)),
                 ("club_pool_entry_bps", .int(Int64(max(0, min(1000, cfg.clubPoolEntryBps ?? 0))))),
             ]
             let body = MiniJson.stringifyObject([
@@ -2824,12 +2923,20 @@ public final class PokerApiClient: @unchecked Sendable {
         serverUrl: String,
         token: String,
         clubId: Int64,
-        tournamentId: Int64
+        tournamentId: Int64,
+        inviteCode: String? = nil
     ) async -> Result<TournamentLobbyResponse, Error> {
         await catchResult {
             let root = try resolveBaseUrl(serverUrl)
+            let q: String
+            if let code = inviteCode?.trimmingCharacters(in: .whitespacesAndNewlines), !code.isEmpty {
+                let enc = code.uppercased().addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? code.uppercased()
+                q = "?invite_code=\(enc)"
+            } else {
+                q = ""
+            }
             let data = try await performRequest(
-                urlString: "\(root)/v1/clubs/\(clubId)/tournaments/\(tournamentId)",
+                urlString: "\(root)/v1/clubs/\(clubId)/tournaments/\(tournamentId)\(q)",
                 method: "GET",
                 token: token
             )
@@ -2837,16 +2944,111 @@ public final class PokerApiClient: @unchecked Sendable {
         }
     }
 
+    public func resolveTournamentInvite(
+        serverUrl: String,
+        token: String,
+        inviteCode: String
+    ) async -> Result<TournamentLobbyResponse, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let enc = inviteCode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+                .addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? inviteCode.uppercased()
+            let data = try await performRequest(
+                urlString: "\(root)/v1/tournaments/invite/\(enc)",
+                method: "GET",
+                token: token
+            )
+            return try Self.parseTournamentLobby(try parseObjectResponse(data))
+        }
+    }
+
+    public func getMyTournaments(
+        serverUrl: String,
+        token: String
+    ) async -> Result<[MyTournamentItem], Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let data = try await performRequest(
+                urlString: "\(root)/v1/tournaments/mine",
+                method: "GET",
+                token: token
+            )
+            let obj = try parseObjectResponse(data)
+            return obj.optObjList("tournaments").map { t in
+                MyTournamentItem(
+                    tournamentId: t.optInt64("tournament_id") ?? 0,
+                    clubId: t.optInt64("club_id") ?? 0,
+                    clubName: t.optString("club_name") ?? "Club",
+                    clubMembershipStatus: t.optString("club_membership_status") ?? "none",
+                    name: t.optString("name") ?? "Tournament",
+                    inviteCode: t.optString("invite_code") ?? "",
+                    status: TournamentStatus.fromWire(t.optString("status")),
+                    myStatus: TournamentEntryStatus.fromWire(t.optString("my_status")),
+                    tableId: t.optInt64("table_id"),
+                    variant: t.optString("variant") ?? "Nlh",
+                    playersRemaining: t.optInt("players_remaining") ?? 0,
+                    totalEntries: t.optInt("total_entries") ?? 0,
+                    scheduledStartMs: t.optInt64("scheduled_start_ms"),
+                    updatedAtMs: t.optInt64("updated_at_ms") ?? 0,
+                    endedAtMs: t.optInt64("ended_at_ms")
+                )
+            }
+        }
+    }
+
+    public func joinClubFromTournament(
+        serverUrl: String,
+        token: String,
+        clubId: Int64,
+        tournamentId: Int64,
+        nickname: String? = nil
+    ) async -> Result<ClubSummary, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let body: String
+            if let nick = nickname?.trimmingCharacters(in: .whitespacesAndNewlines), !nick.isEmpty {
+                body = MiniJson.stringify(.object(["nickname": .string(nick)]))
+            } else {
+                body = "{}"
+            }
+            let data = try await performRequest(
+                urlString: "\(root)/v1/clubs/\(clubId)/tournaments/\(tournamentId)/join-club",
+                method: "POST",
+                token: token,
+                jsonBody: body
+            )
+            let obj = try parseObjectResponse(data)
+            return ClubSummary(
+                clubId: try obj.reqInt64("club_id"),
+                name: obj.optString("name") ?? "Club",
+                ownerId: obj.optInt64("owner_id") ?? 0,
+                role: obj.optString("role") ?? "Member",
+                nickname: obj.optString("nickname") ?? "",
+                status: obj.optString("status") ?? "Pending",
+                allowMembersToHost: obj.optBool("allow_members_to_host", default: false),
+                showLedgerToAll: obj.optBool("show_ledger_to_all", default: false)
+            )
+        }
+    }
+
     public func registerForTournament(
         serverUrl: String,
         token: String,
         clubId: Int64,
-        tournamentId: Int64
+        tournamentId: Int64,
+        inviteCode: String? = nil
     ) async -> Result<TournamentLobbyResponse, Error> {
         await catchResult {
             let root = try resolveBaseUrl(serverUrl)
+            let q: String
+            if let code = inviteCode?.trimmingCharacters(in: .whitespacesAndNewlines), !code.isEmpty {
+                let enc = code.uppercased().addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? code.uppercased()
+                q = "?invite_code=\(enc)"
+            } else {
+                q = ""
+            }
             let data = try await performRequest(
-                urlString: "\(root)/v1/clubs/\(clubId)/tournaments/\(tournamentId)/register",
+                urlString: "\(root)/v1/clubs/\(clubId)/tournaments/\(tournamentId)/register\(q)",
                 method: "POST",
                 token: token
             )
@@ -3085,7 +3287,8 @@ public final class PokerApiClient: @unchecked Sendable {
             timebankInitialMs: cfgObj.optInt64("timebank_initial_ms") ?? 15_000,
             timebankMaxChips: cfgObj.optInt("timebank_max_chips") ?? 3,
             requireApproval: cfgObj.optBool("require_approval", default: false),
-            clubPoolEntryBps: cfgObj.optInt("club_pool_entry_bps")
+            clubPoolEntryBps: cfgObj.optInt("club_pool_entry_bps"),
+            allowGuestLink: cfgObj.optBool("allow_guest_link", default: true)
         )
         let curObj = obj["current_blinds"]?.objectValue ?? [:]
         let currentBlinds = CurrentBlindsSummary(
@@ -3124,7 +3327,8 @@ public final class PokerApiClient: @unchecked Sendable {
                 payoutChips: s.optInt64("payout_chips") ?? 0,
                 eliminatedBy: (s["eliminated_by"]?.arrayValue ?? []).compactMap { $0.int64Value },
                 eliminatedAtMs: s.optInt64("eliminated_at_ms"),
-                canReenter: s.optBool("can_reenter", default: false)
+                canReenter: s.optBool("can_reenter", default: false),
+                clubMembershipStatus: s.optString("club_membership_status")
             )
         }
         let tables = obj.optObjList("tables").compactMap { t -> TournamentActiveTableSummary? in
@@ -3209,8 +3413,520 @@ public final class PokerApiClient: @unchecked Sendable {
             endedAtMs: obj.optInt64("ended_at_ms"),
             updatedAtMs: obj.optInt64("updated_at_ms") ?? 0,
             clubPoolChips: obj.optInt64("club_pool_chips"),
-            totalBuyinCollected: obj.optInt64("total_buyin_collected")
+            totalBuyinCollected: obj.optInt64("total_buyin_collected"),
+            clubName: obj.optString("club_name"),
+            clubMemberCount: obj.optInt("club_member_count"),
+            inviteCode: obj.optString("invite_code"),
+            inviteUrl: obj.optString("invite_url"),
+            deepLink: obj.optString("deep_link"),
+            allowGuestLink: obj.optBool("allow_guest_link", default: true),
+            clubMembershipStatus: obj.optString("club_membership_status"),
+            clubAutoApprove: obj.optBool("club_auto_approve", default: false)
         )
+    }
+
+    // MARK: - Player & Opponent Stats ("Table Intel & Smart HUD")
+
+    public func getStatsEntitlement(
+        serverUrl: String,
+        token: String
+    ) async -> Result<StatsEntitlement, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let data = try await performRequest(
+                urlString: "\(root)/v1/stats/entitlement",
+                method: "GET",
+                token: token
+            )
+            return try Self.parseStatsEntitlement(data)
+        }
+    }
+
+    public func startStatsTrial(
+        serverUrl: String,
+        token: String
+    ) async -> Result<StatsTrialActivationResponse, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let data = try await performRequest(
+                urlString: "\(root)/v1/stats/trial",
+                method: "POST",
+                token: token,
+                jsonBody: "{}"
+            )
+            return try Self.parseStatsTrialActivation(data)
+        }
+    }
+
+    public func redeemStatsPass(
+        serverUrl: String,
+        token: String,
+        passKind: String,
+        idempotencyKey: String? = UUID().uuidString
+    ) async -> Result<StatsRedeemPassResponse, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            var pairs: [(String, MiniJsonValue)] = [
+                ("pass_kind", .string(passKind)),
+            ]
+            if let key = idempotencyKey?.trimmingCharacters(in: .whitespacesAndNewlines), !key.isEmpty {
+                pairs.append(("idempotency_key", .string(key)))
+            }
+            let data = try await performRequest(
+                urlString: "\(root)/v1/stats/redeem-pass",
+                method: "POST",
+                token: token,
+                jsonBody: MiniJson.stringifyObject(pairs)
+            )
+            return try Self.parseStatsRedeemPass(data)
+        }
+    }
+
+    public func getMyStats(
+        serverUrl: String,
+        token: String,
+        clubId: Int64? = nil,
+        variant: String = "all",
+        format: String = "all"
+    ) async -> Result<MyStatsResponse, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            var query: [String] = []
+            if let clubId, clubId > 0 {
+                query.append("club_id=\(clubId)")
+            }
+            let normVar = variant.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !normVar.isEmpty {
+                let enc = normVar.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? normVar
+                query.append("variant=\(enc)")
+            }
+            let normFmt = format.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !normFmt.isEmpty {
+                let enc = normFmt.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? normFmt
+                query.append("format=\(enc)")
+            }
+            let suffix = query.isEmpty ? "" : "?\(query.joined(separator: "&"))"
+            let data = try await performRequest(
+                urlString: "\(root)/v1/stats/me\(suffix)",
+                method: "GET",
+                token: token
+            )
+            return try Self.parseMyStatsResponse(data)
+        }
+    }
+
+    public func getTableHud(
+        serverUrl: String,
+        token: String,
+        tableId: Int64
+    ) async -> Result<TableHudResponse, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let data = try await performRequest(
+                urlString: "\(root)/v1/stats/table/\(tableId)/hud",
+                method: "GET",
+                token: token
+            )
+            return try Self.parseTableHudResponse(data)
+        }
+    }
+
+    public func getPlayerIntel(
+        serverUrl: String,
+        token: String,
+        targetUserId: Int64,
+        clubId: Int64? = nil,
+        variant: String = "all"
+    ) async -> Result<OpponentIntelResponse, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            var query: [String] = []
+            if let clubId, clubId > 0 {
+                query.append("club_id=\(clubId)")
+            }
+            let normVar = variant.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !normVar.isEmpty {
+                let enc = normVar.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? normVar
+                query.append("variant=\(enc)")
+            }
+            let suffix = query.isEmpty ? "" : "?\(query.joined(separator: "&"))"
+            let data = try await performRequest(
+                urlString: "\(root)/v1/stats/players/\(targetUserId)\(suffix)",
+                method: "GET",
+                token: token
+            )
+            return try Self.parseOpponentIntelResponse(data)
+        }
+    }
+
+    public func savePlayerNote(
+        serverUrl: String,
+        token: String,
+        targetUserId: Int64,
+        colorTag: String,
+        noteText: String? = nil
+    ) async -> Result<UpsertPlayerNoteResponse, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            var pairs: [(String, MiniJsonValue)] = [
+                ("color_tag", .string(colorTag)),
+            ]
+            if let noteText {
+                pairs.append(("note_text", .string(noteText)))
+            }
+            let data = try await performRequest(
+                urlString: "\(root)/v1/stats/notes/\(targetUserId)",
+                method: "PUT",
+                token: token,
+                jsonBody: MiniJson.stringifyObject(pairs)
+            )
+            return try Self.parseUpsertPlayerNoteResponse(data)
+        }
+    }
+
+    public static func parseStatsEntitlement(_ data: Data) throws -> StatsEntitlement {
+        let obj = try MiniJson.parseObject(String(data: data, encoding: .utf8) ?? "{}")
+        return parseStatsEntitlementObject(obj)
+    }
+
+    public static func parseStatsEntitlementObject(_ obj: [String: MiniJsonValue]) -> StatsEntitlement {
+        let passes = obj.optObjList("credit_passes").map { p in
+            StatsCreditPassOption(
+                passKind: p.optString("pass_kind") ?? "",
+                costCenti: p.optInt64("cost_centi") ?? 0,
+                durationSecs: p.optInt64("duration_secs") ?? 0
+            )
+        }.filter { !$0.passKind.isEmpty }
+        return StatsEntitlement(
+            isPro: obj.optBool("is_pro", default: false),
+            tier: obj.optString("tier") ?? "free",
+            source: obj.optString("source") ?? "free",
+            expiresAtSecs: obj.optInt64("expires_at_secs"),
+            trialAvailable: obj.optBool("trial_available", default: false),
+            trialUsed: obj.optBool("trial_used", default: false),
+            trialActive: obj.optBool("trial_active", default: false),
+            trialStartedAtSecs: obj.optInt64("trial_started_at_secs"),
+            passExpiresAtSecs: obj.optInt64("pass_expires_at_secs"),
+            subProvider: obj.optString("sub_provider"),
+            subStatus: obj.optString("sub_status"),
+            subExpiresAtSecs: obj.optInt64("sub_expires_at_secs"),
+            creditPasses: passes,
+            proMonthlySku: obj.optString("pro_monthly_sku") ?? "",
+            proAnnualSku: obj.optString("pro_annual_sku") ?? "",
+            complianceNotice: obj.optString("compliance_notice") ?? STATS_COMPLIANCE_DEFAULT_NOTICE
+        )
+    }
+
+    public static func parseStatsTrialActivation(_ data: Data) throws -> StatsTrialActivationResponse {
+        let obj = try MiniJson.parseObject(String(data: data, encoding: .utf8) ?? "{}")
+        return StatsTrialActivationResponse(
+            activated: obj.optBool("activated", default: false),
+            entitlement: parseStatsEntitlementObject(obj)
+        )
+    }
+
+    public static func parseStatsRedeemPass(_ data: Data) throws -> StatsRedeemPassResponse {
+        let obj = try MiniJson.parseObject(String(data: data, encoding: .utf8) ?? "{}")
+        let entObj = obj["entitlement"]?.objectValue ?? [:]
+        return StatsRedeemPassResponse(
+            passKind: obj.optString("pass_kind") ?? "",
+            chargedCenti: obj.optInt64("charged_centi") ?? 0,
+            balanceAfterCenti: obj.optInt64("balance_after_centi") ?? 0,
+            idempotentReplay: obj.optBool("idempotent_replay", default: false),
+            entitlement: parseStatsEntitlementObject(entObj)
+        )
+    }
+
+    public static func parseUpsertPlayerNoteResponse(_ data: Data) throws -> UpsertPlayerNoteResponse {
+        let obj = try MiniJson.parseObject(String(data: data, encoding: .utf8) ?? "{}")
+        return UpsertPlayerNoteResponse(
+            ownerUserId: obj.optInt64("owner_user_id") ?? 0,
+            targetUserId: obj.optInt64("target_user_id") ?? 0,
+            colorTag: obj.optString("color_tag") ?? "none",
+            noteText: obj.optString("note_text"),
+            updatedAtMs: obj.optInt64("updated_at_ms") ?? 0,
+            isPro: obj.optBool("is_pro", default: false)
+        )
+    }
+
+    public static func parseMyStatsResponse(_ data: Data) throws -> MyStatsResponse {
+        let obj = try MiniJson.parseObject(String(data: data, encoding: .utf8) ?? "{}")
+        let basicsObj = obj["basics"]?.objectValue
+        let archObj = obj["archetype"]?.objectValue
+        let careerObj = obj["tournament_career"]?.objectValue
+        let advObj = obj["advanced"]?.objectValue
+        let sizingObj = obj["sizing"]?.objectValue
+        let splitObj = obj["profit_split"]?.objectValue
+
+        let hasByPosition = obj["by_position"]?.arrayValue != nil
+        let hasByStack = obj["by_stack"]?.arrayValue != nil
+        let hasLeaks = obj["leaks"]?.arrayValue != nil
+        let hasShowdowns = obj["showdowns"]?.arrayValue != nil
+
+        return MyStatsResponse(
+            userId: obj.optInt64("user_id") ?? 0,
+            scopeKind: obj.optString("scope_kind") ?? "global_self",
+            clubId: obj.optInt64("club_id"),
+            variant: obj.optString("variant") ?? "all",
+            format: obj.optString("format") ?? "all",
+            isPro: obj.optBool("is_pro", default: false),
+            proLocked: obj.optBool("pro_locked", default: true),
+            handsDealt: obj.optInt64("hands_dealt") ?? 0,
+            sampleConfidence: obj.optString("sample_confidence") ?? "low",
+            basics: Self.parsePlayerBasics(basicsObj) ?? PlayerBasicStats(),
+            archetype: Self.parseStatsArchetype(archObj) ?? StatsArchetype(key: "unknown", label: "Analyzing", summary: ""),
+            tournamentCareer: Self.parseTournamentCareerSummary(careerObj),
+            advanced: advObj.map(Self.parsePlayerAdvanced),
+            byPosition: hasByPosition ? Self.parsePositionBreakdown(obj.optObjList("by_position")) : nil,
+            byStack: hasByStack ? Self.parseStackBreakdown(obj.optObjList("by_stack")) : nil,
+            sizing: sizingObj.map(Self.parseBetSizing),
+            profitSplit: splitObj.map(Self.parseProfitSplit),
+            leaks: hasLeaks ? obj.optObjList("leaks").map { l in
+                StatsHeroLeak(
+                    title: l.optString("title") ?? "",
+                    body: l.optString("body") ?? "",
+                    estimatedImpact: l.optString("estimated_impact") ?? ""
+                )
+            } : nil,
+            showdowns: hasShowdowns ? Self.parseShowdownSamples(obj.optObjList("showdowns")) : nil,
+            complianceNotice: obj.optString("compliance_notice") ?? STATS_COMPLIANCE_DEFAULT_NOTICE
+        )
+    }
+
+    public static func parseTableHudResponse(_ data: Data) throws -> TableHudResponse {
+        let obj = try MiniJson.parseObject(String(data: data, encoding: .utf8) ?? "{}")
+        let players = obj.optObjList("players").map { p -> TableHudPlayer in
+            TableHudPlayer(
+                seat: p.optInt("seat") ?? 0,
+                userId: p.optInt64("user_id") ?? 0,
+                displayName: formatPlayerDisplayName(p.optString("display_name") ?? "Player"),
+                isSelf: p.optBool("is_self", default: false),
+                statsSuppressed: p.optBool("stats_suppressed", default: false),
+                proLocked: p["pro_locked"]?.boolValue,
+                note: Self.parsePlayerNote(p["note"]?.objectValue),
+                handsDealt: p.optInt64("hands_dealt"),
+                sampleConfidence: p.optString("sample_confidence"),
+                vpip: p["vpip"]?.doubleValue,
+                pfr: p["pfr"]?.doubleValue,
+                archetype: Self.parseStatsArchetype(p["archetype"]?.objectValue),
+                af: p["af"]?.doubleValue,
+                threebetPct: p["threebet_pct"]?.doubleValue,
+                cbetFlopPct: p["cbet_flop_pct"]?.doubleValue,
+                foldCbetFlopPct: p["fold_cbet_flop_pct"]?.doubleValue,
+                foldBbVsStealPct: p["fold_bb_vs_steal_pct"]?.doubleValue,
+                riverBluffPct: p["river_bluff_pct"]?.doubleValue,
+                wtsd: p["wtsd"]?.doubleValue,
+                wsd: p["wsd"]?.doubleValue
+            )
+        }
+        return TableHudResponse(
+            tableId: obj.optInt64("table_id") ?? 0,
+            clubId: obj.optInt64("club_id"),
+            variant: obj.optString("variant") ?? "Nlh",
+            format: obj.optString("format") ?? "cash",
+            clubHudEnabled: obj.optBool("club_hud_enabled", default: false),
+            hudAllowed: obj.optBool("hud_allowed", default: false),
+            isPro: obj.optBool("is_pro", default: false),
+            players: players,
+            complianceNotice: obj.optString("compliance_notice") ?? STATS_COMPLIANCE_DEFAULT_NOTICE
+        )
+    }
+
+    public static func parseOpponentIntelResponse(_ data: Data) throws -> OpponentIntelResponse {
+        let obj = try MiniJson.parseObject(String(data: data, encoding: .utf8) ?? "{}")
+        let hasByPosition = obj["by_position"]?.arrayValue != nil
+        let hasByStack = obj["by_stack"]?.arrayValue != nil
+        let hasTips = obj["exploit_tips"]?.arrayValue != nil
+        let hasShowdowns = obj["showdowns"]?.arrayValue != nil
+
+        return OpponentIntelResponse(
+            targetUserId: obj.optInt64("target_user_id") ?? 0,
+            clubId: obj.optInt64("club_id"),
+            variant: obj.optString("variant") ?? "all",
+            isSelf: obj.optBool("is_self", default: false),
+            hudAllowed: obj.optBool("hud_allowed", default: true),
+            statsSuppressed: obj.optBool("stats_suppressed", default: false),
+            isPro: obj.optBool("is_pro", default: false),
+            proLocked: obj.optBool("pro_locked", default: true),
+            note: Self.parsePlayerNote(obj["note"]?.objectValue),
+            handsDealt: obj.optInt64("hands_dealt"),
+            sampleConfidence: obj.optString("sample_confidence"),
+            basics: Self.parsePlayerBasics(obj["basics"]?.objectValue),
+            archetype: Self.parseStatsArchetype(obj["archetype"]?.objectValue),
+            advanced: obj["advanced"]?.objectValue.map(Self.parsePlayerAdvanced),
+            byPosition: hasByPosition ? Self.parsePositionBreakdown(obj.optObjList("by_position")) : nil,
+            byStack: hasByStack ? Self.parseStackBreakdown(obj.optObjList("by_stack")) : nil,
+            sizing: obj["sizing"]?.objectValue.map(Self.parseBetSizing),
+            profitSplit: obj["profit_split"]?.objectValue.map(Self.parseProfitSplit),
+            h2h: obj["h2h"]?.objectValue.map(Self.parseH2hStats),
+            exploitTips: hasTips ? obj.optObjList("exploit_tips").map { t in
+                StatsExploitTip(
+                    title: t.optString("title") ?? "",
+                    body: t.optString("body") ?? "",
+                    severity: t.optString("severity") ?? "info",
+                    tone: t.optString("tone") ?? "info"
+                )
+            } : nil,
+            showdowns: hasShowdowns ? Self.parseShowdownSamples(obj.optObjList("showdowns")) : nil,
+            complianceNotice: obj.optString("compliance_notice") ?? STATS_COMPLIANCE_DEFAULT_NOTICE
+        )
+    }
+
+    private static func parseStatsArchetype(_ obj: [String: MiniJsonValue]?) -> StatsArchetype? {
+        guard let obj else { return nil }
+        guard let key = obj.optString("key"), !key.isEmpty else { return nil }
+        return StatsArchetype(
+            key: key,
+            label: obj.optString("label") ?? key.uppercased(),
+            summary: obj.optString("summary") ?? ""
+        )
+    }
+
+    private static func parsePlayerNote(_ obj: [String: MiniJsonValue]?) -> PlayerNoteView? {
+        guard let obj else { return nil }
+        return PlayerNoteView(
+            colorTag: obj.optString("color_tag") ?? "none",
+            noteText: obj.optString("note_text"),
+            updatedAtMs: obj.optInt64("updated_at_ms") ?? 0
+        )
+    }
+
+    private static func parsePlayerBasics(_ obj: [String: MiniJsonValue]?) -> PlayerBasicStats? {
+        guard let obj else { return nil }
+        return PlayerBasicStats(
+            vpip: obj["vpip"]?.doubleValue ?? 0,
+            pfr: obj["pfr"]?.doubleValue ?? 0,
+            wtsd: obj["wtsd"]?.doubleValue,
+            wsd: obj["wsd"]?.doubleValue,
+            wwsf: obj["wwsf"]?.doubleValue,
+            bbPer100: obj["bb_per_100"]?.doubleValue ?? 0,
+            af: obj["af"]?.doubleValue,
+            afq: obj["afq"]?.doubleValue
+        )
+    }
+
+    private static func parsePlayerAdvanced(_ obj: [String: MiniJsonValue]) -> PlayerAdvancedStats {
+        PlayerAdvancedStats(
+            threebetPct: obj["threebet_pct"]?.doubleValue,
+            foldTo3betPct: obj["fold_to_3bet_pct"]?.doubleValue,
+            fourbetPct: obj["fourbet_pct"]?.doubleValue,
+            limpPct: obj["limp_pct"]?.doubleValue,
+            limpFoldPct: obj["limp_fold_pct"]?.doubleValue,
+            atsPct: obj["ats_pct"]?.doubleValue,
+            foldBbVsStealPct: obj["fold_bb_vs_steal_pct"]?.doubleValue,
+            squeezePct: obj["squeeze_pct"]?.doubleValue,
+            straddlePct: obj["straddle_pct"]?.doubleValue ?? 0,
+            sawFlopPct: obj["saw_flop_pct"]?.doubleValue ?? 0,
+            cbetFlopPct: obj["cbet_flop_pct"]?.doubleValue,
+            foldCbetFlopPct: obj["fold_cbet_flop_pct"]?.doubleValue,
+            xrFlopPct: obj["xr_flop_pct"]?.doubleValue,
+            turnBarrelPct: obj["turn_barrel_pct"]?.doubleValue,
+            foldTurnBarrelPct: obj["fold_turn_barrel_pct"]?.doubleValue,
+            riverBetPct: obj["river_bet_pct"]?.doubleValue,
+            foldRiverBetPct: obj["fold_river_bet_pct"]?.doubleValue,
+            donkFlopPct: obj["donk_flop_pct"]?.doubleValue,
+            riverBluffPct: obj["river_bluff_pct"]?.doubleValue,
+            ritAcceptPct: obj["rit_accept_pct"]?.doubleValue
+        )
+    }
+
+    private static func parsePositionBreakdown(_ rows: [[String: MiniJsonValue]]) -> [PlayerPositionStatRow] {
+        rows.map { r in
+            PlayerPositionStatRow(
+                position: r.optString("position") ?? "",
+                handsDealt: r.optInt64("hands_dealt") ?? 0,
+                vpip: r["vpip"]?.doubleValue ?? 0,
+                pfr: r["pfr"]?.doubleValue ?? 0,
+                threebetPct: r["threebet_pct"]?.doubleValue,
+                atsPct: r["ats_pct"]?.doubleValue,
+                bbPer100: r["bb_per_100"]?.doubleValue ?? 0
+            )
+        }
+    }
+
+    private static func parseStackBreakdown(_ rows: [[String: MiniJsonValue]]) -> [PlayerStackStatRow] {
+        rows.map { r in
+            PlayerStackStatRow(
+                stackBucket: r.optString("stack_bucket") ?? "",
+                handsDealt: r.optInt64("hands_dealt") ?? 0,
+                vpip: r["vpip"]?.doubleValue ?? 0,
+                pfr: r["pfr"]?.doubleValue ?? 0,
+                threebetPct: r["threebet_pct"]?.doubleValue,
+                bbPer100: r["bb_per_100"]?.doubleValue ?? 0
+            )
+        }
+    }
+
+    private static func parseBetSizing(_ obj: [String: MiniJsonValue]) -> PlayerBetSizingStats {
+        PlayerBetSizingStats(
+            smallCnt: obj.optInt64("small_cnt") ?? 0,
+            medCnt: obj.optInt64("med_cnt") ?? 0,
+            largeCnt: obj.optInt64("large_cnt") ?? 0,
+            overbetCnt: obj.optInt64("overbet_cnt") ?? 0,
+            smallPct: obj["small_pct"]?.doubleValue,
+            medPct: obj["med_pct"]?.doubleValue,
+            largePct: obj["large_pct"]?.doubleValue,
+            overbetPct: obj["overbet_pct"]?.doubleValue
+        )
+    }
+
+    private static func parseProfitSplit(_ obj: [String: MiniJsonValue]) -> PlayerProfitSplit {
+        PlayerProfitSplit(
+            totalBbWonX100: obj.optInt64("total_bb_won_x100") ?? 0,
+            showdownBbWonX100: obj.optInt64("showdown_bb_won_x100") ?? 0,
+            nonShowdownBbWonX100: obj.optInt64("non_showdown_bb_won_x100") ?? 0,
+            bbPer100: obj["bb_per_100"]?.doubleValue ?? 0,
+            showdownBbPer100: obj["showdown_bb_per_100"]?.doubleValue ?? 0,
+            nonShowdownBbPer100: obj["non_showdown_bb_per_100"]?.doubleValue ?? 0
+        )
+    }
+
+    private static func parseH2hStats(_ obj: [String: MiniJsonValue]) -> PlayerH2hStats {
+        PlayerH2hStats(
+            handsTogether: obj.optInt64("hands_together") ?? 0,
+            heroNetChips: obj.optInt64("hero_net_chips") ?? 0,
+            heroNetBbPer100: obj["hero_net_bb_per_100"]?.doubleValue ?? 0,
+            biggestPotWon: obj.optInt64("biggest_pot_won") ?? 0,
+            biggestPotLost: obj.optInt64("biggest_pot_lost") ?? 0,
+            hero3betVsPct: obj["hero_3bet_vs_pct"]?.doubleValue,
+            heroCbetWinPct: obj["hero_cbet_win_pct"]?.doubleValue,
+            villainRiverBluffPct: obj["villain_river_bluff_pct"]?.doubleValue
+        )
+    }
+
+    private static func parseTournamentCareerSummary(_ obj: [String: MiniJsonValue]?) -> PlayerTournamentCareerSummary {
+        guard let obj else { return PlayerTournamentCareerSummary() }
+        return PlayerTournamentCareerSummary(
+            tournamentsPlayed: obj.optInt64("tournaments_played") ?? 0,
+            itmCount: obj.optInt64("itm_count") ?? 0,
+            itmPct: obj["itm_pct"]?.doubleValue,
+            wins: obj.optInt64("wins") ?? 0,
+            totalPayoutChips: obj.optInt64("total_payout_chips") ?? 0,
+            totalKnockouts: obj.optInt64("total_knockouts") ?? 0,
+            bountiesWonChips: obj.optInt64("bounties_won_chips") ?? 0,
+            avgFinishRank: obj["avg_finish_rank"]?.doubleValue,
+            totalEntries: obj.optInt64("total_entries") ?? 0,
+            totalRebuys: obj.optInt64("total_rebuys") ?? 0,
+            totalAddons: obj.optInt64("total_addons") ?? 0
+        )
+    }
+
+    private static func parseShowdownSamples(_ rows: [[String: MiniJsonValue]]) -> [ShowdownSampleView] {
+        rows.map { s in
+            ShowdownSampleView(
+                handId: s.optInt64("hand_id") ?? 0,
+                tableId: s.optInt64("table_id") ?? 0,
+                clubId: s.optInt64("club_id"),
+                userId: s.optInt64("user_id") ?? 0,
+                variant: s.optString("variant") ?? "Nlh",
+                holeCards: s.optStringList("hole_cards"),
+                boardCards: s.optStringList("board_cards"),
+                handCategory: s.optString("hand_category") ?? "",
+                netDelta: s.optInt64("net_delta") ?? 0,
+                potSize: s.optInt64("pot_size") ?? 0,
+                timestampMs: s.optInt64("timestamp_ms") ?? 0
+            )
+        }
     }
 
     // MARK: - Helpers
