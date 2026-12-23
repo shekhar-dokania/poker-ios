@@ -96,6 +96,7 @@ public final class PokerWebSocketClient: ObservableObject {
     @Published public private(set) var tableNotFound: Bool = false
 
     public let envelopesPublisher = PassthroughSubject<ServerEnvelope, Never>()
+    public let tournamentEventsPublisher = PassthroughSubject<TournamentWsEnvelope, Never>()
 
     private var streamContinuations: [UUID: AsyncStream<ServerEnvelope>.Continuation] = [:]
 
@@ -428,8 +429,12 @@ public final class PokerWebSocketClient: ObservableObject {
                     switch message {
                     case let .data(data):
                         self.handleBinaryFrame(data, on: task)
-                    case .string:
-                        break
+                    case let .string(text):
+                        self.receivedFrameSinceOpen = true
+                        self.lastReceivedFrameAt = Date()
+                        if let tEnv = TournamentWsEnvelope.parse(jsonText: text) {
+                            self.tournamentEventsPublisher.send(tEnv)
+                        }
                     @unknown default:
                         break
                     }
@@ -832,5 +837,188 @@ public final class PokerWebSocketClient: ObservableObject {
 
     public nonisolated static func buildWebSocketUrl(baseUrl: String, tableId: String) -> String {
         toWebSocketUrl(baseUrl: baseUrl, tableIdOrCode: tableId)
+    }
+
+    public nonisolated static func toTournamentWebSocketUrl(baseUrl: String, tournamentId: Int64, token: String) -> String {
+        var trimmed = baseUrl.trimmingCharacters(in: .whitespacesAndNewlines)
+        while trimmed.hasSuffix("/") { trimmed.removeLast() }
+        let lower = trimmed.lowercased()
+        let wsBase: String
+        if lower.hasPrefix("https://") {
+            wsBase = "wss://" + String(trimmed.dropFirst(8))
+        } else if lower.hasPrefix("http://") {
+            wsBase = "ws://" + String(trimmed.dropFirst(7))
+        } else if lower.hasPrefix("wss://") {
+            wsBase = "wss://" + String(trimmed.dropFirst(6))
+        } else if lower.hasPrefix("ws://") {
+            wsBase = "ws://" + String(trimmed.dropFirst(5))
+        } else {
+            wsBase = "wss://\(trimmed)"
+        }
+        var allowed = CharacterSet.urlQueryAllowed
+        allowed.remove(charactersIn: "&=+")
+        let encToken = token.trimmingCharacters(in: .whitespacesAndNewlines)
+            .addingPercentEncoding(withAllowedCharacters: allowed) ?? token
+        return "\(wsBase)/ws?tournament_id=\(tournamentId)&token=\(encToken)"
+    }
+}
+
+/// Lightweight observer WebSocket client for tournament lobby updates
+/// (`GET /ws?tournament_id=<id>&token=<jwt>`, receiving UTF-8 JSON `WsOpcode::Text` frames).
+@MainActor
+public final class TournamentLobbyWebSocketClient: ObservableObject {
+    @Published public private(set) var isConnected: Bool = false
+    public let eventsPublisher = PassthroughSubject<TournamentWsEnvelope, Never>()
+
+    private var urlSession: URLSession?
+    private var delegateProxy: WsDelegateProxy?
+    private var activeTask: URLSessionWebSocketTask?
+    private var receiveTask: Task<Void, Never>?
+    private var pingTask: Task<Void, Never>?
+    private var reconnectTask: Task<Void, Never>?
+    private var closedByUser = false
+    private var targetBaseUrl = ""
+    private var targetTournamentId: Int64 = 0
+    private var targetJwt = ""
+    private var reconnectAttempts = 0
+
+    public init() {}
+
+    deinit {
+        receiveTask?.cancel()
+        pingTask?.cancel()
+        reconnectTask?.cancel()
+        activeTask?.cancel(with: .goingAway, reason: nil)
+        urlSession?.invalidateAndCancel()
+    }
+
+    public func connect(baseUrl: String, tournamentId: Int64, authJwt: String) {
+        closedByUser = false
+        targetBaseUrl = baseUrl
+        targetTournamentId = tournamentId
+        targetJwt = authJwt
+        reconnectAttempts = 0
+        openSocket()
+    }
+
+    public func disconnect() {
+        closedByUser = true
+        teardown()
+        isConnected = false
+    }
+
+    private func teardown() {
+        reconnectTask?.cancel()
+        reconnectTask = nil
+        pingTask?.cancel()
+        pingTask = nil
+        receiveTask?.cancel()
+        receiveTask = nil
+        let oldTask = activeTask
+        activeTask = nil
+        oldTask?.cancel(with: .normalClosure, reason: nil)
+        let oldSession = urlSession
+        urlSession = nil
+        delegateProxy = nil
+        oldSession?.invalidateAndCancel()
+    }
+
+    private func openSocket() {
+        teardown()
+        guard !closedByUser, targetTournamentId > 0, !targetBaseUrl.isEmpty else { return }
+        let urlStr = PokerWebSocketClient.toTournamentWebSocketUrl(
+            baseUrl: targetBaseUrl,
+            tournamentId: targetTournamentId,
+            token: targetJwt
+        )
+        guard let url = URL(string: urlStr) else { return }
+
+        let proxy = WsDelegateProxy(
+            onOpen: { [weak self] task in
+                Task { @MainActor [weak self] in
+                    guard let self, self.activeTask === task, !self.closedByUser else { return }
+                    self.reconnectAttempts = 0
+                    self.isConnected = true
+                    self.startReceiveLoop(on: task)
+                    self.startPingLoop(on: task)
+                }
+            },
+            onClose: { [weak self] task, _, _ in
+                Task { @MainActor [weak self] in
+                    guard let self, self.activeTask === task else { return }
+                    self.handleDrop()
+                }
+            },
+            onError: { [weak self] task, error in
+                Task { @MainActor [weak self] in
+                    guard let self, self.activeTask === task, error != nil else { return }
+                    self.handleDrop()
+                }
+            }
+        )
+
+        let config = URLSessionConfiguration.default
+        config.timeoutIntervalForRequest = 10.0
+        config.waitsForConnectivity = false
+        let session = URLSession(configuration: config, delegate: proxy, delegateQueue: nil)
+        var req = URLRequest(url: url)
+        req.setValue("Bearer \(targetJwt)", forHTTPHeaderField: "Authorization")
+        let task = session.webSocketTask(with: req)
+        self.delegateProxy = proxy
+        self.urlSession = session
+        self.activeTask = task
+        task.resume()
+    }
+
+    private func startReceiveLoop(on task: URLSessionWebSocketTask) {
+        receiveTask?.cancel()
+        receiveTask = Task { [weak self] in
+            while !Task.isCancelled {
+                do {
+                    let message = try await task.receive()
+                    guard let self, !Task.isCancelled, self.activeTask === task else { break }
+                    if case let .string(text) = message, let env = TournamentWsEnvelope.parse(jsonText: text) {
+                        self.eventsPublisher.send(env)
+                    }
+                } catch {
+                    guard let self, !Task.isCancelled else { break }
+                    if self.activeTask === task {
+                        self.handleDrop()
+                    }
+                    break
+                }
+            }
+        }
+    }
+
+    private func startPingLoop(on task: URLSessionWebSocketTask) {
+        pingTask?.cancel()
+        pingTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 10_000_000_000)
+                guard let self, !Task.isCancelled, self.activeTask === task, !self.closedByUser else { break }
+                task.sendPing { [weak self] error in
+                    guard error != nil else { return }
+                    Task { @MainActor [weak self] in
+                        guard let self, self.activeTask === task, !self.closedByUser else { return }
+                        self.handleDrop()
+                    }
+                }
+            }
+        }
+    }
+
+    private func handleDrop() {
+        teardown()
+        isConnected = false
+        guard !closedByUser else { return }
+        let attempt = reconnectAttempts
+        reconnectAttempts += 1
+        let delaySec = min(8.0, pow(2.0, Double(min(attempt, 3))))
+        reconnectTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(delaySec * 1_000_000_000))
+            guard let self, !Task.isCancelled, !self.closedByUser else { return }
+            self.openSocket()
+        }
     }
 }

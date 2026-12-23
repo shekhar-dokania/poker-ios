@@ -14,6 +14,7 @@ public final class TableViewModel: ObservableObject {
     private let ws = PokerWebSocketClient()
     private let onResolvedTableInfo: (_ numericTableId: Int64, _ tableName: String, _ roomCode: String?) -> Void
     private let onTableUnavailable: () -> Void
+    private let onTournamentTableMoved: (_ move: TournamentTableMovedPayload, _ tournamentId: Int64, _ tournamentName: String?, _ clubId: Int64?) -> Void
 
     private var cancellables: Set<AnyCancellable> = []
     private let refillIdempotencyTracker = TopUpIdempotencyTracker()
@@ -21,6 +22,7 @@ public final class TableViewModel: ObservableObject {
 
     private nonisolated(unsafe) var timerTask: Task<Void, Never>?
     private nonisolated(unsafe) var noticeTask: Task<Void, Never>?
+    private nonisolated(unsafe) var announcementTask: Task<Void, Never>?
     private nonisolated(unsafe) var pendingActionTimeoutTask: Task<Void, Never>?
     private nonisolated(unsafe) var metadataTask: Task<Void, Never>?
     private nonisolated(unsafe) var chatPreviewTask: Task<Void, Never>?
@@ -36,7 +38,8 @@ public final class TableViewModel: ObservableObject {
         autoConnect: Bool = true,
         storeBilling: (any StoreBillingPort)? = nil,
         onResolvedTableInfo: @escaping (_ numericTableId: Int64, _ tableName: String, _ roomCode: String?) -> Void = { _, _, _ in },
-        onTableUnavailable: @escaping () -> Void = {}
+        onTableUnavailable: @escaping () -> Void = {},
+        onTournamentTableMoved: @escaping (_ move: TournamentTableMovedPayload, _ tournamentId: Int64, _ tournamentName: String?, _ clubId: Int64?) -> Void = { _, _, _, _ in }
     ) {
         self.api = api
         self.session = session
@@ -44,6 +47,7 @@ public final class TableViewModel: ObservableObject {
         self.storeProducts = storeBilling?.storeProducts ?? [:]
         self.onResolvedTableInfo = onResolvedTableInfo
         self.onTableUnavailable = onTableUnavailable
+        self.onTournamentTableMoved = onTournamentTableMoved
 
         let trimmedName = initialTableName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let resolvedName = trimmedName.isEmpty ? "Private Table" : trimmedName
@@ -93,6 +97,7 @@ public final class TableViewModel: ObservableObject {
     deinit {
         timerTask?.cancel()
         noticeTask?.cancel()
+        announcementTask?.cancel()
         pendingActionTimeoutTask?.cancel()
         metadataTask?.cancel()
         chatPreviewTask?.cancel()
@@ -144,6 +149,85 @@ public final class TableViewModel: ObservableObject {
                 self?.handleServerEnvelope(env)
             }
             .store(in: &cancellables)
+
+        ws.tournamentEventsPublisher
+            .sink { [weak self] tEnv in
+                self?.handleTournamentWsEnvelope(tEnv)
+            }
+            .store(in: &cancellables)
+    }
+
+    private func handleTournamentWsEnvelope(_ env: TournamentWsEnvelope) {
+        uiState.isTournamentMode = true
+        if uiState.tournamentId == nil {
+            uiState.tournamentId = env.tournamentId
+        }
+        switch env.event {
+        case let .hudUpdate(hud):
+            uiState.tournamentHud = hud
+            if hud.smallBlind > 0 { uiState.smallBlind = hud.smallBlind }
+            if hud.bigBlind > 0 { uiState.bigBlind = hud.bigBlind }
+            uiState.ante = hud.ante
+            if hud.status == .onBreak || hud.isBreak {
+                if uiState.tournamentBreak == nil {
+                    uiState.tournamentBreak = TournamentBreakState(
+                        durationSecs: max(1, (hud.levelRemainingMs + 999) / 1000),
+                        remainingMs: hud.levelRemainingMs,
+                        manual: false,
+                        message: "Tournament Break"
+                    )
+                } else {
+                    uiState.tournamentBreak?.remainingMs = hud.levelRemainingMs
+                }
+            } else if uiState.tournamentBreak != nil && hud.status == .running {
+                uiState.tournamentBreak = nil
+            }
+        case let .tableMoved(move):
+            if move.userId == session.userId {
+                onTournamentTableMoved(move, env.tournamentId, uiState.tournamentName, uiState.clubId)
+            }
+            refreshTournamentLobby()
+        case let .breakStarted(brk):
+            uiState.tournamentBreak = TournamentBreakState(
+                durationSecs: brk.durationSecs,
+                remainingMs: brk.remainingMs,
+                manual: brk.manual,
+                message: brk.message
+            )
+            refreshTournamentLobby()
+        case let .breakEnded(ended):
+            uiState.tournamentBreak = nil
+            if ended.smallBlind > 0 { uiState.smallBlind = ended.smallBlind }
+            if ended.bigBlind > 0 { uiState.bigBlind = ended.bigBlind }
+            uiState.ante = ended.ante
+            showTransientNotice("Break ended • Level \(ended.currentLevel) (\(ended.smallBlind)/\(ended.bigBlind))")
+            refreshTournamentLobby()
+        case let .announcement(ann):
+            uiState.tournamentAnnouncement = ann
+            announcementTask?.cancel()
+            announcementTask = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 8_000_000_000)
+                guard !Task.isCancelled, let self else { return }
+                if self.uiState.tournamentAnnouncement == ann {
+                    self.uiState.tournamentAnnouncement = nil
+                }
+            }
+        case let .eliminated(elim):
+            if elim.userId == session.userId {
+                uiState.tournamentElimination = elim
+                uiState.showTournamentEndSheet = true
+            } else if elim.bountyHeadAddedChips > 0 || elim.bountyLockedChips > 0 {
+                let rankSuffix = elim.finishRank.map { " (#\($0))" } ?? ""
+                showTransientNotice("\(elim.displayName) eliminated\(rankSuffix)")
+            }
+            refreshTournamentLobby()
+        case let .finished(fin):
+            uiState.tournamentBreak = nil
+            uiState.tournamentFinished = fin
+            uiState.showTournamentEndSheet = true
+            fetchTournamentResults()
+            refreshTournamentLobby()
+        }
     }
 
     private func handleServerEnvelope(_ env: ServerEnvelope) {
@@ -258,9 +342,15 @@ public final class TableViewModel: ObservableObject {
                 self.uiState.smallBlind = detail.smallBlind
                 self.uiState.bigBlind = detail.bigBlind
                 self.uiState.maxSeats = max(2, detail.maxSeats)
+                self.uiState.tournamentId = detail.tournamentId
+                self.uiState.tournamentName = detail.tournamentName
+                self.uiState.isTournamentMode = detail.isTournamentMode
                 self.uiState.tableLoadError = nil
                 if !detail.isQuickSeat {
                     self.onResolvedTableInfo(detail.tableId, resolvedName, self.uiState.roomCode)
+                }
+                if detail.isTournamentMode {
+                    self.refreshTournamentLobby()
                 }
 
             case let .failure(err):
@@ -327,6 +417,8 @@ public final class TableViewModel: ObservableObject {
         timerTask = nil
         noticeTask?.cancel()
         noticeTask = nil
+        announcementTask?.cancel()
+        announcementTask = nil
         pendingActionTimeoutTask?.cancel()
         pendingActionTimeoutTask = nil
         metadataTask?.cancel()
@@ -366,6 +458,163 @@ public final class TableViewModel: ObservableObject {
     public func dismissNotice() {
         noticeTask?.cancel()
         uiState.noticeBanner = nil
+    }
+
+    public func dismissTournamentAnnouncement() {
+        announcementTask?.cancel()
+        uiState.tournamentAnnouncement = nil
+    }
+
+    public func dismissTournamentEndSheet() {
+        uiState.showTournamentEndSheet = false
+    }
+
+    public func refreshTournamentLobby() {
+        guard let clubId = uiState.clubId, let tid = uiState.tournamentId else { return }
+        Task { [weak self] in
+            guard let self else { return }
+            let res = await self.api.getTournamentLobby(
+                serverUrl: self.session.serverUrl,
+                token: self.session.accessToken,
+                clubId: clubId,
+                tournamentId: tid
+            )
+            guard !Task.isCancelled else { return }
+            if case let .success(lobby) = res {
+                self.uiState.tournamentLobby = lobby
+                if self.uiState.tournamentName == nil || self.uiState.tournamentName?.isEmpty == true {
+                    self.uiState.tournamentName = lobby.name
+                }
+                if self.uiState.tournamentHud == nil {
+                    self.uiState.tournamentHud = TournamentHudUpdatePayload(
+                        status: lobby.status,
+                        currentLevel: lobby.currentBlinds.level,
+                        currentLevelIdx: lobby.currentLevelIdx,
+                        isBreak: lobby.currentBlinds.isBreak,
+                        smallBlind: lobby.currentBlinds.smallBlind,
+                        bigBlind: lobby.currentBlinds.bigBlind,
+                        ante: lobby.currentBlinds.ante,
+                        bigBlindAnte: lobby.currentBlinds.bigBlindAnte,
+                        nextSmallBlind: lobby.nextBlinds?.smallBlind,
+                        nextBigBlind: lobby.nextBlinds?.bigBlind,
+                        nextAnte: lobby.nextBlinds?.ante,
+                        nextBigBlindAnte: lobby.nextBlinds?.bigBlindAnte,
+                        levelRemainingMs: lobby.levelRemainingMs,
+                        playersRemaining: lobby.playersRemaining,
+                        totalEntries: lobby.totalEntries,
+                        activeTables: lobby.tables.filter { $0.status == .active }.count,
+                        avgStack: lobby.avgStack,
+                        prizePoolChips: lobby.prizePoolChips,
+                        lateRegClosed: lobby.lateRegClosed,
+                        handForHand: lobby.status == .handForHand,
+                        paidPlaces: lobby.payouts.count
+                    )
+                }
+            }
+        }
+    }
+
+    public func fetchTournamentResults() {
+        guard let clubId = uiState.clubId, let tid = uiState.tournamentId else { return }
+        Task { [weak self] in
+            guard let self else { return }
+            let res = await self.api.getTournamentResults(
+                serverUrl: self.session.serverUrl,
+                token: self.session.accessToken,
+                clubId: clubId,
+                tournamentId: tid
+            )
+            guard !Task.isCancelled else { return }
+            if case let .success(results) = res {
+                self.uiState.tournamentResults = results
+            }
+        }
+    }
+
+    public func tournamentReenter() {
+        guard let clubId = uiState.clubId, let tid = uiState.tournamentId, !uiState.tournamentActionBusy else { return }
+        uiState.tournamentActionBusy = true
+        Task { [weak self] in
+            guard let self else { return }
+            let res = await self.api.reenterTournament(
+                serverUrl: self.session.serverUrl,
+                token: self.session.accessToken,
+                clubId: clubId,
+                tournamentId: tid
+            )
+            self.uiState.tournamentActionBusy = false
+            switch res {
+            case let .success(lobby):
+                self.uiState.tournamentLobby = lobby
+                self.uiState.tournamentElimination = nil
+                self.uiState.showTournamentEndSheet = false
+                self.showTransientNotice("Re-entered tournament!")
+                if let movedTableId = lobby.myEntry?.tableId, movedTableId != self.uiState.numericTableId {
+                    self.onTournamentTableMoved(
+                        TournamentTableMovedPayload(
+                            userId: self.session.userId,
+                            fromTableId: self.uiState.numericTableId ?? 0,
+                            fromSeat: 0,
+                            toTableId: movedTableId,
+                            toTableNumber: lobby.tables.first(where: { $0.tableId == movedTableId })?.tableNumber ?? 1,
+                            toSeat: lobby.myEntry?.seatIdx ?? 0,
+                            stackChips: lobby.myEntry?.stackChips ?? lobby.config.startingStack,
+                            isFinalTable: lobby.tables.first(where: { $0.tableId == movedTableId })?.isFinalTable ?? false,
+                            reason: "reenter"
+                        ),
+                        tid,
+                        lobby.name,
+                        clubId
+                    )
+                }
+            case let .failure(err):
+                self.showTransientNotice(err.userFriendlyMessage(fallback: "Could not re-enter tournament."))
+            }
+        }
+    }
+
+    public func tournamentRebuy() {
+        guard let clubId = uiState.clubId, let tid = uiState.tournamentId, !uiState.tournamentActionBusy else { return }
+        uiState.tournamentActionBusy = true
+        Task { [weak self] in
+            guard let self else { return }
+            let res = await self.api.rebuyTournament(
+                serverUrl: self.session.serverUrl,
+                token: self.session.accessToken,
+                clubId: clubId,
+                tournamentId: tid
+            )
+            self.uiState.tournamentActionBusy = false
+            switch res {
+            case let .success(lobby):
+                self.uiState.tournamentLobby = lobby
+                self.showTransientNotice("Rebuy confirmed (+\(lobby.config.rebuyChips.formatted()) play chips)")
+            case let .failure(err):
+                self.showTransientNotice(err.userFriendlyMessage(fallback: "Could not process rebuy."))
+            }
+        }
+    }
+
+    public func tournamentAddon() {
+        guard let clubId = uiState.clubId, let tid = uiState.tournamentId, !uiState.tournamentActionBusy else { return }
+        uiState.tournamentActionBusy = true
+        Task { [weak self] in
+            guard let self else { return }
+            let res = await self.api.addonTournament(
+                serverUrl: self.session.serverUrl,
+                token: self.session.accessToken,
+                clubId: clubId,
+                tournamentId: tid
+            )
+            self.uiState.tournamentActionBusy = false
+            switch res {
+            case let .success(lobby):
+                self.uiState.tournamentLobby = lobby
+                self.showTransientNotice("Add-on confirmed (+\(lobby.config.addonChips.formatted()) play chips)")
+            case let .failure(err):
+                self.showTransientNotice(err.userFriendlyMessage(fallback: "Could not process add-on."))
+            }
+        }
     }
 
     public func showNotice(_ message: String) {

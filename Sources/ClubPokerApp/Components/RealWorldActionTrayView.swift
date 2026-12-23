@@ -149,6 +149,7 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
             state.showMuckDecidedHandId == state.handId &&
             state.showMuckChoice == .muck
         let showRebuyCta = (hero?.stack == 0) &&
+            !state.isTournamentMode &&
             !state.isHeroTurn &&
             !state.isPaused &&
             !state.tableTerminated &&
@@ -2142,6 +2143,7 @@ struct HeroZoneView: View {
                 state.showMuckDecidedHandId == state.handId &&
                 state.showMuckChoice == .muck
             let showRebuy = hero.stack == 0 &&
+                !state.isTournamentMode &&
                 !state.isHeroTurn &&
                 !state.isPaused &&
                 !state.tableTerminated &&

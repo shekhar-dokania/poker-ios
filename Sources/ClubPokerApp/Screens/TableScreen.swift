@@ -11,6 +11,7 @@ public struct TableScreen: View {
     private let onOpenTableLedger: (_ idOrCode: String, _ tableName: String) -> Void
     private let onOpenGrievance: () -> Void
     private let onTableEndedNotice: (String) -> Void
+    private let onOpenTournamentLobby: (_ clubId: Int64, _ clubName: String, _ tournamentId: Int64, _ isAdminOrManager: Bool) -> Void
     private let onLeaveTable: () -> Void
     private let remoteConfig: RemoteConfig
 
@@ -46,6 +47,7 @@ public struct TableScreen: View {
     @State private var showSitDownGreet: Bool = false
     @State private var didOfferSitDownGreet: Bool = false
     @State private var didAutoLeaveMissingTable: Bool = false
+    @State private var tournamentShareText: String? = nil
 
     public init(
         viewModel: TableViewModel,
@@ -57,6 +59,7 @@ public struct TableScreen: View {
         onOpenGrievance: @escaping () -> Void,
         onTableEndedNotice: @escaping (String) -> Void = { _ in },
         remoteConfig: RemoteConfig = .default,
+        onOpenTournamentLobby: @escaping (_ clubId: Int64, _ clubName: String, _ tournamentId: Int64, _ isAdminOrManager: Bool) -> Void = { _, _, _, _ in },
         onLeaveTable: @escaping () -> Void
     ) {
         self.viewModel = viewModel
@@ -68,6 +71,7 @@ public struct TableScreen: View {
         self.onOpenGrievance = onOpenGrievance
         self.onTableEndedNotice = onTableEndedNotice
         self.remoteConfig = remoteConfig
+        self.onOpenTournamentLobby = onOpenTournamentLobby
         self.onLeaveTable = onLeaveTable
         _displayPrefs = State(initialValue: UserPreferencesStore().loadDisplayPrefs())
     }
@@ -107,6 +111,10 @@ public struct TableScreen: View {
 
             VStack(spacing: 0) {
                 tableTopBar
+
+                if state.isTournamentMode {
+                    tournamentHudStrip
+                }
 
                 HStack(spacing: 0) {
                     Group {
@@ -577,6 +585,20 @@ public struct TableScreen: View {
                     straddleEnabled: state.straddleEnabled,
                     straddleSubtitle: straddleSubtitleText,
                     heroStraddleOptIn: state.heroStraddleOptIn,
+                    isTournamentMode: state.isTournamentMode,
+                    tournamentActionLabel: state.canTournamentAddon
+                        ? "Add-on (+\((state.tournamentLobby?.config.addonChips ?? 0).formatted()))"
+                        : (state.canTournamentRebuy
+                            ? "Rebuy (+\((state.tournamentLobby?.config.rebuyChips ?? 0).formatted()))"
+                            : nil),
+                    onTournamentAction: (state.canTournamentAddon || state.canTournamentRebuy) ? {
+                        heroSeatActionsOpen = false
+                        if state.canTournamentAddon {
+                            viewModel.tournamentAddon()
+                        } else {
+                            viewModel.tournamentRebuy()
+                        }
+                    } : nil,
                     onToggleStraddle: { enabled in
                         viewModel.toggleStraddle(enabled: enabled)
                     },
@@ -925,6 +947,43 @@ public struct TableScreen: View {
                 }
             )
         }
+        .sheet(isPresented: Binding(
+            get: { state.showTournamentEndSheet && state.isTournamentMode },
+            set: { if !$0 { viewModel.dismissTournamentEndSheet() } }
+        )) {
+            TournamentEndSheetView(
+                state: state,
+                heroUserId: state.heroUserId,
+                onReenter: { viewModel.tournamentReenter() },
+                onSpectate: { viewModel.dismissTournamentEndSheet() },
+                onOpenLobby: {
+                    viewModel.dismissTournamentEndSheet()
+                    if let cid = state.clubId, let tid = state.tournamentId {
+                        let isDir = state.tournamentLobby?.isDirector == true || state.canManageTable
+                        onOpenTournamentLobby(cid, state.tournamentName ?? "Tournament", tid, isDir)
+                    }
+                },
+                onShare: {
+                    if let res = state.tournamentResults {
+                        tournamentShareText = formatTournamentResultsShareText(res, includeClubPool: state.tournamentLobby?.isDirector == true)
+                    } else if let fin = state.tournamentFinished {
+                        tournamentShareText = "🏆 \(state.tournamentName ?? "Tournament") — Champion: \(fin.winnerDisplayName) (+\(fin.winnerPayoutChips.formatted()) play chips)\nShared from Ace Kicker"
+                    } else if let elim = state.tournamentElimination {
+                        let rankLabel = elim.finishRank.map { formatOrdinalRank($0) } ?? "Finished"
+                        tournamentShareText = "♠️ \(state.tournamentName ?? "Tournament") — Finished \(rankLabel)\nShared from Ace Kicker"
+                    }
+                }
+            )
+            .presentationDetents([.medium, .large])
+        }
+        .sheet(isPresented: Binding(
+            get: { tournamentShareText != nil },
+            set: { if !$0 { tournamentShareText = nil } }
+        )) {
+            if let text = tournamentShareText {
+                ActivityShareSheet(items: [text])
+            }
+        }
     }
 
     private var resolvedHeroDisplayName: String {
@@ -1136,6 +1195,82 @@ public struct TableScreen: View {
         .background(PokerColors.surfaceDark)
     }
 
+    // MARK: - Tournament HUD Strip
+
+    private var tournamentHudStrip: some View {
+        let hud = state.tournamentHud
+        let lvl = hud?.currentLevel ?? state.tournamentLobby?.currentBlinds.level ?? 1
+        let sb = hud?.smallBlind ?? state.smallBlind
+        let bb = hud?.bigBlind ?? state.bigBlind
+        let ante = hud?.ante ?? state.ante
+        let bba = hud?.bigBlindAnte ?? state.tournamentLobby?.currentBlinds.bigBlindAnte ?? false
+        let isBreak = hud?.isBreak == true || hud?.status == .onBreak || state.tournamentBreak != nil
+        let isH4h = hud?.handForHand == true || hud?.status == .handForHand
+        let remMs = state.tournamentBreak?.remainingMs ?? hud?.levelRemainingMs ?? state.tournamentLobby?.levelRemainingMs ?? 0
+        let totalPlayers = hud?.totalEntries ?? state.tournamentLobby?.totalEntries ?? 0
+        let remPlayers = state.tournamentPlayersRemaining
+        let heroRank = state.tournamentHeroRank
+        let blindsLabel = formatTournamentBlinds(smallBlind: sb, bigBlind: bb, ante: ante, bigBlindAnte: bba, isBreak: isBreak)
+
+        return Button {
+            if let cid = state.clubId, let tid = state.tournamentId {
+                let isDir = state.tournamentLobby?.isDirector == true || state.canManageTable
+                onOpenTournamentLobby(cid, state.tournamentName ?? "Tournament", tid, isDir)
+            }
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "trophy.fill")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(isBreak ? PokerColors.signalFair : PokerColors.gold)
+
+                Text(isBreak ? "BREAK" : "Lvl \(lvl)")
+                    .font(.system(size: 11, weight: .heavy))
+                    .foregroundStyle(isBreak ? PokerColors.signalFair : PokerColors.gold)
+
+                Text("• \(blindsLabel)")
+                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(PokerColors.textPrimary)
+                    .lineLimit(1)
+
+                if isH4h {
+                    Text("H4H")
+                        .font(.system(size: 9, weight: .black))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(PokerColors.crimsonFold, in: Capsule())
+                }
+
+                Spacer(minLength: 4)
+
+                Text(formatTournamentClock(remMs))
+                    .font(.system(size: 11.5, weight: .black, design: .monospaced))
+                    .foregroundStyle(isBreak ? PokerColors.signalFair : PokerColors.gold)
+
+                if let rank = heroRank, totalPlayers > 0 {
+                    Text("• \(rank)/\(remPlayers)")
+                        .font(.system(size: 11, weight: .bold, design: .monospaced))
+                        .foregroundStyle(PokerColors.signalGood)
+                } else if totalPlayers > 0 {
+                    Text("• \(remPlayers)/\(totalPlayers)")
+                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(PokerColors.textMuted)
+                }
+
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(PokerColors.textMuted)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(Color(hex: 0x0C221A))
+            .overlay(alignment: .bottom) {
+                Rectangle().fill(PokerColors.gold.opacity(0.28)).frame(height: 1)
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
     // MARK: - Table Arena + Non-Overlapping Notice Slot
 
     @ViewBuilder
@@ -1144,9 +1279,35 @@ public struct TableScreen: View {
         let showTransientNotice = notice.map {
             !($0.hasPrefix("Low hosting credits:") && (state.showLowCreditsAlertPill || !state.isFundingOwner))
         } ?? false
+        let showDirectorAnn = state.tournamentAnnouncement != nil
 
-        if state.showLowCreditsAlertPill || showTransientNotice {
+        if state.showLowCreditsAlertPill || showTransientNotice || showDirectorAnn {
             VStack(spacing: 4) {
+                if let ann = state.tournamentAnnouncement {
+                    HStack(spacing: 8) {
+                        Image(systemName: "megaphone.fill")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(PokerColors.onGold)
+                        Text(ann.message)
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(PokerColors.onGold)
+                            .lineLimit(2)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Button {
+                            viewModel.dismissTournamentAnnouncement()
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundStyle(PokerColors.onGold)
+                                .padding(6)
+                        }
+                    }
+                    .padding(.leading, 12)
+                    .padding(.trailing, 4)
+                    .padding(.vertical, 5)
+                    .background(PokerColors.gold, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                }
                 if state.showLowCreditsAlertPill, let alert = state.lowCreditsAlert {
                     LowCreditsAlertPillView(
                         alert: alert,
@@ -1210,6 +1371,7 @@ public struct TableScreen: View {
                     displayPrefs.displayInBigBlinds = next
                 },
                 onTapEmptySeat: { seatIdx in
+                    guard !state.isTournamentMode else { return }
                     buyInSeatTarget = seatIdx
                 },
                 onTapHeroSeat: {
@@ -1243,6 +1405,56 @@ public struct TableScreen: View {
                         .background(PokerColors.gold, in: Capsule())
                 }
                 .padding(.bottom, 12)
+            }
+
+            if state.isTournamentMode && (state.canTournamentAddon || state.canTournamentRebuy) {
+                let isAddon = state.canTournamentAddon
+                let chipsGain = isAddon ? (state.tournamentLobby?.config.addonChips ?? 0) : (state.tournamentLobby?.config.rebuyChips ?? 0)
+                Button {
+                    if isAddon {
+                        viewModel.tournamentAddon()
+                    } else {
+                        viewModel.tournamentRebuy()
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: isAddon ? "plus.circle.fill" : "arrow.triangle.2.circlepath")
+                            .font(.system(size: 13, weight: .bold))
+                        Text(state.tournamentActionBusy ? "Processing…" : (isAddon ? "Add-on +\(chipsGain.formatted())" : "Rebuy +\(chipsGain.formatted())"))
+                            .font(.system(size: 13.5, weight: .bold))
+                    }
+                    .foregroundStyle(PokerColors.onGold)
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 10)
+                    .background(PokerColors.gold, in: Capsule())
+                    .shadow(color: .black.opacity(0.45), radius: 6, y: 2)
+                }
+                .disabled(state.tournamentActionBusy)
+                .padding(.bottom, 12)
+            }
+
+            if let brk = state.tournamentBreak {
+                VStack(spacing: 8) {
+                    Image(systemName: "cup.and.saucer.fill")
+                        .font(.system(size: 26))
+                        .foregroundStyle(PokerColors.gold)
+                    Text("TOURNAMENT BREAK")
+                        .font(.system(size: 14, weight: .black))
+                        .foregroundStyle(PokerColors.gold)
+                    Text(formatTournamentClock(brk.remainingMs))
+                        .font(.system(size: 32, weight: .black, design: .monospaced))
+                        .foregroundStyle(PokerColors.textPrimary)
+                    Text(brk.message)
+                        .font(.system(size: 12))
+                        .foregroundStyle(PokerColors.textMuted)
+                        .multilineTextAlignment(.center)
+                }
+                .padding(.horizontal, 26)
+                .padding(.vertical, 20)
+                .background(Color(hex: 0x071712).opacity(0.92), in: RoundedRectangle(cornerRadius: 18))
+                .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(PokerColors.gold.opacity(0.65), lineWidth: 1.5))
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                .zIndex(25)
             }
         }
         .frame(maxWidth: 720, maxHeight: 760)
@@ -1538,6 +1750,7 @@ private struct PortraitPokerFeltView: View {
                                 ((mask & (1 << idx)) != 0) ? card : nil
                             }
                         }(),
+                        bountyChips: state.tournamentBountyByUserId[seat.userId] ?? 0,
                         compact: geom.compact,
                         onTapEmpty: { onTapEmptySeat(seat.seat) },
                         onTapHero: onTapHeroSeat,
@@ -2135,6 +2348,7 @@ private struct SeatNodeView: View {
     let reactionText: String?
     let ritChoice: RitChoiceKind?
     var heroShownCards: [PokerCard] = []
+    var bountyChips: Int64 = 0
     let compact: Bool
     let onTapEmpty: () -> Void
     let onTapHero: () -> Void
@@ -2368,6 +2582,19 @@ private struct SeatNodeView: View {
                             Text("TB ×\(seat.timebankChips)")
                                 .font(.system(size: 8.5, weight: .bold, design: .monospaced))
                                 .foregroundStyle(Color(hex: 0xFBBF24))
+                        }
+                        if bountyChips > 0 && wonAmount == 0 {
+                            HStack(spacing: 2) {
+                                Image(systemName: "scope")
+                                    .font(.system(size: 7.5, weight: .black))
+                                Text(bountyChips.formatted())
+                                    .font(.system(size: 8.5, weight: .heavy, design: .monospaced))
+                            }
+                            .foregroundStyle(PokerColors.onGold)
+                            .lineLimit(1)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1.5)
+                            .background(PokerColors.gold, in: Capsule())
                         }
                     }
                 }
@@ -4036,6 +4263,9 @@ private struct HeroSeatActionSheet: View {
     var straddleEnabled: Bool = false
     var straddleSubtitle: String = "Auto-post 2×BB when eligible"
     var heroStraddleOptIn: Bool = false
+    var isTournamentMode: Bool = false
+    var tournamentActionLabel: String? = nil
+    var onTournamentAction: (() -> Void)? = nil
     var onToggleStraddle: (Bool) -> Void = { _ in }
     let onTopUp: () -> Void
     let onToggleSitOut: () -> Void
@@ -4077,18 +4307,36 @@ private struct HeroSeatActionSheet: View {
                 .padding(12)
                 .background(Color(hex: 0x0E1B16), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
 
-                Button(action: onTopUp) {
-                    HStack {
-                        Label(seat.stack == 0 ? "Rebuy Chips" : "Add Chips / Top Up", systemImage: "plus.circle.fill")
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(PokerColors.gold)
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(PokerColors.textMuted)
+                if isTournamentMode {
+                    if let tLabel = tournamentActionLabel, let onTournamentAction {
+                        Button(action: onTournamentAction) {
+                            HStack {
+                                Label(tLabel, systemImage: "plus.circle.fill")
+                                    .font(.system(size: 14, weight: .bold))
+                                    .foregroundStyle(PokerColors.gold)
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(PokerColors.textMuted)
+                            }
+                            .padding(14)
+                            .background(PokerColors.surfaceElevated, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        }
                     }
-                    .padding(14)
-                    .background(PokerColors.surfaceElevated, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                } else {
+                    Button(action: onTopUp) {
+                        HStack {
+                            Label(seat.stack == 0 ? "Rebuy Chips" : "Add Chips / Top Up", systemImage: "plus.circle.fill")
+                                .font(.system(size: 14, weight: .bold))
+                                .foregroundStyle(PokerColors.gold)
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(PokerColors.textMuted)
+                        }
+                        .padding(14)
+                        .background(PokerColors.surfaceElevated, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    }
                 }
 
                 Button(action: onToggleSitOut) {
@@ -4132,15 +4380,17 @@ private struct HeroSeatActionSheet: View {
                     .background(PokerColors.surfaceElevated, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
 
-                Button(action: onStandUp) {
-                    HStack {
-                        Label("Stand Up", systemImage: "figure.walk")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(PokerColors.textPrimary)
-                        Spacer()
+                if !isTournamentMode {
+                    Button(action: onStandUp) {
+                        HStack {
+                            Label("Stand Up", systemImage: "figure.walk")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(PokerColors.textPrimary)
+                            Spacer()
+                        }
+                        .padding(14)
+                        .background(PokerColors.surfaceElevated, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     }
-                    .padding(14)
-                    .background(PokerColors.surfaceElevated, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
 
                 Spacer()
@@ -4150,8 +4400,123 @@ private struct HeroSeatActionSheet: View {
             .padding(.bottom, 20)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .dismissKeyboardOnTap()
-            .background(PokerColors.surfaceDark.ignoresSafeArea())
-            .keyboardDoneToolbar()
+        .background(PokerColors.surfaceDark.ignoresSafeArea())
+        .keyboardDoneToolbar()
+    }
+}
+
+private struct TournamentEndSheetView: View {
+    let state: TableUiState
+    let heroUserId: Int64
+    let onReenter: () -> Void
+    let onSpectate: () -> Void
+    let onOpenLobby: () -> Void
+    let onShare: () -> Void
+
+    var body: some View {
+        let finished = state.tournamentFinished
+        let elim = state.tournamentElimination
+        let isWinner = finished?.winnerUserId == heroUserId
+        let heroRank = elim?.finishRank ?? state.tournamentLobby?.myEntry?.finishRank ?? (isWinner ? 1 : nil)
+        let prize = isWinner ? (finished?.winnerPayoutChips ?? 0) : (state.tournamentLobby?.myEntry?.payoutChips ?? 0)
+        let bounties = isWinner ? (finished?.winnerBountiesWonChips ?? 0) : (state.tournamentLobby?.myEntry?.bountiesWonChips ?? 0)
+
+        VStack(spacing: 16) {
+            SheetHeaderBar(
+                title: finished != nil ? (isWinner ? "Champion!" : "Tournament Complete") : "Eliminated",
+                doneTitle: "Spectate",
+                onDismiss: onSpectate
+            )
+
+            VStack(spacing: 10) {
+                Image(systemName: isWinner ? "trophy.fill" : (finished != nil ? "rosette" : "flag.checkered"))
+                    .font(.system(size: 42))
+                    .foregroundStyle(isWinner ? PokerColors.gold : PokerColors.textMuted)
+
+                Text(state.tournamentName ?? "Club Tournament")
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundStyle(PokerColors.textPrimary)
+                    .multilineTextAlignment(.center)
+
+                if let fin = finished {
+                    Text(isWinner ? "You won the tournament!" : "Winner: \(fin.winnerDisplayName)")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(PokerColors.gold)
+                }
+
+                if let rank = heroRank {
+                    Text("Finished \(formatOrdinalRank(rank))")
+                        .font(.system(size: 24, weight: .black, design: .monospaced))
+                        .foregroundStyle(rank <= 3 ? PokerColors.gold : PokerColors.textPrimary)
+                }
+
+                HStack(spacing: 16) {
+                    if prize > 0 {
+                        VStack(spacing: 2) {
+                            Text("Chip Prize")
+                                .font(.system(size: 11))
+                                .foregroundStyle(PokerColors.textMuted)
+                            Text("+\(prize.formatted())")
+                                .font(.system(size: 16, weight: .bold, design: .monospaced))
+                                .foregroundStyle(PokerColors.signalGood)
+                        }
+                    }
+                    if bounties > 0 {
+                        VStack(spacing: 2) {
+                            Text("Bounties Won")
+                                .font(.system(size: 11))
+                                .foregroundStyle(PokerColors.textMuted)
+                            Text("+\(bounties.formatted())")
+                                .font(.system(size: 16, weight: .bold, design: .monospaced))
+                                .foregroundStyle(PokerColors.signalFair)
+                        }
+                    }
+                }
+                .padding(.top, 4)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(20)
+            .background(Color(hex: 0x0E1B16), in: RoundedRectangle(cornerRadius: 16))
+            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(PokerColors.gold.opacity(0.35), lineWidth: 1))
+
+            VStack(spacing: 10) {
+                if finished == nil && state.canTournamentReenter {
+                    Button(action: onReenter) {
+                        Text(state.tournamentActionBusy ? "Re-entering…" : "Re-enter Tournament")
+                            .font(.system(size: 14.5, weight: .bold))
+                            .foregroundStyle(PokerColors.onGold)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 46)
+                            .background(PokerColors.gold, in: RoundedRectangle(cornerRadius: 12))
+                    }
+                    .disabled(state.tournamentActionBusy)
+                }
+
+                HStack(spacing: 10) {
+                    Button(action: onOpenLobby) {
+                        Label("Results & Lobby", systemImage: "list.bullet.rectangle")
+                            .font(.system(size: 13.5, weight: .bold))
+                            .foregroundStyle(PokerColors.gold)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 44)
+                            .background(PokerColors.surfaceElevated, in: RoundedRectangle(cornerRadius: 12))
+                    }
+                    Button(action: onShare) {
+                        Label("Share", systemImage: "square.and.arrow.up")
+                            .font(.system(size: 13.5, weight: .bold))
+                            .foregroundStyle(PokerColors.onGold)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 44)
+                            .background(PokerColors.gold, in: RoundedRectangle(cornerRadius: 12))
+                    }
+                }
+            }
+
+            Spacer()
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(PokerColors.surfaceDark.ignoresSafeArea())
     }
 }
 

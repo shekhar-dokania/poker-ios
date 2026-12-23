@@ -6,6 +6,7 @@ import UIKit
 enum AppRoute: Hashable, Sendable {
     case clubs
     case clubDetail(clubId: Int64, clubName: String, role: String, status: String, nickname: String, initialOpenMembers: Bool)
+    case tournamentLobby(clubId: Int64, clubName: String, tournamentId: Int64, isAdminOrManager: Bool)
     case combinedLedger(clubId: Int64, clubName: String, tableIds: [Int64])
     case table(tableIdOrCode: String, roomCode: String?, tableName: String?, numericTableId: Int64?, instanceId: String)
     case tableHands(tableIdOrCode: String, tableName: String)
@@ -41,8 +42,17 @@ final class AppCoordinator: ObservableObject {
     @Published var dismissedSeatedBannerKey: String?
 
     var visibleSeatedBanner: SeatedTableBannerState? {
-        guard let banner = activeSeatedBanner, banner.isHeroTurn else { return nil }
-        if banner.tableIdOrCode != dismissedSeatedBannerKey {
+        guard let banner = activeSeatedBanner else { return nil }
+        if banner.tableIdOrCode == dismissedSeatedBannerKey {
+            return nil
+        }
+        if banner.isHeroTurn {
+            return banner
+        }
+        if case .tournamentLobby = path.last {
+            return banner
+        }
+        if case .table = path.last {
             return banner
         }
         return nil
@@ -523,6 +533,16 @@ final class AppCoordinator: ObservableObject {
                 guard let self else { return }
                 self.unavailableTableInstanceIds.insert(instanceId)
                 self.syncActiveTablePersistence()
+            },
+            onTournamentTableMoved: { [weak self] move, tournamentId, tournamentName, clubId in
+                guard let self else { return }
+                self.handleTournamentTableMoved(
+                    fromInstanceId: instanceId,
+                    move: move,
+                    tournamentId: tournamentId,
+                    tournamentName: tournamentName,
+                    clubId: clubId
+                )
             }
         )
         tableViewModels[instanceId] = vm
@@ -585,13 +605,71 @@ final class AppCoordinator: ObservableObject {
         }
     }
 
+    private func handleTournamentTableMoved(
+        fromInstanceId: String,
+        move: TournamentTableMovedPayload,
+        tournamentId: Int64,
+        tournamentName: String?,
+        clubId: Int64?
+    ) {
+        let newTableId = move.toTableId
+        guard newTableId > 0 else { return }
+        let targetName = move.isFinalTable
+            ? "\(tournamentName ?? "Tournament") • Final Table"
+            : "\(tournamentName ?? "Tournament") • Table \(move.toTableNumber)"
+        let newInstanceId = UUID().uuidString
+        let newRoute = AppRoute.table(
+            tableIdOrCode: String(newTableId),
+            roomCode: nil,
+            tableName: targetName,
+            numericTableId: newTableId,
+            instanceId: newInstanceId
+        )
+
+        let newVm = tableViewModel(
+            instanceId: newInstanceId,
+            tableIdOrCode: String(newTableId),
+            roomCode: nil,
+            tableName: targetName,
+            numericTableId: newTableId
+        )
+        newVm.showNotice(move.bannerMessage)
+
+        if let idx = path.lastIndex(where: {
+            if case let .table(_, _, _, _, inst) = $0 { return inst == fromInstanceId }
+            return false
+        }) {
+            path[idx] = newRoute
+            tableViewModels[fromInstanceId]?.cleanup()
+            tableViewModels.removeValue(forKey: fromInstanceId)
+            tableObservers[fromInstanceId]?.cancel()
+            tableObservers.removeValue(forKey: fromInstanceId)
+            retainedTableRoutes.removeValue(forKey: fromInstanceId)
+            unavailableTableInstanceIds.remove(fromInstanceId)
+        } else {
+            tableViewModels[fromInstanceId]?.cleanup()
+            tableViewModels.removeValue(forKey: fromInstanceId)
+            tableObservers[fromInstanceId]?.cancel()
+            tableObservers.removeValue(forKey: fromInstanceId)
+            retainedTableRoutes.removeValue(forKey: fromInstanceId)
+            unavailableTableInstanceIds.remove(fromInstanceId)
+            retainedTableRoutes[newInstanceId] = newRoute
+        }
+        syncActiveTablePersistence()
+        refreshSeatedBanner()
+    }
+
     func refreshSeatedBanner() {
-        if case .table = path.last {
-            if activeSeatedBanner != nil {
-                activeSeatedBanner = nil
+        var activeViewingInstanceId: String? = nil
+        if case let .table(_, _, _, _, inst) = path.last {
+            activeViewingInstanceId = inst
+            if let activeVm = tableViewModels[inst], activeVm.uiState.heroSeat != nil && !activeVm.uiState.tableTerminated {
+                if activeSeatedBanner != nil {
+                    activeSeatedBanner = nil
+                }
+                dismissedSeatedBannerKey = nil
+                return
             }
-            dismissedSeatedBannerKey = nil
-            return
         }
         let activeRouteIds = Set(path.compactMap { route -> String? in
             if case let .table(_, _, _, _, instanceId) = route { return instanceId }
@@ -612,8 +690,8 @@ final class AppCoordinator: ObservableObject {
                 retainedTableRoutes.removeValue(forKey: key)
             }
         }
-        let seatedPairs = tableViewModels.filter { _, vm in
-            !vm.uiState.tableTerminated && !vm.uiState.isQuickSeat && vm.uiState.heroSeat != nil
+        let seatedPairs = tableViewModels.filter { key, vm in
+            key != activeViewingInstanceId && !vm.uiState.tableTerminated && !vm.uiState.isQuickSeat && vm.uiState.heroSeat != nil
         }
         if let chosen = seatedPairs.first(where: { $0.value.uiState.isHeroTurn }) ?? seatedPairs.first {
             let st = chosen.value.uiState
@@ -1121,7 +1199,40 @@ struct MainNavigationView: View {
                 onOpenCombinedLedger: { cid, cname, tableIds in
                     coordinator.push(.combinedLedger(clubId: cid, clubName: cname, tableIds: tableIds))
                 },
+                onOpenTournamentLobby: { tid in
+                    let isDir = role.caseInsensitiveCompare("owner") == .orderedSame || role.caseInsensitiveCompare("manager") == .orderedSame
+                    coordinator.push(
+                        .tournamentLobby(
+                            clubId: clubId,
+                            clubName: clubName,
+                            tournamentId: tid,
+                            isAdminOrManager: isDir
+                        )
+                    )
+                },
                 onClubDeleted: { coordinator.pop() },
+                onBack: { coordinator.pop() }
+            )
+
+        case let .tournamentLobby(clubId, clubName, tournamentId, isAdminOrManager):
+            TournamentLobbyScreen(
+                api: coordinator.api,
+                session: coordinator.session,
+                clubId: clubId,
+                clubName: clubName,
+                tournamentId: tournamentId,
+                isAdminOrManager: isAdminOrManager,
+                onOpenTable: { tableId, tableName in
+                    coordinator.openTable(
+                        idOrCode: String(tableId),
+                        roomCode: nil,
+                        tableName: tableName,
+                        numericTableId: tableId
+                    )
+                },
+                onOpenHandHistory: { idOrCode, tableName in
+                    coordinator.push(.tableHands(tableIdOrCode: idOrCode, tableName: tableName))
+                },
                 onBack: { coordinator.pop() }
             )
 
@@ -1169,6 +1280,16 @@ struct MainNavigationView: View {
                     coordinator.lobbyNotice = msg
                 },
                 remoteConfig: coordinator.remoteConfig,
+                onOpenTournamentLobby: { cid, cName, tid, isDirector in
+                    coordinator.push(
+                        .tournamentLobby(
+                            clubId: cid,
+                            clubName: cName,
+                            tournamentId: tid,
+                            isAdminOrManager: isDirector
+                        )
+                    )
+                },
                 onLeaveTable: {
                     coordinator.pop()
                 }

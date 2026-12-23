@@ -701,7 +701,168 @@ private struct ClubScorecardCardView: View {
     }
 }
 
-private struct ActivityShareSheet: UIViewControllerRepresentable {
+struct TournamentScorecardCardView: View {
+    let results: TournamentResultsResponse
+    var includeClubPool: Bool = false
+
+    var body: some View {
+        let sorted = results.rankings.sorted { lhs, rhs in
+            let lRank = lhs.finishRank ?? Int.max
+            let rRank = rhs.finishRank ?? Int.max
+            if lRank != rRank { return lRank < rRank }
+            if lhs.payoutChips != rhs.payoutChips { return lhs.payoutChips > rhs.payoutChips }
+            return lhs.displayName.lowercased() < rhs.displayName.lowercased()
+        }
+        let displayed = Array(sorted.prefix(10))
+
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 10) {
+                Image(systemName: "trophy.fill")
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundColor(PokerColors.gold)
+                    .frame(width: 34, height: 34)
+                    .background(PokerColors.feltCenter)
+                    .clipShape(Circle())
+                    .overlay(Circle().strokeBorder(PokerColors.gold.opacity(0.6), lineWidth: 1))
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(results.name)
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundColor(PokerColors.textPrimary)
+                        .lineLimit(1)
+                    Text("Tournament Results Scorecard")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(PokerColors.gold)
+                }
+
+                Spacer(minLength: 4)
+
+                Text(results.status.displayLabel.uppercased())
+                    .font(.system(size: 9.5, weight: .bold))
+                    .foregroundColor(PokerColors.gold)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(PokerColors.gold.opacity(0.16))
+                    .clipShape(Capsule())
+            }
+
+            HStack {
+                scorecardStat(label: "Entries", value: "\(results.totalEntries)")
+                Spacer()
+                scorecardStat(label: "Prize Pool", value: results.prizePoolChips.formatted(), valueColor: PokerColors.gold)
+                if results.bountyPoolChips > 0 {
+                    Spacer()
+                    scorecardStat(label: "Bounties", value: results.bountyPoolChips.formatted())
+                }
+                if includeClubPool, let pool = results.clubPoolChips, pool > 0 {
+                    Spacer()
+                    scorecardStat(label: "Club Pool", value: pool.formatted(), valueColor: PokerColors.signalGood)
+                }
+            }
+            .padding(12)
+            .background(Color.black.opacity(0.24))
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+
+            VStack(spacing: 0) {
+                HStack {
+                    Text("#")
+                        .frame(width: 28, alignment: .leading)
+                    Text("Player")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if results.bountyPoolChips > 0 {
+                        Text("KO")
+                            .frame(width: 52, alignment: .trailing)
+                    }
+                    Text("Prize")
+                        .frame(width: 68, alignment: .trailing)
+                }
+                .font(.system(size: 10.5, weight: .bold))
+                .foregroundColor(PokerColors.gold)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .background(Color.white.opacity(0.05))
+
+                ForEach(Array(displayed.enumerated()), id: \.element.userId) { idx, row in
+                    let rankStr = row.finishRank.map { "#\($0)" } ?? "—"
+                    let medalColor: Color = {
+                        switch row.finishRank {
+                        case 1: return PokerColors.gold
+                        case 2: return Color(red: 0.78, green: 0.82, blue: 0.86)
+                        case 3: return Color(red: 0.80, green: 0.50, blue: 0.25)
+                        default: return PokerColors.textMuted
+                        }
+                    }()
+
+                    HStack {
+                        Text(rankStr)
+                            .font(.system(size: 11.5, weight: .bold, design: .monospaced))
+                            .foregroundColor(medalColor)
+                            .frame(width: 28, alignment: .leading)
+                        Text(row.displayName)
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundColor(PokerColors.textPrimary)
+                            .lineLimit(1)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        if results.bountyPoolChips > 0 {
+                            Text(row.bountiesWonChips > 0 ? row.bountiesWonChips.formatted() : "—")
+                                .font(.system(size: 11, design: .monospaced))
+                                .foregroundColor(row.bountiesWonChips > 0 ? PokerColors.signalFair : PokerColors.textMuted)
+                                .frame(width: 52, alignment: .trailing)
+                        }
+                        Text(row.payoutChips > 0 ? row.payoutChips.formatted() : "—")
+                            .font(.system(size: 12, weight: .bold, design: .monospaced))
+                            .foregroundColor(row.payoutChips > 0 ? PokerColors.signalGood : PokerColors.textMuted)
+                            .frame(width: 68, alignment: .trailing)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 8)
+
+                    if idx < displayed.count - 1 {
+                        Divider().overlay(Color.white.opacity(0.07))
+                    }
+                }
+            }
+            .background(Color.black.opacity(0.20))
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+
+            HStack {
+                Text(sorted.count > displayed.count ? "Top \(displayed.count) of \(sorted.count) • Play Chips" : "Play Chips • Virtual Prize Pool")
+                Spacer()
+                Text("Ace Kicker")
+                    .fontWeight(.bold)
+                    .foregroundColor(PokerColors.gold.opacity(0.85))
+            }
+            .font(.system(size: 10.5))
+            .foregroundColor(PokerColors.textMuted)
+        }
+        .padding(16)
+        .background(
+            LinearGradient(
+                colors: [Color(hex: 0x0E261C), Color(hex: 0x08150F)],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16)
+                .strokeBorder(PokerColors.gold.opacity(0.75), lineWidth: 1.5)
+        )
+    }
+
+    private func scorecardStat(label: String, value: String, valueColor: Color = PokerColors.textPrimary) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label)
+                .font(.system(size: 10))
+                .foregroundColor(PokerColors.textMuted)
+            Text(value)
+                .font(.system(size: 14, weight: .bold, design: .monospaced))
+                .foregroundColor(valueColor)
+        }
+    }
+}
+
+struct ActivityShareSheet: UIViewControllerRepresentable {
     let items: [Any]
 
     func makeUIViewController(context: Context) -> UIActivityViewController {

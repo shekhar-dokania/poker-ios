@@ -958,6 +958,36 @@ public struct RemoteTablesConfig: Sendable, Equatable, Codable {
     }
 }
 
+public struct RemoteTournamentsConfig: Sendable, Equatable, Codable {
+    public var enabled: Bool
+    public var maxPlayers: Int
+    public var maxTablesPerTournament: Int
+
+    public init(
+        enabled: Bool = false,
+        maxPlayers: Int = 90,
+        maxTablesPerTournament: Int = 10
+    ) {
+        self.enabled = enabled
+        self.maxPlayers = maxPlayers
+        self.maxTablesPerTournament = maxTablesPerTournament
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case enabled
+        case maxPlayers = "max_players"
+        case maxTablesPerTournament = "max_tables_per_tournament"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = RemoteTournamentsConfig()
+        enabled = (try? c.decodeIfPresent(Bool.self, forKey: .enabled)) ?? d.enabled
+        maxPlayers = min(500, max(2, (try? c.decodeIfPresent(Int.self, forKey: .maxPlayers)) ?? d.maxPlayers))
+        maxTablesPerTournament = min(100, max(1, (try? c.decodeIfPresent(Int.self, forKey: .maxTablesPerTournament)) ?? d.maxTablesPerTournament))
+    }
+}
+
 public struct RemoteConfig: Sendable, Equatable, Codable {
     public static let `default` = RemoteConfig()
 
@@ -971,6 +1001,7 @@ public struct RemoteConfig: Sendable, Equatable, Codable {
     public var billing: RemoteBillingConfig
     public var quickSeat: RemoteQuickSeatConfig
     public var tables: RemoteTablesConfig
+    public var tournaments: RemoteTournamentsConfig
     public var limits: RemoteLimitsConfig
 
     public init(
@@ -984,6 +1015,7 @@ public struct RemoteConfig: Sendable, Equatable, Codable {
         billing: RemoteBillingConfig = RemoteBillingConfig(),
         quickSeat: RemoteQuickSeatConfig = RemoteQuickSeatConfig(),
         tables: RemoteTablesConfig = RemoteTablesConfig(),
+        tournaments: RemoteTournamentsConfig = RemoteTournamentsConfig(),
         limits: RemoteLimitsConfig = RemoteLimitsConfig()
     ) {
         self.schemaVersion = schemaVersion
@@ -996,6 +1028,7 @@ public struct RemoteConfig: Sendable, Equatable, Codable {
         self.billing = billing
         self.quickSeat = quickSeat
         self.tables = tables
+        self.tournaments = tournaments
         self.limits = limits
     }
 
@@ -1007,6 +1040,7 @@ public struct RemoteConfig: Sendable, Equatable, Codable {
         case maintenance, platforms, urls, auth, billing
         case quickSeat = "quick_seat"
         case tables
+        case tournaments
         case limits
     }
 
@@ -1023,6 +1057,7 @@ public struct RemoteConfig: Sendable, Equatable, Codable {
         billing = (try? c.decodeIfPresent(RemoteBillingConfig.self, forKey: .billing)) ?? d.billing
         quickSeat = (try? c.decodeIfPresent(RemoteQuickSeatConfig.self, forKey: .quickSeat)) ?? d.quickSeat
         tables = (try? c.decodeIfPresent(RemoteTablesConfig.self, forKey: .tables)) ?? d.tables
+        tournaments = (try? c.decodeIfPresent(RemoteTournamentsConfig.self, forKey: .tournaments)) ?? d.tournaments
         limits = (try? c.decodeIfPresent(RemoteLimitsConfig.self, forKey: .limits)) ?? d.limits
     }
 
@@ -1038,6 +1073,7 @@ public struct RemoteConfig: Sendable, Equatable, Codable {
         try c.encode(billing, forKey: .billing)
         try c.encode(quickSeat, forKey: .quickSeat)
         try c.encode(tables, forKey: .tables)
+        try c.encode(tournaments, forKey: .tournaments)
         try c.encode(limits, forKey: .limits)
     }
 

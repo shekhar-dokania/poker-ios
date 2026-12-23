@@ -447,7 +447,8 @@ public func resolveNotificationDeepLink(
     tableId: Int64?
 ) -> NotificationDeepLinkTarget {
     switch kind {
-    case "CLUB_TABLE_STARTED", "TABLE_RESUMED", "TABLE_RECOVERED", "TABLE_BUYIN_REQUEST", "TABLE_BUYIN_DECISION":
+    case "CLUB_TABLE_STARTED", "TABLE_RESUMED", "TABLE_RECOVERED", "TABLE_BUYIN_REQUEST", "TABLE_BUYIN_DECISION",
+         "TOURNAMENT_STARTED", "TOURNAMENT_TABLE_MOVED", "TOURNAMENT_FINAL_TABLE", "TOURNAMENT_FINISHED":
         if let tableId, tableId > 0 {
             return .openTable(tableId: tableId)
         }
@@ -704,6 +705,9 @@ public struct TableDetailView: Sendable, Equatable {
     public var seatedPlayers: Int
     public var canTerminate: Bool
     public var isQuickSeat: Bool
+    public var tournamentId: Int64?
+    public var tournamentName: String?
+    public var isTournamentMode: Bool
 
     public init(
         tableId: Int64,
@@ -723,7 +727,10 @@ public struct TableDetailView: Sendable, Equatable {
         potTotal: Int64,
         seatedPlayers: Int,
         canTerminate: Bool = false,
-        isQuickSeat: Bool = false
+        isQuickSeat: Bool = false,
+        tournamentId: Int64? = nil,
+        tournamentName: String? = nil,
+        isTournamentMode: Bool = false
     ) {
         self.tableId = tableId
         self.clubId = clubId
@@ -743,6 +750,9 @@ public struct TableDetailView: Sendable, Equatable {
         self.seatedPlayers = seatedPlayers
         self.canTerminate = canTerminate
         self.isQuickSeat = isQuickSeat
+        self.tournamentId = tournamentId
+        self.tournamentName = tournamentName
+        self.isTournamentMode = isTournamentMode
     }
 }
 
@@ -2388,4 +2398,1118 @@ private func parseCsvLine(_ line: String) -> [String] {
     }
     fields.append(current.trimmingCharacters(in: .whitespacesAndNewlines))
     return fields
+}
+
+// MARK: - Club Tournaments (Multi-Table MTT + SNG + Director Console)
+
+public enum TournamentStatus: String, CaseIterable, Sendable, Equatable {
+    case registering = "registering"
+    case running = "running"
+    case onBreak = "on_break"
+    case handForHand = "hand_for_hand"
+    case paused = "paused"
+    case finished = "finished"
+    case cancelled = "cancelled"
+
+    public static func fromWire(_ raw: String?) -> TournamentStatus {
+        guard let raw = raw?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() else {
+            return .registering
+        }
+        return allCases.first { $0.rawValue == raw } ?? .registering
+    }
+
+    public var displayLabel: String {
+        switch self {
+        case .registering: return "Registering"
+        case .running: return "Live"
+        case .onBreak: return "Break"
+        case .handForHand: return "Hand-for-Hand"
+        case .paused: return "Paused"
+        case .finished: return "Finished"
+        case .cancelled: return "Cancelled"
+        }
+    }
+
+    public var isLive: Bool {
+        switch self {
+        case .running, .onBreak, .handForHand, .paused: return true
+        case .registering, .finished, .cancelled: return false
+        }
+    }
+
+    public var isUpcoming: Bool { self == .registering }
+    public var isCompleted: Bool { self == .finished || self == .cancelled }
+}
+
+public enum TournamentEntryStatus: String, CaseIterable, Sendable, Equatable {
+    case pending = "pending"
+    case registered = "registered"
+    case seated = "seated"
+    case eliminated = "eliminated"
+    case removed = "removed"
+    case finished = "finished"
+
+    public static func fromWire(_ raw: String?) -> TournamentEntryStatus {
+        guard let raw = raw?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() else {
+            return .registered
+        }
+        return allCases.first { $0.rawValue == raw } ?? .registered
+    }
+
+    public var displayLabel: String {
+        switch self {
+        case .pending: return "Pending"
+        case .registered: return "Registered"
+        case .seated: return "Playing"
+        case .eliminated: return "Eliminated"
+        case .removed: return "Removed"
+        case .finished: return "Finished"
+        }
+    }
+}
+
+public enum TournamentTableStatus: String, CaseIterable, Sendable, Equatable {
+    case active = "active"
+    case broken = "broken"
+    case finished = "finished"
+
+    public static func fromWire(_ raw: String?) -> TournamentTableStatus {
+        guard let raw = raw?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() else {
+            return .active
+        }
+        return allCases.first { $0.rawValue == raw } ?? .active
+    }
+}
+
+public enum TournamentStartMode: String, CaseIterable, Sendable, Equatable {
+    case sng = "Sng"
+    case scheduled = "Scheduled"
+
+    public static func fromWire(_ raw: String?) -> TournamentStartMode {
+        guard let raw = raw?.trimmingCharacters(in: .whitespacesAndNewlines) else { return .sng }
+        return allCases.first { $0.rawValue.caseInsensitiveCompare(raw) == .orderedSame } ?? .sng
+    }
+
+    public var displayLabel: String {
+        switch self {
+        case .sng: return "Sit & Go"
+        case .scheduled: return "Scheduled"
+        }
+    }
+}
+
+public enum TournamentEntryMode: String, CaseIterable, Sendable, Equatable {
+    case freezeout = "Freezeout"
+    case reentry = "Reentry"
+    case rebuyAddon = "RebuyAddon"
+
+    public static func fromWire(_ raw: String?) -> TournamentEntryMode {
+        guard let raw = raw?.trimmingCharacters(in: .whitespacesAndNewlines) else { return .freezeout }
+        return allCases.first { $0.rawValue.caseInsensitiveCompare(raw) == .orderedSame } ?? .freezeout
+    }
+
+    public var displayLabel: String {
+        switch self {
+        case .freezeout: return "Freezeout"
+        case .reentry: return "Re-entry"
+        case .rebuyAddon: return "Rebuy + Add-on"
+        }
+    }
+}
+
+public enum TournamentBountyMode: String, CaseIterable, Sendable, Equatable {
+    case none = "None"
+    case fixed = "Fixed"
+    case progressive = "Progressive"
+
+    public static func fromWire(_ raw: String?) -> TournamentBountyMode {
+        guard let raw = raw?.trimmingCharacters(in: .whitespacesAndNewlines) else { return .none }
+        return allCases.first { $0.rawValue.caseInsensitiveCompare(raw) == .orderedSame } ?? .none
+    }
+
+    public var displayLabel: String {
+        switch self {
+        case .none: return "None"
+        case .fixed: return "Fixed KO"
+        case .progressive: return "PKO"
+        }
+    }
+}
+
+public enum TournamentBlindSpeed: String, CaseIterable, Sendable, Equatable {
+    case deepstack = "Deepstack"
+    case regular = "Regular"
+    case turbo = "Turbo"
+    case hyper = "Hyper"
+    case custom = "Custom"
+
+    public static func fromWire(_ raw: String?) -> TournamentBlindSpeed {
+        guard let raw = raw?.trimmingCharacters(in: .whitespacesAndNewlines) else { return .regular }
+        return allCases.first { $0.rawValue.caseInsensitiveCompare(raw) == .orderedSame } ?? .regular
+    }
+
+    public var displayLabel: String { rawValue }
+}
+
+public enum TournamentPayoutScheme: Sendable, Equatable, Hashable {
+    case winnerTakeAll
+    case top2
+    case top3
+    case top15Pct
+    case top20Pct
+    case custom([Int])
+
+    public var displayLabel: String {
+        switch self {
+        case .winnerTakeAll: return "Winner Take All"
+        case .top2: return "Top 2"
+        case .top3: return "Top 3"
+        case .top15Pct: return "Top 15%"
+        case .top20Pct: return "Top 20%"
+        case let .custom(weights):
+            let pcts = weights.map { String(format: $0 % 100 == 0 ? "%d%%" : "%.1f%%", $0 % 100 == 0 ? $0 / 100 : Double($0) / 100.0) }
+            return "Custom (\(pcts.joined(separator: "/")))"
+        }
+    }
+
+    public var shortKey: String {
+        switch self {
+        case .winnerTakeAll: return "WinnerTakeAll"
+        case .top2: return "Top2"
+        case .top3: return "Top3"
+        case .top15Pct: return "Top15Pct"
+        case .top20Pct: return "Top20Pct"
+        case .custom: return "Custom"
+        }
+    }
+
+    public func toJsonValue() -> MiniJsonValue {
+        switch self {
+        case .winnerTakeAll: return .string("WinnerTakeAll")
+        case .top2: return .string("Top2")
+        case .top3: return .string("Top3")
+        case .top15Pct: return .string("Top15Pct")
+        case .top20Pct: return .string("Top20Pct")
+        case let .custom(weights):
+            return .object(["Custom": .array(weights.map { .int(Int64($0)) })])
+        }
+    }
+
+    public static func fromJson(_ value: MiniJsonValue?) -> TournamentPayoutScheme {
+        guard let value else { return .top3 }
+        switch value {
+        case let .string(s):
+            switch s {
+            case "WinnerTakeAll": return .winnerTakeAll
+            case "Top2": return .top2
+            case "Top3": return .top3
+            case "Top15Pct": return .top15Pct
+            case "Top20Pct": return .top20Pct
+            default: return .top3
+            }
+        case let .object(obj):
+            if let arr = obj["Custom"]?.arrayValue {
+                return .custom(arr.compactMap { $0.intValue })
+            }
+            return .top3
+        default:
+            return .top3
+        }
+    }
+}
+
+public enum TournamentDirectorAction: String, CaseIterable, Sendable, Equatable {
+    case startNow = "start_now"
+    case pause = "pause"
+    case resume = "resume"
+    case triggerBreak = "trigger_break"
+    case closeLateReg = "close_late_reg"
+    case cancel = "cancel"
+    case approveEntry = "approve_entry"
+    case rejectEntry = "reject_entry"
+    case removeEntry = "remove_entry"
+    case announce = "announce"
+}
+
+public enum TournamentTemplatePreset: String, CaseIterable, Identifiable, Sendable {
+    case sng = "Sit & Go"
+    case clubMtt = "Club MTT"
+    case turboReentry = "Turbo Re-entry"
+    case bountyPko = "Bounty PKO"
+    case custom = "Custom"
+
+    public var id: String { rawValue }
+}
+
+public struct BlindLevel: Sendable, Equatable, Identifiable {
+    public var id: String { "\(level)-\(isBreak ? "b" : "p")-\(smallBlind)-\(bigBlind)" }
+    public var level: Int
+    public var smallBlind: Int64
+    public var bigBlind: Int64
+    public var ante: Int64
+    public var bigBlindAnte: Bool
+    public var durationSecs: Int64
+    public var isBreak: Bool
+
+    public init(
+        level: Int,
+        smallBlind: Int64,
+        bigBlind: Int64,
+        ante: Int64 = 0,
+        bigBlindAnte: Bool = true,
+        durationSecs: Int64 = 600,
+        isBreak: Bool = false
+    ) {
+        self.level = level
+        self.smallBlind = smallBlind
+        self.bigBlind = bigBlind
+        self.ante = ante
+        self.bigBlindAnte = bigBlindAnte
+        self.durationSecs = durationSecs
+        self.isBreak = isBreak
+    }
+
+    public func toJsonValue() -> MiniJsonValue {
+        .object([
+            "level": .int(Int64(level)),
+            "small_blind": .int(smallBlind),
+            "big_blind": .int(bigBlind),
+            "ante": .int(ante),
+            "big_blind_ante": .bool(bigBlindAnte),
+            "duration_secs": .int(durationSecs),
+            "is_break": .bool(isBreak),
+        ])
+    }
+}
+
+public struct CurrentBlindsSummary: Sendable, Equatable {
+    public var level: Int
+    public var smallBlind: Int64
+    public var bigBlind: Int64
+    public var ante: Int64
+    public var bigBlindAnte: Bool
+    public var isBreak: Bool
+
+    public init(
+        level: Int = 1,
+        smallBlind: Int64 = 25,
+        bigBlind: Int64 = 50,
+        ante: Int64 = 0,
+        bigBlindAnte: Bool = true,
+        isBreak: Bool = false
+    ) {
+        self.level = level
+        self.smallBlind = smallBlind
+        self.bigBlind = bigBlind
+        self.ante = ante
+        self.bigBlindAnte = bigBlindAnte
+        self.isBreak = isBreak
+    }
+}
+
+public struct NextBlindsSummary: Sendable, Equatable {
+    public var level: Int
+    public var smallBlind: Int64
+    public var bigBlind: Int64
+    public var ante: Int64
+    public var bigBlindAnte: Bool
+
+    public init(
+        level: Int,
+        smallBlind: Int64,
+        bigBlind: Int64,
+        ante: Int64 = 0,
+        bigBlindAnte: Bool = true
+    ) {
+        self.level = level
+        self.smallBlind = smallBlind
+        self.bigBlind = bigBlind
+        self.ante = ante
+        self.bigBlindAnte = bigBlindAnte
+    }
+}
+
+public struct TournamentConfig: Sendable, Equatable {
+    public var variant: String
+    public var tableSize: Int
+    public var minPlayers: Int
+    public var maxPlayers: Int
+    public var startingStack: Int64
+    public var buyinChips: Int64
+    public var startMode: TournamentStartMode
+    public var scheduledStartMs: Int64?
+    public var entryMode: TournamentEntryMode
+    public var maxReentries: Int
+    public var lateRegLevels: Int
+    public var rebuyLevels: Int
+    public var rebuyChips: Int64
+    public var addonChips: Int64
+    public var addonCostChips: Int64
+    public var bountyMode: TournamentBountyMode
+    public var bountyChips: Int64
+    public var blindSpeed: TournamentBlindSpeed
+    public var blindLevels: [BlindLevel]
+    public var payoutScheme: TournamentPayoutScheme
+    public var actionClockMs: Int64
+    public var timebankInitialMs: Int64
+    public var timebankMaxChips: Int
+    public var requireApproval: Bool
+    /// Owner/Manager-private (nil when omitted by server for regular members).
+    public var clubPoolEntryBps: Int?
+
+    public init(
+        variant: String = "Nlh",
+        tableSize: Int = 9,
+        minPlayers: Int = 2,
+        maxPlayers: Int = 27,
+        startingStack: Int64 = 10_000,
+        buyinChips: Int64 = 1_000,
+        startMode: TournamentStartMode = .sng,
+        scheduledStartMs: Int64? = nil,
+        entryMode: TournamentEntryMode = .freezeout,
+        maxReentries: Int = 0,
+        lateRegLevels: Int = 0,
+        rebuyLevels: Int = 0,
+        rebuyChips: Int64 = 0,
+        addonChips: Int64 = 0,
+        addonCostChips: Int64 = 0,
+        bountyMode: TournamentBountyMode = .none,
+        bountyChips: Int64 = 0,
+        blindSpeed: TournamentBlindSpeed = .regular,
+        blindLevels: [BlindLevel] = [],
+        payoutScheme: TournamentPayoutScheme = .top3,
+        actionClockMs: Int64 = 20_000,
+        timebankInitialMs: Int64 = 15_000,
+        timebankMaxChips: Int = 3,
+        requireApproval: Bool = false,
+        clubPoolEntryBps: Int? = nil
+    ) {
+        self.variant = variant
+        self.tableSize = tableSize
+        self.minPlayers = minPlayers
+        self.maxPlayers = maxPlayers
+        self.startingStack = startingStack
+        self.buyinChips = buyinChips
+        self.startMode = startMode
+        self.scheduledStartMs = scheduledStartMs
+        self.entryMode = entryMode
+        self.maxReentries = maxReentries
+        self.lateRegLevels = lateRegLevels
+        self.rebuyLevels = rebuyLevels
+        self.rebuyChips = rebuyChips
+        self.addonChips = addonChips
+        self.addonCostChips = addonCostChips
+        self.bountyMode = bountyMode
+        self.bountyChips = bountyChips
+        self.blindSpeed = blindSpeed
+        self.blindLevels = blindLevels
+        self.payoutScheme = payoutScheme
+        self.actionClockMs = actionClockMs
+        self.timebankInitialMs = timebankInitialMs
+        self.timebankMaxChips = timebankMaxChips
+        self.requireApproval = requireApproval
+        self.clubPoolEntryBps = clubPoolEntryBps
+    }
+
+    public var variantWireValue: String {
+        switch variant.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "plo4": return "Plo4"
+        case "roe": return "Roe"
+        default: return "Nlh"
+        }
+    }
+}
+
+public struct CreateTournamentRequest: Sendable, Equatable {
+    public var name: String
+    public var config: TournamentConfig
+
+    public init(name: String, config: TournamentConfig) {
+        self.name = name
+        self.config = config
+    }
+}
+
+public struct TournamentSummary: Sendable, Equatable, Identifiable {
+    public var id: Int64
+    public var clubId: Int64
+    public var creatorUserId: Int64
+    public var name: String
+    public var status: TournamentStatus
+    public var variant: String
+    public var tableSize: Int
+    public var minPlayers: Int
+    public var maxPlayers: Int
+    public var buyinChips: Int64
+    public var startingStack: Int64
+    public var startMode: TournamentStartMode
+    public var scheduledStartMs: Int64?
+    public var entryMode: TournamentEntryMode
+    public var bountyMode: TournamentBountyMode
+    public var bountyChips: Int64
+    public var blindSpeed: TournamentBlindSpeed
+    public var currentLevel: Int
+    public var smallBlind: Int64
+    public var bigBlind: Int64
+    public var ante: Int64
+    public var bigBlindAnte: Bool
+    public var levelRemainingMs: Int64
+    public var lateRegClosed: Bool
+    public var prizePoolChips: Int64
+    public var bountyPoolChips: Int64
+    public var playersRemaining: Int
+    public var totalEntries: Int
+    public var activeTables: Int
+    public var createdAtMs: Int64
+    public var startedAtMs: Int64?
+    public var endedAtMs: Int64?
+    /// Owner/Manager-only (nil when omitted by server for regular members).
+    public var clubPoolChips: Int64?
+    public var clubPoolEntryBps: Int?
+
+    public init(
+        id: Int64,
+        clubId: Int64,
+        creatorUserId: Int64 = 0,
+        name: String,
+        status: TournamentStatus,
+        variant: String = "Nlh",
+        tableSize: Int = 9,
+        minPlayers: Int = 2,
+        maxPlayers: Int = 9,
+        buyinChips: Int64 = 0,
+        startingStack: Int64 = 10_000,
+        startMode: TournamentStartMode = .sng,
+        scheduledStartMs: Int64? = nil,
+        entryMode: TournamentEntryMode = .freezeout,
+        bountyMode: TournamentBountyMode = .none,
+        bountyChips: Int64 = 0,
+        blindSpeed: TournamentBlindSpeed = .regular,
+        currentLevel: Int = 1,
+        smallBlind: Int64 = 0,
+        bigBlind: Int64 = 0,
+        ante: Int64 = 0,
+        bigBlindAnte: Bool = true,
+        levelRemainingMs: Int64 = 0,
+        lateRegClosed: Bool = false,
+        prizePoolChips: Int64 = 0,
+        bountyPoolChips: Int64 = 0,
+        playersRemaining: Int = 0,
+        totalEntries: Int = 0,
+        activeTables: Int = 0,
+        createdAtMs: Int64 = 0,
+        startedAtMs: Int64? = nil,
+        endedAtMs: Int64? = nil,
+        clubPoolChips: Int64? = nil,
+        clubPoolEntryBps: Int? = nil
+    ) {
+        self.id = id
+        self.clubId = clubId
+        self.creatorUserId = creatorUserId
+        self.name = name
+        self.status = status
+        self.variant = variant
+        self.tableSize = tableSize
+        self.minPlayers = minPlayers
+        self.maxPlayers = maxPlayers
+        self.buyinChips = buyinChips
+        self.startingStack = startingStack
+        self.startMode = startMode
+        self.scheduledStartMs = scheduledStartMs
+        self.entryMode = entryMode
+        self.bountyMode = bountyMode
+        self.bountyChips = bountyChips
+        self.blindSpeed = blindSpeed
+        self.currentLevel = currentLevel
+        self.smallBlind = smallBlind
+        self.bigBlind = bigBlind
+        self.ante = ante
+        self.bigBlindAnte = bigBlindAnte
+        self.levelRemainingMs = levelRemainingMs
+        self.lateRegClosed = lateRegClosed
+        self.prizePoolChips = prizePoolChips
+        self.bountyPoolChips = bountyPoolChips
+        self.playersRemaining = playersRemaining
+        self.totalEntries = totalEntries
+        self.activeTables = activeTables
+        self.createdAtMs = createdAtMs
+        self.startedAtMs = startedAtMs
+        self.endedAtMs = endedAtMs
+        self.clubPoolChips = clubPoolChips
+        self.clubPoolEntryBps = clubPoolEntryBps
+    }
+}
+
+public struct TournamentListResponse: Sendable, Equatable {
+    public var tournaments: [TournamentSummary]
+    public var upcoming: [TournamentSummary]
+    public var live: [TournamentSummary]
+    public var completed: [TournamentSummary]
+
+    public init(
+        tournaments: [TournamentSummary] = [],
+        upcoming: [TournamentSummary] = [],
+        live: [TournamentSummary] = [],
+        completed: [TournamentSummary] = []
+    ) {
+        self.tournaments = tournaments
+        self.upcoming = upcoming
+        self.live = live
+        self.completed = completed
+    }
+}
+
+public struct TournamentEntryStanding: Sendable, Equatable, Identifiable {
+    public var id: Int64 { userId }
+    public var userId: Int64
+    public var displayName: String
+    public var status: TournamentEntryStatus
+    public var entryCount: Int
+    public var rebuyCount: Int
+    public var addonTaken: Bool
+    public var tableId: Int64?
+    public var seatIdx: Int?
+    public var stackChips: Int64
+    public var currentBountyChips: Int64
+    public var bountiesWonChips: Int64
+    public var knockouts: Int
+    public var finishRank: Int?
+    public var payoutChips: Int64
+    public var eliminatedBy: [Int64]
+    public var eliminatedAtMs: Int64?
+    public var canReenter: Bool
+}
+
+public struct TournamentActiveTableSummary: Sendable, Equatable, Identifiable {
+    public var id: Int64 { tableId }
+    public var tableId: Int64
+    public var tableNumber: Int
+    public var isFinalTable: Bool
+    public var status: TournamentTableStatus
+    public var seatedCount: Int
+    public var handNumber: Int64
+    public var minStack: Int64
+    public var maxStack: Int64
+    public var avgStack: Int64
+    public var smallBlind: Int64
+    public var bigBlind: Int64
+    public var ante: Int64
+    public var bigBlindAnte: Bool
+}
+
+public struct TournamentEventItem: Sendable, Equatable, Identifiable {
+    public var id: Int64
+    public var kind: String
+    public var message: String
+    public var payloadJson: String
+    public var actorUserId: Int64?
+    public var createdAtMs: Int64
+}
+
+public struct TournamentMyEntry: Sendable, Equatable {
+    public var userId: Int64
+    public var displayName: String
+    public var status: TournamentEntryStatus
+    public var entryCount: Int
+    public var rebuyCount: Int
+    public var addonTaken: Bool
+    public var tableId: Int64?
+    public var seatIdx: Int?
+    public var stackChips: Int64
+    public var currentBountyChips: Int64
+    public var bountiesWonChips: Int64
+    public var knockouts: Int
+    public var finishRank: Int?
+    public var payoutChips: Int64
+    public var canReenter: Bool
+}
+
+public struct TournamentLobbyResponse: Sendable, Equatable {
+    public var id: Int64
+    public var clubId: Int64
+    public var creatorUserId: Int64
+    public var name: String
+    public var status: TournamentStatus
+    public var config: TournamentConfig
+    public var blindLevels: [BlindLevel]
+    public var currentLevelIdx: Int
+    public var levelRemainingMs: Int64
+    public var currentBlinds: CurrentBlindsSummary
+    public var nextBlinds: NextBlindsSummary?
+    public var lateRegClosed: Bool
+    public var prizePoolChips: Int64
+    public var bountyPoolChips: Int64
+    public var totalEntries: Int
+    public var totalRebuys: Int
+    public var totalAddons: Int
+    public var playersRemaining: Int
+    public var avgStack: Int64
+    public var payouts: [Int64]
+    public var standings: [TournamentEntryStanding]
+    public var tables: [TournamentActiveTableSummary]
+    public var events: [TournamentEventItem]
+    public var myEntry: TournamentMyEntry?
+    public var isDirector: Bool
+    public var createdAtMs: Int64
+    public var startedAtMs: Int64?
+    public var endedAtMs: Int64?
+    public var updatedAtMs: Int64
+    /// Owner/Manager-only (nil when omitted by server for regular members).
+    public var clubPoolChips: Int64?
+    public var totalBuyinCollected: Int64?
+
+    public var playingLevelsStarted: Int {
+        guard !blindLevels.isEmpty else { return currentLevelIdx + 1 }
+        let clamped = min(max(currentLevelIdx, 0), blindLevels.count - 1)
+        return blindLevels[0...clamped].filter { !$0.isBreak }.count
+    }
+
+    public var isHeroSeated: Bool {
+        myEntry?.status == .seated && myEntry?.tableId != nil
+    }
+
+    public var canHeroRebuy: Bool {
+        guard config.entryMode == .rebuyAddon,
+              status == .running || status == .onBreak || status == .handForHand,
+              let me = myEntry
+        else { return false }
+        let withinRebuyWindow = playingLevelsStarted <= config.rebuyLevels
+        guard withinRebuyWindow else { return false }
+        return me.status == .eliminated || (me.status == .seated && me.stackChips <= config.startingStack)
+    }
+
+    public var canHeroAddon: Bool {
+        guard config.entryMode == .rebuyAddon,
+              config.addonChips > 0,
+              status == .onBreak || status == .running || status == .paused,
+              let me = myEntry,
+              !me.addonTaken,
+              me.status == .seated
+        else { return false }
+        return status == .onBreak || currentBlinds.isBreak || playingLevelsStarted >= config.rebuyLevels
+    }
+}
+
+public struct TournamentRankingItem: Sendable, Equatable, Identifiable {
+    public var id: Int64 { userId }
+    public var userId: Int64
+    public var displayName: String
+    public var status: TournamentEntryStatus
+    public var finishRank: Int?
+    public var payoutChips: Int64
+    public var bountiesWonChips: Int64
+    public var currentBountyChips: Int64
+    public var knockouts: Int
+    public var entryCount: Int
+    public var rebuyCount: Int
+    public var addonTaken: Bool
+    public var eliminatedBy: [Int64]
+    public var eliminatedAtMs: Int64?
+}
+
+public struct TournamentResultsResponse: Sendable, Equatable {
+    public var tournamentId: Int64
+    public var clubId: Int64
+    public var name: String
+    public var status: TournamentStatus
+    public var prizePoolChips: Int64
+    public var bountyPoolChips: Int64
+    public var totalPayoutsChips: Int64
+    public var totalBountiesWonChips: Int64
+    public var totalEntries: Int
+    public var totalRebuys: Int
+    public var totalAddons: Int
+    public var payouts: [Int64]
+    public var rankings: [TournamentRankingItem]
+    public var startedAtMs: Int64?
+    public var endedAtMs: Int64?
+    public var isDirector: Bool
+    /// Owner/Manager-only (nil when omitted by server for regular members).
+    public var clubPoolChips: Int64?
+    public var clubPoolEntryBps: Int?
+    public var totalBuyinCollected: Int64?
+}
+
+// MARK: - Tournament WebSocket Envelopes
+
+public struct TournamentHudUpdatePayload: Sendable, Equatable {
+    public var status: TournamentStatus
+    public var currentLevel: Int
+    public var currentLevelIdx: Int
+    public var isBreak: Bool
+    public var smallBlind: Int64
+    public var bigBlind: Int64
+    public var ante: Int64
+    public var bigBlindAnte: Bool
+    public var nextSmallBlind: Int64?
+    public var nextBigBlind: Int64?
+    public var nextAnte: Int64?
+    public var nextBigBlindAnte: Bool?
+    public var levelRemainingMs: Int64
+    public var playersRemaining: Int
+    public var totalEntries: Int
+    public var activeTables: Int
+    public var avgStack: Int64
+    public var prizePoolChips: Int64
+    public var lateRegClosed: Bool
+    public var handForHand: Bool
+    public var paidPlaces: Int
+}
+
+public struct TournamentTableMovedPayload: Sendable, Equatable {
+    public var userId: Int64
+    public var fromTableId: Int64
+    public var fromSeat: Int
+    public var toTableId: Int64
+    public var toTableNumber: Int
+    public var toSeat: Int
+    public var stackChips: Int64
+    public var isFinalTable: Bool
+    public var reason: String
+
+    public var bannerMessage: String {
+        if isFinalTable || reason == "final_table" {
+            return "Moved to Final Table • Seat \(toSeat + 1)"
+        }
+        if reason == "table_break" {
+            return "Table broke • Moved to Table \(toTableNumber) • Seat \(toSeat + 1)"
+        }
+        return "Balanced to Table \(toTableNumber) • Seat \(toSeat + 1)"
+    }
+}
+
+public struct TournamentBreakStartedPayload: Sendable, Equatable {
+    public var durationSecs: Int64
+    public var remainingMs: Int64
+    public var manual: Bool
+    public var message: String
+}
+
+public struct TournamentBreakEndedPayload: Sendable, Equatable {
+    public var currentLevel: Int
+    public var smallBlind: Int64
+    public var bigBlind: Int64
+    public var ante: Int64
+    public var bigBlindAnte: Bool
+}
+
+public struct TournamentAnnouncementPayload: Sendable, Equatable {
+    public var message: String
+    public var actorUserId: Int64
+}
+
+public struct TournamentEliminatedPayload: Sendable, Equatable {
+    public var userId: Int64
+    public var displayName: String
+    public var tableId: Int64
+    public var seat: Int
+    public var finishRank: Int?
+    public var eliminatedBy: [Int64]
+    public var bountyLockedChips: Int64
+    public var bountyHeadAddedChips: Int64
+    public var playersRemaining: Int
+    public var canReenter: Bool
+}
+
+public struct TournamentFinishedPayload: Sendable, Equatable {
+    public var winnerUserId: Int64
+    public var winnerDisplayName: String
+    public var winnerPayoutChips: Int64
+    public var winnerBountiesWonChips: Int64
+    public var prizePoolChips: Int64
+    public var totalEntries: Int
+}
+
+public enum TournamentWsEvent: Sendable, Equatable {
+    case hudUpdate(TournamentHudUpdatePayload)
+    case tableMoved(TournamentTableMovedPayload)
+    case breakStarted(TournamentBreakStartedPayload)
+    case breakEnded(TournamentBreakEndedPayload)
+    case announcement(TournamentAnnouncementPayload)
+    case eliminated(TournamentEliminatedPayload)
+    case finished(TournamentFinishedPayload)
+}
+
+public struct TournamentWsEnvelope: Sendable, Equatable {
+    public var serverSeq: UInt64
+    public var serverTimeMs: Int64
+    public var tournamentId: Int64
+    public var event: TournamentWsEvent
+
+    public static func parse(jsonText: String) -> TournamentWsEnvelope? {
+        guard let obj = try? MiniJson.parseObject(jsonText),
+              let type = obj.optString("type"),
+              let tournamentId = obj.optInt64("tournament_id"),
+              let p = obj["payload"]?.objectValue
+        else { return nil }
+
+        let serverSeq = UInt64(max(0, obj.optInt64("server_seq") ?? 0))
+        let serverTimeMs = obj.optInt64("server_time_ms") ?? 0
+
+        let event: TournamentWsEvent
+        switch type {
+        case "TournamentHudUpdate":
+            event = .hudUpdate(TournamentHudUpdatePayload(
+                status: TournamentStatus.fromWire(p.optString("status")),
+                currentLevel: p.optInt("current_level") ?? 1,
+                currentLevelIdx: p.optInt("current_level_idx") ?? 0,
+                isBreak: p.optBool("is_break", default: false),
+                smallBlind: p.optInt64("small_blind") ?? 0,
+                bigBlind: p.optInt64("big_blind") ?? 0,
+                ante: p.optInt64("ante") ?? 0,
+                bigBlindAnte: p.optBool("big_blind_ante", default: false),
+                nextSmallBlind: p.optInt64("next_small_blind"),
+                nextBigBlind: p.optInt64("next_big_blind"),
+                nextAnte: p.optInt64("next_ante"),
+                nextBigBlindAnte: p["next_big_blind_ante"]?.boolValue,
+                levelRemainingMs: p.optInt64("level_remaining_ms") ?? 0,
+                playersRemaining: p.optInt("players_remaining") ?? 0,
+                totalEntries: p.optInt("total_entries") ?? 0,
+                activeTables: p.optInt("active_tables") ?? 0,
+                avgStack: p.optInt64("avg_stack") ?? 0,
+                prizePoolChips: p.optInt64("prize_pool_chips") ?? 0,
+                lateRegClosed: p.optBool("late_reg_closed", default: false),
+                handForHand: p.optBool("hand_for_hand", default: false),
+                paidPlaces: p.optInt("paid_places") ?? 0
+            ))
+        case "TournamentTableMoved":
+            event = .tableMoved(TournamentTableMovedPayload(
+                userId: p.optInt64("user_id") ?? 0,
+                fromTableId: p.optInt64("from_table_id") ?? 0,
+                fromSeat: p.optInt("from_seat") ?? 0,
+                toTableId: p.optInt64("to_table_id") ?? 0,
+                toTableNumber: p.optInt("to_table_number") ?? 1,
+                toSeat: p.optInt("to_seat") ?? 0,
+                stackChips: p.optInt64("stack_chips") ?? 0,
+                isFinalTable: p.optBool("is_final_table", default: false),
+                reason: p.optString("reason") ?? "balance"
+            ))
+        case "TournamentBreakStarted":
+            event = .breakStarted(TournamentBreakStartedPayload(
+                durationSecs: p.optInt64("duration_secs") ?? 300,
+                remainingMs: p.optInt64("remaining_ms") ?? 300_000,
+                manual: p.optBool("manual", default: false),
+                message: p.optString("message") ?? "Tournament break in progress."
+            ))
+        case "TournamentBreakEnded":
+            event = .breakEnded(TournamentBreakEndedPayload(
+                currentLevel: p.optInt("current_level") ?? 1,
+                smallBlind: p.optInt64("small_blind") ?? 0,
+                bigBlind: p.optInt64("big_blind") ?? 0,
+                ante: p.optInt64("ante") ?? 0,
+                bigBlindAnte: p.optBool("big_blind_ante", default: false)
+            ))
+        case "TournamentAnnouncement":
+            event = .announcement(TournamentAnnouncementPayload(
+                message: p.optString("message") ?? "",
+                actorUserId: p.optInt64("actor_user_id") ?? 0
+            ))
+        case "TournamentEliminated":
+            event = .eliminated(TournamentEliminatedPayload(
+                userId: p.optInt64("user_id") ?? 0,
+                displayName: formatPlayerDisplayName(p.optString("display_name") ?? "Player"),
+                tableId: p.optInt64("table_id") ?? 0,
+                seat: p.optInt("seat") ?? 0,
+                finishRank: p.optInt("finish_rank"),
+                eliminatedBy: (p["eliminated_by"]?.arrayValue ?? []).compactMap { $0.int64Value },
+                bountyLockedChips: p.optInt64("bounty_locked_chips") ?? 0,
+                bountyHeadAddedChips: p.optInt64("bounty_head_added_chips") ?? 0,
+                playersRemaining: p.optInt("players_remaining") ?? 0,
+                canReenter: p.optBool("can_reenter", default: false)
+            ))
+        case "TournamentFinished":
+            event = .finished(TournamentFinishedPayload(
+                winnerUserId: p.optInt64("winner_user_id") ?? 0,
+                winnerDisplayName: formatPlayerDisplayName(p.optString("winner_display_name") ?? "Champion"),
+                winnerPayoutChips: p.optInt64("winner_payout_chips") ?? 0,
+                winnerBountiesWonChips: p.optInt64("winner_bounties_won_chips") ?? 0,
+                prizePoolChips: p.optInt64("prize_pool_chips") ?? 0,
+                totalEntries: p.optInt("total_entries") ?? 0
+            ))
+        default:
+            return nil
+        }
+
+        return TournamentWsEnvelope(
+            serverSeq: serverSeq,
+            serverTimeMs: serverTimeMs,
+            tournamentId: tournamentId,
+            event: event
+        )
+    }
+}
+
+// MARK: - Tournament Formatting & Schedule Helpers
+
+public func formatTournamentClock(_ remainingMs: Int64) -> String {
+    let totalSecs = max(0, (remainingMs + 999) / 1000)
+    let hours = totalSecs / 3600
+    let mins = (totalSecs % 3600) / 60
+    let secs = totalSecs % 60
+    if hours > 0 {
+        return String(format: "%d:%02d:%02d", hours, mins, secs)
+    }
+    return String(format: "%02d:%02d", mins, secs)
+}
+
+public func formatTournamentBlinds(
+    smallBlind: Int64,
+    bigBlind: Int64,
+    ante: Int64,
+    bigBlindAnte: Bool,
+    isBreak: Bool = false
+) -> String {
+    if isBreak { return "BREAK" }
+    let base = "\(smallBlind.formatted())/\(bigBlind.formatted())"
+    if ante > 0 {
+        return bigBlindAnte ? "\(base) (BBA \(ante.formatted()))" : "\(base) (Ante \(ante.formatted()))"
+    }
+    return base
+}
+
+public func formatOrdinalRank(_ rank: Int) -> String {
+    let mod100 = rank % 100
+    if (11...13).contains(mod100) { return "\(rank)th" }
+    switch rank % 10 {
+    case 1: return "\(rank)st"
+    case 2: return "\(rank)nd"
+    case 3: return "\(rank)rd"
+    default: return "\(rank)th"
+    }
+}
+
+public func generateDefaultBlindSchedule(
+    speed: TournamentBlindSpeed,
+    startingStack: Int64,
+    bigBlindAnte: Bool = true
+) -> [BlindLevel] {
+    let durationSecs: Int64 = {
+        switch speed {
+        case .deepstack: return 900
+        case .regular: return 600
+        case .turbo: return 300
+        case .hyper: return 180
+        case .custom: return 600
+        }
+    }()
+    let breakAfterEvery = 4
+    let baseSb = max(25, (startingStack / 400 / 25) * 25)
+    let multipliers: [Int64] = [1, 2, 3, 4, 6, 8, 12, 16, 20, 30, 40, 60]
+    var levels: [BlindLevel] = []
+    for (idx, mult) in multipliers.enumerated() {
+        let lvl = idx + 1
+        let sb = baseSb * mult
+        let bb = sb * 2
+        let ante: Int64 = lvl >= 3 ? bb : 0
+        levels.append(BlindLevel(
+            level: lvl,
+            smallBlind: sb,
+            bigBlind: bb,
+            ante: bigBlindAnte ? ante : (ante > 0 ? max(1, ante / 8) : 0),
+            bigBlindAnte: bigBlindAnte,
+            durationSecs: durationSecs,
+            isBreak: false
+        ))
+        if lvl % breakAfterEvery == 0 && lvl < multipliers.count {
+            levels.append(BlindLevel(
+                level: lvl,
+                smallBlind: 0,
+                bigBlind: 0,
+                ante: 0,
+                bigBlindAnte: bigBlindAnte,
+                durationSecs: 300,
+                isBreak: true
+            ))
+        }
+    }
+    return levels
+}
+
+public func formatTournamentResultsShareText(
+    _ results: TournamentResultsResponse,
+    includeClubPool: Bool = false
+) -> String {
+    let fmt = NumberFormatter()
+    fmt.numberStyle = .decimal
+    fmt.locale = Locale(identifier: "en_US_POSIX")
+    let n: (Int64) -> String = { fmt.string(from: NSNumber(value: $0)) ?? "\($0)" }
+
+    var meta: [String] = [
+        "\(results.totalEntries) entr\(results.totalEntries == 1 ? "y" : "ies")",
+        "Virtual Prize Pool \(n(results.prizePoolChips))",
+    ]
+    if results.bountyPoolChips > 0 {
+        meta.append("Bounties \(n(results.bountyPoolChips))")
+    }
+    if includeClubPool, let pool = results.clubPoolChips, pool > 0 {
+        meta.append("Club Pool \(n(pool))")
+    }
+
+    var lines: [String] = [
+        "🏆 \(results.name) — Results",
+        meta.joined(separator: " • "),
+        "",
+    ]
+
+    let sorted = results.rankings.sorted { lhs, rhs in
+        let lRank = lhs.finishRank ?? Int.max
+        let rRank = rhs.finishRank ?? Int.max
+        if lRank != rRank { return lRank < rRank }
+        if lhs.payoutChips != rhs.payoutChips { return lhs.payoutChips > rhs.payoutChips }
+        return lhs.displayName.lowercased() < rhs.displayName.lowercased()
+    }
+
+    for row in sorted {
+        let rankTag = row.finishRank.map { "#\($0)" } ?? "—"
+        let medal: String
+        switch row.finishRank {
+        case 1: medal = "🥇"
+        case 2: medal = "🥈"
+        case 3: medal = "🥉"
+        default: medal = "•"
+        }
+        var extras: [String] = []
+        if row.payoutChips > 0 {
+            extras.append("+\(n(row.payoutChips))")
+        }
+        if row.bountiesWonChips > 0 {
+            extras.append("KO \(n(row.bountiesWonChips))")
+        }
+        if row.knockouts > 0 {
+            extras.append("\(row.knockouts) KO\(row.knockouts == 1 ? "" : "s")")
+        }
+        let suffix = extras.isEmpty ? row.status.displayLabel : extras.joined(separator: " • ")
+        lines.append("\(medal) \(rankTag) \(row.displayName) — \(suffix)")
+    }
+
+    lines.append("")
+    lines.append("Play Chips • Shared from Ace Kicker")
+    return lines.joined(separator: "\n")
+}
+
+public func formatTournamentResultsCsv(
+    _ results: TournamentResultsResponse,
+    includeClubPool: Bool = false
+) -> String {
+    func esc(_ s: String) -> String {
+        if s.contains(",") || s.contains("\"") || s.contains("\n") {
+            return "\"\(s.replacingOccurrences(of: "\"", with: "\"\""))\""
+        }
+        return s
+    }
+    var lines = ["Rank,Player,Status,Chip Prize,Bounties Won,Knockouts,Entries,Rebuys,Add-on"]
+    let sorted = results.rankings.sorted { lhs, rhs in
+        let lRank = lhs.finishRank ?? Int.max
+        let rRank = rhs.finishRank ?? Int.max
+        if lRank != rRank { return lRank < rRank }
+        return lhs.displayName.lowercased() < rhs.displayName.lowercased()
+    }
+    for row in sorted {
+        let rankStr = row.finishRank.map(String.init) ?? ""
+        lines.append("\(rankStr),\(esc(row.displayName)),\(row.status.displayLabel),\(row.payoutChips),\(row.bountiesWonChips),\(row.knockouts),\(row.entryCount),\(row.rebuyCount),\(row.addonTaken ? "Yes" : "No")")
+    }
+    if includeClubPool, let pool = results.clubPoolChips, pool > 0 {
+        lines.append(",Club Pool (Play Chips),,\(pool),0,0,0,0,")
+    }
+    return lines.joined(separator: "\n")
 }

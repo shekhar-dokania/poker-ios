@@ -129,6 +129,8 @@ public func formatUserFriendlyError(
             return (!stripped.isEmpty && !looksTechnicalError(stripped)) ? stripped : "Your account has been suspended."
         case "not_found":
             return (!stripped.isEmpty && !looksTechnicalError(stripped) && lower != "not found") ? stripped : "This item could not be found."
+        case "tournaments_disabled":
+            return "Club tournaments are currently disabled."
         default:
             break
         }
@@ -2207,7 +2209,10 @@ public final class PokerApiClient: @unchecked Sendable {
                 potTotal: obj.optInt64("pot_total") ?? 0,
                 seatedPlayers: obj.optInt("seated_players") ?? 0,
                 canTerminate: obj.optBool("can_terminate", default: false),
-                isQuickSeat: obj.optBool("is_quick_seat", default: false)
+                isQuickSeat: obj.optBool("is_quick_seat", default: false),
+                tournamentId: obj.optInt64("tournament_id"),
+                tournamentName: obj.optString("tournament_name"),
+                isTournamentMode: obj.optBool("is_tournament_mode", default: false)
             )
         }
     }
@@ -2714,6 +2719,473 @@ public final class PokerApiClient: @unchecked Sendable {
                 path: obj.optString("path") ?? "/h/\(slug)"
             )
         }
+    }
+
+    // MARK: - Club Tournaments
+
+    public func createTournament(
+        serverUrl: String,
+        token: String,
+        clubId: Int64,
+        request: CreateTournamentRequest
+    ) async -> Result<TournamentLobbyResponse, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let cfg = request.config
+            let cfgPairs: [(String, MiniJsonValue)] = [
+                ("variant", .string(cfg.variantWireValue)),
+                ("table_size", .int(Int64(cfg.tableSize))),
+                ("min_players", .int(Int64(cfg.minPlayers))),
+                ("max_players", .int(Int64(cfg.maxPlayers))),
+                ("starting_stack", .int(cfg.startingStack)),
+                ("buyin_chips", .int(cfg.buyinChips)),
+                ("start_mode", .string(cfg.startMode.rawValue)),
+                ("scheduled_start_ms", cfg.startMode == .scheduled ? (cfg.scheduledStartMs.map(MiniJsonValue.int) ?? .null) : .null),
+                ("entry_mode", .string(cfg.entryMode.rawValue)),
+                ("max_reentries", .int(Int64(cfg.maxReentries))),
+                ("late_reg_levels", .int(Int64(cfg.lateRegLevels))),
+                ("rebuy_levels", .int(Int64(cfg.rebuyLevels))),
+                ("rebuy_chips", .int(cfg.rebuyChips)),
+                ("addon_chips", .int(cfg.addonChips)),
+                ("addon_cost_chips", .int(cfg.addonCostChips)),
+                ("bounty_mode", .string(cfg.bountyMode.rawValue)),
+                ("bounty_chips", .int(cfg.bountyChips)),
+                ("blind_speed", .string(cfg.blindSpeed.rawValue)),
+                ("blind_levels", .array(cfg.blindLevels.map { $0.toJsonValue() })),
+                ("payout_scheme", cfg.payoutScheme.toJsonValue()),
+                ("action_clock_ms", .int(cfg.actionClockMs)),
+                ("timebank_initial_ms", .int(cfg.timebankInitialMs)),
+                ("timebank_max_chips", .int(Int64(cfg.timebankMaxChips))),
+                ("require_approval", .bool(cfg.requireApproval)),
+                ("club_pool_entry_bps", .int(Int64(max(0, min(1000, cfg.clubPoolEntryBps ?? 0))))),
+            ]
+            let body = MiniJson.stringifyObject([
+                ("name", .string(request.name.trimmingCharacters(in: .whitespacesAndNewlines))),
+                ("config", .object(Dictionary(uniqueKeysWithValues: cfgPairs))),
+            ])
+            let data = try await performRequest(
+                urlString: "\(root)/v1/clubs/\(clubId)/tournaments",
+                method: "POST",
+                token: token,
+                jsonBody: body
+            )
+            return try Self.parseTournamentLobby(try parseObjectResponse(data))
+        }
+    }
+
+    public func listClubTournaments(
+        serverUrl: String,
+        token: String,
+        clubId: Int64
+    ) async -> Result<TournamentListResponse, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let data = try await performRequest(
+                urlString: "\(root)/v1/clubs/\(clubId)/tournaments",
+                method: "GET",
+                token: token
+            )
+            let obj = try parseObjectResponse(data)
+            return TournamentListResponse(
+                tournaments: obj.optObjList("tournaments").compactMap(Self.parseTournamentSummary),
+                upcoming: obj.optObjList("upcoming").compactMap(Self.parseTournamentSummary),
+                live: obj.optObjList("live").compactMap(Self.parseTournamentSummary),
+                completed: obj.optObjList("completed").compactMap(Self.parseTournamentSummary)
+            )
+        }
+    }
+
+    public func getTournamentLobby(
+        serverUrl: String,
+        token: String,
+        clubId: Int64,
+        tournamentId: Int64
+    ) async -> Result<TournamentLobbyResponse, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let data = try await performRequest(
+                urlString: "\(root)/v1/clubs/\(clubId)/tournaments/\(tournamentId)",
+                method: "GET",
+                token: token
+            )
+            return try Self.parseTournamentLobby(try parseObjectResponse(data))
+        }
+    }
+
+    public func registerForTournament(
+        serverUrl: String,
+        token: String,
+        clubId: Int64,
+        tournamentId: Int64
+    ) async -> Result<TournamentLobbyResponse, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let data = try await performRequest(
+                urlString: "\(root)/v1/clubs/\(clubId)/tournaments/\(tournamentId)/register",
+                method: "POST",
+                token: token
+            )
+            return try Self.parseTournamentLobby(try parseObjectResponse(data))
+        }
+    }
+
+    public func unregisterFromTournament(
+        serverUrl: String,
+        token: String,
+        clubId: Int64,
+        tournamentId: Int64
+    ) async -> Result<TournamentLobbyResponse, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let data = try await performRequest(
+                urlString: "\(root)/v1/clubs/\(clubId)/tournaments/\(tournamentId)/register",
+                method: "DELETE",
+                token: token
+            )
+            return try Self.parseTournamentLobby(try parseObjectResponse(data))
+        }
+    }
+
+    public func reenterTournament(
+        serverUrl: String,
+        token: String,
+        clubId: Int64,
+        tournamentId: Int64
+    ) async -> Result<TournamentLobbyResponse, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let data = try await performRequest(
+                urlString: "\(root)/v1/clubs/\(clubId)/tournaments/\(tournamentId)/reenter",
+                method: "POST",
+                token: token
+            )
+            return try Self.parseTournamentLobby(try parseObjectResponse(data))
+        }
+    }
+
+    public func rebuyTournament(
+        serverUrl: String,
+        token: String,
+        clubId: Int64,
+        tournamentId: Int64
+    ) async -> Result<TournamentLobbyResponse, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let data = try await performRequest(
+                urlString: "\(root)/v1/clubs/\(clubId)/tournaments/\(tournamentId)/rebuy",
+                method: "POST",
+                token: token
+            )
+            return try Self.parseTournamentLobby(try parseObjectResponse(data))
+        }
+    }
+
+    public func addonTournament(
+        serverUrl: String,
+        token: String,
+        clubId: Int64,
+        tournamentId: Int64
+    ) async -> Result<TournamentLobbyResponse, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let data = try await performRequest(
+                urlString: "\(root)/v1/clubs/\(clubId)/tournaments/\(tournamentId)/addon",
+                method: "POST",
+                token: token
+            )
+            return try Self.parseTournamentLobby(try parseObjectResponse(data))
+        }
+    }
+
+    public func performTournamentDirectorAction(
+        serverUrl: String,
+        token: String,
+        clubId: Int64,
+        tournamentId: Int64,
+        action: TournamentDirectorAction,
+        targetUserId: Int64? = nil,
+        breakDurationSecs: Int64? = nil,
+        message: String? = nil
+    ) async -> Result<TournamentLobbyResponse, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let pairs: [(String, MiniJsonValue)] = [
+                ("action", .string(action.rawValue)),
+                ("target_user_id", targetUserId.map(MiniJsonValue.int) ?? .null),
+                ("break_duration_secs", breakDurationSecs.map(MiniJsonValue.int) ?? .null),
+                ("message", message.map { .string($0.trimmingCharacters(in: .whitespacesAndNewlines)) } ?? .null),
+            ]
+            let data = try await performRequest(
+                urlString: "\(root)/v1/clubs/\(clubId)/tournaments/\(tournamentId)/director",
+                method: "POST",
+                token: token,
+                jsonBody: MiniJson.stringifyObject(pairs)
+            )
+            return try Self.parseTournamentLobby(try parseObjectResponse(data))
+        }
+    }
+
+    public func getTournamentResults(
+        serverUrl: String,
+        token: String,
+        clubId: Int64,
+        tournamentId: Int64
+    ) async -> Result<TournamentResultsResponse, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let data = try await performRequest(
+                urlString: "\(root)/v1/clubs/\(clubId)/tournaments/\(tournamentId)/results",
+                method: "GET",
+                token: token
+            )
+            let obj = try parseObjectResponse(data)
+            let rankings = obj.optObjList("rankings").compactMap { r -> TournamentRankingItem? in
+                guard let uid = r.optInt64("user_id") else { return nil }
+                return TournamentRankingItem(
+                    userId: uid,
+                    displayName: formatPlayerDisplayName(r.optString("display_name") ?? "Player"),
+                    status: TournamentEntryStatus.fromWire(r.optString("status")),
+                    finishRank: r.optInt("finish_rank"),
+                    payoutChips: r.optInt64("payout_chips") ?? 0,
+                    bountiesWonChips: r.optInt64("bounties_won_chips") ?? 0,
+                    currentBountyChips: r.optInt64("current_bounty_chips") ?? 0,
+                    knockouts: r.optInt("knockouts") ?? 0,
+                    entryCount: r.optInt("entry_count") ?? 1,
+                    rebuyCount: r.optInt("rebuy_count") ?? 0,
+                    addonTaken: r.optBool("addon_taken", default: false),
+                    eliminatedBy: (r["eliminated_by"]?.arrayValue ?? []).compactMap { $0.int64Value },
+                    eliminatedAtMs: r.optInt64("eliminated_at_ms")
+                )
+            }
+            return TournamentResultsResponse(
+                tournamentId: try obj.reqInt64("tournament_id"),
+                clubId: obj.optInt64("club_id") ?? clubId,
+                name: obj.optString("name") ?? "Tournament",
+                status: TournamentStatus.fromWire(obj.optString("status")),
+                prizePoolChips: obj.optInt64("prize_pool_chips") ?? 0,
+                bountyPoolChips: obj.optInt64("bounty_pool_chips") ?? 0,
+                totalPayoutsChips: obj.optInt64("total_payouts_chips") ?? 0,
+                totalBountiesWonChips: obj.optInt64("total_bounties_won_chips") ?? 0,
+                totalEntries: obj.optInt("total_entries") ?? 0,
+                totalRebuys: obj.optInt("total_rebuys") ?? 0,
+                totalAddons: obj.optInt("total_addons") ?? 0,
+                payouts: (obj["payouts"]?.arrayValue ?? []).compactMap { $0.int64Value },
+                rankings: rankings,
+                startedAtMs: obj.optInt64("started_at_ms"),
+                endedAtMs: obj.optInt64("ended_at_ms"),
+                isDirector: obj.optBool("is_director", default: false),
+                clubPoolChips: obj.optInt64("club_pool_chips"),
+                clubPoolEntryBps: obj.optInt("club_pool_entry_bps"),
+                totalBuyinCollected: obj.optInt64("total_buyin_collected")
+            )
+        }
+    }
+
+    private static func parseBlindLevel(_ obj: [String: MiniJsonValue]) -> BlindLevel {
+        BlindLevel(
+            level: obj.optInt("level") ?? 1,
+            smallBlind: obj.optInt64("small_blind") ?? 0,
+            bigBlind: obj.optInt64("big_blind") ?? 0,
+            ante: obj.optInt64("ante") ?? 0,
+            bigBlindAnte: obj.optBool("big_blind_ante", default: false),
+            durationSecs: obj.optInt64("duration_secs") ?? 600,
+            isBreak: obj.optBool("is_break", default: false)
+        )
+    }
+
+    private static func parseTournamentSummary(_ obj: [String: MiniJsonValue]) -> TournamentSummary? {
+        guard let id = obj.optInt64("id") else { return nil }
+        return TournamentSummary(
+            id: id,
+            clubId: obj.optInt64("club_id") ?? 0,
+            creatorUserId: obj.optInt64("creator_user_id") ?? 0,
+            name: obj.optString("name") ?? "Tournament",
+            status: TournamentStatus.fromWire(obj.optString("status")),
+            variant: obj.optString("variant") ?? "Nlh",
+            tableSize: obj.optInt("table_size") ?? 9,
+            minPlayers: obj.optInt("min_players") ?? 2,
+            maxPlayers: obj.optInt("max_players") ?? 9,
+            buyinChips: obj.optInt64("buyin_chips") ?? 0,
+            startingStack: obj.optInt64("starting_stack") ?? 10_000,
+            startMode: TournamentStartMode.fromWire(obj.optString("start_mode")),
+            scheduledStartMs: obj.optInt64("scheduled_start_ms"),
+            entryMode: TournamentEntryMode.fromWire(obj.optString("entry_mode")),
+            bountyMode: TournamentBountyMode.fromWire(obj.optString("bounty_mode")),
+            bountyChips: obj.optInt64("bounty_chips") ?? 0,
+            blindSpeed: TournamentBlindSpeed.fromWire(obj.optString("blind_speed")),
+            currentLevel: obj.optInt("current_level") ?? 1,
+            smallBlind: obj.optInt64("small_blind") ?? 0,
+            bigBlind: obj.optInt64("big_blind") ?? 0,
+            ante: obj.optInt64("ante") ?? 0,
+            bigBlindAnte: obj.optBool("big_blind_ante", default: false),
+            levelRemainingMs: obj.optInt64("level_remaining_ms") ?? 0,
+            lateRegClosed: obj.optBool("late_reg_closed", default: false),
+            prizePoolChips: obj.optInt64("prize_pool_chips") ?? 0,
+            bountyPoolChips: obj.optInt64("bounty_pool_chips") ?? 0,
+            playersRemaining: obj.optInt("players_remaining") ?? 0,
+            totalEntries: obj.optInt("total_entries") ?? 0,
+            activeTables: obj.optInt("active_tables") ?? 0,
+            createdAtMs: obj.optInt64("created_at_ms") ?? 0,
+            startedAtMs: obj.optInt64("started_at_ms"),
+            endedAtMs: obj.optInt64("ended_at_ms"),
+            clubPoolChips: obj.optInt64("club_pool_chips"),
+            clubPoolEntryBps: obj.optInt("club_pool_entry_bps")
+        )
+    }
+
+    private static func parseTournamentLobby(_ obj: [String: MiniJsonValue]) throws -> TournamentLobbyResponse {
+        let cfgObj = obj["config"]?.objectValue ?? [:]
+        let cfg = TournamentConfig(
+            variant: cfgObj.optString("variant") ?? "Nlh",
+            tableSize: cfgObj.optInt("table_size") ?? 9,
+            minPlayers: cfgObj.optInt("min_players") ?? 2,
+            maxPlayers: cfgObj.optInt("max_players") ?? 9,
+            startingStack: cfgObj.optInt64("starting_stack") ?? 10_000,
+            buyinChips: cfgObj.optInt64("buyin_chips") ?? 0,
+            startMode: TournamentStartMode.fromWire(cfgObj.optString("start_mode")),
+            scheduledStartMs: cfgObj.optInt64("scheduled_start_ms"),
+            entryMode: TournamentEntryMode.fromWire(cfgObj.optString("entry_mode")),
+            maxReentries: cfgObj.optInt("max_reentries") ?? 0,
+            lateRegLevels: cfgObj.optInt("late_reg_levels") ?? 0,
+            rebuyLevels: cfgObj.optInt("rebuy_levels") ?? 0,
+            rebuyChips: cfgObj.optInt64("rebuy_chips") ?? 0,
+            addonChips: cfgObj.optInt64("addon_chips") ?? 0,
+            addonCostChips: cfgObj.optInt64("addon_cost_chips") ?? 0,
+            bountyMode: TournamentBountyMode.fromWire(cfgObj.optString("bounty_mode")),
+            bountyChips: cfgObj.optInt64("bounty_chips") ?? 0,
+            blindSpeed: TournamentBlindSpeed.fromWire(cfgObj.optString("blind_speed")),
+            blindLevels: cfgObj.optObjList("blind_levels").map(parseBlindLevel),
+            payoutScheme: TournamentPayoutScheme.fromJson(cfgObj["payout_scheme"]),
+            actionClockMs: cfgObj.optInt64("action_clock_ms") ?? 20_000,
+            timebankInitialMs: cfgObj.optInt64("timebank_initial_ms") ?? 15_000,
+            timebankMaxChips: cfgObj.optInt("timebank_max_chips") ?? 3,
+            requireApproval: cfgObj.optBool("require_approval", default: false),
+            clubPoolEntryBps: cfgObj.optInt("club_pool_entry_bps")
+        )
+        let curObj = obj["current_blinds"]?.objectValue ?? [:]
+        let currentBlinds = CurrentBlindsSummary(
+            level: curObj.optInt("level") ?? 1,
+            smallBlind: curObj.optInt64("small_blind") ?? 0,
+            bigBlind: curObj.optInt64("big_blind") ?? 0,
+            ante: curObj.optInt64("ante") ?? 0,
+            bigBlindAnte: curObj.optBool("big_blind_ante", default: false),
+            isBreak: curObj.optBool("is_break", default: false)
+        )
+        let nextBlinds = obj["next_blinds"]?.objectValue.map { nObj in
+            NextBlindsSummary(
+                level: nObj.optInt("level") ?? (currentBlinds.level + 1),
+                smallBlind: nObj.optInt64("small_blind") ?? 0,
+                bigBlind: nObj.optInt64("big_blind") ?? 0,
+                ante: nObj.optInt64("ante") ?? 0,
+                bigBlindAnte: nObj.optBool("big_blind_ante", default: false)
+            )
+        }
+        let standings = obj.optObjList("standings").compactMap { s -> TournamentEntryStanding? in
+            guard let uid = s.optInt64("user_id") else { return nil }
+            return TournamentEntryStanding(
+                userId: uid,
+                displayName: formatPlayerDisplayName(s.optString("display_name") ?? "Player"),
+                status: TournamentEntryStatus.fromWire(s.optString("status")),
+                entryCount: s.optInt("entry_count") ?? 1,
+                rebuyCount: s.optInt("rebuy_count") ?? 0,
+                addonTaken: s.optBool("addon_taken", default: false),
+                tableId: s.optInt64("table_id"),
+                seatIdx: s.optInt("seat_idx"),
+                stackChips: s.optInt64("stack_chips") ?? 0,
+                currentBountyChips: s.optInt64("current_bounty_chips") ?? 0,
+                bountiesWonChips: s.optInt64("bounties_won_chips") ?? 0,
+                knockouts: s.optInt("knockouts") ?? 0,
+                finishRank: s.optInt("finish_rank"),
+                payoutChips: s.optInt64("payout_chips") ?? 0,
+                eliminatedBy: (s["eliminated_by"]?.arrayValue ?? []).compactMap { $0.int64Value },
+                eliminatedAtMs: s.optInt64("eliminated_at_ms"),
+                canReenter: s.optBool("can_reenter", default: false)
+            )
+        }
+        let tables = obj.optObjList("tables").compactMap { t -> TournamentActiveTableSummary? in
+            guard let tid = t.optInt64("table_id") else { return nil }
+            let bObj = t["blinds"]?.objectValue ?? [:]
+            return TournamentActiveTableSummary(
+                tableId: tid,
+                tableNumber: t.optInt("table_number") ?? 1,
+                isFinalTable: t.optBool("is_final_table", default: false),
+                status: TournamentTableStatus.fromWire(t.optString("status")),
+                seatedCount: t.optInt("seated_count") ?? 0,
+                handNumber: t.optInt64("hand_number") ?? 0,
+                minStack: t.optInt64("min_stack") ?? 0,
+                maxStack: t.optInt64("max_stack") ?? 0,
+                avgStack: t.optInt64("avg_stack") ?? 0,
+                smallBlind: bObj.optInt64("small_blind") ?? 0,
+                bigBlind: bObj.optInt64("big_blind") ?? 0,
+                ante: bObj.optInt64("ante") ?? 0,
+                bigBlindAnte: bObj.optBool("big_blind_ante", default: false)
+            )
+        }
+        let events = obj.optObjList("events").compactMap { ev -> TournamentEventItem? in
+            guard let eid = ev.optInt64("id") else { return nil }
+            let payloadStr = ev["payload"].map { MiniJson.stringify($0) } ?? "{}"
+            return TournamentEventItem(
+                id: eid,
+                kind: ev.optString("kind") ?? "event",
+                message: ev.optString("message") ?? "",
+                payloadJson: payloadStr,
+                actorUserId: ev.optInt64("actor_user_id"),
+                createdAtMs: ev.optInt64("created_at_ms") ?? 0
+            )
+        }
+        let myEntry = obj["my_entry"]?.objectValue.flatMap { m -> TournamentMyEntry? in
+            guard let uid = m.optInt64("user_id") else { return nil }
+            return TournamentMyEntry(
+                userId: uid,
+                displayName: formatPlayerDisplayName(m.optString("display_name") ?? "Player"),
+                status: TournamentEntryStatus.fromWire(m.optString("status")),
+                entryCount: m.optInt("entry_count") ?? 1,
+                rebuyCount: m.optInt("rebuy_count") ?? 0,
+                addonTaken: m.optBool("addon_taken", default: false),
+                tableId: m.optInt64("table_id"),
+                seatIdx: m.optInt("seat_idx"),
+                stackChips: m.optInt64("stack_chips") ?? 0,
+                currentBountyChips: m.optInt64("current_bounty_chips") ?? 0,
+                bountiesWonChips: m.optInt64("bounties_won_chips") ?? 0,
+                knockouts: m.optInt("knockouts") ?? 0,
+                finishRank: m.optInt("finish_rank"),
+                payoutChips: m.optInt64("payout_chips") ?? 0,
+                canReenter: m.optBool("can_reenter", default: false)
+            )
+        }
+        return TournamentLobbyResponse(
+            id: try obj.reqInt64("id"),
+            clubId: obj.optInt64("club_id") ?? 0,
+            creatorUserId: obj.optInt64("creator_user_id") ?? 0,
+            name: obj.optString("name") ?? "Tournament",
+            status: TournamentStatus.fromWire(obj.optString("status")),
+            config: cfg,
+            blindLevels: obj.optObjList("blind_levels").map(parseBlindLevel),
+            currentLevelIdx: obj.optInt("current_level_idx") ?? 0,
+            levelRemainingMs: obj.optInt64("level_remaining_ms") ?? 0,
+            currentBlinds: currentBlinds,
+            nextBlinds: nextBlinds,
+            lateRegClosed: obj.optBool("late_reg_closed", default: false),
+            prizePoolChips: obj.optInt64("prize_pool_chips") ?? 0,
+            bountyPoolChips: obj.optInt64("bounty_pool_chips") ?? 0,
+            totalEntries: obj.optInt("total_entries") ?? 0,
+            totalRebuys: obj.optInt("total_rebuys") ?? 0,
+            totalAddons: obj.optInt("total_addons") ?? 0,
+            playersRemaining: obj.optInt("players_remaining") ?? 0,
+            avgStack: obj.optInt64("avg_stack") ?? 0,
+            payouts: (obj["payouts"]?.arrayValue ?? []).compactMap { $0.int64Value },
+            standings: standings,
+            tables: tables,
+            events: events,
+            myEntry: myEntry,
+            isDirector: obj.optBool("is_director", default: false),
+            createdAtMs: obj.optInt64("created_at_ms") ?? 0,
+            startedAtMs: obj.optInt64("started_at_ms"),
+            endedAtMs: obj.optInt64("ended_at_ms"),
+            updatedAtMs: obj.optInt64("updated_at_ms") ?? 0,
+            clubPoolChips: obj.optInt64("club_pool_chips"),
+            totalBuyinCollected: obj.optInt64("total_buyin_collected")
+        )
     }
 
     // MARK: - Helpers

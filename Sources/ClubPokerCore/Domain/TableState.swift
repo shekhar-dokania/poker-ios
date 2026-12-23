@@ -319,6 +319,20 @@ public func resolvePausedTableCardAction(_ state: TableUiState) -> PausedTableCa
     return state.canManageTable ? .resumeFloor : .waitingForHostResume
 }
 
+public struct TournamentBreakState: Sendable, Equatable {
+    public var durationSecs: Int64
+    public var remainingMs: Int64
+    public var manual: Bool
+    public var message: String
+
+    public init(durationSecs: Int64, remainingMs: Int64, manual: Bool, message: String) {
+        self.durationSecs = durationSecs
+        self.remainingMs = remainingMs
+        self.manual = manual
+        self.message = message
+    }
+}
+
 public struct TableUiState: Sendable, Equatable {
     public var serverUrl: String
     public var tableIdOrCode: String
@@ -424,6 +438,18 @@ public struct TableUiState: Sendable, Equatable {
     public var viewerRatholeMinBuyin: Int64
     public var viewerRatholeExpiresAtMs: Int64
     public var tableCreatedAtMs: Int64
+    public var tournamentId: Int64?
+    public var tournamentName: String?
+    public var isTournamentMode: Bool
+    public var tournamentHud: TournamentHudUpdatePayload?
+    public var tournamentLobby: TournamentLobbyResponse?
+    public var tournamentResults: TournamentResultsResponse?
+    public var tournamentBreak: TournamentBreakState?
+    public var tournamentAnnouncement: TournamentAnnouncementPayload?
+    public var tournamentElimination: TournamentEliminatedPayload?
+    public var tournamentFinished: TournamentFinishedPayload?
+    public var showTournamentEndSheet: Bool
+    public var tournamentActionBusy: Bool
 
     public init(
         serverUrl: String = "",
@@ -529,7 +555,19 @@ public struct TableUiState: Sendable, Equatable {
         heroClientCommitHex: String = "",
         viewerRatholeMinBuyin: Int64 = 0,
         viewerRatholeExpiresAtMs: Int64 = 0,
-        tableCreatedAtMs: Int64 = 0
+        tableCreatedAtMs: Int64 = 0,
+        tournamentId: Int64? = nil,
+        tournamentName: String? = nil,
+        isTournamentMode: Bool = false,
+        tournamentHud: TournamentHudUpdatePayload? = nil,
+        tournamentLobby: TournamentLobbyResponse? = nil,
+        tournamentResults: TournamentResultsResponse? = nil,
+        tournamentBreak: TournamentBreakState? = nil,
+        tournamentAnnouncement: TournamentAnnouncementPayload? = nil,
+        tournamentElimination: TournamentEliminatedPayload? = nil,
+        tournamentFinished: TournamentFinishedPayload? = nil,
+        showTournamentEndSheet: Bool = false,
+        tournamentActionBusy: Bool = false
     ) {
         self.serverUrl = serverUrl
         self.tableIdOrCode = tableIdOrCode
@@ -635,6 +673,18 @@ public struct TableUiState: Sendable, Equatable {
         self.viewerRatholeMinBuyin = viewerRatholeMinBuyin
         self.viewerRatholeExpiresAtMs = viewerRatholeExpiresAtMs
         self.tableCreatedAtMs = tableCreatedAtMs
+        self.tournamentId = tournamentId
+        self.tournamentName = tournamentName
+        self.isTournamentMode = isTournamentMode
+        self.tournamentHud = tournamentHud
+        self.tournamentLobby = tournamentLobby
+        self.tournamentResults = tournamentResults
+        self.tournamentBreak = tournamentBreak
+        self.tournamentAnnouncement = tournamentAnnouncement
+        self.tournamentElimination = tournamentElimination
+        self.tournamentFinished = tournamentFinished
+        self.showTournamentEndSheet = showTournamentEndSheet
+        self.tournamentActionBusy = tournamentActionBusy
     }
 
     public var statusBanner: String? { noticeBanner }
@@ -696,6 +746,57 @@ public struct TableUiState: Sendable, Equatable {
             (lowCreditsAlert.map { !$0.dismissed } ?? false) &&
             !tableTerminated &&
             !(isPaused && pausedZeroBalance)
+    }
+
+    public var tournamentBountyModeActive: Bool {
+        guard isTournamentMode, let lobby = tournamentLobby else { return false }
+        return lobby.config.bountyMode != .none
+    }
+
+    public var tournamentBountyByUserId: [Int64: Int64] {
+        guard tournamentBountyModeActive, let lobby = tournamentLobby else { return [:] }
+        var map: [Int64: Int64] = [:]
+        for s in lobby.standings where s.currentBountyChips > 0 {
+            map[s.userId] = s.currentBountyChips
+        }
+        return map
+    }
+
+    public var tournamentHeroRank: Int? {
+        guard let lobby = tournamentLobby else { return nil }
+        if let finish = lobby.myEntry?.finishRank { return finish }
+        let active = lobby.standings
+            .filter { $0.status == .seated || $0.status == .registered }
+            .sorted {
+                if $0.stackChips != $1.stackChips { return $0.stackChips > $1.stackChips }
+                return $0.userId < $1.userId
+            }
+        if let idx = active.firstIndex(where: { $0.userId == heroUserId }) {
+            return idx + 1
+        }
+        return nil
+    }
+
+    public var tournamentPlayersRemaining: Int {
+        tournamentHud?.playersRemaining ?? tournamentLobby?.playersRemaining ?? seatedCount
+    }
+
+    public var canTournamentRebuy: Bool {
+        guard isTournamentMode, let lobby = tournamentLobby else { return false }
+        return lobby.canHeroRebuy
+    }
+
+    public var canTournamentAddon: Bool {
+        guard isTournamentMode, let lobby = tournamentLobby else { return false }
+        return lobby.canHeroAddon
+    }
+
+    public var canTournamentReenter: Bool {
+        guard isTournamentMode else { return false }
+        if let elim = tournamentElimination, elim.userId == heroUserId, elim.canReenter {
+            return true
+        }
+        return tournamentLobby?.myEntry?.canReenter == true
     }
 
     public var winningCardsBoardA: Set<Int> {
@@ -1501,6 +1602,17 @@ public enum TableStateReducer {
         }
         if next.postHandRemainingMs > 0 {
             next.postHandRemainingMs = max(0, next.postHandRemainingMs - deltaMs)
+        }
+        if var hud = next.tournamentHud,
+           hud.levelRemainingMs > 0,
+           (hud.status == .running || hud.status == .onBreak || hud.status == .handForHand)
+        {
+            hud.levelRemainingMs = max(0, hud.levelRemainingMs - Int64(deltaMs))
+            next.tournamentHud = hud
+        }
+        if var brk = next.tournamentBreak, brk.remainingMs > 0 {
+            brk.remainingMs = max(0, brk.remainingMs - Int64(deltaMs))
+            next.tournamentBreak = brk
         }
         return next
     }
