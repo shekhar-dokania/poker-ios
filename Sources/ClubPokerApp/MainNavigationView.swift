@@ -233,6 +233,22 @@ final class AppCoordinator: ObservableObject {
         }
     }
 
+    var pendingLinkContext: String? {
+        if let slug = pendingHandShareSlug, !slug.isEmpty {
+            return "Sign in to view shared hand"
+        }
+        if let code = pendingTournamentCode, !code.isEmpty {
+            return "Sign in to join Tournament • \(code)"
+        }
+        if let code = pendingTableCode, !code.isEmpty {
+            return "Sign in to join Table • \(code)"
+        }
+        if let code = pendingInviteCode, !code.isEmpty {
+            return "Sign in to join Club • \(code)"
+        }
+        return nil
+    }
+
     var isAuthenticated: Bool {
         session.isSignedIn && session.ageVerified
     }
@@ -1123,7 +1139,8 @@ struct MainNavigationView: View {
                     onAuthenticated: { authed in
                         coordinator.completeAuthentication(authed)
                     },
-                    remoteConfig: coordinator.remoteConfig
+                    remoteConfig: coordinator.remoteConfig,
+                    pendingLinkContext: coordinator.pendingLinkContext
                 )
             } else {
                 VStack(spacing: 0) {

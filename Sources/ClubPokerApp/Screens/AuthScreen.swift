@@ -8,6 +8,7 @@ struct AuthScreen: View {
     let onServerUrlChanged: (String) -> Void
     let onAuthenticated: (UserSession) -> Void
     var remoteConfig: RemoteConfig = .default
+    var pendingLinkContext: String? = nil
 
     @State private var serverUrl: String
     @State private var serverUrlError: String?
@@ -29,7 +30,8 @@ struct AuthScreen: View {
         initialServerUrl: String,
         onServerUrlChanged: @escaping (String) -> Void = { _ in },
         onAuthenticated: @escaping (UserSession) -> Void,
-        remoteConfig: RemoteConfig = .default
+        remoteConfig: RemoteConfig = .default,
+        pendingLinkContext: String? = nil
     ) {
         self.api = api
         let resolvedInitialUrl = ServerEnvironment.resolveAllowedServerUrl(initialServerUrl)
@@ -37,6 +39,7 @@ struct AuthScreen: View {
         self.onServerUrlChanged = onServerUrlChanged
         self.onAuthenticated = onAuthenticated
         self.remoteConfig = remoteConfig
+        self.pendingLinkContext = pendingLinkContext
         _serverUrl = State(initialValue: resolvedInitialUrl)
         _socialService = State(initialValue: SocialAuthService(api: api))
     }
@@ -176,6 +179,30 @@ struct AuthScreen: View {
                                         .padding(.top, 4)
                                     }
                                 }
+                            }
+
+                            if let pendingLinkContext,
+                               !pendingLinkContext.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            {
+                                HStack(spacing: 10) {
+                                    Image(systemName: "link.circle.fill")
+                                        .font(.system(size: 18, weight: .semibold))
+                                        .foregroundColor(PokerColors.gold)
+                                    Text(pendingLinkContext)
+                                        .font(.system(size: 13.5, weight: .semibold))
+                                        .foregroundColor(PokerColors.textPrimary)
+                                        .multilineTextAlignment(.leading)
+                                    Spacer(minLength: 0)
+                                }
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 12)
+                                .background(PokerColors.goldSoft)
+                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        .strokeBorder(PokerColors.gold.opacity(0.55), lineWidth: 1)
+                                )
+                                .accessibilityIdentifier("auth_pending_link_banner")
                             }
 
                     #if DEBUG

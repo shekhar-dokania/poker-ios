@@ -43,6 +43,7 @@ struct LobbyScreen: View {
     @State private var showQuickSeatSheet: Bool = false
     @State private var quickSeatVariant: String = "NLH"
     @State private var quickSeatMaxSeats: Int = 9
+    @State private var didSyncQuickSeatDefaults: Bool = false
     @State private var launchingQuickSeat: Bool = false
     @State private var quickSeatLookupActive: Bool = false
     @State private var quickSeatLookupDurationMs: Int = 4_500
@@ -134,6 +135,13 @@ struct LobbyScreen: View {
             await refreshLobbyAsync()
         }
         .onAppear {
+            if !didSyncQuickSeatDefaults {
+                didSyncQuickSeatDefaults = true
+                let defaultSeats = remoteConfig.quickSeat.defaultMaxSeats
+                if [2, 6, 9].contains(defaultSeats) {
+                    quickSeatMaxSeats = defaultSeats
+                }
+            }
             if !hasLoadedLobby && myClubs.isEmpty {
                 let cached = SessionStore().savedClubs(serverUrl: session.serverUrl)
                 if !cached.isEmpty {
@@ -142,6 +150,11 @@ struct LobbyScreen: View {
                 }
             }
             Task { await refreshLobbyAsync() }
+        }
+        .onChange(of: remoteConfig.quickSeat.defaultMaxSeats) { _, next in
+            if [2, 6, 9].contains(next) {
+                quickSeatMaxSeats = next
+            }
         }
         .sheet(isPresented: $showAccountMenu) {
             LobbyAccountMenuSheet(
@@ -197,7 +210,7 @@ struct LobbyScreen: View {
         }
         .sheet(isPresented: $showQuickSeatSheet) {
             quickSeatSheetView
-                .presentationDetents([.height(activeTables.contains(where: { $0.isQuickSeat }) ? 345 : 260)])
+                .presentationDetents([.height(activeTables.contains(where: { $0.isQuickSeat }) ? 420 : 335)])
                 .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showCreateSheet) {
@@ -269,7 +282,7 @@ struct LobbyScreen: View {
             if quickSeatLookupActive {
                 QuickSeatLookupView(
                     variant: quickSeatVariant,
-                    maxSeats: remoteConfig.quickSeat.defaultMaxSeats,
+                    maxSeats: quickSeatMaxSeats,
                     durationMs: quickSeatLookupDurationMs,
                     onCancel: {
                         quickSeatLaunchTask?.cancel()
@@ -846,26 +859,56 @@ struct LobbyScreen: View {
     }
 
     private var quickSeatSelectors: some View {
-        HStack(spacing: 8) {
-            ForEach(["NLH", "PLO4", "ROE"], id: \.self) { v in
-                let selected = quickSeatVariant == v
-                Button {
-                    quickSeatVariant = v
-                } label: {
-                    Text(v)
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundColor(selected ? PokerColors.onGold : PokerColors.textPrimary)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .background(selected ? PokerColors.gold : PokerColors.deepBg)
-                        .clipShape(Capsule())
-                        .overlay(
-                            Capsule()
-                                .strokeBorder(selected ? PokerColors.gold : PokerColors.surfaceElevated, lineWidth: 1)
-                        )
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                ForEach(["NLH", "PLO4", "ROE"], id: \.self) { v in
+                    let selected = quickSeatVariant == v
+                    Button {
+                        quickSeatVariant = v
+                    } label: {
+                        Text(v)
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundColor(selected ? PokerColors.onGold : PokerColors.textPrimary)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .background(selected ? PokerColors.gold : PokerColors.deepBg)
+                            .clipShape(Capsule())
+                            .overlay(
+                                Capsule()
+                                    .strokeBorder(selected ? PokerColors.gold : PokerColors.surfaceElevated, lineWidth: 1)
+                            )
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
             }
+            HStack(spacing: 8) {
+                ForEach([(6, "6-Max"), (9, "9-Max"), (2, "Heads-Up")], id: \.0) { option in
+                    let selected = quickSeatMaxSeats == option.0
+                    Button {
+                        quickSeatMaxSeats = option.0
+                    } label: {
+                        Text(option.1)
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundColor(selected ? .white : PokerColors.textPrimary)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 7)
+                            .background(selected ? PokerColors.emeraldAction : PokerColors.deepBg)
+                            .clipShape(Capsule())
+                            .overlay(
+                                Capsule()
+                                    .strokeBorder(selected ? PokerColors.emeraldAction : PokerColors.surfaceElevated, lineWidth: 1)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            HStack(spacing: 4) {
+                Image(systemName: "info.circle")
+                    .font(.system(size: 11))
+                Text("HUD: Club tables only")
+                    .font(.system(size: 11, weight: .medium))
+            }
+            .foregroundColor(PokerColors.textMuted)
         }
     }
 
@@ -889,7 +932,7 @@ struct LobbyScreen: View {
             quickSeatLookupActive = true
         }
         let variant = quickSeatVariant
-        let maxSeats = remoteConfig.quickSeat.defaultMaxSeats
+        let maxSeats = quickSeatMaxSeats
         let task = Task {
             let startedAt = Date()
             let res = await api.launchQuickSeatTable(
@@ -2298,7 +2341,7 @@ private struct QuickSeatLookupView: View {
     @State private var radarStart: Date = Date()
     @State private var glowPulse: Bool = false
 
-    private var seatCount: Int { maxSeats >= 9 ? 9 : 6 }
+    private var seatCount: Int { max(2, min(9, maxSeats)) }
     private var gameSummary: String {
         let v: String
         switch variant.lowercased() {
@@ -2306,7 +2349,8 @@ private struct QuickSeatLookupView: View {
         case "roe": v = "ROE"
         default: v = "NLH"
         }
-        return "\(v) • 10/20 • \(seatCount)-Max"
+        let seatsLabel = seatCount <= 2 ? "Heads-Up" : "\(seatCount)-Max"
+        return "\(v) • 10/20 • \(seatsLabel)"
     }
     private var statusText: String {
         switch phase {
@@ -3235,6 +3279,8 @@ struct PlayerStatsScreen: View {
 
     @State private var selectedFormat: String = "all"
     @State private var selectedVariant: String = "all"
+    @State private var selectedClubId: Int64? = nil
+    @State private var myClubs: [ClubSummary] = []
     @State private var stats: MyStatsResponse?
     @State private var entitlement: StatsEntitlement?
     @State private var walletCenti: Int64?
@@ -3262,7 +3308,10 @@ struct PlayerStatsScreen: View {
             contentArea
         }
         .background(PokerColors.deepBg.ignoresSafeArea())
-        .task(id: "\(selectedFormat)|\(selectedVariant)") {
+        .task(id: "\(session.userId)|\(session.serverUrl)") {
+            await loadClubs()
+        }
+        .task(id: "\(selectedFormat)|\(selectedVariant)|\(selectedClubId ?? 0)") {
             await refreshAll()
         }
         .sheet(isPresented: $showPaywall) {
@@ -3428,6 +3477,7 @@ struct PlayerStatsScreen: View {
             .padding(.vertical, 12)
         }
         .refreshable {
+            await loadClubs()
             await refreshAll()
         }
     }
@@ -3450,6 +3500,20 @@ struct PlayerStatsScreen: View {
                     }
                 }
                 Spacer()
+            }
+            if !myClubs.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        filterChip(title: "All Clubs", selected: selectedClubId == nil) {
+                            selectedClubId = nil
+                        }
+                        ForEach(myClubs, id: \.clubId) { club in
+                            filterChip(title: club.name, selected: selectedClubId == club.clubId) {
+                                selectedClubId = club.clubId
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -3868,6 +3932,21 @@ struct PlayerStatsScreen: View {
         .background(PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
+    private func loadClubs() async {
+        let cached = SessionStore().savedClubs(serverUrl: session.serverUrl).filter { $0.isActive }
+        if myClubs.isEmpty && !cached.isEmpty {
+            myClubs = cached
+        }
+        if case let .success(clubList) = await api.listClubs(serverUrl: session.serverUrl, token: session.accessToken) {
+            SessionStore().replaceSavedClubs(clubList, serverUrl: session.serverUrl)
+            let active = clubList.filter { $0.isActive }
+            myClubs = active
+            if let currentId = selectedClubId, !active.contains(where: { $0.clubId == currentId }) {
+                selectedClubId = nil
+            }
+        }
+    }
+
     private func refreshAll() async {
         loading = true
         defer { loading = false }
@@ -3875,6 +3954,7 @@ struct PlayerStatsScreen: View {
         async let statsTask = api.getMyStats(
             serverUrl: session.serverUrl,
             token: session.accessToken,
+            clubId: selectedClubId,
             variant: selectedVariant,
             format: selectedFormat
         )

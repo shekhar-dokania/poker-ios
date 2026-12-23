@@ -1450,29 +1450,48 @@ public struct TableScreen: View {
                 .padding(.bottom, 12)
             }
 
-            if state.isTournamentMode && (state.canTournamentAddon || state.canTournamentRebuy) {
-                let isAddon = state.canTournamentAddon
-                let chipsGain = isAddon ? (state.tournamentLobby?.config.addonChips ?? 0) : (state.tournamentLobby?.config.rebuyChips ?? 0)
-                Button {
-                    if isAddon {
-                        viewModel.tournamentAddon()
-                    } else {
-                        viewModel.tournamentRebuy()
+            if state.isTournamentMode && !state.tableTerminated && (state.canTournamentRebuy || state.canTournamentAddon) {
+                let cfg = state.tournamentLobby?.config
+                let rebuyCost = cfg?.buyinChips ?? 0
+                let addonCost = (cfg?.addonCostChips ?? 0) > 0 ? (cfg?.addonCostChips ?? 0) : (cfg?.buyinChips ?? 0)
+                HStack(spacing: 8) {
+                    if state.canTournamentRebuy {
+                        Button {
+                            viewModel.tournamentRebuy()
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "arrow.triangle.2.circlepath")
+                                    .font(.system(size: 13, weight: .bold))
+                                Text(state.tournamentActionBusy ? "Processing…" : "Rebuy (\(rebuyCost.formatted()))")
+                                    .font(.system(size: 13, weight: .bold))
+                            }
+                            .foregroundStyle(PokerColors.onGold)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 10)
+                            .background(PokerColors.gold, in: Capsule())
+                            .shadow(color: .black.opacity(0.45), radius: 6, y: 2)
+                        }
+                        .disabled(state.tournamentActionBusy)
                     }
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: isAddon ? "plus.circle.fill" : "arrow.triangle.2.circlepath")
-                            .font(.system(size: 13, weight: .bold))
-                        Text(state.tournamentActionBusy ? "Processing…" : (isAddon ? "Add-on +\(chipsGain.formatted())" : "Rebuy +\(chipsGain.formatted())"))
-                            .font(.system(size: 13.5, weight: .bold))
+                    if state.canTournamentAddon {
+                        Button {
+                            viewModel.tournamentAddon()
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "plus.circle.fill")
+                                    .font(.system(size: 13, weight: .bold))
+                                Text(state.tournamentActionBusy ? "Processing…" : "Add-on (\(addonCost.formatted()))")
+                                    .font(.system(size: 13, weight: .bold))
+                            }
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 10)
+                            .background(PokerColors.emeraldAction, in: Capsule())
+                            .shadow(color: .black.opacity(0.45), radius: 6, y: 2)
+                        }
+                        .disabled(state.tournamentActionBusy)
                     }
-                    .foregroundStyle(PokerColors.onGold)
-                    .padding(.horizontal, 18)
-                    .padding(.vertical, 10)
-                    .background(PokerColors.gold, in: Capsule())
-                    .shadow(color: .black.opacity(0.45), radius: 6, y: 2)
                 }
-                .disabled(state.tournamentActionBusy)
                 .padding(.bottom, 12)
             }
 
@@ -4405,6 +4424,25 @@ private struct OpponentIntelSheetView: View {
     let onAdjustStack: (_ delta: Int64, _ reason: String) -> Void
     let onDismiss: () -> Void
 
+    private enum IntelTab: Int, CaseIterable, Identifiable {
+        case stats = 0
+        case vsYou = 1
+        case showdowns = 2
+        case note = 3
+
+        var id: Int { rawValue }
+
+        var title: String {
+            switch self {
+            case .stats: return "Stats"
+            case .vsYou: return "Vs You"
+            case .showdowns: return "Showdowns"
+            case .note: return "Note"
+            }
+        }
+    }
+
+    @State private var selectedTab: IntelTab = .stats
     @State private var selectedVariant: String = "all"
     @State private var intel: OpponentIntelResponse?
     @State private var entitlement: StatsEntitlement?
@@ -4472,10 +4510,14 @@ private struct OpponentIntelSheetView: View {
             await loadIntel()
         }
         .onAppear {
+            selectedTab = .stats
             if let existing = tableHud?.players.first(where: { $0.userId == seat.userId })?.note {
                 selectedColorTag = StatsColorTag.fromWire(existing.colorTag)
                 noteTextDraft = String((existing.noteText ?? "").prefix(280))
             }
+        }
+        .onChange(of: seat.userId) { _, _ in
+            selectedTab = .stats
         }
     }
 
@@ -4489,60 +4531,19 @@ private struct OpponentIntelSheetView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     headerCard
-                    variantFilterRow
-                    if loading && intel == nil {
-                        HStack(spacing: 8) {
-                            ProgressView().tint(PokerColors.gold)
-                            Text("Loading player intel…")
-                                .font(.system(size: 12.5))
-                                .foregroundStyle(PokerColors.textMuted)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(18)
-                    } else if let errorMessage {
-                        Text(errorMessage)
-                            .font(.system(size: 12.5, weight: .semibold))
-                            .foregroundStyle(PokerColors.errorTint)
-                            .padding(12)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(PokerColors.crimsonFold.opacity(0.18), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    } else if let intel {
-                        if intel.statsSuppressed || !intel.hudAllowed {
-                            suppressedCard
-                        } else {
-                            coreStatsCard(intel)
-                            if intel.proLocked {
-                                proLockedTeaserCard
-                            } else {
-                                if let h2h = intel.h2h {
-                                    h2hCard(h2h)
-                                }
-                                if let tips = intel.exploitTips, !tips.isEmpty {
-                                    exploitTipsCard(tips)
-                                }
-                                if let adv = intel.advanced {
-                                    advancedCard(adv)
-                                }
-                                if let split = intel.profitSplit {
-                                    profitSplitMiniCard(split)
-                                }
-                                if let sizing = intel.sizing {
-                                    sizingMiniCard(sizing)
-                                }
-                                if let pos = intel.byPosition, !pos.isEmpty {
-                                    positionsMiniCard(pos)
-                                }
-                                if let stk = intel.byStack, !stk.isEmpty {
-                                    stacksMiniCard(stk)
-                                }
-                                if let showdowns = intel.showdowns, !showdowns.isEmpty {
-                                    showdownsMiniCard(showdowns)
-                                }
-                            }
-                        }
-                    }
+                    colorTagSelectorRow
+                    intelTabBar
 
-                    notesAndTagCard
+                    switch selectedTab {
+                    case .stats:
+                        statsTabContent
+                    case .vsYou:
+                        vsYouTabContent
+                    case .showdowns:
+                        showdownsTabContent
+                    case .note:
+                        privateNoteTabContent
+                    }
 
                     if canManage {
                         hostManageSeatCard
@@ -4562,6 +4563,146 @@ private struct OpponentIntelSheetView: View {
         }
         .dismissKeyboardOnTap()
         .keyboardDoneToolbar()
+    }
+
+    private var intelTabBar: some View {
+        HStack(spacing: 0) {
+            ForEach(IntelTab.allCases) { tab in
+                let isSelected = selectedTab == tab
+                Button {
+                    withAnimation(.easeInOut(duration: 0.16)) {
+                        selectedTab = tab
+                    }
+                } label: {
+                    VStack(spacing: 6) {
+                        Text(tab.title)
+                            .font(.system(size: 12, weight: isSelected ? .bold : .medium))
+                            .foregroundStyle(isSelected ? PokerColors.gold : PokerColors.textMuted)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                        Rectangle()
+                            .fill(isSelected ? PokerColors.gold : Color.clear)
+                            .frame(height: 2)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 9)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("intel_tab_\(tab.rawValue)")
+            }
+        }
+        .background(PokerColors.deepBg, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
+        )
+    }
+
+    @ViewBuilder
+    private var statsTabContent: some View {
+        variantFilterRow
+        if loading && intel == nil {
+            intelLoadingView
+        } else if let errorMessage {
+            intelErrorView(errorMessage)
+        } else if let intel {
+            if intel.statsSuppressed || !intel.hudAllowed {
+                suppressedCard
+            } else {
+                coreStatsCard(intel)
+                if intel.proLocked {
+                    proLockedTeaserCard
+                } else {
+                    if let tips = intel.exploitTips, !tips.isEmpty {
+                        exploitTipsCard(tips)
+                    }
+                    if let adv = intel.advanced {
+                        advancedCard(adv)
+                    }
+                    if let split = intel.profitSplit {
+                        profitSplitMiniCard(split)
+                    }
+                    if let sizing = intel.sizing {
+                        sizingMiniCard(sizing)
+                    }
+                    if let pos = intel.byPosition, !pos.isEmpty {
+                        positionsMiniCard(pos)
+                    }
+                    if let stk = intel.byStack, !stk.isEmpty {
+                        stacksMiniCard(stk)
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var vsYouTabContent: some View {
+        if loading && intel == nil {
+            intelLoadingView
+        } else if let errorMessage {
+            intelErrorView(errorMessage)
+        } else if let intel {
+            if intel.statsSuppressed || !intel.hudAllowed {
+                intelEmptyMessageCard("Head-to-head history is available at Club tables with Opponent HUD enabled.")
+            } else if intel.proLocked {
+                proLockedTeaserCard
+            } else if let h2h = intel.h2h, h2h.handsTogether > 0 {
+                h2hCard(h2h)
+            } else {
+                intelEmptyMessageCard("No shared hands recorded against this player yet.")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var showdownsTabContent: some View {
+        if loading && intel == nil {
+            intelLoadingView
+        } else if let errorMessage {
+            intelErrorView(errorMessage)
+        } else if let intel {
+            if intel.statsSuppressed || !intel.hudAllowed {
+                intelEmptyMessageCard("Revealed showdown history is available at Club tables with Opponent HUD enabled.")
+            } else if intel.proLocked {
+                proLockedTeaserCard
+            } else if let showdowns = intel.showdowns, !showdowns.isEmpty {
+                showdownsMiniCard(showdowns)
+            } else {
+                intelEmptyMessageCard("No revealed showdowns recorded yet.")
+            }
+        }
+    }
+
+    private var intelLoadingView: some View {
+        HStack(spacing: 8) {
+            ProgressView().tint(PokerColors.gold)
+            Text("Loading player intel…")
+                .font(.system(size: 12.5))
+                .foregroundStyle(PokerColors.textMuted)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(18)
+    }
+
+    private func intelErrorView(_ message: String) -> some View {
+        Text(message)
+            .font(.system(size: 12.5, weight: .semibold))
+            .foregroundStyle(PokerColors.errorTint)
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(PokerColors.crimsonFold.opacity(0.18), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    private func intelEmptyMessageCard(_ message: String) -> some View {
+        Text(message)
+            .font(.system(size: 12))
+            .foregroundStyle(PokerColors.textMuted)
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(PokerColors.deepBg, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(PokerColors.surfaceElevated, lineWidth: 1))
     }
 
     @ViewBuilder
@@ -4672,9 +4813,8 @@ private struct OpponentIntelSheetView: View {
     }
 
     @ViewBuilder
-    private var notesAndTagCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            StatsProSectionHeader(title: "Color Tag & Private Note", icon: "tag.fill")
+    private var colorTagSelectorRow: some View {
+        VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
                 ForEach(StatsColorTag.allCases) { tag in
                     let locked = tag.isProOnly && !isPro
@@ -4709,11 +4849,29 @@ private struct OpponentIntelSheetView: View {
                     .accessibilityLabel("\(tag.label)\(locked ? " (Pro)" : "")")
                 }
                 Spacer()
+                if selectedTab != .note {
+                    if let noteStatus {
+                        Text(noteStatus)
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(PokerColors.signalGood)
+                    } else if let noteError {
+                        Text(noteError)
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(PokerColors.errorTint)
+                            .lineLimit(1)
+                    }
+                }
             }
+        }
+    }
 
+    @ViewBuilder
+    private var privateNoteTabContent: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            StatsProSectionHeader(title: "Private Note (only visible to you)", icon: "note.text")
             if isPro {
                 TextField("Add a private scouting note (only you can see this)", text: $noteTextDraft, axis: .vertical)
-                    .lineLimit(2...4)
+                    .lineLimit(3...5)
                     .font(.system(size: 13))
                     .foregroundStyle(PokerColors.textPrimary)
                     .padding(10)
