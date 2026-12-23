@@ -33,6 +33,7 @@ struct HandReplayScreen: View {
     @State private var isPlaying: Bool = false
     @State private var fastSpeed: Bool = false
     @State private var fourColorDeck: Bool = UserPreferencesStore().loadDisplayPrefs().fourColorDeck
+    @State private var displayInBigBlinds: Bool = UserPreferencesStore().loadDisplayPrefs().displayInBigBlinds
 
     private var effectiveHandId: Int64? {
         replay?.handId ?? handId
@@ -70,21 +71,25 @@ struct HandReplayScreen: View {
                         let frame = computeReplayFrame(r, stepCount: stepIndex)
 
                         topWinnerTile(r)
+                            .padding(.horizontal, 14)
 
-                        // Visual Table Replay Arena
+                        // Visual Table Replay Arena (full-width matching live TableScreen)
                         ReplayPokerTableView(
                             replay: r,
                             frame: frame,
                             heroUserId: session.userId,
-                            fourColorDeck: fourColorDeck
+                            fourColorDeck: fourColorDeck,
+                            displayInBigBlinds: displayInBigBlinds
                         )
-                        .frame(height: 360)
+                        .frame(height: 420)
 
                         // Street Jump Pills + Tappable Action Sequence Strip
                         streetAndActionStrip(r)
+                            .padding(.horizontal, 14)
 
                         // Play / Pause / Step / Speed Transport Bar
                         transportBar(frame: frame)
+                            .padding(.horizontal, 14)
 
                         // Provably Fair Commit-Reveal Verification Card
                         if r.fairness != nil || r.seedCeremony != nil {
@@ -94,6 +99,7 @@ struct HandReplayScreen: View {
                                 seedProof: r.seedCeremony,
                                 fourColorDeck: fourColorDeck
                             )
+                            .padding(.horizontal, 14)
                         }
 
                         // Collapsible Text Action Log
@@ -114,6 +120,7 @@ struct HandReplayScreen: View {
                                 .padding(14)
                                 .background(PokerColors.surfaceDark)
                                 .clipShape(RoundedRectangle(cornerRadius: 14))
+                                .padding(.horizontal, 14)
                         }
                     }
 
@@ -121,12 +128,14 @@ struct HandReplayScreen: View {
                 }
                 .frame(maxWidth: 720)
                 .frame(maxWidth: .infinity)
-                .padding(14)
+                .padding(.vertical, 14)
             }
         }
         .background(PokerColors.deepBg.ignoresSafeArea())
         .task(id: "\(handId ?? 0)|\(shareSlug ?? "")|\(session.userId)|\(session.serverUrl)") {
-            fourColorDeck = UserPreferencesStore().loadDisplayPrefs().fourColorDeck
+            let prefs = UserPreferencesStore().loadDisplayPrefs()
+            fourColorDeck = prefs.fourColorDeck
+            displayInBigBlinds = prefs.displayInBigBlinds
             stepIndex = 0
             isPlaying = false
             await loadReplayAsync()

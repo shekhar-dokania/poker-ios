@@ -99,4 +99,31 @@ final class HandReplayFrameTests: XCTestCase {
         XCTAssertEqual([0, 1, 2, 3, 4].map { PokerCard($0) }, frame.boardA)
         XCTAssertEqual([10, 11, 12, 13, 14].map { PokerCard($0) }, frame.boardB)
     }
+
+    func testComputeReplayBlindSeatsExtractsSbBbAndOptionalStraddle() {
+        let withStraddle = sampleReplay(
+            events: [
+                ReplayTimelineEvent(street: "Preflop", kind: "post_sb", seat: 1, amount: 10),
+                ReplayTimelineEvent(street: "Preflop", kind: "post_bb", seat: 2, amount: 20),
+                ReplayTimelineEvent(street: "Preflop", kind: "straddle", seat: 3, amount: 40),
+            ],
+            boardB: nil
+        )
+        let blindsWithStr = computeReplayBlindSeats(withStraddle)
+        XCTAssertEqual(1, blindsWithStr.sbSeat)
+        XCTAssertEqual(2, blindsWithStr.bbSeat)
+        XCTAssertEqual(3, blindsWithStr.straddleSeat)
+
+        let noStraddle = sampleReplay(
+            events: [
+                ReplayTimelineEvent(street: "Preflop", kind: "post_sb", seat: 0, amount: 10),
+                ReplayTimelineEvent(street: "Preflop", kind: "post_bb", seat: 1, amount: 20),
+            ],
+            boardB: nil
+        )
+        let blindsNoStr = computeReplayBlindSeats(noStraddle)
+        XCTAssertEqual(0, blindsNoStr.sbSeat)
+        XCTAssertEqual(1, blindsNoStr.bbSeat)
+        XCTAssertNil(blindsNoStr.straddleSeat)
+    }
 }

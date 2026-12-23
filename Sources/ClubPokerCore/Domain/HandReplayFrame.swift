@@ -74,6 +74,25 @@ public struct ReplayFrame: Sendable, Equatable {
 
 public typealias HandReplayFrameState = ReplayFrame
 
+public struct ReplayBlindSeats: Sendable, Equatable {
+    public let sbSeat: Int?
+    public let bbSeat: Int?
+    public let straddleSeat: Int?
+
+    public init(sbSeat: Int?, bbSeat: Int?, straddleSeat: Int?) {
+        self.sbSeat = sbSeat
+        self.bbSeat = bbSeat
+        self.straddleSeat = straddleSeat
+    }
+}
+
+public func computeReplayBlindSeats(_ replay: HandReplayView) -> ReplayBlindSeats {
+    let sb = replay.timeline.first(where: { $0.kind == "post_sb" })?.seat
+    let bb = replay.timeline.first(where: { $0.kind == "post_bb" })?.seat
+    let str = replay.timeline.first(where: { $0.kind == "straddle" })?.seat
+    return ReplayBlindSeats(sbSeat: sb, bbSeat: bb, straddleSeat: str)
+}
+
 public func placeBoardCardsByStreet(
     slots: inout [PokerCard?],
     street: String,
