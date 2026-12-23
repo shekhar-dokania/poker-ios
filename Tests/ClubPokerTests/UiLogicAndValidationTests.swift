@@ -897,4 +897,48 @@ final class UiLogicAndValidationTests: XCTestCase {
         store.setShowHandStrength(true)
         XCTAssertTrue(store.loadDisplayPrefs().showHandStrength)
     }
+
+    func testConnectivityBadgeStatesAndRttFormatting() {
+        let goodWithRtt = TableUiState(connectionState: .connected, rttMs: 45).connectivityBadge
+        XCTAssertEqual("Live · 45ms", goodWithRtt.label)
+        XCTAssertEqual(3, goodWithRtt.activeBars)
+        XCTAssertEqual(.good, goodWithRtt.tone)
+        XCTAssertEqual("Connected, good signal, 45 milliseconds", goodWithRtt.accessibilityLabel)
+
+        let goodNoRtt = TableUiState(connectionState: .connected, rttMs: 0).connectivityBadge
+        XCTAssertEqual("Live", goodNoRtt.label)
+        XCTAssertEqual(3, goodNoRtt.activeBars)
+        XCTAssertEqual(.good, goodNoRtt.tone)
+        XCTAssertEqual("Connected, good signal", goodNoRtt.accessibilityLabel)
+
+        let fair = TableUiState(connectionState: .connected, rttMs: 180).connectivityBadge
+        XCTAssertEqual("Fair · 180ms", fair.label)
+        XCTAssertEqual(2, fair.activeBars)
+        XCTAssertEqual(.fair, fair.tone)
+        XCTAssertEqual("Connected, fair signal, 180 milliseconds", fair.accessibilityLabel)
+
+        let weak = TableUiState(connectionState: .connected, rttMs: 420).connectivityBadge
+        XCTAssertEqual("Weak · 420ms", weak.label)
+        XCTAssertEqual(1, weak.activeBars)
+        XCTAssertEqual(.poor, weak.tone)
+        XCTAssertEqual("Connected, weak signal, 420 milliseconds", weak.accessibilityLabel)
+
+        let connecting = TableUiState(connectionState: .connecting).connectivityBadge
+        XCTAssertEqual("Connecting", connecting.label)
+        XCTAssertEqual(1, connecting.activeBars)
+        XCTAssertEqual(.fair, connecting.tone)
+        XCTAssertEqual("Connecting to table", connecting.accessibilityLabel)
+
+        let reconnecting = TableUiState(connectionState: .reconnecting).connectivityBadge
+        XCTAssertEqual("Reconnecting", reconnecting.label)
+        XCTAssertEqual(1, reconnecting.activeBars)
+        XCTAssertEqual(.fair, reconnecting.tone)
+        XCTAssertEqual("Reconnecting to table", reconnecting.accessibilityLabel)
+
+        let offline = TableUiState(connectionState: .disconnected).connectivityBadge
+        XCTAssertEqual("Offline", offline.label)
+        XCTAssertEqual(0, offline.activeBars)
+        XCTAssertEqual(.poor, offline.tone)
+        XCTAssertEqual("Offline, disconnected from table", offline.accessibilityLabel)
+    }
 }

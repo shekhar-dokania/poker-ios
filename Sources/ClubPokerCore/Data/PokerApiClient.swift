@@ -2505,7 +2505,9 @@ public final class PokerApiClient: @unchecked Sendable {
                     terminating: t.optBool("terminating", default: false),
                     isHeroSeated: t.optBool("is_hero_seated", default: false),
                     isHeroTurn: t.optBool("is_hero_turn", default: false),
-                    isQuickSeat: t.optBool("is_quick_seat", default: false)
+                    isQuickSeat: t.optBool("is_quick_seat", default: false),
+                    tournamentId: t.optInt64("tournament_id"),
+                    tournamentName: t.optString("tournament_name")
                 )
             }
         }
@@ -2908,7 +2910,7 @@ public final class PokerApiClient: @unchecked Sendable {
                     variant: h.optString("variant") ?? "",
                     smallBlind: h.optInt64("small_blind") ?? 0,
                     bigBlind: h.optInt64("big_blind") ?? 0,
-                    winnerNames: (h["winner_names"] as? [String] ?? []).map { formatPlayerDisplayName($0) },
+                    winnerNames: h.optStringList("winner_names").map { formatPlayerDisplayName($0) },
                     winningHand: h.optString("winning_hand") ?? "",
                     boardA: h.optIntList("board_a"),
                     viewerHoleCards: h.optNullableIntList("viewer_hole_cards"),

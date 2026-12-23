@@ -1224,7 +1224,25 @@ struct LobbyScreen: View {
         return VStack(alignment: .leading, spacing: 8) {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 8) {
-                    if let clubId = table.clubId {
+                    if table.tournamentId != nil {
+                        HStack(spacing: 6) {
+                            Text("TOURNAMENT")
+                                .font(.system(size: 9.5, weight: .heavy))
+                                .foregroundColor(PokerColors.onGold)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(PokerColors.gold, in: Capsule())
+                            let tTitle = table.tournamentName?.trimmingCharacters(in: .whitespacesAndNewlines)
+                            let clubTitle = table.clubName?.trimmingCharacters(in: .whitespacesAndNewlines)
+                            let label = (tTitle?.isEmpty == false)
+                                ? tTitle!
+                                : ((clubTitle?.isEmpty == false) ? clubTitle! : "Tournament")
+                            Text(label)
+                                .font(.system(size: 11.5, weight: .bold))
+                                .foregroundColor(PokerColors.gold)
+                                .lineLimit(1)
+                        }
+                    } else if let clubId = table.clubId {
                         let cleanClub = table.clubName?.trimmingCharacters(in: .whitespacesAndNewlines)
                         let clubLabel = (cleanClub?.isEmpty == false) ? cleanClub! : (clubNameById[clubId] ?? "Club")
                         Text(clubLabel)
@@ -1281,44 +1299,66 @@ struct LobbyScreen: View {
             .frame(maxWidth: .infinity, alignment: .leading)
 
             HStack(spacing: 8) {
-                Text("\(table.variant.uppercased()) • \(table.smallBlind)/\(table.bigBlind) • Buy-in \(table.minBuyin.formatted())–\(table.maxBuyin.formatted())")
-                    .font(.system(size: 12))
-                    .foregroundColor(PokerColors.textMuted)
-                    .lineLimit(1)
+                if table.tournamentId != nil {
+                    Text("\(table.variant.uppercased()) • Blinds \(table.smallBlind)/\(table.bigBlind)")
+                        .font(.system(size: 12))
+                        .foregroundColor(PokerColors.textMuted)
+                        .lineLimit(1)
 
-                Spacer(minLength: 4)
+                    Spacer(minLength: 4)
 
-                Button {
-                    onOpenTableLedger(String(table.tableId), table.tableName)
-                } label: {
-                    Text("Ledger")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(PokerColors.gold)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 9)
-                                .strokeBorder(PokerColors.gold.opacity(0.65), lineWidth: 1)
-                        )
-                }
-                .buttonStyle(.plain)
-
-                if table.canTerminate && !table.terminating {
                     Button {
-                        terminateTarget = table
+                        openTable()
                     } label: {
-                        Text(table.isQuickSeat ? "Leave" : "End")
+                        Text("Play")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundColor(PokerColors.onGold)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 5)
+                            .background(PokerColors.gold, in: RoundedRectangle(cornerRadius: 9))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Play Tournament Table")
+                } else {
+                    Text("\(table.variant.uppercased()) • \(table.smallBlind)/\(table.bigBlind) • Buy-in \(table.minBuyin.formatted())–\(table.maxBuyin.formatted())")
+                        .font(.system(size: 12))
+                        .foregroundColor(PokerColors.textMuted)
+                        .lineLimit(1)
+
+                    Spacer(minLength: 4)
+
+                    Button {
+                        onOpenTableLedger(String(table.tableId), table.tableName)
+                    } label: {
+                        Text("Ledger")
                             .font(.system(size: 12, weight: .semibold))
-                            .foregroundColor(PokerColors.errorTint)
+                            .foregroundColor(PokerColors.gold)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 5)
                             .overlay(
                                 RoundedRectangle(cornerRadius: 9)
-                                    .strokeBorder(PokerColors.crimsonFold.opacity(0.75), lineWidth: 1)
+                                    .strokeBorder(PokerColors.gold.opacity(0.65), lineWidth: 1)
                             )
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(table.isQuickSeat ? "Leave Quick Seat Table" : "End Table")
+
+                    if table.canTerminate && !table.terminating {
+                        Button {
+                            terminateTarget = table
+                        } label: {
+                            Text(table.isQuickSeat ? "Leave" : "End")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundColor(PokerColors.errorTint)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 9)
+                                        .strokeBorder(PokerColors.crimsonFold.opacity(0.75), lineWidth: 1)
+                                )
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(table.isQuickSeat ? "Leave Quick Seat Table" : "End Table")
+                    }
                 }
             }
         }

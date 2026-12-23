@@ -1090,7 +1090,7 @@ public struct TableScreen: View {
             }
             .accessibilityLabel("Leave")
 
-            VStack(alignment: .leading, spacing: 1) {
+            VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(state.tableName)
                         .font(.system(size: 15, weight: .bold))
@@ -1118,29 +1118,40 @@ public struct TableScreen: View {
                     }
                 }
 
-                HStack(spacing: 4) {
-                    let sigColor: Color = {
-                        if state.connectionState != .connected { return PokerColors.signalPoor }
-                        switch state.signalQuality {
-                        case .good: return PokerColors.signalGood
-                        case .fair: return PokerColors.signalFair
-                        case .poor: return PokerColors.signalPoor
+                HStack(spacing: 5) {
+                    let badge = state.connectivityBadge
+                    let toneStyle: (color: Color, fillAlpha: Double, borderAlpha: Double) = {
+                        switch badge.tone {
+                        case .good: return (PokerColors.signalGood, 0.16, 0.45)
+                        case .fair: return (PokerColors.signalFair, 0.18, 0.50)
+                        case .poor: return (PokerColors.signalPoor, 0.20, 0.55)
                         }
                     }()
 
-                    Circle()
-                        .fill(sigColor)
-                        .frame(width: 7, height: 7)
+                    HStack(spacing: 4) {
+                        HStack(alignment: .bottom, spacing: 1.5) {
+                            let barHeights: [CGFloat] = [4.5, 7, 9.5]
+                            ForEach(Array(barHeights.enumerated()), id: \.offset) { idx, height in
+                                RoundedRectangle(cornerRadius: 1)
+                                    .fill(idx + 1 <= badge.activeBars ? toneStyle.color : toneStyle.color.opacity(0.24))
+                                    .frame(width: 2.2, height: height)
+                            }
+                        }
+                        Text(badge.label)
+                            .font(.system(size: 10, weight: .bold).monospacedDigit())
+                            .foregroundStyle(toneStyle.color)
+                            .lineLimit(1)
+                    }
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(toneStyle.color.opacity(toneStyle.fillAlpha), in: Capsule())
+                    .overlay(Capsule().strokeBorder(toneStyle.color.opacity(toneStyle.borderAlpha), lineWidth: 1))
+                    .fixedSize(horizontal: true, vertical: false)
+                    .layoutPriority(2)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(badge.accessibilityLabel)
 
-                    let compactVariant = state.isRoe ? "Now: \(state.variant.label)" : state.variant.label
-                    Text("\(compactVariant) · \(state.smallBlind)/\(state.bigBlind)")
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(PokerColors.textMuted)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .layoutPriority(0)
-
-                    let handPart = state.handId > 0 ? "· #\(state.handId)" : ""
+                    let handPart = state.handId > 0 ? "#\(state.handId)" : ""
                     let elapsedPart: String = {
                         guard state.tableCreatedAtMs > 0 else { return "" }
                         let nowMs = Int64(Date().timeIntervalSince1970 * 1000.0)
@@ -1148,30 +1159,20 @@ public struct TableScreen: View {
                         let hours = diffSec / 3600
                         let mins = (diffSec % 3600) / 60
                         if hours > 0 {
-                            return "· \(hours)h\(mins)m"
+                            return "\(hours)h\(mins)m"
                         }
-                        return "· \(max(1, mins))m"
+                        return "\(max(1, mins))m"
                     }()
-                    let connPart: String = {
-                        switch state.connectionState {
-                        case .connected: return state.rttMs > 0 && state.tableCreatedAtMs == 0 ? "· \(state.rttMs)ms" : ""
-                        case .reconnecting: return "· Reconnecting..."
-                        case .connecting: return "· Connecting..."
-                        case .disconnected: return "· Offline"
-                        }
-                    }()
-                    let trailingMeta = [handPart, elapsedPart, connPart]
+                    let trailingMeta = ["\(state.smallBlind)/\(state.bigBlind)", handPart, elapsedPart]
                         .filter { !$0.isEmpty }
-                        .joined(separator: " ")
+                        .joined(separator: " · ")
 
-                    if !trailingMeta.isEmpty {
-                        Text(trailingMeta)
-                            .font(.system(size: 10.5, weight: .medium).monospacedDigit())
-                            .foregroundStyle(PokerColors.textMuted)
-                            .lineLimit(1)
-                            .fixedSize(horizontal: true, vertical: false)
-                            .layoutPriority(1)
-                    }
+                    Text(trailingMeta)
+                        .font(.system(size: 10.5, weight: .medium).monospacedDigit())
+                        .foregroundStyle(PokerColors.textMuted)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .layoutPriority(0)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

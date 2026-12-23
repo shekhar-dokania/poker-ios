@@ -665,6 +665,8 @@ public struct ActiveTableView: Sendable, Equatable {
     public var isHeroSeated: Bool
     public var isHeroTurn: Bool
     public var isQuickSeat: Bool
+    public var tournamentId: Int64?
+    public var tournamentName: String?
 
     public init(
         tableId: Int64,
@@ -683,7 +685,9 @@ public struct ActiveTableView: Sendable, Equatable {
         terminating: Bool = false,
         isHeroSeated: Bool = false,
         isHeroTurn: Bool = false,
-        isQuickSeat: Bool = false
+        isQuickSeat: Bool = false,
+        tournamentId: Int64? = nil,
+        tournamentName: String? = nil
     ) {
         self.tableId = tableId
         self.roomCode = roomCode
@@ -702,6 +706,8 @@ public struct ActiveTableView: Sendable, Equatable {
         self.isHeroSeated = isHeroSeated
         self.isHeroTurn = isHeroTurn
         self.isQuickSeat = isQuickSeat
+        self.tournamentId = tournamentId
+        self.tournamentName = tournamentName
     }
 }
 

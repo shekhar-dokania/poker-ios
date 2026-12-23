@@ -848,6 +848,87 @@ public struct TableUiState: Sendable, Equatable {
         if rttMs >= 120 { return .fair }
         return .good
     }
+
+    public var connectivityBadge: ConnectivityBadgeState {
+        switch connectionState {
+        case .connected:
+            switch signalQuality {
+            case .good:
+                return ConnectivityBadgeState(
+                    label: rttMs > 0 ? "Live · \(rttMs)ms" : "Live",
+                    activeBars: 3,
+                    tone: .good,
+                    accessibilityLabel: rttMs > 0
+                        ? "Connected, good signal, \(rttMs) milliseconds"
+                        : "Connected, good signal"
+                )
+            case .fair:
+                return ConnectivityBadgeState(
+                    label: rttMs > 0 ? "Fair · \(rttMs)ms" : "Fair",
+                    activeBars: 2,
+                    tone: .fair,
+                    accessibilityLabel: rttMs > 0
+                        ? "Connected, fair signal, \(rttMs) milliseconds"
+                        : "Connected, fair signal"
+                )
+            case .poor:
+                return ConnectivityBadgeState(
+                    label: rttMs > 0 ? "Weak · \(rttMs)ms" : "Weak",
+                    activeBars: 1,
+                    tone: .poor,
+                    accessibilityLabel: rttMs > 0
+                        ? "Connected, weak signal, \(rttMs) milliseconds"
+                        : "Connected, weak signal"
+                )
+            }
+        case .connecting:
+            return ConnectivityBadgeState(
+                label: "Connecting",
+                activeBars: 1,
+                tone: .fair,
+                accessibilityLabel: "Connecting to table"
+            )
+        case .reconnecting:
+            return ConnectivityBadgeState(
+                label: "Reconnecting",
+                activeBars: 1,
+                tone: .fair,
+                accessibilityLabel: "Reconnecting to table"
+            )
+        case .disconnected:
+            return ConnectivityBadgeState(
+                label: "Offline",
+                activeBars: 0,
+                tone: .poor,
+                accessibilityLabel: "Offline, disconnected from table"
+            )
+        }
+    }
+}
+
+public enum ConnectivityTone: Sendable, Equatable {
+    case good
+    case fair
+    case poor
+}
+
+public struct ConnectivityBadgeState: Sendable, Equatable {
+    public let label: String
+    public let activeBars: Int
+    public let tone: ConnectivityTone
+    public let accessibilityLabel: String
+
+    public init(
+        label: String,
+        activeBars: Int,
+        tone: ConnectivityTone,
+        accessibilityLabel: String
+    ) {
+        self.label = label
+        self.activeBars = activeBars
+        self.tone = tone
+        self.accessibilityLabel = accessibilityLabel
+    }
 }
 
 public struct PreActionOption: Sendable, Equatable {
