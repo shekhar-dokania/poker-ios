@@ -496,4 +496,10 @@ final class UiLogicAndValidationTests: XCTestCase {
         XCTAssertTrue(isBenignCancellationError(PokerApiError.transport(" Canceled ")))
         XCTAssertFalse(isBenignCancellationError(PokerApiError.transport("The Internet connection appears to be offline.")))
     }
+
+    func testPokerApiClientDisablesUrlCache() {
+        let client = PokerApiClient()
+        XCTAssertEqual(.reloadIgnoringLocalCacheData, client.session.configuration.requestCachePolicy)
+        XCTAssertNil(client.session.configuration.urlCache)
+    }
 }

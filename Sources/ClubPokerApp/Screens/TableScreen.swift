@@ -47,7 +47,6 @@ public struct TableScreen: View {
     @State private var showSitDownGreet: Bool = false
     @State private var didOfferSitDownGreet: Bool = false
     @State private var didAutoLeaveMissingTable: Bool = false
-    @State private var tournamentShareText: String? = nil
 
     public init(
         viewModel: TableViewModel,
@@ -968,27 +967,9 @@ public struct TableScreen: View {
                         let isDir = state.tournamentLobby?.isDirector == true || state.canManageTable
                         onOpenTournamentLobby(cid, state.tournamentName ?? "Tournament", tid, isDir)
                     }
-                },
-                onShare: {
-                    if let res = state.tournamentResults {
-                        tournamentShareText = formatTournamentResultsShareText(res, includeClubPool: state.tournamentLobby?.isDirector == true)
-                    } else if let fin = state.tournamentFinished {
-                        tournamentShareText = "🏆 \(state.tournamentName ?? "Tournament") — Champion: \(fin.winnerDisplayName) (+\(fin.winnerPayoutChips.formatted()) play chips)\nShared from Ace Kicker"
-                    } else if let elim = state.tournamentElimination {
-                        let rankLabel = elim.finishRank.map { formatOrdinalRank($0) } ?? "Finished"
-                        tournamentShareText = "♠️ \(state.tournamentName ?? "Tournament") — Finished \(rankLabel)\nShared from Ace Kicker"
-                    }
                 }
             )
             .presentationDetents([.medium, .large])
-        }
-        .sheet(isPresented: Binding(
-            get: { tournamentShareText != nil },
-            set: { if !$0 { tournamentShareText = nil } }
-        )) {
-            if let text = tournamentShareText {
-                ActivityShareSheet(items: [text])
-            }
         }
     }
 
@@ -4419,13 +4400,34 @@ private struct HeroSeatActionSheet: View {
     }
 }
 
+private struct TournamentEndShareItem: Identifiable {
+    let id = UUID()
+    let text: String
+}
+
 private struct TournamentEndSheetView: View {
     let state: TableUiState
     let heroUserId: Int64
     let onReenter: () -> Void
     let onSpectate: () -> Void
     let onOpenLobby: () -> Void
-    let onShare: () -> Void
+
+    @State private var shareItem: TournamentEndShareItem? = nil
+
+    private var shareText: String {
+        if let res = state.tournamentResults {
+            return formatTournamentResultsShareText(res, includeClubPool: state.tournamentLobby?.isDirector == true)
+        } else if let fin = state.tournamentFinished {
+            let bountySuffix = fin.winnerBountiesWonChips > 0
+                ? " + \(fin.winnerBountiesWonChips.formatted()) bounty chips"
+                : ""
+            return "🏆 \(state.tournamentName ?? "Tournament") — Champion: \(fin.winnerDisplayName) (+\(fin.winnerPayoutChips.formatted()) play chips\(bountySuffix))\nPlay Chips • No Cash Value • Ace Kicker"
+        } else if let elim = state.tournamentElimination {
+            let rankLabel = elim.finishRank.map { formatOrdinalRank($0) } ?? "Finished"
+            return "♠️ \(state.tournamentName ?? "Tournament") — Finished \(rankLabel)\nPlay Chips • No Cash Value • Ace Kicker"
+        }
+        return "🏆 \(state.tournamentName ?? "Club Tournament") — Shared from Ace Kicker"
+    }
 
     var body: some View {
         let finished = state.tournamentFinished
@@ -4515,7 +4517,9 @@ private struct TournamentEndSheetView: View {
                             .frame(height: 44)
                             .background(PokerColors.surfaceElevated, in: RoundedRectangle(cornerRadius: 12))
                     }
-                    Button(action: onShare) {
+                    Button {
+                        shareItem = TournamentEndShareItem(text: shareText)
+                    } label: {
                         Label("Share", systemImage: "square.and.arrow.up")
                             .font(.system(size: 13.5, weight: .bold))
                             .foregroundStyle(PokerColors.onGold)
@@ -4531,6 +4535,9 @@ private struct TournamentEndSheetView: View {
         .padding(20)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(PokerColors.surfaceDark.ignoresSafeArea())
+        .sheet(item: $shareItem) { item in
+            ActivityShareSheet(items: [item.text])
+        }
     }
 }
 

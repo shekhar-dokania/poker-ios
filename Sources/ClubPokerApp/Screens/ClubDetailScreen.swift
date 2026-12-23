@@ -471,6 +471,23 @@ struct ClubDetailScreen: View {
                     .foregroundColor(PokerColors.gold)
             }
             Spacer()
+            Button {
+                Task {
+                    if selectedClubTab == 3 {
+                        await refreshTournamentsAsync()
+                    } else {
+                        await refreshClubTablesAsync()
+                    }
+                }
+            } label: {
+                Image(systemName: "arrow.clockwise")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundColor(PokerColors.gold)
+                    .frame(width: 32, height: 32)
+            }
+            .disabled(refreshing || tournamentsLoading)
+            .accessibilityLabel("Refresh")
+
             if club.isAdminOrManager && club.isActive {
                 Button {
                     requestClubInvite()
@@ -961,6 +978,7 @@ struct ClubDetailScreen: View {
     private func refreshTournamentsAsync() async {
         guard remoteConfig.tournaments.enabled && club.isActive else { return }
         tournamentsLoading = true
+        errorMessage = nil
         let res = await api.listClubTournaments(
             serverUrl: session.serverUrl,
             token: session.accessToken,
@@ -1000,6 +1018,15 @@ struct ClubDetailScreen: View {
                     .buttonStyle(.plain)
                 }
 
+                if tournamentsLoading && !tournamentList.tournaments.isEmpty {
+                    HStack {
+                        Spacer()
+                        Text("Syncing…")
+                            .font(.system(size: 11))
+                            .foregroundColor(PokerColors.textMuted)
+                    }
+                }
+
                 if tournamentsLoading && tournamentList.tournaments.isEmpty {
                     ProgressView()
                         .tint(PokerColors.gold)
@@ -1015,18 +1042,21 @@ struct ClubDetailScreen: View {
                         tournamentSectionHeader(title: "Live Now", count: tournamentList.live.count, liveDot: true)
                         ForEach(tournamentList.live) { item in
                             tournamentCard(item)
+                                .id("\(item.id)-\(item.status.rawValue)")
                         }
                     }
                     if !tournamentList.upcoming.isEmpty {
                         tournamentSectionHeader(title: "Upcoming", count: tournamentList.upcoming.count, liveDot: false)
                         ForEach(tournamentList.upcoming) { item in
                             tournamentCard(item)
+                                .id("\(item.id)-\(item.status.rawValue)")
                         }
                     }
                     if !tournamentList.completed.isEmpty {
                         tournamentSectionHeader(title: "Completed", count: tournamentList.completed.count, liveDot: false)
                         ForEach(tournamentList.completed) { item in
                             tournamentCard(item)
+                                .id("\(item.id)-\(item.status.rawValue)")
                         }
                     }
                 }
@@ -1039,6 +1069,9 @@ struct ClubDetailScreen: View {
         }
         .refreshable {
             await Task { await refreshTournamentsAsync() }.value
+        }
+        .onAppear {
+            Task { await refreshTournamentsAsync() }
         }
     }
 
@@ -2914,6 +2947,11 @@ struct TournamentLobbyScreen: View {
         .onReceive(lobbyWs.eventsPublisher) { env in
             handleWsEvent(env)
         }
+        .onAppear {
+            if lobby != nil {
+                Task { await loadLobby() }
+            }
+        }
         .onDisappear {
             lobbyWs.disconnect()
         }
@@ -3748,6 +3786,7 @@ struct TournamentLobbyScreen: View {
         loading = false
         switch res {
         case let .success(loaded):
+            liveHud = nil
             lobby = loaded
             localRemainingMs = loaded.levelRemainingMs
             if loaded.status.isCompleted {
@@ -3787,6 +3826,7 @@ struct TournamentLobbyScreen: View {
         busyAction = false
         switch res {
         case let .success(updated):
+            liveHud = nil
             lobby = updated
             localRemainingMs = updated.levelRemainingMs
             if action == .register && updated.myEntry?.status == .seated, let tid = updated.myEntry?.tableId {
@@ -3822,6 +3862,7 @@ struct TournamentLobbyScreen: View {
         busyAction = false
         switch res {
         case let .success(updated):
+            liveHud = nil
             lobby = updated
             localRemainingMs = updated.levelRemainingMs
             statusNotice = "Updated (\(action.rawValue.replacingOccurrences(of: "_", with: " ")))."

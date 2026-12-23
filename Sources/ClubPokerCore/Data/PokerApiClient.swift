@@ -285,6 +285,8 @@ public final class PokerApiClient: @unchecked Sendable {
             config.timeoutIntervalForRequest = 15.0
             config.timeoutIntervalForResource = 30.0
             config.waitsForConnectivity = false
+            config.requestCachePolicy = .reloadIgnoringLocalCacheData
+            config.urlCache = nil
             self.session = URLSession(configuration: config)
         }
     }
@@ -357,6 +359,7 @@ public final class PokerApiClient: @unchecked Sendable {
         var request = URLRequest(url: url)
         request.httpMethod = method
         request.timeoutInterval = 15.0
+        request.cachePolicy = .reloadIgnoringLocalCacheData
         let appVersion = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "1.0"
         let appBuild = (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String) ?? "1"
         request.setValue("ios", forHTTPHeaderField: "X-Platform")
