@@ -2814,7 +2814,6 @@ public struct TournamentConfig: Sendable, Equatable {
     public var variantWireValue: String {
         switch variant.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
         case "plo4": return "Plo4"
-        case "roe": return "Roe"
         default: return "Nlh"
         }
     }

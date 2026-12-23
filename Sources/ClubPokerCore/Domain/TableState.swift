@@ -722,7 +722,8 @@ public struct TableUiState: Sendable, Equatable {
             street == .waiting &&
             !isPaused &&
             !isTerminating &&
-            !tableTerminated
+            !tableTerminated &&
+            !isTournamentMode
     }
 
     public var isShowdownWithAwards: Bool {

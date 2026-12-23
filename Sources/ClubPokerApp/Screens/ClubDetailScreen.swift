@@ -1770,39 +1770,60 @@ struct CreateTournamentSheet: View {
     let onDismiss: () -> Void
     let onCreated: (TournamentLobbyResponse) -> Void
 
-    @State private var preset: TournamentTemplatePreset = .sng
-    @State private var name: String = "Club Sit & Go"
-    @State private var variant: String = "Nlh"
+    private enum TournamentQuickPreset: String, CaseIterable, Identifiable {
+        case sng6Max = "6-Max SNG"
+        case headsUp = "Heads-Up"
+        case sng9Max = "9-Max SNG"
+        case pkoSng = "PKO SNG"
+        case clubMtt = "Club MTT"
+        case turboReentry = "Turbo Re-entry"
+        case bountyPko = "Bounty PKO"
+
+        var id: String { rawValue }
+        var startMode: TournamentStartMode {
+            switch self {
+            case .sng6Max, .headsUp, .sng9Max, .pkoSng: return .sng
+            case .clubMtt, .turboReentry, .bountyPko: return .scheduled
+            }
+        }
+    }
+
     @State private var startMode: TournamentStartMode = .sng
+    @State private var activePreset: TournamentQuickPreset? = .sng6Max
+    @State private var name: String = "Club 6-Max SNG"
+    @State private var nameEditedByUser: Bool = false
+    @State private var variant: String = "Nlh"
     @State private var scheduledDate: Date = Date().addingTimeInterval(3600)
-    @State private var tableSize: Int = 9
+    @State private var tableSize: Int = 6
+    @State private var multiTableSng: Bool = false
     @State private var minPlayers: Int = 2
-    @State private var maxPlayers: Int = 9
-    @State private var startingStackText: String = "10000"
+    @State private var maxPlayers: Int = 6
+    @State private var startingStackText: String = "5000"
     @State private var buyinText: String = "1000"
     @State private var blindSpeed: TournamentBlindSpeed = .regular
     @State private var bigBlindAnte: Bool = true
-    @State private var blindLevels: [BlindLevel] = generateDefaultBlindSchedule(speed: .regular, startingStack: 10_000, bigBlindAnte: true)
+    @State private var blindLevels: [BlindLevel] = generateDefaultBlindSchedule(speed: .regular, startingStack: 5_000, bigBlindAnte: true)
     @State private var scheduleEdited: Bool = false
     @State private var showBlindEditor: Bool = false
     @State private var entryMode: TournamentEntryMode = .freezeout
-    @State private var maxReentriesText: String = "2"
+    @State private var maxReentriesText: String = "0"
     @State private var lateRegLevelsText: String = "0"
     @State private var rebuyLevelsText: String = "4"
     @State private var rebuyChipsText: String = "10000"
-    @State private var addonChipsText: String = "15000"
+    @State private var addonEnabled: Bool = true
+    @State private var addonChipsText: String = "10000"
     @State private var addonCostText: String = "1000"
     @State private var bountyMode: TournamentBountyMode = .none
-    @State private var bountyChipsText: String = "250"
-    @State private var payoutKey: String = "Top3"
+    @State private var bountyChipsText: String = "0"
+    @State private var payoutKey: String = "Top2"
     @State private var customWeightsText: String = "5000, 3000, 2000"
-    @State private var actionClockEnabled: Bool = true
-    @State private var actionClockSecsText: String = "20"
-    @State private var timebankSecsText: String = "15"
-    @State private var timebankChipsText: String = "3"
+    @State private var showAdvanced: Bool = false
+    @State private var actionClockSecs: Int = 20
+    @State private var timebankSecs: Int = 15
+    @State private var timebankChips: Int = 3
     @State private var requireApproval: Bool = false
     @State private var clubPoolEnabled: Bool = false
-    @State private var clubPoolBps: Int = 500
+    @State private var clubPoolBps: Int = 0
     @State private var submitting: Bool = false
     @State private var errorMessage: String?
 
@@ -1810,11 +1831,71 @@ struct CreateTournamentSheet: View {
         max(2, remoteConfig.tournaments.maxPlayers)
     }
 
+    private var maxTablesAllowed: Int {
+        max(1, remoteConfig.tournaments.maxTablesPerTournament)
+    }
+
+    private func capForTableSize(_ sz: Int) -> Int {
+        max(2, min(maxAllowedPlayers, sz * maxTablesAllowed))
+    }
+
+    private var effectiveMaxCap: Int {
+        capForTableSize(tableSize)
+    }
+
+    private var effectiveMaxPlayers: Int {
+        if startMode == .sng && !multiTableSng {
+            return min(tableSize, effectiveMaxCap)
+        }
+        return min(max(2, maxPlayers), effectiveMaxCap)
+    }
+
+    private var showBounties: Bool {
+        effectiveMaxPlayers > 2
+    }
+
+    private var effectiveBountyMode: TournamentBountyMode {
+        showBounties ? bountyMode : .none
+    }
+
+    private var eligiblePayoutKeys: [String] {
+        if effectiveMaxPlayers <= 2 { return ["WinnerTakeAll"] }
+        if effectiveMaxPlayers == 3 { return ["WinnerTakeAll", "Top2", "Custom"] }
+        if effectiveMaxPlayers <= 9 { return ["WinnerTakeAll", "Top2", "Top3", "Custom"] }
+        return ["WinnerTakeAll", "Top2", "Top3", "Top15Pct", "Top20Pct", "Custom"]
+    }
+
+    private func defaultPayoutKey(for maxP: Int) -> String {
+        if maxP <= 2 { return "WinnerTakeAll" }
+        if maxP <= 6 { return "Top2" }
+        if maxP <= 9 { return "Top3" }
+        return "Top15Pct"
+    }
+
+    private var resolvedPayoutKey: String {
+        eligiblePayoutKeys.contains(payoutKey) ? payoutKey : defaultPayoutKey(for: effectiveMaxPlayers)
+    }
+
+    private func payoutLabel(for key: String) -> String {
+        switch key {
+        case "WinnerTakeAll": return "Winner Take All"
+        case "Top2": return "Top 2"
+        case "Top3": return "Top 3"
+        case "Top15Pct": return "Top 15%"
+        case "Top20Pct": return "Top 20%"
+        default: return "Custom"
+        }
+    }
+
+    private var maxPoolBps: Int {
+        min(max(0, remoteConfig.tables.clubPoolMaxBps), 1000)
+    }
+
     private var buyinChipsVal: Int64 { Int64(buyinText) ?? 0 }
     private var startingStackVal: Int64 { Int64(startingStackText) ?? 0 }
-    private var bountyChipsVal: Int64 { bountyMode == .none ? 0 : (Int64(bountyChipsText) ?? 0) }
+    private var bountyChipsVal: Int64 { effectiveBountyMode == .none ? 0 : (Int64(bountyChipsText) ?? 0) }
     private var effectiveClubPoolBps: Int {
-        (remoteConfig.tables.clubPoolEnabled && clubPoolEnabled) ? min(max(0, clubPoolBps), 1000) : 0
+        (remoteConfig.tables.clubPoolEnabled && clubPoolEnabled) ? min(max(0, clubPoolBps), maxPoolBps) : 0
     }
     private var clubPoolPerEntry: Int64 {
         (buyinChipsVal * Int64(effectiveClubPoolBps)) / 10_000
@@ -1838,291 +1919,33 @@ struct CreateTournamentSheet: View {
                 }
 
                 Form {
-                    Section("Template") {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 8) {
-                                ForEach(TournamentTemplatePreset.allCases) { tpl in
-                                    let active = preset == tpl
-                                    Button {
-                                        applyPreset(tpl)
-                                    } label: {
-                                        Text(tpl.rawValue)
-                                            .font(.system(size: 12.5, weight: active ? .bold : .semibold))
-                                            .foregroundColor(active ? PokerColors.onGold : PokerColors.textPrimary)
-                                            .padding(.horizontal, 12)
-                                            .padding(.vertical, 7)
-                                            .background(active ? PokerColors.gold : PokerColors.surfaceElevated, in: Capsule())
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                            }
-                            .padding(.vertical, 2)
-                        }
+                    formatSection
+                    basicsSection
+                    tableAndFieldSection
+                    chipsAndEntrySection
+                    if showBounties {
+                        bountiesSection
                     }
-
-                    Section("Basics") {
-                        TextField("Tournament Name (1–64 chars)", text: $name)
-                            .foregroundStyle(PokerColors.textPrimary)
-                            .onChange(of: name) { _, next in
-                                if next.count > 64 { name = String(next.prefix(64)) }
-                            }
-
-                        Picker("Variant", selection: $variant) {
-                            Text("NLH").tag("Nlh")
-                            Text("PLO4").tag("Plo4")
-                            Text("ROE").tag("Roe")
-                        }
-                        .pickerStyle(.segmented)
-
-                        Picker("Start Mode", selection: $startMode) {
-                            Text("Sit & Go").tag(TournamentStartMode.sng)
-                            Text("Scheduled").tag(TournamentStartMode.scheduled)
-                        }
-                        .pickerStyle(.segmented)
-
-                        if startMode == .scheduled {
-                            DatePicker(
-                                "Start Time",
-                                selection: $scheduledDate,
-                                in: Date().addingTimeInterval(60)...,
-                                displayedComponents: [.date, .hourAndMinute]
-                            )
-                            .tint(PokerColors.gold)
-                        }
-
-                        Picker("Table Size", selection: $tableSize) {
-                            ForEach([2, 6, 8, 9], id: \.self) { sz in
-                                Text("\(sz)-max").tag(sz)
-                            }
-                        }
-                        .pickerStyle(.segmented)
-
-                        Stepper("Min Players: \(minPlayers)", value: $minPlayers, in: 2...max(2, maxPlayers))
-                        Stepper("Max Players: \(maxPlayers) (cap \(maxAllowedPlayers))", value: $maxPlayers, in: minPlayers...maxAllowedPlayers)
-                    }
-
-                    Section("Stack & Buy-in (Play Chips)") {
-                        labeledNumericRow("Starting Stack", text: $startingStackText) {
-                            if !scheduleEdited {
-                                blindLevels = generateDefaultBlindSchedule(speed: blindSpeed, startingStack: max(100, startingStackVal), bigBlindAnte: bigBlindAnte)
-                            }
-                        }
-                        labeledNumericRow("Buy-in Chips", text: $buyinText)
-                    }
-
-                    Section("Blind Structure") {
-                        Picker("Speed", selection: $blindSpeed) {
-                            Text("Deepstack").tag(TournamentBlindSpeed.deepstack)
-                            Text("Regular").tag(TournamentBlindSpeed.regular)
-                            Text("Turbo").tag(TournamentBlindSpeed.turbo)
-                            Text("Hyper").tag(TournamentBlindSpeed.hyper)
-                            Text("Custom").tag(TournamentBlindSpeed.custom)
-                        }
-                        .onChange(of: blindSpeed) { _, next in
-                            if next != .custom {
-                                scheduleEdited = false
-                                blindLevels = generateDefaultBlindSchedule(speed: next, startingStack: max(100, startingStackVal), bigBlindAnte: bigBlindAnte)
-                            }
-                        }
-
-                        Toggle("Big Blind Ante (BBA)", isOn: $bigBlindAnte)
-                            .tint(PokerColors.gold)
-                            .onChange(of: bigBlindAnte) { _, next in
-                                blindLevels = blindLevels.map { lvl in
-                                    var copy = lvl
-                                    copy.bigBlindAnte = next
-                                    if !copy.isBreak && copy.level >= 3 {
-                                        copy.ante = next ? copy.bigBlind : max(1, copy.bigBlind / 8)
-                                    }
-                                    return copy
-                                }
-                                scheduleEdited = true
-                            }
-
-                        DisclosureGroup("Preview & Edit Schedule (\(blindLevels.count) levels)", isExpanded: $showBlindEditor) {
-                            ForEach(blindLevels.indices, id: \.self) { idx in
-                                let lvl = blindLevels[idx]
-                                HStack(spacing: 8) {
-                                    Text(lvl.isBreak ? "BRK" : "L\(lvl.level)")
-                                        .font(.system(size: 11, weight: .bold, design: .monospaced))
-                                        .foregroundColor(lvl.isBreak ? PokerColors.signalFair : PokerColors.gold)
-                                        .frame(width: 34, alignment: .leading)
-
-                                    if lvl.isBreak {
-                                        Text("Break")
-                                            .font(.system(size: 12, weight: .semibold))
-                                            .foregroundColor(PokerColors.signalFair)
-                                    } else {
-                                        Text("\(lvl.smallBlind)/\(lvl.bigBlind)")
-                                            .font(.system(size: 12, weight: .semibold, design: .monospaced))
-                                            .foregroundColor(PokerColors.textPrimary)
-                                        if lvl.ante > 0 {
-                                            Text(lvl.bigBlindAnte ? "BBA \(lvl.ante)" : "A \(lvl.ante)")
-                                                .font(.system(size: 10.5, design: .monospaced))
-                                                .foregroundColor(PokerColors.textMuted)
-                                        }
-                                    }
-
-                                    Spacer()
-
-                                    Menu("\(max(1, lvl.durationSecs / 60))m") {
-                                        ForEach([1, 2, 3, 5, 8, 10, 12, 15, 20], id: \.self) { mins in
-                                            Button("\(mins) min") {
-                                                blindLevels[idx].durationSecs = Int64(mins * 60)
-                                                scheduleEdited = true
-                                                blindSpeed = .custom
-                                            }
-                                        }
-                                    }
-                                    .font(.system(size: 12, weight: .bold, design: .monospaced))
-                                    .foregroundColor(PokerColors.gold)
-
-                                    Button {
-                                        blindLevels.remove(at: idx)
-                                        scheduleEdited = true
-                                        blindSpeed = .custom
-                                    } label: {
-                                        Image(systemName: "minus.circle")
-                                            .foregroundColor(PokerColors.crimsonFold)
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                            }
-
-                            HStack(spacing: 12) {
-                                Button("+ Play Level") {
-                                    let lastPlay = blindLevels.last { !$0.isBreak }
-                                    let nextNum = (lastPlay?.level ?? 0) + 1
-                                    let nextSb = (lastPlay?.smallBlind ?? 25) * 2
-                                    blindLevels.append(BlindLevel(
-                                        level: nextNum,
-                                        smallBlind: nextSb,
-                                        bigBlind: nextSb * 2,
-                                        ante: bigBlindAnte ? nextSb * 2 : max(1, nextSb / 4),
-                                        bigBlindAnte: bigBlindAnte,
-                                        durationSecs: lastPlay?.durationSecs ?? 600,
-                                        isBreak: false
-                                    ))
-                                    scheduleEdited = true
-                                    blindSpeed = .custom
-                                }
-                                .font(.system(size: 12, weight: .bold))
-                                .foregroundColor(PokerColors.gold)
-
-                                Button("+ Break") {
-                                    let lastNum = blindLevels.last?.level ?? 1
-                                    blindLevels.append(BlindLevel(
-                                        level: lastNum,
-                                        smallBlind: 0,
-                                        bigBlind: 0,
-                                        ante: 0,
-                                        bigBlindAnte: bigBlindAnte,
-                                        durationSecs: 300,
-                                        isBreak: true
-                                    ))
-                                    scheduleEdited = true
-                                    blindSpeed = .custom
-                                }
-                                .font(.system(size: 12, weight: .bold))
-                                .foregroundColor(PokerColors.signalFair)
-                            }
-                            .padding(.top, 4)
-                        }
-                    }
-
-                    Section("Entry & Late Registration") {
-                        Picker("Entry Mode", selection: $entryMode) {
-                            Text("Freezeout").tag(TournamentEntryMode.freezeout)
-                            Text("Re-entry").tag(TournamentEntryMode.reentry)
-                            Text("Rebuy+Addon").tag(TournamentEntryMode.rebuyAddon)
-                        }
-                        .pickerStyle(.segmented)
-
-                        labeledNumericRow("Late Reg Levels (0 = off)", text: $lateRegLevelsText)
-
-                        if entryMode == .reentry {
-                            labeledNumericRow("Max Re-entries", text: $maxReentriesText)
-                        } else if entryMode == .rebuyAddon {
-                            labeledNumericRow("Rebuy Levels", text: $rebuyLevelsText)
-                            labeledNumericRow("Rebuy Chips", text: $rebuyChipsText)
-                            labeledNumericRow("Add-on Chips (0 = none)", text: $addonChipsText)
-                            labeledNumericRow("Add-on Cost (chips)", text: $addonCostText)
-                        }
-                    }
-
-                    Section("Bounties") {
-                        Picker("Bounty Mode", selection: $bountyMode) {
-                            Text("None").tag(TournamentBountyMode.none)
-                            Text("Fixed KO").tag(TournamentBountyMode.fixed)
-                            Text("PKO").tag(TournamentBountyMode.progressive)
-                        }
-                        .pickerStyle(.segmented)
-
-                        if bountyMode != .none {
-                            labeledNumericRow("Bounty per Entry (chips)", text: $bountyChipsText)
-                            Text("Must satisfy Club Pool + Bounty ≤ Buy-in chips.")
-                                .font(.caption)
-                                .foregroundColor(PokerColors.textMuted)
-                        }
-                    }
-
-                    Section("Payout Scheme (Virtual Chip Prizes)") {
-                        Picker("Payouts", selection: $payoutKey) {
-                            Text("Winner Take All").tag("WinnerTakeAll")
-                            Text("Top 2").tag("Top2")
-                            Text("Top 3").tag("Top3")
-                            Text("Top 15%").tag("Top15Pct")
-                            Text("Top 20%").tag("Top20Pct")
-                            Text("Custom (bps)").tag("Custom")
-                        }
-                        if payoutKey == "Custom" {
-                            VStack(alignment: .leading, spacing: 4) {
-                                TextField("e.g. 5000, 3000, 2000", text: $customWeightsText)
-                                    .font(.system(size: 13, design: .monospaced))
-                                    .foregroundStyle(PokerColors.textPrimary)
-                                Text("Comma-separated weights in basis points (must total 10000).")
-                                    .font(.caption)
-                                    .foregroundColor(PokerColors.textMuted)
-                            }
-                        }
-                    }
-
-                    Section("Clock & Approvals") {
-                        Toggle("Enable Action Clock", isOn: $actionClockEnabled)
-                            .tint(PokerColors.gold)
-                        if actionClockEnabled {
-                            labeledNumericRow("Action Clock (secs)", text: $actionClockSecsText)
-                        }
-                        labeledNumericRow("Timebank Initial (secs, ≤120)", text: $timebankSecsText)
-                        labeledNumericRow("Timebank Chips (≤10)", text: $timebankChipsText)
-                        Toggle("Require Director Approval", isOn: $requireApproval)
-                            .tint(PokerColors.gold)
-                    }
-
+                    blindStructureSection
+                    payoutSection
+                    advancedSection
                     if remoteConfig.tables.clubPoolEnabled {
-                        Section {
-                            Toggle("Track Club Pool Entry Fee", isOn: $clubPoolEnabled)
-                                .tint(PokerColors.gold)
-                            if clubPoolEnabled {
-                                Picker("Fee (%)", selection: $clubPoolBps) {
-                                    ForEach([250, 500, 750, 1000], id: \.self) { bps in
-                                        Text(bps % 100 == 0 ? "\(bps / 100)%" : String(format: "%.1f%%", Double(bps) / 100.0)).tag(bps)
-                                    }
-                                }
-                                .pickerStyle(.segmented)
-                            }
-                        } header: {
-                            Text("Club Pool (Play Chips — Owner/Manager Only)")
-                        } footer: {
-                            Text("Per entry breakdown: \(prizePoolPerEntry.formatted()) prize pool + \(bountyChipsVal.formatted()) bounty + \(clubPoolPerEntry.formatted()) Club Pool = \(buyinChipsVal.formatted()) play chips. Club Pool totals are hidden from regular members.")
-                        }
+                        clubPoolSection
                     }
+                    breakdownSection
                 }
                 .scrollContentBackground(.hidden)
             }
             .background(PokerColors.deepBg.ignoresSafeArea())
             .navigationTitle("Host Tournament")
             .navigationBarTitleDisplayMode(.inline)
+            .onAppear {
+                if !nameEditedByUser {
+                    let short = String(clubName.prefix(18)).trimmingCharacters(in: .whitespacesAndNewlines)
+                    name = short.isEmpty ? "6-Max SNG" : "\(short) 6-Max SNG"
+                }
+                maxPlayers = min(maxPlayers, effectiveMaxCap)
+            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel", action: onDismiss)
@@ -2137,6 +1960,533 @@ struct CreateTournamentSheet: View {
                     .fontWeight(.bold)
                 }
             }
+        }
+    }
+
+    // MARK: - Form Sections
+
+    private var formatSection: some View {
+        Section {
+            Picker("Format", selection: Binding(
+                get: { startMode },
+                set: { next in
+                    guard next != startMode else { return }
+                    applyPreset(next == .sng ? .sng6Max : .clubMtt)
+                }
+            )) {
+                Text("Sit & Go").tag(TournamentStartMode.sng)
+                Text("Scheduled MTT").tag(TournamentStartMode.scheduled)
+            }
+            .pickerStyle(.segmented)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(TournamentQuickPreset.allCases.filter { $0.startMode == startMode }) { tpl in
+                        let active = activePreset == tpl
+                        Button {
+                            applyPreset(tpl)
+                        } label: {
+                            Text(tpl.rawValue)
+                                .font(.system(size: 12.5, weight: active ? .bold : .semibold))
+                                .foregroundColor(active ? PokerColors.onGold : PokerColors.textPrimary)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 7)
+                                .background(active ? PokerColors.gold : PokerColors.surfaceElevated, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+        } header: {
+            Text("Format")
+        } footer: {
+            Text(
+                startMode == .sng
+                    ? "Starts automatically when full, or anytime the Director starts with 2+ players."
+                    : "Multi-table tournament starting at a scheduled date & time."
+            )
+        }
+    }
+
+    private var basicsSection: some View {
+        Section("Basics") {
+            TextField("Tournament Name (1–64 chars)", text: $name)
+                .foregroundStyle(PokerColors.textPrimary)
+                .onChange(of: name) { _, next in
+                    nameEditedByUser = true
+                    if next.count > 64 { name = String(next.prefix(64)) }
+                }
+
+            Picker("Game", selection: $variant) {
+                Text("NLH").tag("Nlh")
+                Text("PLO4").tag("Plo4")
+            }
+            .pickerStyle(.segmented)
+
+            if startMode == .scheduled {
+                DatePicker(
+                    "Start Time",
+                    selection: $scheduledDate,
+                    in: Date().addingTimeInterval(60)...,
+                    displayedComponents: [.date, .hourAndMinute]
+                )
+                .tint(PokerColors.gold)
+
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach([("+15m", 15.0), ("+30m", 30.0), ("+1h", 60.0), ("+2h", 120.0), ("+1d", 1440.0)], id: \.0) { lbl, mins in
+                            Button(lbl) {
+                                scheduledDate = Date().addingTimeInterval(mins * 60.0)
+                            }
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundColor(PokerColors.gold)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(PokerColors.surfaceElevated, in: Capsule())
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+            }
+        }
+    }
+
+    private var tableAndFieldSection: some View {
+        let sizes = startMode == .sng ? [2, 6, 8, 9] : [6, 8, 9]
+        let canMultiTable = tableSize > 2 && effectiveMaxCap > tableSize
+
+        return Section {
+            Picker("Table Size", selection: Binding(
+                get: { tableSize },
+                set: { sz in
+                    tableSize = sz
+                    activePreset = nil
+                    let nextCap = capForTableSize(sz)
+                    if startMode == .sng {
+                        if sz == 2 || nextCap <= sz { multiTableSng = false }
+                        if !multiTableSng {
+                            minPlayers = 2
+                            maxPlayers = min(sz, nextCap)
+                        } else {
+                            maxPlayers = min(max(2, maxPlayers), nextCap)
+                            minPlayers = min(minPlayers, maxPlayers)
+                        }
+                    } else {
+                        maxPlayers = min(max(2, maxPlayers), nextCap)
+                        minPlayers = min(minPlayers, maxPlayers)
+                    }
+                }
+            )) {
+                ForEach(sizes, id: \.self) { sz in
+                    Text("\(sz)-max").tag(sz)
+                }
+            }
+            .pickerStyle(.segmented)
+
+            if startMode == .sng && canMultiTable {
+                Toggle("Multi-Table Sit & Go", isOn: Binding(
+                    get: { multiTableSng },
+                    set: { checked in
+                        multiTableSng = checked
+                        activePreset = nil
+                        if checked {
+                            minPlayers = 2
+                            maxPlayers = min(tableSize * 2, effectiveMaxCap)
+                        } else {
+                            minPlayers = 2
+                            maxPlayers = min(tableSize, effectiveMaxCap)
+                        }
+                    }
+                ))
+                .tint(PokerColors.gold)
+            }
+
+            if startMode == .scheduled || multiTableSng {
+                Stepper("Min Players: \(minPlayers)", value: $minPlayers, in: 2...max(2, maxPlayers))
+                    .onChange(of: minPlayers) { _, _ in activePreset = nil }
+                Stepper("Max Players: \(maxPlayers) (max \(effectiveMaxCap))", value: $maxPlayers, in: minPlayers...effectiveMaxCap)
+                    .onChange(of: maxPlayers) { _, _ in activePreset = nil }
+            }
+        } header: {
+            Text(startMode == .sng && !multiTableSng ? "Table Size" : "Table & Field (max \(effectiveMaxCap))")
+        } footer: {
+            if startMode == .sng && !multiTableSng {
+                Text("Single table • \(min(tableSize, effectiveMaxCap)) seats (auto-starts when full, or Director can start with 2+).")
+            }
+        }
+    }
+
+    private var chipsAndEntrySection: some View {
+        Section(startMode == .scheduled ? "Chips & Entry" : "Stack & Buy-In (Play Chips)") {
+            labeledNumericRow("Starting Stack", text: $startingStackText) {
+                activePreset = nil
+                if !scheduleEdited {
+                    blindLevels = generateDefaultBlindSchedule(speed: blindSpeed, startingStack: max(100, startingStackVal), bigBlindAnte: bigBlindAnte)
+                }
+            }
+            labeledNumericRow("Buy-in (Play Chips)", text: $buyinText) {
+                activePreset = nil
+            }
+
+            if startMode == .scheduled {
+                Picker("Entry Mode", selection: Binding(
+                    get: { entryMode },
+                    set: { mode in
+                        entryMode = mode
+                        activePreset = nil
+                        if mode == .reentry {
+                            if (Int(lateRegLevelsText) ?? 0) < 1 { lateRegLevelsText = "4" }
+                            if (Int(maxReentriesText) ?? 0) < 1 { maxReentriesText = "2" }
+                        } else if mode == .rebuyAddon {
+                            if (Int(rebuyLevelsText) ?? 0) < 1 { rebuyLevelsText = "4" }
+                            if (Int64(rebuyChipsText) ?? 0) <= 0 { rebuyChipsText = startingStackText.isEmpty ? "10000" : startingStackText }
+                            if (Int64(addonChipsText) ?? 0) <= 0 { addonChipsText = startingStackText.isEmpty ? "10000" : startingStackText }
+                            if (Int64(addonCostText) ?? 0) <= 0 { addonCostText = buyinText.isEmpty ? "1000" : buyinText }
+                        }
+                    }
+                )) {
+                    Text("Freezeout").tag(TournamentEntryMode.freezeout)
+                    Text("Re-entry").tag(TournamentEntryMode.reentry)
+                    Text("Rebuy+Addon").tag(TournamentEntryMode.rebuyAddon)
+                }
+                .pickerStyle(.segmented)
+
+                labeledNumericRow(entryMode == .freezeout ? "Late Reg Levels (0 = off)" : "Late Reg Levels", text: $lateRegLevelsText) {
+                    activePreset = nil
+                }
+
+                if entryMode == .reentry {
+                    labeledNumericRow("Max Re-entries", text: $maxReentriesText) { activePreset = nil }
+                } else if entryMode == .rebuyAddon {
+                    labeledNumericRow("Rebuy Levels", text: $rebuyLevelsText) { activePreset = nil }
+                    labeledNumericRow("Rebuy Chips", text: $rebuyChipsText)
+                    Toggle("Allow Add-on", isOn: $addonEnabled)
+                        .tint(PokerColors.gold)
+                    if addonEnabled {
+                        labeledNumericRow("Add-on Chips", text: $addonChipsText)
+                        labeledNumericRow("Add-on Cost (chips)", text: $addonCostText)
+                    }
+                }
+            }
+        }
+    }
+
+    private var bountiesSection: some View {
+        Section {
+            Picker("Bounty Mode", selection: Binding(
+                get: { bountyMode },
+                set: { bm in
+                    bountyMode = bm
+                    activePreset = nil
+                    if bm != .none && (Int64(bountyChipsText) ?? 0) <= 0 {
+                        let avail = max(1, buyinChipsVal - clubPoolPerEntry)
+                        bountyChipsText = String(max(1, (avail * 4) / 10))
+                    }
+                }
+            )) {
+                Text("None").tag(TournamentBountyMode.none)
+                Text("Fixed KO").tag(TournamentBountyMode.fixed)
+                Text("PKO").tag(TournamentBountyMode.progressive)
+            }
+            .pickerStyle(.segmented)
+
+            if bountyMode != .none {
+                labeledNumericRow("Bounty per Entry (chips)", text: $bountyChipsText) { activePreset = nil }
+                let maxAvail = max(0, buyinChipsVal - clubPoolPerEntry)
+                let ruleText = bountyMode == .progressive
+                    ? "50% locks immediately, 50% added to eliminator's bounty."
+                    : "Full bounty awarded on knockout."
+                Text("\(ruleText) Max \(maxAvail.formatted()) play chips.")
+                    .font(.caption)
+                    .foregroundColor(PokerColors.textMuted)
+            }
+        } header: {
+            Text("Bounties")
+        }
+    }
+
+    private var blindStructureSection: some View {
+        let firstBb = max(1, blindLevels.first(where: { !$0.isBreak })?.bigBlind ?? 50)
+        let approxBbs = max(1, max(1, startingStackVal) / firstBb)
+        let levelMins: Int = {
+            switch blindSpeed {
+            case .deepstack: return 15
+            case .regular, .custom: return 10
+            case .turbo: return 5
+            case .hyper: return 3
+            }
+        }()
+
+        return Section {
+            Picker("Speed", selection: Binding(
+                get: { blindSpeed },
+                set: { next in
+                    blindSpeed = next
+                    scheduleEdited = false
+                    activePreset = nil
+                    blindLevels = generateDefaultBlindSchedule(speed: next, startingStack: max(100, startingStackVal), bigBlindAnte: bigBlindAnte)
+                }
+            )) {
+                Text("Deep").tag(TournamentBlindSpeed.deepstack)
+                Text("Regular").tag(TournamentBlindSpeed.regular)
+                Text("Turbo").tag(TournamentBlindSpeed.turbo)
+                Text("Hyper").tag(TournamentBlindSpeed.hyper)
+            }
+            .pickerStyle(.segmented)
+        } header: {
+            Text("Blind Structure")
+        } footer: {
+            Text(scheduleEdited ? "Custom schedule • \(blindLevels.count) rows" : "~\(approxBbs) BB start • \(levelMins)m levels")
+        }
+    }
+
+    private var payoutSection: some View {
+        let previewScheme = parsePayoutScheme(for: resolvedPayoutKey)
+        let estPool = prizePoolPerEntry * Int64(effectiveMaxPlayers)
+        let splitPreview = (previewScheme != nil && estPool > 0)
+            ? computePayoutPreviewChips(prizePool: estPool, totalEntries: effectiveMaxPlayers, scheme: previewScheme!)
+            : []
+
+        return Section {
+            if effectiveMaxPlayers <= 2 {
+                Text("Winner Take All (100% to 1st)")
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundColor(PokerColors.textPrimary)
+            } else {
+                Picker("Payouts", selection: Binding(
+                    get: { resolvedPayoutKey },
+                    set: { next in
+                        payoutKey = next
+                        activePreset = nil
+                    }
+                )) {
+                    ForEach(eligiblePayoutKeys, id: \.self) { key in
+                        Text(payoutLabel(for: key)).tag(key)
+                    }
+                }
+                if resolvedPayoutKey == "Custom" {
+                    VStack(alignment: .leading, spacing: 4) {
+                        TextField("e.g. 5000, 3000, 2000", text: $customWeightsText)
+                            .font(.system(size: 13, design: .monospaced))
+                            .foregroundStyle(PokerColors.textPrimary)
+                        Text("Comma-separated weights in basis points (must total 10,000).")
+                            .font(.caption)
+                            .foregroundColor(PokerColors.textMuted)
+                    }
+                }
+            }
+        } header: {
+            Text("Chip Prize Split")
+        } footer: {
+            if !splitPreview.isEmpty {
+                let topText = splitPreview.prefix(4).map { "#\($0.0) \($0.1.formatted())" }.joined(separator: " / ")
+                let suffix = splitPreview.count > 4 ? " / …" : ""
+                Text("Est. Virtual Prize Pool (\(effectiveMaxPlayers) entries): \(estPool.formatted()) • \(topText)\(suffix)")
+            }
+        }
+    }
+
+    private var advancedSection: some View {
+        let clockSummary = actionClockSecs == 0 ? "No clock" : "\(actionClockSecs)s clock · \(timebankChips)×\(timebankSecs)s bank"
+        let bbaSummary = bigBlindAnte ? "BBA on" : "BBA off"
+        let approvalSummary = requireApproval ? "Approval req." : "Auto-approve"
+
+        return Section {
+            DisclosureGroup(isExpanded: $showAdvanced) {
+                Toggle("Big Blind Ante (BBA)", isOn: $bigBlindAnte)
+                    .tint(PokerColors.gold)
+                    .onChange(of: bigBlindAnte) { _, next in
+                        if scheduleEdited {
+                            blindLevels = blindLevels.map { lvl in
+                                var copy = lvl
+                                if !copy.isBreak && copy.ante > 0 {
+                                    copy.bigBlindAnte = next
+                                }
+                                return copy
+                            }
+                        } else {
+                            blindLevels = generateDefaultBlindSchedule(speed: blindSpeed, startingStack: max(100, startingStackVal), bigBlindAnte: next)
+                        }
+                    }
+
+                DisclosureGroup("Preview & Edit Schedule (\(blindLevels.count) rows)", isExpanded: $showBlindEditor) {
+                    ForEach(blindLevels.indices, id: \.self) { idx in
+                        let lvl = blindLevels[idx]
+                        HStack(spacing: 8) {
+                            Text(lvl.isBreak ? "BRK" : "L\(lvl.level)")
+                                .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                .foregroundColor(lvl.isBreak ? PokerColors.signalFair : PokerColors.gold)
+                                .frame(width: 34, alignment: .leading)
+
+                            if lvl.isBreak {
+                                Text("Break")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundColor(PokerColors.signalFair)
+                            } else {
+                                Text("\(lvl.smallBlind)/\(lvl.bigBlind)")
+                                    .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                                    .foregroundColor(PokerColors.textPrimary)
+                                if lvl.ante > 0 {
+                                    Text(lvl.bigBlindAnte ? "BBA \(lvl.ante)" : "A \(lvl.ante)")
+                                        .font(.system(size: 10.5, design: .monospaced))
+                                        .foregroundColor(PokerColors.textMuted)
+                                }
+                            }
+
+                            Spacer()
+
+                            Menu("\(max(1, lvl.durationSecs / 60))m") {
+                                ForEach([1, 2, 3, 5, 8, 10, 12, 15, 20], id: \.self) { mins in
+                                    Button("\(mins) min") {
+                                        blindLevels[idx].durationSecs = Int64(mins * 60)
+                                        scheduleEdited = true
+                                    }
+                                }
+                            }
+                            .font(.system(size: 12, weight: .bold, design: .monospaced))
+                            .foregroundColor(PokerColors.gold)
+
+                            Button {
+                                blindLevels.remove(at: idx)
+                                scheduleEdited = true
+                            } label: {
+                                Image(systemName: "minus.circle")
+                                    .foregroundColor(PokerColors.crimsonFold)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+
+                    HStack(spacing: 12) {
+                        Button("+ Break") {
+                            let lastNum = blindLevels.last?.level ?? 1
+                            blindLevels.append(BlindLevel(
+                                level: lastNum,
+                                smallBlind: 0,
+                                bigBlind: 0,
+                                ante: 0,
+                                bigBlindAnte: false,
+                                durationSecs: 300,
+                                isBreak: true
+                            ))
+                            scheduleEdited = true
+                        }
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundColor(PokerColors.signalFair)
+
+                        if scheduleEdited {
+                            Button("Reset Default") {
+                                scheduleEdited = false
+                                blindLevels = generateDefaultBlindSchedule(speed: blindSpeed, startingStack: max(100, startingStackVal), bigBlindAnte: bigBlindAnte)
+                            }
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundColor(PokerColors.textMuted)
+                        }
+                    }
+                    .padding(.top, 4)
+                }
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Action Clock")
+                        .font(.system(size: 13))
+                        .foregroundColor(PokerColors.textPrimary)
+                    Picker("Action Clock", selection: $actionClockSecs) {
+                        Text("Off").tag(0)
+                        Text("15s").tag(15)
+                        Text("20s").tag(20)
+                        Text("30s").tag(30)
+                        Text("45s").tag(45)
+                    }
+                    .pickerStyle(.segmented)
+                }
+
+                if actionClockSecs > 0 {
+                    Stepper("Timebank: \(timebankSecs)s", value: $timebankSecs, in: 0...120, step: 5)
+                    Stepper("Timebank Chips: \(timebankChips)", value: $timebankChips, in: 0...10)
+                }
+
+                Toggle("Require Director Approval", isOn: $requireApproval)
+                    .tint(PokerColors.gold)
+            } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Advanced Options")
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundColor(PokerColors.gold)
+                    Text("\(clockSummary) · \(bbaSummary) · \(approvalSummary)")
+                        .font(.caption)
+                        .foregroundColor(PokerColors.textMuted)
+                }
+            }
+            .tint(PokerColors.gold)
+        }
+    }
+
+    private var clubPoolSection: some View {
+        let bpsChoices = [250, 500, 750, 1000].filter { $0 <= maxPoolBps }
+        return Section {
+            Toggle("Club Pool (Play Chips)", isOn: Binding(
+                get: { clubPoolEnabled },
+                set: { checked in
+                    clubPoolEnabled = checked
+                    if checked && clubPoolBps == 0 {
+                        clubPoolBps = min(500, maxPoolBps)
+                    }
+                }
+            ))
+            .tint(PokerColors.gold)
+
+            if clubPoolEnabled && !bpsChoices.isEmpty {
+                Picker("Allocation", selection: Binding(
+                    get: { min(clubPoolBps, maxPoolBps) },
+                    set: { clubPoolBps = $0 }
+                )) {
+                    ForEach(bpsChoices, id: \.self) { bps in
+                        Text(bps % 100 == 0 ? "\(bps / 100)%" : String(format: "%.1f%%", Double(bps) / 100.0)).tag(bps)
+                    }
+                }
+                .pickerStyle(.segmented)
+            }
+        } header: {
+            Text("Club Pool (Owner & Manager Private)")
+        }
+    }
+
+    private var breakdownSection: some View {
+        Section {
+            HStack {
+                Text("Virtual Prize Pool")
+                    .foregroundColor(PokerColors.textMuted)
+                Spacer()
+                Text(prizePoolPerEntry.formatted())
+                    .fontWeight(.bold)
+                    .foregroundColor(PokerColors.signalGood)
+            }
+            if effectiveBountyMode != .none {
+                HStack {
+                    Text("Bounty Share")
+                        .foregroundColor(PokerColors.textMuted)
+                    Spacer()
+                    Text(bountyChipsVal.formatted())
+                        .fontWeight(.bold)
+                        .foregroundColor(PokerColors.gold)
+                }
+            }
+            if remoteConfig.tables.clubPoolEnabled && clubPoolEnabled && clubPoolPerEntry > 0 {
+                HStack {
+                    Text("Club Pool (Private)")
+                        .foregroundColor(PokerColors.textMuted)
+                    Spacer()
+                    Text(clubPoolPerEntry.formatted())
+                        .fontWeight(.bold)
+                        .foregroundColor(PokerColors.gold)
+                }
+            }
+        } header: {
+            Text("Per-Entry Breakdown (Play Chips)")
+        } footer: {
+            Text("Hosting meter: 1 credit / active table-hour (stops automatically as tables break).")
         }
     }
 
@@ -2160,76 +2510,124 @@ struct CreateTournamentSheet: View {
         }
     }
 
-    private func applyPreset(_ tpl: TournamentTemplatePreset) {
-        preset = tpl
+    private func applyPreset(_ tpl: TournamentQuickPreset) {
+        activePreset = tpl
+        startMode = tpl.startMode
         scheduleEdited = false
+        errorMessage = nil
+        let short = String(clubName.prefix(18)).trimmingCharacters(in: .whitespacesAndNewlines)
         switch tpl {
-        case .sng:
-            name = "\(clubName) Sit & Go"
-            startMode = .sng
-            tableSize = 9
+        case .sng6Max:
+            if !nameEditedByUser { name = short.isEmpty ? "6-Max SNG" : "\(short) 6-Max SNG" }
+            tableSize = 6
+            multiTableSng = false
             minPlayers = 2
-            maxPlayers = min(9, maxAllowedPlayers)
+            maxPlayers = min(6, capForTableSize(6))
+            startingStackText = "5000"
+            buyinText = "1000"
+            blindSpeed = .regular
+            entryMode = .freezeout
+            maxReentriesText = "0"
+            lateRegLevelsText = "0"
+            bountyMode = .none
+            bountyChipsText = "0"
+            payoutKey = "Top2"
+        case .headsUp:
+            if !nameEditedByUser { name = short.isEmpty ? "Heads-Up" : "\(short) Heads-Up" }
+            tableSize = 2
+            multiTableSng = false
+            minPlayers = 2
+            maxPlayers = 2
+            startingStackText = "5000"
+            buyinText = "1000"
+            blindSpeed = .turbo
+            entryMode = .freezeout
+            maxReentriesText = "0"
+            lateRegLevelsText = "0"
+            bountyMode = .none
+            bountyChipsText = "0"
+            payoutKey = "WinnerTakeAll"
+        case .sng9Max:
+            if !nameEditedByUser { name = short.isEmpty ? "9-Max SNG" : "\(short) 9-Max SNG" }
+            tableSize = 9
+            multiTableSng = false
+            minPlayers = 2
+            maxPlayers = min(9, capForTableSize(9))
+            startingStackText = "5000"
+            buyinText = "1000"
+            blindSpeed = .regular
+            entryMode = .freezeout
+            maxReentriesText = "0"
+            lateRegLevelsText = "0"
+            bountyMode = .none
+            bountyChipsText = "0"
+            payoutKey = "Top3"
+        case .pkoSng:
+            if !nameEditedByUser { name = short.isEmpty ? "PKO SNG" : "\(short) PKO SNG" }
+            tableSize = 6
+            multiTableSng = false
+            minPlayers = 2
+            maxPlayers = min(6, capForTableSize(6))
+            startingStackText = "5000"
+            buyinText = "1000"
+            blindSpeed = .regular
+            entryMode = .freezeout
+            maxReentriesText = "0"
+            lateRegLevelsText = "0"
+            bountyMode = .progressive
+            bountyChipsText = "400"
+            payoutKey = "Top2"
+        case .clubMtt:
+            if !nameEditedByUser { name = short.isEmpty ? "Club MTT" : "\(short) Club MTT" }
+            scheduledDate = Date().addingTimeInterval(3600)
+            tableSize = 9
+            minPlayers = 4
+            maxPlayers = min(27, capForTableSize(9))
             startingStackText = "10000"
             buyinText = "1000"
             blindSpeed = .regular
             entryMode = .freezeout
-            lateRegLevelsText = "0"
-            bountyMode = .none
-            payoutKey = "Top3"
-        case .clubMtt:
-            name = "\(clubName) Main Event"
-            startMode = .scheduled
-            scheduledDate = Date().addingTimeInterval(3600)
-            tableSize = 9
-            minPlayers = 4
-            maxPlayers = min(27, maxAllowedPlayers)
-            startingStackText = "15000"
-            buyinText = "2000"
-            blindSpeed = .deepstack
-            entryMode = .freezeout
+            maxReentriesText = "0"
             lateRegLevelsText = "4"
             bountyMode = .none
+            bountyChipsText = "0"
             payoutKey = "Top15Pct"
         case .turboReentry:
-            name = "Turbo Re-entry"
-            startMode = .scheduled
+            if !nameEditedByUser { name = short.isEmpty ? "Turbo Re-entry" : "\(short) Turbo Re-entry" }
             scheduledDate = Date().addingTimeInterval(1800)
-            tableSize = 8
-            minPlayers = 2
-            maxPlayers = min(24, maxAllowedPlayers)
+            tableSize = 9
+            minPlayers = 4
+            maxPlayers = min(27, capForTableSize(9))
             startingStackText = "10000"
-            buyinText = "1500"
+            buyinText = "1000"
             blindSpeed = .turbo
             entryMode = .reentry
             maxReentriesText = "2"
-            lateRegLevelsText = "6"
+            lateRegLevelsText = "5"
             bountyMode = .none
+            bountyChipsText = "0"
             payoutKey = "Top3"
         case .bountyPko:
-            name = "PKO Bounty Battle"
-            startMode = .scheduled
+            if !nameEditedByUser { name = short.isEmpty ? "PKO Brawl" : "\(short) PKO Brawl" }
             scheduledDate = Date().addingTimeInterval(3600)
             tableSize = 9
             minPlayers = 4
-            maxPlayers = min(27, maxAllowedPlayers)
-            startingStackText = "12000"
-            buyinText = "2000"
+            maxPlayers = min(27, capForTableSize(9))
+            startingStackText = "10000"
+            buyinText = "1000"
             blindSpeed = .regular
             entryMode = .reentry
             maxReentriesText = "1"
             lateRegLevelsText = "4"
             bountyMode = .progressive
-            bountyChipsText = "500"
+            bountyChipsText = "400"
             payoutKey = "Top3"
-        case .custom:
-            break
         }
-        blindLevels = generateDefaultBlindSchedule(speed: blindSpeed, startingStack: max(100, Int64(startingStackText) ?? 10_000), bigBlindAnte: bigBlindAnte)
+        blindLevels = generateDefaultBlindSchedule(speed: blindSpeed, startingStack: max(100, Int64(startingStackText) ?? 5_000), bigBlindAnte: bigBlindAnte)
     }
 
-    private func parsePayoutScheme() -> TournamentPayoutScheme? {
-        switch payoutKey {
+    private func parsePayoutScheme(for key: String) -> TournamentPayoutScheme? {
+        switch key {
         case "WinnerTakeAll": return .winnerTakeAll
         case "Top2": return .top2
         case "Top3": return .top3
@@ -2245,8 +2643,45 @@ struct CreateTournamentSheet: View {
             guard !parts.isEmpty, sum == 10_000 else { return nil }
             return .custom(parts)
         default:
-            return .top3
+            return .top2
         }
+    }
+
+    private func computePayoutPreviewChips(prizePool: Int64, totalEntries: Int, scheme: TournamentPayoutScheme) -> [(Int, Int64)] {
+        guard prizePool > 0, totalEntries >= 1 else { return [] }
+        let weights: [Int]
+        switch scheme {
+        case .winnerTakeAll: weights = [10_000]
+        case .top2: weights = totalEntries >= 2 ? [6_500, 3_500] : [10_000]
+        case .top3:
+            if totalEntries >= 3 { weights = [5_000, 3_000, 2_000] }
+            else if totalEntries == 2 { weights = [6_500, 3_500] }
+            else { weights = [10_000] }
+        case .top15Pct, .top20Pct:
+            let pct = scheme == .top15Pct ? 0.15 : 0.20
+            let spots = max(1, min(totalEntries, Int(ceil(Double(totalEntries) * pct))))
+            if spots == 1 { weights = [10_000] }
+            else if spots == 2 { weights = [6_500, 3_500] }
+            else {
+                var raw = (0..<spots).map { i in max(100, Int(pow(0.72, Double(i)) * 1000.0)) }
+                let total = raw.reduce(0, +)
+                raw = raw.map { ($0 * 10_000) / max(1, total) }
+                weights = raw
+            }
+        case let .custom(custom):
+            weights = custom.prefix(totalEntries).map { $0 }
+        }
+        let weightSum = max(1, weights.reduce(0, +))
+        var out: [(Int, Int64)] = []
+        var used: Int64 = 0
+        for (idx, w) in weights.enumerated() {
+            let amt = idx == weights.count - 1
+                ? max(0, prizePool - used)
+                : (prizePool * Int64(w)) / Int64(weightSum)
+            used += amt
+            out.append((idx + 1, amt))
+        }
+        return out
     }
 
     private func submit() async {
@@ -2264,27 +2699,55 @@ struct CreateTournamentSheet: View {
             errorMessage = "Buy-in must be greater than 0 play chips."
             return
         }
-        if bountyMode != .none && bountyChipsVal <= 0 {
+        let submitMin = (startMode == .sng && !multiTableSng) ? 2 : minPlayers
+        let submitMax = (startMode == .sng && !multiTableSng) ? min(tableSize, effectiveMaxCap) : min(maxPlayers, effectiveMaxCap)
+        let submitEntryMode: TournamentEntryMode = startMode == .sng ? .freezeout : entryMode
+        let lateRegLevels: Int
+        if startMode == .sng {
+            lateRegLevels = 0
+        } else {
+            lateRegLevels = max(0, Int(lateRegLevelsText) ?? 0)
+            if submitEntryMode == .reentry && lateRegLevels < 1 {
+                errorMessage = "Re-entry mode requires at least 1 late registration level."
+                return
+            }
+        }
+        let maxReentries: Int
+        if submitEntryMode == .reentry {
+            maxReentries = Int(maxReentriesText) ?? 0
+            if maxReentries < 1 {
+                errorMessage = "Re-entry mode requires at least 1 max re-entry."
+                return
+            }
+        } else {
+            maxReentries = 0
+        }
+        let rebuyLevels = submitEntryMode == .rebuyAddon ? max(1, Int(rebuyLevelsText) ?? 4) : 0
+        let rebuyChips = submitEntryMode == .rebuyAddon ? max(1, Int64(rebuyChipsText) ?? startingStackVal) : 0
+        let addonChips = (submitEntryMode == .rebuyAddon && addonEnabled) ? max(0, Int64(addonChipsText) ?? 0) : 0
+        let addonCost = (submitEntryMode == .rebuyAddon && addonEnabled) ? max(0, Int64(addonCostText) ?? 0) : 0
+        if addonCost > 0 && addonChips == 0 {
+            errorMessage = "Add-on chips must be greater than 0 when add-on cost is set."
+            return
+        }
+
+        let submitBountyMode: TournamentBountyMode = submitMax > 2 ? bountyMode : .none
+        let submitBountyChips = submitBountyMode != .none ? (Int64(bountyChipsText) ?? 0) : 0
+        if submitBountyMode != .none && submitBountyChips <= 0 {
             errorMessage = "Bounty chips must be greater than 0 when bounty mode is enabled."
             return
         }
-        if clubPoolPerEntry + bountyChipsVal > buyinChipsVal {
+        if clubPoolPerEntry + submitBountyChips > buyinChipsVal {
             errorMessage = "Club Pool fee plus bounty cannot exceed buy-in chips."
             return
         }
-        guard let payoutScheme = parsePayoutScheme() else {
-            errorMessage = "Custom payout weights must be positive integers summing to 10000."
+        guard let payoutScheme = parsePayoutScheme(for: resolvedPayoutKey) else {
+            errorMessage = "Custom payout weights must be positive integers summing to 10,000."
             return
         }
-        let maxReentries = entryMode == .reentry ? max(1, Int(maxReentriesText) ?? 1) : 0
-        let lateRegLevels = max(0, Int(lateRegLevelsText) ?? 0)
-        let rebuyLevels = entryMode == .rebuyAddon ? max(1, Int(rebuyLevelsText) ?? 4) : 0
-        let rebuyChips = entryMode == .rebuyAddon ? max(1, Int64(rebuyChipsText) ?? startingStackVal) : 0
-        let addonChips = entryMode == .rebuyAddon ? max(0, Int64(addonChipsText) ?? 0) : 0
-        let addonCost = entryMode == .rebuyAddon ? max(0, Int64(addonCostText) ?? 0) : 0
-        let clockMs = actionClockEnabled ? max(5_000, (Int64(actionClockSecsText) ?? 20) * 1000) : 0
-        let tbMs = min(120_000, max(0, (Int64(timebankSecsText) ?? 15) * 1000))
-        let tbChips = min(10, max(0, Int(timebankChipsText) ?? 3))
+        let clockMs = actionClockSecs > 0 ? Int64(actionClockSecs) * 1000 : 0
+        let tbMs = actionClockSecs > 0 ? Int64(min(120, max(0, timebankSecs))) * 1000 : 0
+        let tbChips = actionClockSecs > 0 ? min(10, max(0, timebankChips)) : 0
         let scheduledMs: Int64? = startMode == .scheduled ? Int64(scheduledDate.timeIntervalSince1970 * 1000.0) : nil
         if startMode == .scheduled, let s = scheduledMs, s <= Int64(Date().timeIntervalSince1970 * 1000.0) {
             errorMessage = "Scheduled start time must be in the future."
@@ -2294,23 +2757,23 @@ struct CreateTournamentSheet: View {
         let cfg = TournamentConfig(
             variant: variant,
             tableSize: tableSize,
-            minPlayers: minPlayers,
-            maxPlayers: min(maxPlayers, maxAllowedPlayers),
+            minPlayers: submitMin,
+            maxPlayers: submitMax,
             startingStack: startingStackVal,
             buyinChips: buyinChipsVal,
             startMode: startMode,
             scheduledStartMs: scheduledMs,
-            entryMode: entryMode,
+            entryMode: submitEntryMode,
             maxReentries: maxReentries,
             lateRegLevels: lateRegLevels,
             rebuyLevels: rebuyLevels,
             rebuyChips: rebuyChips,
             addonChips: addonChips,
             addonCostChips: addonCost,
-            bountyMode: bountyMode,
-            bountyChips: bountyChipsVal,
+            bountyMode: submitBountyMode,
+            bountyChips: submitBountyChips,
             blindSpeed: scheduleEdited ? .custom : blindSpeed,
-            blindLevels: (scheduleEdited || blindSpeed == .custom) ? blindLevels : [],
+            blindLevels: (scheduleEdited || !bigBlindAnte) ? blindLevels : [],
             payoutScheme: payoutScheme,
             actionClockMs: clockMs,
             timebankInitialMs: tbMs,

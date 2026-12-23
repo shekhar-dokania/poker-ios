@@ -2235,6 +2235,10 @@ private struct PortraitPokerFeltView: View {
                         .padding(.vertical, 9)
                         .background(PokerColors.gold, in: Capsule())
                 }
+            } else if state.isTournamentMode && state.seatedCount >= 2 && state.tournamentBreak == nil && state.tournamentFinished == nil && state.street == .waiting {
+                Text("Dealing next hand…")
+                    .font(PokerTypography.labelSmall)
+                    .foregroundStyle(PokerColors.textMuted)
             } else if state.seatedCount < 2 {
                 Text(
                     state.isTournamentMode
