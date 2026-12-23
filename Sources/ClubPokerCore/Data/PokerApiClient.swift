@@ -1,6 +1,247 @@
 import Foundation
 import Sentry
 
+/// Redacts bearer tokens, JWTs, cookies, and sensitive URL query/fragment parameters
+/// before telemetry leaves the device via Sentry or local diagnostic buffers.
+public enum SentryScrubber {
+    private static let bearerRegex = try? NSRegularExpression(
+        pattern: "Bearer(?:\\s+|%20)[A-Za-z0-9._~%+/=-]+",
+        options: [.caseInsensitive]
+    )
+    private static let jwtRegex = try? NSRegularExpression(
+        pattern: "eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9._-]+",
+        options: []
+    )
+    private static let sensitiveQueryParamRegex = try? NSRegularExpression(
+        pattern: "([?&](?:token|access_token|refresh_token|id_token|auth_token|jwt|invite_code|authorization|api_key|apikey|client_secret|secret|password|passwd|code|sig|signature|nonce|otp|state)=)[^&#\\s\"'<>)]*",
+        options: [.caseInsensitive]
+    )
+    private static let sensitiveFragmentParamRegex = try? NSRegularExpression(
+        pattern: "(#(?:token|access_token|refresh_token|id_token|auth_token|jwt|code|state)=)[^&#\\s\"'<>)]*",
+        options: [.caseInsensitive]
+    )
+    private static let sensitiveHeaderLineRegex = try? NSRegularExpression(
+        pattern: "\\b((?:proxy-)?authorization|set-cookie|cookie)\\s*:\\s*[^\\r\\n\"'}\\]]+",
+        options: [.caseInsensitive]
+    )
+
+    private static let sensitiveKeys: Set<String> = [
+        "authorization",
+        "proxy-authorization",
+        "cookie",
+        "set-cookie",
+        "token",
+        "access_token",
+        "accesstoken",
+        "refresh_token",
+        "refreshtoken",
+        "id_token",
+        "idtoken",
+        "auth_token",
+        "authtoken",
+        "jwt",
+        "bearer",
+        "api_key",
+        "apikey",
+        "x-api-key",
+        "x-auth-token",
+        "secret",
+        "client_secret",
+        "password",
+        "passwd",
+        "invite_code",
+        "invitecode",
+        "code",
+        "otp",
+        "nonce",
+        "signature",
+        "sig",
+        "session",
+        "session_id",
+        "sessionid",
+        "payload_token",
+        "payloadtoken",
+        "jws",
+        "receipt",
+        "credential",
+        "credentials",
+        "state",
+    ]
+
+    private static let urlKeys: Set<String> = [
+        "url",
+        "uri",
+        "href",
+        "from",
+        "to",
+        "location",
+        "referer",
+        "referrer",
+        "endpoint",
+        "request_url",
+        "requesturl",
+    ]
+
+    public static func isSensitiveKey(_ key: String) -> Bool {
+        sensitiveKeys.contains(key.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
+    }
+
+    public static func scrubText(_ raw: String) -> String {
+        var text = raw
+        if let regex = bearerRegex {
+            let range = NSRange(text.startIndex..<text.endIndex, in: text)
+            text = regex.stringByReplacingMatches(in: text, options: [], range: range, withTemplate: "Bearer [REDACTED]")
+        }
+        if let regex = jwtRegex {
+            let range = NSRange(text.startIndex..<text.endIndex, in: text)
+            text = regex.stringByReplacingMatches(in: text, options: [], range: range, withTemplate: "[REDACTED]")
+        }
+        if let regex = sensitiveQueryParamRegex {
+            let range = NSRange(text.startIndex..<text.endIndex, in: text)
+            text = regex.stringByReplacingMatches(in: text, options: [], range: range, withTemplate: "$1[REDACTED]")
+        }
+        if let regex = sensitiveFragmentParamRegex {
+            let range = NSRange(text.startIndex..<text.endIndex, in: text)
+            text = regex.stringByReplacingMatches(in: text, options: [], range: range, withTemplate: "$1[REDACTED]")
+        }
+        if let regex = sensitiveHeaderLineRegex {
+            let range = NSRange(text.startIndex..<text.endIndex, in: text)
+            text = regex.stringByReplacingMatches(in: text, options: [], range: range, withTemplate: "$1: [REDACTED]")
+        }
+        return text
+    }
+
+    public static func scrubQueryOrFragment(_ raw: String) -> String {
+        guard !raw.isEmpty else { return raw }
+        let hasLeadingQ = raw.hasPrefix("?")
+        let hasLeadingHash = raw.hasPrefix("#")
+        let body = (hasLeadingQ || hasLeadingHash) ? String(raw.dropFirst()) : raw
+        let parts = body.split(separator: "&", omittingEmptySubsequences: false).map { part -> String in
+            let seg = String(part)
+            guard let eqIdx = seg.firstIndex(of: "=") else {
+                return scrubText(seg)
+            }
+            let key = String(seg[..<eqIdx])
+            let val = String(seg[seg.index(after: eqIdx)...])
+            if isSensitiveKey(key) {
+                return "\(key)=[REDACTED]"
+            }
+            return "\(key)=\(scrubText(val))"
+        }
+        let prefix = hasLeadingQ ? "?" : (hasLeadingHash ? "#" : "")
+        return prefix + parts.joined(separator: "&")
+    }
+
+    public static func scrubUrl(_ rawUrl: String) -> String {
+        guard !rawUrl.isEmpty else { return rawUrl }
+        let trimmed = rawUrl.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return rawUrl }
+
+        var working = trimmed
+        var fragmentPart = ""
+        if let hashIdx = working.firstIndex(of: "#") {
+            let rawFrag = String(working[working.index(after: hashIdx)...])
+            fragmentPart = "#" + scrubQueryOrFragment(rawFrag)
+            working = String(working[..<hashIdx])
+        }
+
+        var queryPart = ""
+        if let qIdx = working.firstIndex(of: "?") {
+            let rawQuery = String(working[working.index(after: qIdx)...])
+            queryPart = "?" + scrubQueryOrFragment(rawQuery)
+            working = String(working[..<qIdx])
+        }
+
+        return scrubText(working) + queryPart + fragmentPart
+    }
+
+    public static func scrubDictionary(_ dict: [String: Any]) -> [String: Any] {
+        var result: [String: Any] = [:]
+        result.reserveCapacity(dict.count)
+        for (key, value) in dict {
+            result[key] = scrubValue(value, key: key)
+        }
+        return result
+    }
+
+    public static func scrubValue(_ value: Any, key: String? = nil) -> Any {
+        if let key, isSensitiveKey(key) {
+            return "[REDACTED]"
+        }
+        if let str = value as? String {
+            if let key, urlKeys.contains(key.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()) {
+                return scrubUrl(str)
+            }
+            return scrubText(str)
+        }
+        if let dict = value as? [String: Any] {
+            return scrubDictionary(dict)
+        }
+        if let arr = value as? [Any] {
+            return arr.map { scrubValue($0, key: key) }
+        }
+        return value
+    }
+
+    public static func scrubBreadcrumb(_ breadcrumb: Breadcrumb) -> Breadcrumb {
+        if let msg = breadcrumb.message {
+            breadcrumb.message = scrubText(msg)
+        }
+        if let data = breadcrumb.data {
+            breadcrumb.data = scrubDictionary(data)
+        }
+        return breadcrumb
+    }
+
+    public static func scrubEvent(_ event: Event) -> Event {
+        if let msg = event.message {
+            event.message = SentryMessage(formatted: scrubText(msg.formatted))
+        }
+        if let req = event.request {
+            req.url = req.url.map { scrubUrl($0) }
+            req.queryString = req.queryString.map { scrubQueryOrFragment($0) }
+            req.fragment = req.fragment.map { scrubQueryOrFragment($0) }
+            req.cookies = nil
+            if let headers = req.headers {
+                var scrubbedHeaders: [String: String] = [:]
+                scrubbedHeaders.reserveCapacity(headers.count)
+                for (k, v) in headers {
+                    scrubbedHeaders[k] = isSensitiveKey(k) ? "[REDACTED]" : scrubText(v)
+                }
+                req.headers = scrubbedHeaders
+            }
+        }
+        if let exceptions = event.exceptions {
+            for ex in exceptions {
+                ex.value = scrubText(ex.value)
+            }
+        }
+        if let breadcrumbs = event.breadcrumbs {
+            event.breadcrumbs = breadcrumbs.map { scrubBreadcrumb($0) }
+        }
+        if let tags = event.tags {
+            var scrubbedTags: [String: String] = [:]
+            scrubbedTags.reserveCapacity(tags.count)
+            for (k, v) in tags {
+                scrubbedTags[k] = isSensitiveKey(k) ? "[REDACTED]" : scrubText(v)
+            }
+            event.tags = scrubbedTags
+        }
+        if let extra = event.extra {
+            event.extra = scrubDictionary(extra)
+        }
+        if let context = event.context {
+            var scrubbedCtx: [String: [String: Any]] = [:]
+            scrubbedCtx.reserveCapacity(context.count)
+            for (k, v) in context {
+                scrubbedCtx[k] = scrubDictionary(v)
+            }
+            event.context = scrubbedCtx
+        }
+        return event
+    }
+}
+
 /// Thread-safe in-memory rolling ring buffer of sanitized diagnostic breadcrumbs
 /// attached to user-submitted issue reports (`POST /v1/diagnostics/report`).
 /// Never stores hole cards, JWTs, or secret tokens.
@@ -11,10 +252,6 @@ public final class DiagnosticBreadcrumbBuffer: @unchecked Sendable {
     private let maxEntries: Int
     private var entries: [String] = []
     private let formatter: ISO8601DateFormatter
-    private static let redactionRegex = try? NSRegularExpression(
-        pattern: "(Bearer\\s+[A-Za-z0-9._-]+|eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9._-]+)",
-        options: [.caseInsensitive]
-    )
 
     public init(maxEntries: Int = 100) {
         self.maxEntries = max(1, maxEntries)
@@ -51,13 +288,9 @@ public final class DiagnosticBreadcrumbBuffer: @unchecked Sendable {
     }
 
     static func sanitize(_ raw: String) -> String {
-        var text = raw.replacingOccurrences(of: "\n", with: " ")
+        let text = raw.replacingOccurrences(of: "\n", with: " ")
             .replacingOccurrences(of: "\r", with: " ")
-        if let regex = redactionRegex {
-            let range = NSRange(text.startIndex..<text.endIndex, in: text)
-            text = regex.stringByReplacingMatches(in: text, options: [], range: range, withTemplate: "[REDACTED]")
-        }
-        return text
+        return SentryScrubber.scrubText(text)
     }
 }
 

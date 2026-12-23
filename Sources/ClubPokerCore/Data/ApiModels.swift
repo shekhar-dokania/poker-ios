@@ -2225,16 +2225,30 @@ public func formatCombinedLedgerShareText(_ data: CombinedLedgerResponse) -> Str
     return lines.joined(separator: "\n")
 }
 
-public func formatCombinedLedgerCsv(_ data: CombinedLedgerResponse) -> String {
-    func esc(_ s: String) -> String {
-        if s.contains(",") || s.contains("\"") || s.contains("\n") {
-            return "\"\(s.replacingOccurrences(of: "\"", with: "\"\""))\""
-        }
-        return s
+/// Escapes a CSV text cell per RFC 4180 and neutralizes spreadsheet formula injection (OWASP).
+/// Prefixes values starting with `=`, `+`, `-`, `@`, `\t`, or `\r` with `'`,
+/// and quotes values containing `,`, `"`, `\n`, or `\r`.
+public func escapeCsvCell(_ s: String) -> String {
+    let neutralized: String
+    if let first = s.unicodeScalars.first,
+       first == "=" || first == "+" || first == "-" || first == "@" || first == "\t" || first == "\r" {
+        neutralized = "'" + s
+    } else {
+        neutralized = s
     }
+    let needsQuotes = neutralized.unicodeScalars.contains { scalar in
+        scalar == "," || scalar == "\"" || scalar == "\n" || scalar == "\r"
+    }
+    if needsQuotes {
+        return "\"\(neutralized.replacingOccurrences(of: "\"", with: "\"\""))\""
+    }
+    return neutralized
+}
+
+public func formatCombinedLedgerCsv(_ data: CombinedLedgerResponse) -> String {
     var lines = ["Player,Tables Played,Hands Played,Buy-In,Out,Net"]
     for r in data.rows.sorted(by: { $0.netDelta > $1.netDelta }) {
-        lines.append("\(esc(r.displayName)),\(r.tablesPlayed),\(r.handsPlayed),\(r.chipsIn),\(r.chipsOut),\(r.netDelta)")
+        lines.append("\(escapeCsvCell(r.displayName)),\(r.tablesPlayed),\(r.handsPlayed),\(r.chipsIn),\(r.chipsOut),\(r.netDelta)")
     }
     if let pool = data.totalClubPoolChips, pool > 0 {
         lines.append("Club Pool,0,0,0,\(pool),\(pool)")
@@ -3590,12 +3604,6 @@ public func formatTournamentResultsCsv(
     _ results: TournamentResultsResponse,
     includeClubPool: Bool = false
 ) -> String {
-    func esc(_ s: String) -> String {
-        if s.contains(",") || s.contains("\"") || s.contains("\n") {
-            return "\"\(s.replacingOccurrences(of: "\"", with: "\"\""))\""
-        }
-        return s
-    }
     var lines = ["Rank,Player,Status,Chip Prize,Bounties Won,Knockouts,Entries,Rebuys,Add-on"]
     let sorted = results.rankings.sorted { lhs, rhs in
         let lRank = lhs.finishRank ?? Int.max
@@ -3605,7 +3613,7 @@ public func formatTournamentResultsCsv(
     }
     for row in sorted {
         let rankStr = row.finishRank.map(String.init) ?? ""
-        lines.append("\(rankStr),\(esc(row.displayName)),\(row.status.displayLabel),\(row.payoutChips),\(row.bountiesWonChips),\(row.knockouts),\(row.entryCount),\(row.rebuyCount),\(row.addonTaken ? "Yes" : "No")")
+        lines.append("\(rankStr),\(escapeCsvCell(row.displayName)),\(escapeCsvCell(row.status.displayLabel)),\(row.payoutChips),\(row.bountiesWonChips),\(row.knockouts),\(row.entryCount),\(row.rebuyCount),\(row.addonTaken ? "Yes" : "No")")
     }
     if includeClubPool, let pool = results.clubPoolChips, pool > 0 {
         lines.append(",Club Pool (Play Chips),,\(pool),0,0,0,0,")

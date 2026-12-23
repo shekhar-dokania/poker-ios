@@ -867,7 +867,6 @@ public final class PokerWebSocketClient: ObservableObject {
     public nonisolated static func toTournamentWebSocketUrl(
         baseUrl: String,
         tournamentId: Int64,
-        token: String,
         inviteCode: String? = nil
     ) -> String {
         var trimmed = baseUrl.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -887,8 +886,6 @@ public final class PokerWebSocketClient: ObservableObject {
         }
         var allowed = CharacterSet.urlQueryAllowed
         allowed.remove(charactersIn: "&=+")
-        let encToken = token.trimmingCharacters(in: .whitespacesAndNewlines)
-            .addingPercentEncoding(withAllowedCharacters: allowed) ?? token
         let invSuffix: String
         if let code = inviteCode?.trimmingCharacters(in: .whitespacesAndNewlines), !code.isEmpty {
             let encCode = code.uppercased().addingPercentEncoding(withAllowedCharacters: allowed) ?? code.uppercased()
@@ -896,12 +893,12 @@ public final class PokerWebSocketClient: ObservableObject {
         } else {
             invSuffix = ""
         }
-        return "\(wsBase)/ws?tournament_id=\(tournamentId)&token=\(encToken)\(invSuffix)"
+        return "\(wsBase)/ws?tournament_id=\(tournamentId)\(invSuffix)"
     }
 }
 
 /// Lightweight observer WebSocket client for tournament lobby updates
-/// (`GET /ws?tournament_id=<id>&token=<jwt>`, receiving UTF-8 JSON `WsOpcode::Text` frames).
+/// (`GET /ws?tournament_id=<id>` with `Authorization: Bearer <jwt>`, receiving UTF-8 JSON `WsOpcode::Text` frames).
 @MainActor
 public final class TournamentLobbyWebSocketClient: ObservableObject {
     @Published public private(set) var isConnected: Bool = false
@@ -968,7 +965,6 @@ public final class TournamentLobbyWebSocketClient: ObservableObject {
         let urlStr = PokerWebSocketClient.toTournamentWebSocketUrl(
             baseUrl: targetBaseUrl,
             tournamentId: targetTournamentId,
-            token: targetJwt,
             inviteCode: targetInviteCode
         )
         guard let url = URL(string: urlStr) else { return }
@@ -1002,7 +998,10 @@ public final class TournamentLobbyWebSocketClient: ObservableObject {
         config.waitsForConnectivity = false
         let session = URLSession(configuration: config, delegate: proxy, delegateQueue: nil)
         var req = URLRequest(url: url)
-        req.setValue("Bearer \(targetJwt)", forHTTPHeaderField: "Authorization")
+        let trimmedJwt = targetJwt.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedJwt.isEmpty {
+            req.setValue("Bearer \(trimmedJwt)", forHTTPHeaderField: "Authorization")
+        }
         let task = session.webSocketTask(with: req)
         self.delegateProxy = proxy
         self.urlSession = session

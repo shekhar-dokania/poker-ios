@@ -1,4 +1,5 @@
 import Combine
+import CryptoKit
 import Foundation
 import StoreKit
 
@@ -79,6 +80,22 @@ public final class StoreKitBillingService: ObservableObject, StoreBillingPort {
             return sku
         }
         return bundleProductPrefix + sku
+    }
+
+    /// Derives a deterministic RFC 4122-shaped v5-style UUID from `"acekicker:user:\(userId)"`
+    /// using SHA-256 so StoreKit 2 transactions bind directly to the purchaser's account.
+    public nonisolated static func appAccountToken(for userId: Int64) -> UUID {
+        let digest = Array(SHA256.hash(data: Data("acekicker:user:\(userId)".utf8)))
+        let bytes: uuid_t = (
+            digest[0], digest[1], digest[2], digest[3],
+            digest[4], digest[5],
+            (digest[6] & 0x0F) | 0x50,
+            digest[7],
+            (digest[8] & 0x3F) | 0x80,
+            digest[9],
+            digest[10], digest[11], digest[12], digest[13], digest[14], digest[15]
+        )
+        return UUID(uuid: bytes)
     }
 
     @Published public private(set) var storeProducts: [String: StoreProductInfo] = [:]
@@ -170,8 +187,12 @@ public final class StoreKitBillingService: ObservableObject, StoreBillingPort {
             return .unavailable
         }
 
+        var options: Set<Product.PurchaseOption> = []
+        if session.userId > 0 {
+            options.insert(.appAccountToken(Self.appAccountToken(for: session.userId)))
+        }
         do {
-            let result = try await product.purchase()
+            let result = try await product.purchase(options: options)
             switch result {
             case let .success(verificationResult):
                 return await processVerificationResult(verificationResult, session: session)

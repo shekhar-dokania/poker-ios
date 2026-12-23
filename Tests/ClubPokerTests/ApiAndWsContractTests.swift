@@ -2,6 +2,7 @@ import Combine
 import CryptoKit
 import Foundation
 import Network
+import Sentry
 import XCTest
 @testable import ClubPokerCore
 
@@ -576,11 +577,109 @@ final class ApiAndWsContractTests: XCTestCase {
             "wss://example.com/ws?table_id=42",
             PokerWebSocketClient.toWebSocketUrl(baseUrl: "HTTPS://example.com/", tableIdOrCode: "42")
         )
+        XCTAssertEqual(
+            "wss://api.acekicker.app/ws?tournament_id=77",
+            PokerWebSocketClient.toTournamentWebSocketUrl(baseUrl: "https://api.acekicker.app/", tournamentId: 77)
+        )
+        let tourneyWsUrl = PokerWebSocketClient.toTournamentWebSocketUrl(
+            baseUrl: "https://api.acekicker.app/",
+            tournamentId: 77,
+            inviteCode: "ab12cd34"
+        )
+        XCTAssertEqual("wss://api.acekicker.app/ws?tournament_id=77&invite_code=AB12CD34", tourneyWsUrl)
+        XCTAssertFalse(tourneyWsUrl.contains("token="))
 
         let ws = PokerWebSocketClient()
         XCTAssertNil(ws.sendPlayerAction(handId: 1, turnToken: 1, kind: .check))
         XCTAssertFalse(ws.sendAction(handId: 1, turnToken: 1, kind: .check))
         XCTAssertFalse(ws.sendEnvelope(Data([0x08, 0x01])))
+    }
+
+    func testSentryScrubberRedactsTokensQueryParamsHeadersAndBreadcrumbs() {
+        let fakeJwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiI0MiJ9.sigValue123"
+        let rawText = "GET wss://api.acekicker.app/ws?tournament_id=9&token=\(fakeJwt)&invite_code=SECRET99 Authorization: Bearer mySecret.tok_1"
+        let scrubbedText = SentryScrubber.scrubText(rawText)
+        XCTAssertFalse(scrubbedText.contains(fakeJwt))
+        XCTAssertFalse(scrubbedText.contains("SECRET99"))
+        XCTAssertFalse(scrubbedText.contains("mySecret.tok_1"))
+        XCTAssertTrue(scrubbedText.contains("tournament_id=9"))
+        XCTAssertTrue(scrubbedText.contains("token=[REDACTED]"))
+        XCTAssertTrue(scrubbedText.contains("invite_code=[REDACTED]"))
+        XCTAssertTrue(scrubbedText.contains("Authorization: [REDACTED]"))
+
+        let rawBearer = SentryScrubber.scrubText("using Bearer mySecret.tok_1")
+        XCTAssertEqual("using Bearer [REDACTED]", rawBearer)
+
+        let encodedBearer = SentryScrubber.scrubText("hdr=Bearer%20tok123.abc")
+        XCTAssertFalse(encodedBearer.contains("tok123.abc"))
+        XCTAssertTrue(encodedBearer.contains("Bearer [REDACTED]"))
+
+        let scrubbedUrl = SentryScrubber.scrubUrl(
+            "https://api.acekicker.app/callback?table_id=42&access_token=abc123&code=oauth99#id_token=\(fakeJwt)"
+        )
+        XCTAssertTrue(scrubbedUrl.contains("table_id=42"))
+        XCTAssertTrue(scrubbedUrl.contains("access_token=[REDACTED]"))
+        XCTAssertTrue(scrubbedUrl.contains("code=[REDACTED]"))
+        XCTAssertTrue(scrubbedUrl.contains("id_token=[REDACTED]"))
+        XCTAssertFalse(scrubbedUrl.contains("abc123"))
+        XCTAssertFalse(scrubbedUrl.contains("oauth99"))
+        XCTAssertFalse(scrubbedUrl.contains(fakeJwt))
+
+        // Local diagnostic buffer delegates to SentryScrubber as well
+        let localSanitized = DiagnosticBreadcrumbBuffer.sanitize("WS wss://api.acekicker.app/ws?token=\(fakeJwt)")
+        XCTAssertFalse(localSanitized.contains(fakeJwt))
+        XCTAssertTrue(localSanitized.contains("[REDACTED]"))
+
+        // Breadcrumb scrubbing
+        let crumb = Breadcrumb(level: .info, category: "http")
+        crumb.message = "Failed GET /ws?token=supersecret"
+        crumb.data = [
+            "url": "wss://api.acekicker.app/ws?tournament_id=5&token=\(fakeJwt)&invite_code=ABCD1234",
+            "authorization": "Bearer secret-header",
+            "status_code": 401,
+        ]
+        let cleanCrumb = SentryScrubber.scrubBreadcrumb(crumb)
+        XCTAssertEqual("Failed GET /ws?token=[REDACTED]", cleanCrumb.message)
+        XCTAssertEqual(
+            "wss://api.acekicker.app/ws?tournament_id=5&token=[REDACTED]&invite_code=[REDACTED]",
+            cleanCrumb.data?["url"] as? String
+        )
+        XCTAssertEqual("[REDACTED]", cleanCrumb.data?["authorization"] as? String)
+        XCTAssertEqual(401, cleanCrumb.data?["status_code"] as? Int)
+
+        // Event scrubbing
+        let event = Event(level: .error)
+        event.message = SentryMessage(formatted: "Auth error with Bearer secret99")
+        let req = SentryRequest()
+        req.url = "wss://api.acekicker.app/ws?tournament_id=7&token=rawtok"
+        req.queryString = "tournament_id=7&token=rawtok"
+        req.fragment = "access_token=fragtok"
+        req.cookies = "session=cookietok"
+        req.headers = ["Authorization": "Bearer hdrtok", "X-Request-Id": "req-123"]
+        event.request = req
+
+        let ex = Exception(value: "Rejected \(fakeJwt)", type: "AuthError")
+        event.exceptions = [ex]
+        event.breadcrumbs = [crumb]
+        event.tags = ["token": "tagtok", "route": "/ws?token=tagqtok"]
+        event.extra = ["nested": ["client_secret": "extratok", "note": "ok"]]
+        event.context = ["http": ["url": "https://api.acekicker.app/v1/x?token=ctxtok", "cookie": "c=1"]]
+
+        let cleanEvent = SentryScrubber.scrubEvent(event)
+        XCTAssertEqual("Auth error with Bearer [REDACTED]", cleanEvent.message?.formatted)
+        XCTAssertEqual("wss://api.acekicker.app/ws?tournament_id=7&token=[REDACTED]", cleanEvent.request?.url)
+        XCTAssertEqual("tournament_id=7&token=[REDACTED]", cleanEvent.request?.queryString)
+        XCTAssertEqual("access_token=[REDACTED]", cleanEvent.request?.fragment)
+        XCTAssertNil(cleanEvent.request?.cookies)
+        XCTAssertEqual("[REDACTED]", cleanEvent.request?.headers?["Authorization"])
+        XCTAssertEqual("req-123", cleanEvent.request?.headers?["X-Request-Id"])
+        XCTAssertEqual("Rejected [REDACTED]", cleanEvent.exceptions?.first?.value)
+        XCTAssertEqual("[REDACTED]", cleanEvent.tags?["token"])
+        XCTAssertEqual("/ws?token=[REDACTED]", cleanEvent.tags?["route"])
+        XCTAssertEqual("[REDACTED]", (cleanEvent.extra?["nested"] as? [String: Any])?["client_secret"] as? String)
+        XCTAssertEqual("ok", (cleanEvent.extra?["nested"] as? [String: Any])?["note"] as? String)
+        XCTAssertEqual("https://api.acekicker.app/v1/x?token=[REDACTED]", cleanEvent.context?["http"]?["url"] as? String)
+        XCTAssertEqual("[REDACTED]", cleanEvent.context?["http"]?["cookie"] as? String)
     }
 
     // MARK: - 7. WebSocket Resync & Takeover Handling (NWListener Loopback)

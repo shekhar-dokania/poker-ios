@@ -1,0 +1,60 @@
+# iOS Security Controls (`poker-ios`)
+
+This document tracks client-side security controls for the Ace Kicker iOS app (`com.shekhardokania.clubpoker`).
+
+## Wave 1 Controls (Implemented)
+
+### 1. Header-Based Tournament WebSocket Auth (`SEC-23`)
+- `TournamentLobbyWebSocketClient` sends the bearer JWT solely in the HTTP `Authorization: Bearer <jwt>` upgrade header (`Sources/ClubPokerCore/Data/PokerWebSocketClient.swift`).
+- `PokerWebSocketClient.toTournamentWebSocketUrl(baseUrl:tournamentId:inviteCode:)` never places `?token=` in the WebSocket URL query string.
+- Note: `TournamentLobbyWebSocketClient` omits the `Authorization` header when the trimmed JWT is empty.
+
+### 2. Sentry Telemetry & Breadcrumb Scrubbing (`SEC-23`)
+- `SentrySDK.start` in `Sources/ClubPokerApp/ClubPokerApp.swift` registers both `options.beforeSend` (`SentryScrubber.scrubEvent`) and `options.beforeBreadcrumb` (`SentryScrubber.scrubBreadcrumb`), with `options.sendDefaultPii = false`.
+- Pure scrubbing logic lives in `SentryScrubber` (`Sources/ClubPokerCore/Data/PokerApiClient.swift`) and is unit-tested in `ClubPokerTests`.
+- Scrubs:
+  - `Bearer <token>` and `Bearer%20<token>` values
+  - Compact JWT strings (`eyJ...`)
+  - Sensitive URL query and fragment parameters (`token`, `access_token`, `refresh_token`, `id_token`, `auth_token`, `jwt`, `invite_code`, `authorization`, `api_key`, `client_secret`, `secret`, `password`, `code`, `sig`, `signature`, `nonce`, `otp`, `state`)
+  - Sensitive request headers (`Authorization`, `Proxy-Authorization`, `Cookie`, `Set-Cookie`), cookies (`nil`), event messages, exception values, tags, extras, contexts, and breadcrumb `message`/`data`.
+- `DiagnosticBreadcrumbBuffer.sanitize(_:)` delegates to `SentryScrubber.scrubText(_:)` so local issue-report buffers apply the same redactions.
+
+### 3. StoreKit 2 Account Binding (`SEC-22`)
+- `StoreKitBillingService.purchase(sku:session:)` passes `.appAccountToken(StoreKitBillingService.appAccountToken(for: session.userId))` when `session.userId > 0` (`Sources/ClubPokerCore/Data/StoreKitBillingService.swift`).
+- Deterministic UUID derivation (for backend cross-verification):
+  - Input string: UTF-8 bytes of `"acekicker:user:<userId>"`
+  - Hash: `SHA-256`
+  - Bytes `0..<16` formatted as RFC 4122 UUID with version nibble `(digest[6] & 0x0F) | 0x50` and variant bits `(digest[8] & 0x3F) | 0x80`.
+
+### 4. Strict App Transport Security & Debug-Only LAN Host (`SEC-27`)
+- `NSAllowsLocalNetworking = true` (and the `NSAppTransportSecurity` exception dictionary) has been removed from `Sources/ClubPokerApp/Info.plist`, enforcing default iOS ATS (HTTPS / TLS 1.2+) in production.
+- `ServerEnvironment.macLanUrl` (`http://192.168.1.158:8443`), its `ServerPreset.lan.url` return value, and its `presetFor(_:)` case are wrapped in `#if DEBUG` (`Sources/ClubPokerCore/Data/ServerEnvironment.swift`) so the private LAN endpoint is excluded from staging and App Store release binaries.
+
+### 5. Universal Link Host Allowlist (`SEC-27`)
+- All link extractors in `Sources/ClubPokerCore/Domain/ClubGovernance.swift` (`extractClubInviteCode`, `extractTournamentInviteCode`, `extractTableRoomCode`, `extractSharedHandSlug`) share strict `URLComponents` validation:
+  - HTTPS Universal Links in Release builds allow only `acekicker.app` and `api.acekicker.app` on default port (`nil` or `443`).
+  - `CLUBPOKER_SANDBOX_BUILD` additionally allows `staging.acekicker.app` and `staging-api.acekicker.app`.
+  - `DEBUG` additionally allows `staging.acekicker.app`, `staging-api.acekicker.app`, and `http://` only for `127.0.0.1` / `localhost`.
+  - Custom app schemes `clubpoker://` and `acekicker://` remain supported for exact single-segment routes.
+  - Rejects URL userinfo (`user:pass@`), backslashes, `%2f`/`%5c` encoded separators, `..` traversal, extra path prefixes/segments, non-allowlisted hosts (e.g., `evil.com`, `acekicker.app.evil.com`), and non-HTTPS web schemes outside `DEBUG` loopback.
+  - Raw bare club invite codes (8 ASCII alphanumeric characters with no `/`, `:`, `?`, or `#`) and relative `/join/CODE` or `/c/CODE` paths remain supported for manual entry in the Clubs screen.
+
+### 6. OWASP CSV Formula Neutralization (`SEC-31`)
+- `escapeCsvCell(_:)` in `Sources/ClubPokerCore/Data/ApiModels.swift` checks `unicodeScalars.first` (so leading `\r\n` grapheme clusters cannot bypass detection), prefixes values starting with `=`, `+`, `-`, `@`, `\t`, or `\r` with `'`, and RFC 4180-quotes values containing `,`, `"`, `\n`, or `\r` (scanning `unicodeScalars`).
+- Applied to text cells in `formatCombinedLedgerCsv(_:)` and `formatTournamentResultsCsv(_:includeClubPool:)`. Numeric Play Chips columns (including negative net deltas) remain unquoted numbers.
+
+## Existing Baseline Controls
+- Session credentials are stored in Keychain (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`) via `SessionStore`.
+- `PokerApiClient` uses `requestCachePolicy = .reloadIgnoringLocalCacheData` and `urlCache = nil`.
+- Local commit-reveal entropy uses `SecRandomCopyBytes` (`ProtoModels.swift`).
+- Compliance copy is verified by `python3 scripts/lint_compliance_copy.py --repo ios` (Play Chips, No Cash Value, Club Pool, BB/100).
+
+## Release Checklist Note
+- **`aps-environment` entitlement:** `Sources/ClubPokerApp/ClubPoker.entitlements` currently sets `aps-environment` to `development` to avoid breaking local development push builds. Confirm that App Store / TestFlight distribution provisioning profiles override `aps-environment` to `production` during archive export (or verify the exported `.ipa` entitlements with `codesign -d --entitlements -`).
+
+## Deferred Wave 2 Hardening (Planned)
+- `UIScreen.isCaptured` screen-capture / recording detection and privacy masking on live table views.
+- Apple App Attest device integrity attestation for sensitive endpoints.
+- TLS SPKI public-key pinning for `api.acekicker.app` (with safe backup pins and rotation runbook).
+- Backend `appAccountToken` verification against StoreKit 2 JWS payloads and App Store Server Notifications V2 subscription revocation handling (`SEC-22`).
+- Privacy-preserving `seed_ceremony` verifier update once backend finalizes `SEC-29` proof format.

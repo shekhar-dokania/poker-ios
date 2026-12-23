@@ -20,6 +20,12 @@ struct ClubPokerApp: App {
             let buildVer = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
             options.releaseName = "club-poker-ios@\(shortVer)+\(buildVer)"
             options.sendDefaultPii = false
+            options.beforeSend = { event in
+                SentryScrubber.scrubEvent(event)
+            }
+            options.beforeBreadcrumb = { breadcrumb in
+                SentryScrubber.scrubBreadcrumb(breadcrumb)
+            }
         }
     }
 

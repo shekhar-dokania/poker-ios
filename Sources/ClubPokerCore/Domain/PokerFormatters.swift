@@ -954,20 +954,38 @@ public enum PokerHandEvaluator {
         public let primaryRank: Int
         public let secondaryRank: Int
         public let score: Int
+        public let detailLabel: String?
+
+        public init(
+            category: HandCategory,
+            primaryRank: Int,
+            secondaryRank: Int,
+            score: Int,
+            detailLabel: String? = nil
+        ) {
+            self.category = category
+            self.primaryRank = primaryRank
+            self.secondaryRank = secondaryRank
+            self.score = score
+            self.detailLabel = detailLabel
+        }
 
         public static func < (lhs: Evaluation, rhs: Evaluation) -> Bool {
             lhs.score < rhs.score
         }
 
         public var label: String {
+            if let detailLabel, !detailLabel.isEmpty {
+                return detailLabel
+            }
             switch category {
             case .royalFlush: return "Royal Flush"
             case .straightFlush: return "Straight Flush"
-            case .fourOfAKind: return "Four of a Kind"
-            case .fullHouse: return "Full House"
-            case .flush: return "Flush"
-            case .straight: return "Straight"
-            case .threeOfAKind: return "Three of a Kind"
+            case .fourOfAKind: return "Quad \(PokerHandEvaluator.rankPlural(primaryRank))"
+            case .fullHouse: return "\(PokerHandEvaluator.rankPlural(primaryRank)) over \(PokerHandEvaluator.rankPlural(secondaryRank))"
+            case .flush: return "\(PokerHandEvaluator.rankSingular(primaryRank))-High Flush"
+            case .straight: return "\(PokerHandEvaluator.rankSingular(primaryRank))-High Straight"
+            case .threeOfAKind: return "Three \(PokerHandEvaluator.rankPlural(primaryRank))"
             case .twoPair: return "Two Pair • \(PokerHandEvaluator.rankPlural(primaryRank)) & \(PokerHandEvaluator.rankPlural(secondaryRank))"
             case .onePair: return "Pair of \(PokerHandEvaluator.rankPlural(primaryRank))"
             case .highCard: return "\(PokerHandEvaluator.rankSingular(primaryRank))-High"
@@ -978,11 +996,11 @@ public enum PokerHandEvaluator {
             switch category {
             case .royalFlush: return "Royal Flush"
             case .straightFlush: return "Straight Flush"
-            case .fourOfAKind: return "Four of a Kind"
+            case .fourOfAKind: return "Quads"
             case .fullHouse: return "Full House"
             case .flush: return "Flush"
             case .straight: return "Straight"
-            case .threeOfAKind: return "Three of a Kind"
+            case .threeOfAKind: return "Trips"
             case .twoPair: return "Two Pair"
             case .onePair: return "Pair"
             case .highCard: return "\(PokerHandEvaluator.rankSingular(primaryRank))-High"
@@ -1035,6 +1053,7 @@ public enum PokerHandEvaluator {
         guard validBoard.count >= 3 else { return nil }
 
         var best: Evaluation? = nil
+        var bestHoleRanks: [Int] = []
         if variant == .plo4 {
             guard validHole.count >= 2 else { return nil }
             let hCount = validHole.count
@@ -1053,33 +1072,137 @@ public enum PokerHandEvaluator {
                                 )
                                 if best == nil || eval > best! {
                                     best = eval
+                                    bestHoleRanks = [validHole[h1].rankIndex, validHole[h2].rankIndex]
                                 }
                             }
                         }
                     }
                 }
             }
-            return best
-        }
-
-        let pool = validHole + validBoard
-        guard pool.count >= 5 else { return nil }
-        let n = pool.count
-        for i in 0..<(n - 4) {
-            for j in (i + 1)..<(n - 3) {
-                for k in (j + 1)..<(n - 2) {
-                    for l in (k + 1)..<(n - 1) {
-                        for m in (l + 1)..<n {
-                            let eval = evaluateFive(pool[i], pool[j], pool[k], pool[l], pool[m])
-                            if best == nil || eval > best! {
-                                best = eval
+        } else {
+            let hCount = validHole.count
+            let pool = validHole + validBoard
+            guard pool.count >= 5 else { return nil }
+            let n = pool.count
+            for i in 0..<(n - 4) {
+                for j in (i + 1)..<(n - 3) {
+                    for k in (j + 1)..<(n - 2) {
+                        for l in (k + 1)..<(n - 1) {
+                            for m in (l + 1)..<n {
+                                let eval = evaluateFive(pool[i], pool[j], pool[k], pool[l], pool[m])
+                                if best == nil || eval > best! {
+                                    best = eval
+                                    var used: [Int] = []
+                                    if i < hCount { used.append(pool[i].rankIndex) }
+                                    if j < hCount { used.append(pool[j].rankIndex) }
+                                    if k < hCount { used.append(pool[k].rankIndex) }
+                                    if l < hCount { used.append(pool[l].rankIndex) }
+                                    if m < hCount { used.append(pool[m].rankIndex) }
+                                    bestHoleRanks = used
+                                }
                             }
                         }
                     }
                 }
             }
         }
-        return best
+
+        guard let best else { return nil }
+        var boardCounts = [Int](repeating: 0, count: 13)
+        for c in validBoard {
+            boardCounts[c.rankIndex] += 1
+        }
+        let detail = formatRelativeLabel(eval: best, boardCounts: boardCounts, holeUsedRanks: bestHoleRanks)
+        return Evaluation(
+            category: best.category,
+            primaryRank: best.primaryRank,
+            secondaryRank: best.secondaryRank,
+            score: best.score,
+            detailLabel: detail
+        )
+    }
+
+    private static func formatRelativeLabel(eval: Evaluation, boardCounts: [Int], holeUsedRanks: [Int]) -> String {
+        let t0 = eval.primaryRank
+        let t1 = eval.secondaryRank
+        func holeCount(_ r: Int) -> Int {
+            holeUsedRanks.reduce(0) { $0 + ($1 == r ? 1 : 0) }
+        }
+        func heroKickers(excluding ex0: Int, _ ex1: Int = -1) -> String {
+            let ks = holeUsedRanks.filter { $0 != ex0 && $0 != ex1 }.sorted(by: >).prefix(2)
+            return ks.map { rankShort($0) }.joined(separator: "-")
+        }
+        switch eval.category {
+        case .highCard:
+            let ks = heroKickers(excluding: t0)
+            let base = "\(rankSingular(t0))-High"
+            return ks.isEmpty ? base : "\(base) • \(ks)"
+        case .onePair:
+            let hPair = holeCount(t0)
+            let ks = heroKickers(excluding: t0)
+            let kSuffix = ks.isEmpty ? "" : " • \(ks)"
+            if boardCounts[t0] >= 2 && hPair == 0 {
+                return "Board \(rankPlural(t0))\(kSuffix)"
+            }
+            if hPair == 2 {
+                return "Pocket \(rankPlural(t0))"
+            }
+            return "Pair of \(rankPlural(t0))\(kSuffix)"
+        case .twoPair:
+            let h0 = holeCount(t0)
+            let h1 = holeCount(t1)
+            if boardCounts[t0] >= 2 && boardCounts[t1] >= 2 && h0 == 0 && h1 == 0 {
+                let ks = heroKickers(excluding: t0, t1)
+                let kSuffix = ks.isEmpty ? "" : " • \(ks)"
+                return "Board \(rankPlural(t0)) & \(rankPlural(t1))\(kSuffix)"
+            }
+            return "Two Pair • \(rankPlural(t0)) & \(rankPlural(t1))"
+        case .threeOfAKind:
+            let hTrips = holeCount(t0)
+            let ks = heroKickers(excluding: t0)
+            let kSuffix = ks.isEmpty ? "" : " • \(ks)"
+            if hTrips == 2 {
+                return "Set of \(rankPlural(t0))"
+            }
+            if boardCounts[t0] >= 3 && hTrips == 0 {
+                return "Board \(rankPlural(t0))\(kSuffix)"
+            }
+            if boardCounts[t0] >= 2 && hTrips == 1 {
+                return "Trips • \(rankPlural(t0))\(kSuffix)"
+            }
+            return "Three \(rankPlural(t0))"
+        case .straight:
+            return "\(rankSingular(t0))-High Straight"
+        case .flush:
+            return "\(rankSingular(t0))-High Flush"
+        case .fullHouse:
+            return "\(rankPlural(t0)) over \(rankPlural(t1))"
+        case .fourOfAKind:
+            return "Quad \(rankPlural(t0))"
+        case .straightFlush:
+            return "Straight Flush"
+        case .royalFlush:
+            return "Royal Flush"
+        }
+    }
+
+    private static func rankShort(_ rank: Int) -> String {
+        switch rank {
+        case 0: return "2"
+        case 1: return "3"
+        case 2: return "4"
+        case 3: return "5"
+        case 4: return "6"
+        case 5: return "7"
+        case 6: return "8"
+        case 7: return "9"
+        case 8: return "T"
+        case 9: return "J"
+        case 10: return "Q"
+        case 11: return "K"
+        case 12: return "A"
+        default: return "?"
+        }
     }
 
     private static func evaluatePreflopLabel(holeCards: [PokerCard], variant: GameVariant) -> String? {

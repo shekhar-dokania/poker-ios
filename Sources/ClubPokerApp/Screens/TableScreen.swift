@@ -689,6 +689,7 @@ public struct TableScreen: View {
                 statsEnabled: remoteConfig.stats.enabled,
                 isFundingOwner: state.isFundingOwner,
                 canManageFloor: canManage,
+                isTournamentMode: state.isTournamentMode,
                 isPaused: state.isPaused,
                 canTogglePause: !(state.isPaused && state.pausedZeroBalance && !state.isFundingOwner),
                 onOpenAvatarPicker: {
@@ -1096,6 +1097,16 @@ public struct TableScreen: View {
                         .foregroundStyle(PokerColors.textPrimary)
                         .lineLimit(1)
                         .truncationMode(.tail)
+                    if state.isRoe {
+                        Text("ROE")
+                            .font(.system(size: 9, weight: .heavy))
+                            .foregroundStyle(PokerColors.gold)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(PokerColors.gold.opacity(0.16), in: Capsule())
+                            .overlay(Capsule().strokeBorder(PokerColors.gold.opacity(0.45), lineWidth: 1))
+                            .accessibilityLabel("Round of Each mixed game")
+                    }
                     if state.isQuickSeat {
                         Text("QUICK SEAT")
                             .font(.system(size: 9, weight: .heavy))
@@ -1121,7 +1132,7 @@ public struct TableScreen: View {
                         .fill(sigColor)
                         .frame(width: 7, height: 7)
 
-                    let compactVariant = state.isRoe ? "ROE/\(state.variant.label)" : state.variant.label
+                    let compactVariant = state.isRoe ? "Now: \(state.variant.label)" : state.variant.label
                     Text("\(compactVariant) · \(state.smallBlind)/\(state.bigBlind)")
                         .font(.system(size: 10.5, weight: .medium))
                         .foregroundStyle(PokerColors.textMuted)
@@ -3659,6 +3670,7 @@ private struct TableSettingsSheet: View {
     var statsEnabled: Bool = false
     let isFundingOwner: Bool
     let canManageFloor: Bool
+    var isTournamentMode: Bool = false
     let isPaused: Bool
     let canTogglePause: Bool
     let onOpenAvatarPicker: () -> Void
@@ -3809,14 +3821,15 @@ private struct TableSettingsSheet: View {
                         onChange: onToggleHaptics
                     )
 
-                    if isFundingOwner || canManageFloor {
+                    let showCashFloorControls = canManageFloor && !isTournamentMode
+                    if isFundingOwner || showCashFloorControls {
                         Divider().overlay(PokerColors.textMuted.opacity(0.16))
                         sectionHeader("HOST & FLOOR")
                         VStack(spacing: 8) {
                             if isFundingOwner {
                                 actionLinkRow(title: "Hosting Credits / Refill", icon: "creditcard", tint: PokerColors.gold, action: onOpenRefill)
                             }
-                            if canManageFloor {
+                            if showCashFloorControls {
                                 if canTogglePause {
                                     actionLinkRow(
                                         title: isPaused ? "Resume Table (Floor)" : "Pause Table (Floor)",

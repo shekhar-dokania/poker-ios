@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import StoreKit
 import StoreKitTest
@@ -271,6 +272,10 @@ final class StoreKitBillingServiceTests: XCTestCase {
         let payloadData = try XCTUnwrap(Data(base64Encoded: payloadB64))
         let payloadJson = try XCTUnwrap(JSONSerialization.jsonObject(with: payloadData) as? [String: Any])
         XCTAssertEqual("com.shekhardokania.clubpoker.pack_starter_10", payloadJson["productId"] as? String)
+        XCTAssertEqual(
+            StoreKitBillingService.appAccountToken(for: 42).uuidString.lowercased(),
+            (payloadJson["appAccountToken"] as? String)?.lowercased()
+        )
 
         let remainingUnfinished = await unfinishedTransactionCount()
         XCTAssertEqual(0, remainingUnfinished, "Transaction must be finished after server ack")
@@ -516,5 +521,31 @@ final class StoreKitBillingServiceTests: XCTestCase {
         try await Task.sleep(nanoseconds: 120_000_000)
         XCTAssertTrue(recorder.paths.contains("/v1/billing/purchase"))
         XCTAssertEqual(1400, vmBeta.uiState.refillWalletCenti)
+    }
+
+    func testAppAccountTokenIsDeterministicAndDistinctPerUser() {
+        let token42A = StoreKitBillingService.appAccountToken(for: 42)
+        let token42B = StoreKitBillingService.appAccountToken(for: 42)
+        let token43 = StoreKitBillingService.appAccountToken(for: 43)
+
+        XCTAssertEqual(token42A, token42B)
+        XCTAssertNotEqual(token42A, token43)
+
+        let digest = Array(SHA256.hash(data: Data("acekicker:user:42".utf8)))
+        let expectedBytes: uuid_t = (
+            digest[0], digest[1], digest[2], digest[3],
+            digest[4], digest[5],
+            (digest[6] & 0x0F) | 0x50,
+            digest[7],
+            (digest[8] & 0x3F) | 0x80,
+            digest[9],
+            digest[10], digest[11], digest[12], digest[13], digest[14], digest[15]
+        )
+        let expected = UUID(uuid: expectedBytes)
+        XCTAssertEqual(expected, token42A)
+
+        // RFC 4122 version 5 (0101xxxx) and variant 1 (10xxxxxx)
+        XCTAssertEqual(token42A.uuid.6 & 0xF0, 0x50)
+        XCTAssertEqual(token42A.uuid.8 & 0xC0, 0x80)
     }
 }

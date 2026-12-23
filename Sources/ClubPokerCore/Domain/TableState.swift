@@ -738,7 +738,7 @@ public struct TableUiState: Sendable, Equatable {
     }
 
     public var isFundingOwner: Bool {
-        ownerId != nil && ownerId == heroUserId
+        !isQuickSeat && (ownerId ?? 0) > 0 && ownerId == heroUserId
     }
 
     public var canManageTable: Bool {

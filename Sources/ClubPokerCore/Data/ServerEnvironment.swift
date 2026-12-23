@@ -22,7 +22,12 @@ public enum ServerPreset: String, CaseIterable, Sendable, Equatable, Hashable {
         case .fly: return ServerEnvironment.flyUrl
         case .flySandbox: return ServerEnvironment.flySandboxUrl
         case .local: return ServerEnvironment.localUrl
-        case .lan: return ServerEnvironment.macLanUrl
+        case .lan:
+            #if DEBUG
+            return ServerEnvironment.macLanUrl
+            #else
+            return nil
+            #endif
         case .custom: return nil
         }
     }
@@ -58,8 +63,8 @@ public enum ServerEnvironment {
     public static let flySandboxUrl = "https://staging-api.acekicker.app"
     public static let publicWebUrl = "https://acekicker.app"
     public static let localUrl = "http://127.0.0.1:8443"
-    public static let macLanUrl = "http://192.168.1.158:8443"
     #if DEBUG
+    public static let macLanUrl = "http://192.168.1.158:8443"
     public static let defaultServerUrl = localUrl
     public static let allowsFullServerPicker = true
     public static let allowsSandboxProdSwitch = true
@@ -149,8 +154,10 @@ public enum ServerEnvironment {
             return .flySandbox
         case localUrl, "http://localhost:8443", "http://0.0.0.0:8443", "http://10.0.2.2:8443":
             return .local
+        #if DEBUG
         case macLanUrl:
             return .lan
+        #endif
         default:
             return .custom
         }

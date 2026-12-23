@@ -662,94 +662,99 @@ private struct HandSummaryCardView: View {
         let heroCards = item.viewerHoleCards.compactMap { $0 }.filter { (0...51).contains($0) }
         let boardCards = item.boardA.filter { (0...51).contains($0) }
 
-        HStack(spacing: 10) {
-            Button(action: onSelect) {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        HStack(spacing: 6) {
-                            Text(handTitle)
-                                .font(.system(size: 14, weight: .bold))
-                                .foregroundColor(isSelected ? PokerColors.gold : PokerColors.textPrimary)
-                                .lineLimit(1)
-                            if item.bookmarked {
-                                Image(systemName: "bookmark.fill")
-                                    .font(.system(size: 12))
-                                    .foregroundColor(PokerColors.gold)
-                            }
-                        }
-                        Spacer()
-                        Text(deltaText)
-                            .font(.system(size: 13.5, weight: .bold, design: .monospaced))
-                            .foregroundColor(deltaColor)
-                    }
-
-                    Text(outcomeText)
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(PokerColors.gold)
-                        .lineLimit(1)
-
-                    if !heroCards.isEmpty || !boardCards.isEmpty {
-                        HStack(spacing: 8) {
-                            if !heroCards.isEmpty {
-                                HStack(spacing: 2) {
-                                    ForEach(Array(heroCards.enumerated()), id: \.offset) { _, c in
-                                        PlayingCardView(card: PokerCard(c), width: 19, height: 27, fourColorDeck: fourColorDeck)
-                                    }
-                                }
-                            }
-                            if !heroCards.isEmpty && !boardCards.isEmpty {
-                                Rectangle()
-                                    .fill(PokerColors.surfaceElevated)
-                                    .frame(width: 1, height: 20)
-                            }
-                            if !boardCards.isEmpty {
-                                HStack(spacing: 2) {
-                                    ForEach(Array(boardCards.enumerated()), id: \.offset) { _, c in
-                                        PlayingCardView(card: PokerCard(c), width: 19, height: 27, fourColorDeck: fourColorDeck)
-                                    }
-                                }
-                            }
-                        }
-                    }
-
+        Button(action: onSelect) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
                     HStack(spacing: 6) {
-                        if item.timestampMs > 0 {
-                            Text(formatHandTimestamp(item.timestampMs))
-                                .font(.system(size: 11))
-                                .foregroundColor(PokerColors.textMuted)
-                        }
-                        if item.wentToShowdown {
-                            historyBadge("Showdown", bg: PokerColors.emeraldAction, fg: .white)
-                        }
-                        if item.hasRabbitHunt {
-                            historyBadge("Rabbit Hunt", bg: PokerColors.callSlate, fg: .white)
-                        }
+                        Text(handTitle)
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundColor(isSelected ? PokerColors.gold : PokerColors.textPrimary)
+                            .lineLimit(1)
                         if item.bookmarked {
-                            historyBadge("Bookmarked", bg: PokerColors.goldSoft, fg: PokerColors.gold)
+                            Image(systemName: "bookmark.fill")
+                                .font(.system(size: 12))
+                                .foregroundColor(PokerColors.gold)
+                        }
+                    }
+                    Spacer()
+                    Text(deltaText)
+                        .font(.system(size: 13.5, weight: .bold, design: .monospaced))
+                        .foregroundColor(deltaColor)
+                }
+
+                Text(outcomeText)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(PokerColors.gold)
+                    .lineLimit(1)
+
+                if !heroCards.isEmpty || !boardCards.isEmpty {
+                    HStack(spacing: 8) {
+                        if !heroCards.isEmpty {
+                            HStack(spacing: 2) {
+                                ForEach(Array(heroCards.enumerated()), id: \.offset) { _, c in
+                                    PlayingCardView(card: PokerCard(c), width: 19, height: 27, fourColorDeck: fourColorDeck)
+                                }
+                            }
+                        }
+                        if !heroCards.isEmpty && !boardCards.isEmpty {
+                            Rectangle()
+                                .fill(PokerColors.surfaceElevated)
+                                .frame(width: 1, height: 20)
+                        }
+                        if !boardCards.isEmpty {
+                            HStack(spacing: 2) {
+                                ForEach(Array(boardCards.enumerated()), id: \.offset) { _, c in
+                                    PlayingCardView(card: PokerCard(c), width: 19, height: 27, fourColorDeck: fourColorDeck)
+                                }
+                            }
                         }
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .buttonStyle(.plain)
 
+                HStack(spacing: 6) {
+                    if item.timestampMs > 0 {
+                        Text(formatHandTimestamp(item.timestampMs))
+                            .font(.system(size: 11))
+                            .foregroundColor(PokerColors.textMuted)
+                    }
+                    if item.wentToShowdown {
+                        historyBadge("Showdown", bg: PokerColors.emeraldAction, fg: .white)
+                    }
+                    if item.hasRabbitHunt {
+                        historyBadge("Rabbit Hunt", bg: PokerColors.callSlate, fg: .white)
+                    }
+                    if item.bookmarked {
+                        historyBadge("Bookmarked", bg: PokerColors.goldSoft, fg: PokerColors.gold)
+                    }
+                }
+            }
+            .padding(.leading, 12)
+            .padding(.trailing, 54)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(PokerColors.surfaceDark)
+            .contentShape(RoundedRectangle(cornerRadius: 14))
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14)
+                    .strokeBorder(isSelected ? PokerColors.gold : PokerColors.surfaceElevated, lineWidth: isSelected ? 1.5 : 1)
+            )
+        }
+        .buttonStyle(.plain)
+        .overlay(alignment: .trailing) {
             Button(action: onShare) {
                 Image(systemName: "square.and.arrow.up")
                     .font(.system(size: 13.5, weight: .semibold))
                     .foregroundColor(PokerColors.gold)
                     .frame(width: 32, height: 32)
                     .background(PokerColors.surfaceElevated, in: RoundedRectangle(cornerRadius: 8))
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Share Hand")
+            .padding(.trailing, 6)
         }
-        .padding(12)
-        .background(PokerColors.surfaceDark)
-        .clipShape(RoundedRectangle(cornerRadius: 14))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14)
-                .strokeBorder(isSelected ? PokerColors.gold : PokerColors.surfaceElevated, lineWidth: isSelected ? 1.5 : 1)
-        )
     }
 
     private func historyBadge(_ label: String, bg: Color, fg: Color) -> some View {

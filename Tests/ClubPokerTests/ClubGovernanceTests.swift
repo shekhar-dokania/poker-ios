@@ -5,8 +5,11 @@ final class ClubGovernanceTests: XCTestCase {
 
     func testExtractClubInviteCodeParsesRawCodesAndLinks() {
         XCTAssertEqual("ABCD2345", extractClubInviteCode("abcd2345"))
-        XCTAssertEqual("XY78ZQ99", extractClubInviteCode("https://example.com/join/xy78zq99"))
+        XCTAssertNil(extractClubInviteCode("https://example.com/join/xy78zq99"))
+        XCTAssertEqual("XY78ZQ99", extractClubInviteCode("https://acekicker.app/join/xy78zq99"))
+        XCTAssertEqual("XY78ZQ99", extractClubInviteCode("https://api.acekicker.app/join/xy78zq99"))
         XCTAssertEqual("XY78ZQ99", extractClubInviteCode("clubpoker://join/XY78ZQ99?src=wa"))
+        XCTAssertEqual("XY78ZQ99", extractClubInviteCode("acekicker://join/XY78ZQ99?src=wa"))
         XCTAssertEqual("MN34PQ56", extractClubInviteCode("http://127.0.0.1:8443/join/MN34PQ56/"))
         XCTAssertEqual("KL23MN45", extractClubInviteCode("/c/kl23mn45"))
         XCTAssertNil(extractClubInviteCode("123456"))
@@ -138,7 +141,9 @@ final class ClubGovernanceTests: XCTestCase {
         XCTAssertEqual("abc", extractSharedHandSlug("clubpoker://h/abc"))
         XCTAssertEqual("AbC_123-xyz", extractSharedHandSlug("https://acekicker.app/h/AbC_123-xyz"))
         XCTAssertEqual("abc", extractSharedHandSlug("http://127.0.0.1:8443/h/abc?src=share#top"))
-        XCTAssertEqual("slug99", extractSharedHandSlug("https://example.com/h/slug99/"))
+        XCTAssertNil(extractSharedHandSlug("https://example.com/h/slug99/"))
+        XCTAssertEqual("slug99", extractSharedHandSlug("https://api.acekicker.app/h/slug99/"))
+        XCTAssertEqual("slug99", extractSharedHandSlug("acekicker://h/slug99"))
         XCTAssertNil(extractSharedHandSlug("https://acekicker.app/t/ROOM42"))
         XCTAssertNil(extractSharedHandSlug("https://acekicker.app/join/ABCD1234"))
         XCTAssertNil(extractSharedHandSlug("https://acekicker.app/h/abc/extra"))
@@ -1027,5 +1032,182 @@ final class ClubGovernanceTests: XCTestCase {
         XCTAssertTrue(lobby.isHeroSeated)
         XCTAssertTrue(lobby.canHeroRebuy)
         XCTAssertTrue(lobby.canHeroAddon)
+    }
+
+    func testUniversalLinkHostAllowlistRejectsSpoofedHostsAndSchemes() {
+        // Allowed production Universal Links & custom schemes
+        XCTAssertEqual("ABCD2345", extractClubInviteCode("https://ACEKICKER.APP/join/abcd2345"))
+        XCTAssertEqual("ABCD2345", extractClubInviteCode("https://api.acekicker.app:443/c/abcd2345"))
+        XCTAssertEqual("ABCD2345", extractTournamentInviteCode("https://api.acekicker.app/tourney/abcd2345"))
+        XCTAssertEqual("ABCD2345", extractTournamentInviteCode("acekicker://tourney/abcd2345?src=push"))
+        XCTAssertEqual("ROOM42", extractTableRoomCode("https://api.acekicker.app/t/room42"))
+        XCTAssertEqual("ROOM42", extractTableRoomCode("acekicker://t/room42"))
+        XCTAssertEqual("ROOM42", extractTableRoomCode("acekicker://table/room42"))
+        XCTAssertEqual("hand-1_a", extractSharedHandSlug("https://api.acekicker.app/h/hand-1_a"))
+
+        // Rejected spoofed hosts, subdomains, userinfo, non-HTTPS, non-443 ports, traversal & bad schemes
+        let rejectedClubLinks = [
+            "https://evil.com/join/ABCD2345",
+            "https://acekicker.app.evil.com/join/ABCD2345",
+            "https://evil-acekicker.app/join/ABCD2345",
+            "https://sub.acekicker.app/join/ABCD2345",
+            "https://acekicker.app@evil.com/join/ABCD2345",
+            "https://user:pass@acekicker.app/join/ABCD2345",
+            "http://acekicker.app/join/ABCD2345",
+            "https://acekicker.app:8443/join/ABCD2345",
+            "https://acekicker.app./join/ABCD2345",
+            "https://evil.com/?next=https://acekicker.app/join/ABCD2345",
+            "evil.com/join/ABCD2345",
+            "javascript://evil.com/join/ABCD2345",
+            "https://acekicker.app/foo/join/ABCD2345",
+            "https://acekicker.app/join/ABCD%2F123",
+            "https://acekicker.app/join/ABCD2345\\@evil.com",
+            "clubpoker://join/ABCD2345/extra",
+        ]
+        for link in rejectedClubLinks {
+            XCTAssertNil(extractClubInviteCode(link), "Expected club invite rejection for: \(link)")
+        }
+
+        let rejectedTourneyLinks = [
+            "https://evil.com/tourney/ABCD2345",
+            "https://acekicker.app.evil.com/tourney/ABCD2345",
+            "https://acekicker.app@evil.com/tourney/ABCD2345",
+            "http://acekicker.app/tourney/ABCD2345",
+            "https://acekicker.app:8443/tourney/ABCD2345",
+            "javascript://acekicker.app/tourney/ABCD2345",
+            "https://evil.com/foo bar/tourney/ABCD2345",
+            "https://acekicker.app/tourney/ABCD2345/extra",
+            "https://acekicker.app/evil/tourney/ABCD2345",
+            "acekicker://tourney/ABCD2345/extra",
+        ]
+        for link in rejectedTourneyLinks {
+            XCTAssertNil(extractTournamentInviteCode(link), "Expected tourney link rejection for: \(link)")
+        }
+
+        let rejectedTableLinks = [
+            "https://evil.com/t/ROOM42",
+            "https://acekicker.app.evil.com/t/ROOM42",
+            "https://acekicker.app@evil.com/t/ROOM42",
+            "http://acekicker.app/t/ROOM42",
+            "https://acekicker.app:9443/t/ROOM42",
+            "https://evil.com/?r=https://acekicker.app/t/ROOM42",
+            "ftp://acekicker.app/t/ROOM42",
+            "https://acekicker.app/t/ROOM%2F42",
+            "https://acekicker.app/t/..%5cROOM42",
+            "acekicker://t/ROOM42/extra",
+        ]
+        for link in rejectedTableLinks {
+            XCTAssertNil(extractTableRoomCode(link), "Expected table link rejection for: \(link)")
+        }
+
+        let rejectedHandLinks = [
+            "https://evil.com/h/slug1",
+            "https://acekicker.app.evil.com/h/slug1",
+            "https://acekicker.app@evil.com/h/slug1",
+            "http://acekicker.app/h/slug1",
+            "https://acekicker.app:8443/h/slug1",
+            "javascript://acekicker.app/h/slug1",
+            "https://acekicker.app/h/slug1\\evil",
+            "https://acekicker.app/h/slug1%2fevil",
+            "https://acekicker.app/other/h/slug1",
+        ]
+        for link in rejectedHandLinks {
+            XCTAssertNil(extractSharedHandSlug(link), "Expected hand link rejection for: \(link)")
+        }
+    }
+
+    func testCsvFormulaNeutralizationPreventsSpreadsheetInjection() {
+        XCTAssertEqual("'=1+1", escapeCsvCell("=1+1"))
+        XCTAssertEqual("'+cmd|' /C calc'!A0", escapeCsvCell("+cmd|' /C calc'!A0"))
+        XCTAssertEqual("'-2+3", escapeCsvCell("-2+3"))
+        XCTAssertEqual("'@SUM(1+1)", escapeCsvCell("@SUM(1+1)"))
+        XCTAssertEqual("'\t=1+1", escapeCsvCell("\t=1+1"))
+        XCTAssertEqual("\"'\r=1+1\"", escapeCsvCell("\r=1+1"))
+        XCTAssertEqual("\"'\r\n=1+1\"", escapeCsvCell("\r\n=1+1"))
+        XCTAssertEqual("\"'=1,2\"\"3\"", escapeCsvCell("=1,2\"3"))
+        XCTAssertEqual("Normal Player", escapeCsvCell("Normal Player"))
+
+        let ledger = CombinedLedgerResponse(
+            clubId: 1,
+            clubName: "Test Club",
+            tableCount: 1,
+            hasLiveTables: false,
+            totalBuyIn: 1000,
+            totalChipsOut: 1000,
+            netCheck: 0,
+            tables: [],
+            rows: [
+                CombinedLedgerPlayerRow(
+                    userId: 1, displayName: "=HYPERLINK(\"https://evil.example\")",
+                    chipsIn: 500, chipsOut: 900, netDelta: 400,
+                    handsPlayed: 10, sessionsCount: 1, tablesPlayed: 1, isSeated: false
+                ),
+                CombinedLedgerPlayerRow(
+                    userId: 2, displayName: "@SUM(A1:A2)",
+                    chipsIn: 500, chipsOut: 100, netDelta: -400,
+                    handsPlayed: 10, sessionsCount: 1, tablesPlayed: 1, isSeated: false
+                ),
+            ]
+        )
+        let ledgerCsv = formatCombinedLedgerCsv(ledger)
+        XCTAssertTrue(ledgerCsv.contains("\"'=HYPERLINK(\"\"https://evil.example\"\")\",1,10,500,900,400"))
+        // Leading formula trigger is prefixed, while numeric net delta remains an unquoted negative integer.
+        XCTAssertTrue(ledgerCsv.contains("'@SUM(A1:A2),1,10,500,100,-400"))
+
+        let tourney = TournamentResultsResponse(
+            tournamentId: 7,
+            clubId: 1,
+            name: "Main Event",
+            status: .finished,
+            prizePoolChips: 2000,
+            bountyPoolChips: 0,
+            totalPayoutsChips: 2000,
+            totalBountiesWonChips: 0,
+            totalEntries: 2,
+            totalRebuys: 0,
+            totalAddons: 0,
+            payouts: [2000],
+            rankings: [
+                TournamentRankingItem(
+                    userId: 1,
+                    displayName: "+1+1",
+                    status: .finished,
+                    finishRank: 1,
+                    payoutChips: 2000,
+                    bountiesWonChips: 0,
+                    currentBountyChips: 0,
+                    knockouts: 1,
+                    entryCount: 1,
+                    rebuyCount: 0,
+                    addonTaken: false,
+                    eliminatedBy: [],
+                    eliminatedAtMs: nil
+                ),
+                TournamentRankingItem(
+                    userId: 2,
+                    displayName: "\r\n-CMD",
+                    status: .eliminated,
+                    finishRank: 2,
+                    payoutChips: 0,
+                    bountiesWonChips: 0,
+                    currentBountyChips: 0,
+                    knockouts: 0,
+                    entryCount: 1,
+                    rebuyCount: 0,
+                    addonTaken: false,
+                    eliminatedBy: [1],
+                    eliminatedAtMs: nil
+                ),
+            ],
+            startedAtMs: nil,
+            endedAtMs: nil,
+            isDirector: false,
+            clubPoolChips: nil,
+            clubPoolEntryBps: nil,
+            totalBuyinCollected: nil
+        )
+        let tourneyCsv = formatTournamentResultsCsv(tourney)
+        XCTAssertTrue(tourneyCsv.contains("1,'+1+1,Finished,2000,0,1,1,0,No"))
+        XCTAssertTrue(tourneyCsv.contains("2,\"'\r\n-CMD\",Eliminated,0,0,0,1,0,No"))
     }
 }

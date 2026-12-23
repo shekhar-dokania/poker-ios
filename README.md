@@ -44,6 +44,7 @@ rm -rf ./build/TestFlight
 
 ## Notes
 
+- Client-side security controls, Universal Link allowlist, telemetry scrubbing, and release checklist notes live in [`docs/SECURITY.md`](docs/SECURITY.md).
 - Universal Links entitlements live in `Sources/ClubPokerApp/ClubPoker.entitlements` (`applinks:acekicker.app`, `applinks:staging.acekicker.app`).
 - Always clean `/tmp/ClubPokerSimBuild`, `/tmp/ClubPokerDeviceBuild`, and `./build/TestFlight`.
 - Do not commit unrelated dirty `ClubPoker.xcodeproj/xcshareddata/xcschemes/*.xcscheme` changes.

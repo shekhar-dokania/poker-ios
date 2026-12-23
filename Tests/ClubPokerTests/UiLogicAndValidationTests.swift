@@ -122,7 +122,9 @@ final class UiLogicAndValidationTests: XCTestCase {
         XCTAssertEqual(.flySandbox, ServerEnvironment.presetFor("https://staging-api.acekicker.app/"))
         XCTAssertEqual(.local, ServerEnvironment.presetFor("http://127.0.0.1:8443/"))
         XCTAssertEqual(.local, ServerEnvironment.presetFor("http://localhost:8443"))
+        #if DEBUG
         XCTAssertEqual(.lan, ServerEnvironment.presetFor(ServerEnvironment.macLanUrl))
+        #endif
         XCTAssertEqual(.custom, ServerEnvironment.presetFor("https://poker.example.com:9443"))
 
         XCTAssertEqual("Prod", ServerPreset.fly.label)
@@ -132,7 +134,9 @@ final class UiLogicAndValidationTests: XCTestCase {
         XCTAssertEqual(ServerEnvironment.flySandboxUrl, ServerPreset.flySandbox.url)
         XCTAssertEqual("Staging", ServerEnvironment.shortLabel(ServerEnvironment.flySandboxUrl))
         XCTAssertEqual("Local :8443", ServerEnvironment.shortLabel("http://127.0.0.1:8443"))
+        #if DEBUG
         XCTAssertEqual("LAN :8443", ServerEnvironment.shortLabel(ServerEnvironment.macLanUrl))
+        #endif
         XCTAssertEqual("poker.example.com:9443", ServerEnvironment.shortLabel("https://poker.example.com:9443"))
 
         #if DEBUG
@@ -625,7 +629,7 @@ final class UiLogicAndValidationTests: XCTestCase {
 
         // All 10 postflop ranks
         XCTAssertEqual(
-            "Ace-High",
+            "Ace-High • 9",
             PokerHandEvaluator.evaluateLabel(
                 holeCards: [card("As"), card("9c")],
                 boardA: [card("Kd"), card("7h"), card("4s"), card("2c"), card("8d")],
@@ -633,7 +637,7 @@ final class UiLogicAndValidationTests: XCTestCase {
             )
         )
         XCTAssertEqual(
-            "Pair of Kings",
+            "Pair of Kings • 9",
             PokerHandEvaluator.evaluateLabel(
                 holeCards: [card("Ks"), card("9c")],
                 boardA: [card("Kd"), card("7h"), card("4s"), card("2c"), card("8d")],
@@ -649,7 +653,7 @@ final class UiLogicAndValidationTests: XCTestCase {
             )
         )
         XCTAssertEqual(
-            "Three of a Kind",
+            "Set of Sevens",
             PokerHandEvaluator.evaluateLabel(
                 holeCards: [card("7s"), card("7c")],
                 boardA: [card("7d"), card("Th"), card("4s"), card("2c"), card("Kd")],
@@ -658,7 +662,7 @@ final class UiLogicAndValidationTests: XCTestCase {
         )
         // Wheel straight (A-2-3-4-5)
         XCTAssertEqual(
-            "Straight",
+            "Five-High Straight",
             PokerHandEvaluator.evaluateLabel(
                 holeCards: [card("As"), card("2d")],
                 boardA: [card("3c"), card("4h"), card("5s"), card("Kd"), card("9c")],
@@ -679,7 +683,7 @@ final class UiLogicAndValidationTests: XCTestCase {
         XCTAssertLessThan(wheelEval, sixHighEval)
 
         XCTAssertEqual(
-            "Flush",
+            "Ace-High Flush",
             PokerHandEvaluator.evaluateLabel(
                 holeCards: [card("As"), card("4s")],
                 boardA: [card("Ks"), card("9s"), card("2s"), card("7c"), card("3d")],
@@ -687,7 +691,7 @@ final class UiLogicAndValidationTests: XCTestCase {
             )
         )
         XCTAssertEqual(
-            "Full House",
+            "Aces over Kings",
             PokerHandEvaluator.evaluateLabel(
                 holeCards: [card("As"), card("Ah")],
                 boardA: [card("Ad"), card("Kc"), card("Ks"), card("2c"), card("3d")],
@@ -695,7 +699,7 @@ final class UiLogicAndValidationTests: XCTestCase {
             )
         )
         XCTAssertEqual(
-            "Four of a Kind",
+            "Quad Queens",
             PokerHandEvaluator.evaluateLabel(
                 holeCards: [card("Qs"), card("Qh")],
                 boardA: [card("Qd"), card("Qc"), card("5s"), card("2c"), card("3d")],
@@ -730,7 +734,7 @@ final class UiLogicAndValidationTests: XCTestCase {
 
         // Flop (3 cards) & Turn (4 cards)
         XCTAssertEqual(
-            "Pair of Kings",
+            "Pair of Kings • 9",
             PokerHandEvaluator.evaluateLabel(
                 holeCards: [card("Kd"), card("9c")],
                 boardA: [card("Ks"), card("4h"), card("2d")],
@@ -738,7 +742,7 @@ final class UiLogicAndValidationTests: XCTestCase {
             )
         )
         XCTAssertEqual(
-            "Flush",
+            "Ace-High Flush",
             PokerHandEvaluator.evaluateLabel(
                 holeCards: [card("As"), card("9s")],
                 boardA: [card("Ks"), card("4s"), card("2s"), card("Jd")],
@@ -788,7 +792,7 @@ final class UiLogicAndValidationTests: XCTestCase {
 
         // Critical PLO4 Trap 3: Quads on board CANNOT be played as Four of a Kind!
         XCTAssertEqual(
-            "Three of a Kind",
+            "Board Aces • 9-8",
             PokerHandEvaluator.evaluateLabel(
                 holeCards: [card("9d"), card("8d"), card("7h"), card("6h")],
                 boardA: [card("Ac"), card("Ad"), card("Ah"), card("As"), card("2c")],
@@ -796,9 +800,35 @@ final class UiLogicAndValidationTests: XCTestCase {
             )
         )
 
+        // PLO4 paired board shows hero's kicker edge
+        XCTAssertEqual(
+            "Board Sixes • Q-J",
+            PokerHandEvaluator.evaluateLabel(
+                holeCards: [card("Qs"), card("Jh"), card("8s"), card("4c")],
+                boardA: [card("6c"), card("6d"), card("2h")],
+                variant: .plo4
+            )
+        )
+        XCTAssertEqual(
+            "Board Sixes • 5-4",
+            PokerHandEvaluator.evaluateLabel(
+                holeCards: [card("3s"), card("2d"), card("5h"), card("4c")],
+                boardA: [card("6c"), card("6d"), card("Kh"), card("9s"), card("8c")],
+                variant: .plo4
+            )
+        )
+        XCTAssertEqual(
+            "Trips • Sixes • A",
+            PokerHandEvaluator.evaluateLabel(
+                holeCards: [card("6s"), card("Ad")],
+                boardA: [card("6c"), card("6d"), card("Kh")],
+                variant: .nlh
+            )
+        )
+
         // Valid PLO4 Flush (2 spades in hand + 3 spades on board)
         XCTAssertEqual(
-            "Flush",
+            "Ace-High Flush",
             PokerHandEvaluator.evaluateLabel(
                 holeCards: [card("As"), card("4s"), card("9h"), card("8d")],
                 boardA: [card("Ks"), card("Qs"), card("2s"), card("Jc"), card("Tc")],
@@ -808,7 +838,7 @@ final class UiLogicAndValidationTests: XCTestCase {
 
         // Valid PLO4 Wheel Straight (exact 2 from hand + 3 from board)
         XCTAssertEqual(
-            "Straight",
+            "Five-High Straight",
             PokerHandEvaluator.evaluateLabel(
                 holeCards: [card("As"), card("2d"), card("Kh"), card("Qc")],
                 boardA: [card("3c"), card("4h"), card("5s"), card("Kd"), card("9c")],
