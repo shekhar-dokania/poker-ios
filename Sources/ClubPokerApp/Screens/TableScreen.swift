@@ -545,10 +545,10 @@ public struct TableScreen: View {
     private func attachPrimarySheets<Content: View>(to content: Content) -> some View {
         content
         .sheet(isPresented: Binding(
-            get: { buyInSeatTarget != nil },
+            get: { buyInSeatTarget != nil && !state.isTournamentMode },
             set: { if !$0 { buyInSeatTarget = nil } }
         )) {
-            if let seatIdx = buyInSeatTarget {
+            if let seatIdx = buyInSeatTarget, !state.isTournamentMode {
                 let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
                 let ratholeActive = state.viewerRatholeMinBuyin > 0 && state.viewerRatholeExpiresAtMs > nowMs
                 let ratholeMin = ratholeActive ? state.viewerRatholeMinBuyin : 0
@@ -626,7 +626,10 @@ public struct TableScreen: View {
                 .presentationDetents(state.straddleEnabled ? [.height(390), .medium] : [.height(320), .medium])
             }
         }
-        .sheet(isPresented: $topUpOpen) {
+        .sheet(isPresented: Binding(
+            get: { topUpOpen && !state.isTournamentMode },
+            set: { if !$0 { topUpOpen = false } }
+        )) {
             if let hero = state.heroSeat {
                 let safeMax = max(max(1, state.minBuyin), state.maxBuyin)
                 let isMidHand = (state.street != .waiting && state.street != .showdown) &&
@@ -834,7 +837,10 @@ public struct TableScreen: View {
                 viewModel.listBuyinRequests()
             }
         }
-        .sheet(isPresented: $buyinRequestsOpen) {
+        .sheet(isPresented: Binding(
+            get: { buyinRequestsOpen && !state.isTournamentMode },
+            set: { if !$0 { buyinRequestsOpen = false } }
+        )) {
             BuyinRequestsSheet(
                 requests: state.pendingBuyinRequests,
                 loading: state.buyinRequestsLoading,
@@ -1720,7 +1726,7 @@ private struct PortraitPokerFeltView: View {
                         seatTopY: CGFloat(pos.top),
                         arenaWidth: proxy.size.width,
                         isHero: isHeroSeat,
-                        heroAlreadySeated: state.heroSeat != nil,
+                        heroAlreadySeated: state.heroSeat != nil || state.isTournamentMode,
                         canManage: canManage,
                         hasActiveActor: actingSeatTarget.hasActor,
                         isLeftSide: isLeftSide,
@@ -2230,7 +2236,11 @@ private struct PortraitPokerFeltView: View {
                         .background(PokerColors.gold, in: Capsule())
                 }
             } else if state.seatedCount < 2 {
-                Text("Tap any '+ Sit' seat • Need 2+ players to deal")
+                Text(
+                    state.isTournamentMode
+                        ? (state.tournamentFinished != nil ? "Tournament complete" : "Waiting for tournament players…")
+                        : "Tap any '+ Sit' seat • Need 2+ players to deal"
+                )
                     .font(PokerTypography.labelSmall)
                     .foregroundStyle(PokerColors.textMuted)
             }
