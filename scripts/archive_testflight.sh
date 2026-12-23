@@ -76,19 +76,45 @@ xcodebuild \
   ${EXTRA_BUILD_SETTINGS[@]+"${EXTRA_BUILD_SETTINGS[@]}"} \
   archive
 
-ARCHIVED_APP="${ARCHIVE_PATH}/Products/Applications/ClubPoker.app"
-echo "==> Verifying archived app embedded entitlements (aps-environment=production)..."
-EMBEDDED_ENTITLEMENTS="$(codesign -d --entitlements :- "${ARCHIVED_APP}" 2>/dev/null)"
-if ! printf '%s\n' "${EMBEDDED_ENTITLEMENTS}" | grep -A1 "<key>aps-environment</key>" | grep -q "<string>production</string>"; then
-  echo "ERROR: Archived app is missing aps-environment=production! Aborting before export." >&2
-  printf '%s\n' "${EMBEDDED_ENTITLEMENTS}" | grep -A1 "<key>aps-environment</key>" >&2 || true
-  exit 1
-fi
-if printf '%s\n' "${EMBEDDED_ENTITLEMENTS}" | grep -A1 "<key>aps-environment</key>" | grep -q "<string>development</string>"; then
-  echo "ERROR: Archived app still embeds aps-environment=development! Aborting before export." >&2
-  exit 1
-fi
-echo "==> Verified aps-environment=production in ${ARCHIVED_APP}"
+verify_ipa_production_entitlements() {
+  local ipa_path="$1"
+  local tmp_dir
+  tmp_dir="$(mktemp -d "${TMPDIR:-/tmp}/verify-ipa.XXXXXX")"
+
+  if [[ ! -f "${ipa_path}" ]]; then
+    echo "ERROR: Expected exported IPA at ${ipa_path}" >&2
+    rm -rf "${tmp_dir}"
+    return 1
+  fi
+
+  if ! unzip -q "${ipa_path}" "Payload/*.app/*" -d "${tmp_dir}"; then
+    echo "ERROR: Failed to unzip ${ipa_path}" >&2
+    rm -rf "${tmp_dir}"
+    return 1
+  fi
+  local app_path
+  app_path="$(find "${tmp_dir}/Payload" -maxdepth 1 -name "*.app" | head -n 1)"
+  if [[ -z "${app_path}" ]]; then
+    echo "ERROR: No .app bundle found inside ${ipa_path}" >&2
+    rm -rf "${tmp_dir}"
+    return 1
+  fi
+
+  echo "==> Verifying Distribution-signed IPA entitlements (aps-environment=production)..."
+  local embedded_entitlements
+  embedded_entitlements="$(codesign -d --entitlements :- "${app_path}" 2>/dev/null || true)"
+  rm -rf "${tmp_dir}"
+  if ! printf '%s\n' "${embedded_entitlements}" | grep -A1 "<key>aps-environment</key>" | grep -q "<string>production</string>"; then
+    echo "ERROR: Distribution-signed IPA is missing aps-environment=production! Aborting." >&2
+    printf '%s\n' "${embedded_entitlements}" | grep -A1 "<key>aps-environment</key>" >&2 || true
+    return 1
+  fi
+  if printf '%s\n' "${embedded_entitlements}" | grep -A1 "<key>aps-environment</key>" | grep -q "<string>development</string>"; then
+    echo "ERROR: Distribution-signed IPA still embeds aps-environment=development! Aborting." >&2
+    return 1
+  fi
+  echo "==> Verified aps-environment=production in ${ipa_path}"
+}
 
 if [[ -n "${SENTRY_AUTH_TOKEN:-}" ]] && command -v sentry-cli >/dev/null 2>&1; then
   echo "==> Uploading dSYMs to Sentry (${SENTRY_ORG}/${SENTRY_PROJECT})..."
@@ -113,9 +139,10 @@ else
   fi
 fi
 
+LOCAL_PLIST="${ARCHIVE_DIR}/ExportOptionsLocal.plist"
+sed 's|<string>upload</string>|<string>export</string>|' "${EXPORT_OPTIONS}" > "${LOCAL_PLIST}"
+
 if [[ "${EXPORT_ONLY:-0}" == "1" ]]; then
-  LOCAL_PLIST="${ARCHIVE_DIR}/ExportOptionsLocal.plist"
-  sed 's|<string>upload</string>|<string>export</string>|' "${EXPORT_OPTIONS}" > "${LOCAL_PLIST}"
   echo "==> Exporting local App Store IPA to ${EXPORT_DIR}..."
   xcodebuild \
     -exportArchive \
@@ -124,11 +151,27 @@ if [[ "${EXPORT_ONLY:-0}" == "1" ]]; then
     -exportOptionsPlist "${LOCAL_PLIST}" \
     -allowProvisioningUpdates \
     ${AUTH_FLAGS[@]+"${AUTH_FLAGS[@]}"}
+  IPA_PATH="$(find "${EXPORT_DIR}" -maxdepth 1 -name "*.ipa" | head -n 1)"
+  verify_ipa_production_entitlements "${IPA_PATH}"
   echo "==> Export complete: ${EXPORT_DIR}"
   if [[ "${KEEP_ARCHIVE:-0}" != "1" ]]; then
     rm -rf "${ARCHIVE_PATH}" "${RELEASE_ENTITLEMENTS}" "${LOCAL_PLIST}"
   fi
 else
+  VERIFY_EXPORT_DIR="${ARCHIVE_DIR}/VerifyExport"
+  rm -rf "${VERIFY_EXPORT_DIR}"
+  echo "==> Exporting local Distribution IPA first to verify aps-environment=production..."
+  xcodebuild \
+    -exportArchive \
+    -archivePath "${ARCHIVE_PATH}" \
+    -exportPath "${VERIFY_EXPORT_DIR}" \
+    -exportOptionsPlist "${LOCAL_PLIST}" \
+    -allowProvisioningUpdates \
+    ${AUTH_FLAGS[@]+"${AUTH_FLAGS[@]}"}
+  IPA_PATH="$(find "${VERIFY_EXPORT_DIR}" -maxdepth 1 -name "*.ipa" | head -n 1)"
+  verify_ipa_production_entitlements "${IPA_PATH}"
+  rm -rf "${VERIFY_EXPORT_DIR}"
+
   echo "==> Uploading archive to App Store Connect / TestFlight..."
   xcodebuild \
     -exportArchive \
@@ -139,6 +182,6 @@ else
     ${AUTH_FLAGS[@]+"${AUTH_FLAGS[@]}"}
   echo "==> Upload complete! Check App Store Connect -> TestFlight for Ace Kicker: Poker with Friends (Apple ID 6846965652)."
   if [[ "${KEEP_ARCHIVE:-0}" != "1" ]]; then
-    rm -rf "${ARCHIVE_PATH}" "${EXPORT_DIR}" "${RELEASE_ENTITLEMENTS}"
+    rm -rf "${ARCHIVE_PATH}" "${EXPORT_DIR}" "${RELEASE_ENTITLEMENTS}" "${LOCAL_PLIST}"
   fi
 fi
