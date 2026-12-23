@@ -919,6 +919,7 @@ public struct TableLedgerResponse: Sendable, Equatable {
     public var totalChipsOut: Int64
     public var netCheck: Int64
     public var totalClubPoolChips: Int64?
+    public var showSummaryTotals: Bool
     public var rows: [TableLedgerPlayerRow]
 
     public init(
@@ -937,6 +938,7 @@ public struct TableLedgerResponse: Sendable, Equatable {
         totalChipsOut: Int64,
         netCheck: Int64,
         totalClubPoolChips: Int64? = nil,
+        showSummaryTotals: Bool = true,
         rows: [TableLedgerPlayerRow]
     ) {
         self.tableId = tableId
@@ -954,6 +956,7 @@ public struct TableLedgerResponse: Sendable, Equatable {
         self.totalChipsOut = totalChipsOut
         self.netCheck = netCheck
         self.totalClubPoolChips = totalClubPoolChips
+        self.showSummaryTotals = showSummaryTotals
         self.rows = rows
     }
 }
@@ -2072,6 +2075,7 @@ public struct CombinedLedgerResponse: Sendable, Equatable {
     public var totalChipsOut: Int64
     public var netCheck: Int64
     public var totalClubPoolChips: Int64?
+    public var showSummaryTotals: Bool
     public var tables: [CombinedLedgerTableItem]
     public var rows: [CombinedLedgerPlayerRow]
 
@@ -2084,6 +2088,7 @@ public struct CombinedLedgerResponse: Sendable, Equatable {
         totalChipsOut: Int64,
         netCheck: Int64,
         totalClubPoolChips: Int64? = nil,
+        showSummaryTotals: Bool = true,
         tables: [CombinedLedgerTableItem],
         rows: [CombinedLedgerPlayerRow]
     ) {
@@ -2095,6 +2100,7 @@ public struct CombinedLedgerResponse: Sendable, Equatable {
         self.totalChipsOut = totalChipsOut
         self.netCheck = netCheck
         self.totalClubPoolChips = totalClubPoolChips
+        self.showSummaryTotals = showSummaryTotals
         self.tables = tables
         self.rows = rows
     }
@@ -2113,10 +2119,12 @@ public func formatCombinedLedgerShareText(_ data: CombinedLedgerResponse) -> Str
     var meta: [String] = [
         "\(data.tableCount) table\(data.tableCount == 1 ? "" : "s")",
         "\(sorted.count) player\(sorted.count == 1 ? "" : "s")",
-        "Total \(n(data.totalBuyIn))",
     ]
-    if let pool = data.totalClubPoolChips, pool > 0 {
-        meta.append("Club Pool \(n(pool))")
+    if data.showSummaryTotals {
+        meta.append("Total \(n(data.totalBuyIn))")
+        if let pool = data.totalClubPoolChips, pool > 0 {
+            meta.append("Club Pool \(n(pool))")
+        }
     }
     if data.hasLiveTables {
         meta.append("Includes live stacks")
@@ -2134,7 +2142,7 @@ public func formatCombinedLedgerShareText(_ data: CombinedLedgerResponse) -> Str
         let handsSuffix = r.handsPlayed > 0 ? " • \(r.handsPlayed)h" : ""
         lines.append("   In \(n(r.chipsIn)) → Out \(n(r.chipsOut))\(tableSuffix)\(handsSuffix)")
     }
-    if data.netCheck != 0 {
+    if data.showSummaryTotals && data.netCheck != 0 {
         let diff = data.netCheck > 0 ? "+\(n(data.netCheck))" : n(data.netCheck)
         lines.append("")
         lines.append("⚠️ Unbalanced: \(diff)")

@@ -196,28 +196,30 @@ struct ClubLedgerScreen: View {
         }
 
         // KPI Summary Card
-        HStack {
-            if let pool = data.totalClubPoolChips, pool > 0 {
-                statBlock(label: "Players", value: "\(sortedRows.count)")
-                Spacer()
-                statBlock(label: "Buy-In", value: data.totalBuyIn.formatted())
-                Spacer()
-                statBlock(label: data.hasLiveTables ? "Out/Stack" : "Out", value: data.totalChipsOut.formatted())
-                Spacer()
-                statBlock(label: "Club Pool", value: pool.formatted(), valueColor: PokerColors.gold)
-            } else {
-                statBlock(label: "Players", value: "\(sortedRows.count)")
-                Spacer()
-                statBlock(label: "Total Buy-In", value: data.totalBuyIn.formatted())
-                Spacer()
-                statBlock(label: "Total Cash-Out", value: data.totalChipsOut.formatted())
+        if data.showSummaryTotals {
+            HStack {
+                if let pool = data.totalClubPoolChips, pool > 0 {
+                    statBlock(label: "Players", value: "\(sortedRows.count)")
+                    Spacer()
+                    statBlock(label: "Buy-In", value: data.totalBuyIn.formatted())
+                    Spacer()
+                    statBlock(label: data.hasLiveTables ? "Out/Stack" : "Out", value: data.totalChipsOut.formatted())
+                    Spacer()
+                    statBlock(label: "Club Pool", value: pool.formatted(), valueColor: PokerColors.gold)
+                } else {
+                    statBlock(label: "Players", value: "\(sortedRows.count)")
+                    Spacer()
+                    statBlock(label: "Total Buy-In", value: data.totalBuyIn.formatted())
+                    Spacer()
+                    statBlock(label: "Total Cash-Out", value: data.totalChipsOut.formatted())
+                }
             }
+            .padding(14)
+            .background(PokerColors.surfaceDark)
+            .clipShape(RoundedRectangle(cornerRadius: 14))
         }
-        .padding(14)
-        .background(PokerColors.surfaceDark)
-        .clipShape(RoundedRectangle(cornerRadius: 14))
 
-        if data.netCheck != 0 {
+        if data.showSummaryTotals && data.netCheck != 0 {
             let diff = data.netCheck > 0 ? "+\(data.netCheck.formatted())" : data.netCheck.formatted()
             Text("Warning: Totals are unbalanced by \(diff) chips.")
                 .font(.system(size: 12, weight: .semibold))
@@ -461,6 +463,7 @@ struct ClubLedgerScreen: View {
                 totalBuyIn: data.totalBuyIn,
                 totalChipsOut: data.totalChipsOut,
                 clubPoolChips: data.totalClubPoolChips ?? 0,
+                showSummaryTotals: data.showSummaryTotals,
                 rows: sortedRows
             )
         }
@@ -502,6 +505,7 @@ struct ClubLedgerScreen: View {
             totalBuyIn: data.totalBuyIn,
             totalChipsOut: data.totalChipsOut,
             clubPoolChips: data.totalClubPoolChips ?? 0,
+            showSummaryTotals: data.showSummaryTotals,
             rows: rows
         )
         .frame(width: 380)
@@ -547,6 +551,7 @@ private struct ClubScorecardCardView: View {
     let totalBuyIn: Int64
     let totalChipsOut: Int64
     var clubPoolChips: Int64 = 0
+    var showSummaryTotals: Bool = true
     let rows: [CombinedLedgerPlayerRow]
 
     var body: some View {
@@ -583,26 +588,28 @@ private struct ClubScorecardCardView: View {
                     .clipShape(Capsule())
             }
 
-            HStack {
-                if clubPoolChips > 0 {
-                    scorecardStat(label: "Players", value: "\(rows.count)")
-                    Spacer()
-                    scorecardStat(label: "Buy-In", value: totalBuyIn.formatted())
-                    Spacer()
-                    scorecardStat(label: "Out", value: totalChipsOut.formatted())
-                    Spacer()
-                    scorecardStat(label: "Club Pool", value: clubPoolChips.formatted(), valueColor: PokerColors.gold)
-                } else {
-                    scorecardStat(label: "Players", value: "\(rows.count)")
-                    Spacer()
-                    scorecardStat(label: "Total Buy-In", value: totalBuyIn.formatted())
-                    Spacer()
-                    scorecardStat(label: "Total Cash-Out", value: totalChipsOut.formatted())
+            if showSummaryTotals {
+                HStack {
+                    if clubPoolChips > 0 {
+                        scorecardStat(label: "Players", value: "\(rows.count)")
+                        Spacer()
+                        scorecardStat(label: "Buy-In", value: totalBuyIn.formatted())
+                        Spacer()
+                        scorecardStat(label: "Out", value: totalChipsOut.formatted())
+                        Spacer()
+                        scorecardStat(label: "Club Pool", value: clubPoolChips.formatted(), valueColor: PokerColors.gold)
+                    } else {
+                        scorecardStat(label: "Players", value: "\(rows.count)")
+                        Spacer()
+                        scorecardStat(label: "Total Buy-In", value: totalBuyIn.formatted())
+                        Spacer()
+                        scorecardStat(label: "Total Cash-Out", value: totalChipsOut.formatted())
+                    }
                 }
+                .padding(12)
+                .background(Color.black.opacity(0.24))
+                .clipShape(RoundedRectangle(cornerRadius: 10))
             }
-            .padding(12)
-            .background(Color.black.opacity(0.24))
-            .clipShape(RoundedRectangle(cornerRadius: 10))
 
             VStack(spacing: 0) {
                 HStack {

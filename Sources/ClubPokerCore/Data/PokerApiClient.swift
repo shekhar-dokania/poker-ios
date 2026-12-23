@@ -1779,6 +1779,7 @@ public final class PokerApiClient: @unchecked Sendable {
                 totalChipsOut: obj.optInt64("total_chips_out") ?? 0,
                 netCheck: obj.optInt64("net_check") ?? 0,
                 totalClubPoolChips: obj.optInt64("total_club_pool_chips"),
+                showSummaryTotals: obj.optBool("show_summary_totals", default: true),
                 tables: tables,
                 rows: rows
             )
@@ -2340,6 +2341,7 @@ public final class PokerApiClient: @unchecked Sendable {
                 totalChipsOut: obj.optInt64("total_chips_out") ?? 0,
                 netCheck: obj.optInt64("net_check") ?? 0,
                 totalClubPoolChips: obj.optInt64("total_club_pool_chips"),
+                showSummaryTotals: obj.optBool("show_summary_totals", default: true),
                 rows: rows
             )
         }

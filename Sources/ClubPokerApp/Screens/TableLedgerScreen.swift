@@ -209,36 +209,38 @@ struct TableLedgerScreen: View {
             }
 
             // Summary KPI Card
-            VStack(spacing: 10) {
-                HStack {
-                    ledgerStat(label: "Players", value: "\(data.rows.count)")
-                    Spacer()
-                    ledgerStat(label: "Total Buy-In", value: "\(data.totalBuyIn)")
-                    Spacer()
-                    ledgerStat(label: isTerminated ? "Total Out" : "Total Stack", value: "\(data.totalChipsOut)")
-                    Spacer()
-                    ledgerStat(
-                        label: "Net Check",
-                        value: data.netCheck == 0 ? "0 ✓" : "\(data.netCheck)",
-                        valueColor: data.netCheck == 0 ? PokerColors.signalGood : PokerColors.signalFair
-                    )
-                }
-                if let pool = data.totalClubPoolChips, pool > 0 {
-                    Divider().overlay(Color.white.opacity(0.08))
+            if data.showSummaryTotals {
+                VStack(spacing: 10) {
                     HStack {
-                        Text("Club Pool (Play Chips)")
-                            .font(PokerTypography.labelSmall)
-                            .foregroundStyle(PokerColors.textMuted)
+                        ledgerStat(label: "Players", value: "\(data.rows.count)")
                         Spacer()
-                        Text("\(pool)")
-                            .font(PokerTypography.titleMedium)
-                            .fontWeight(.bold)
-                            .foregroundStyle(PokerColors.gold)
+                        ledgerStat(label: "Total Buy-In", value: "\(data.totalBuyIn)")
+                        Spacer()
+                        ledgerStat(label: isTerminated ? "Total Out" : "Total Stack", value: "\(data.totalChipsOut)")
+                        Spacer()
+                        ledgerStat(
+                            label: "Net Check",
+                            value: data.netCheck == 0 ? "0 ✓" : "\(data.netCheck)",
+                            valueColor: data.netCheck == 0 ? PokerColors.signalGood : PokerColors.signalFair
+                        )
+                    }
+                    if let pool = data.totalClubPoolChips, pool > 0 {
+                        Divider().overlay(Color.white.opacity(0.08))
+                        HStack {
+                            Text("Club Pool (Play Chips)")
+                                .font(PokerTypography.labelSmall)
+                                .foregroundStyle(PokerColors.textMuted)
+                            Spacer()
+                            Text("\(pool)")
+                                .font(PokerTypography.titleMedium)
+                                .fontWeight(.bold)
+                                .foregroundStyle(PokerColors.gold)
+                        }
                     }
                 }
+                .padding(14)
+                .background(PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
-            .padding(14)
-            .background(PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
 
             if data.rows.isEmpty {
                 Text("No players have bought into this table yet.")
@@ -415,9 +417,11 @@ private func formatTableLedgerShareText(_ data: TableLedgerResponse) -> String {
         metaParts.append(club)
     }
     metaParts.append("\(sorted.count) player\(sorted.count == 1 ? "" : "s")")
-    metaParts.append("Total \(formatLedgerChips(data.totalBuyIn))")
-    if let pool = data.totalClubPoolChips, pool > 0 {
-        metaParts.append("Club Pool \(formatLedgerChips(pool))")
+    if data.showSummaryTotals {
+        metaParts.append("Total \(formatLedgerChips(data.totalBuyIn))")
+        if let pool = data.totalClubPoolChips, pool > 0 {
+            metaParts.append("Club Pool \(formatLedgerChips(pool))")
+        }
     }
     lines.append(metaParts.joined(separator: " • "))
     lines.append("")
@@ -430,7 +434,7 @@ private func formatTableLedgerShareText(_ data: TableLedgerResponse) -> String {
         lines.append("   In \(formatLedgerChips(r.chipsIn)) → \(outLabel) \(formatLedgerChips(r.chipsOut))\(handsSuffix)")
     }
 
-    if data.netCheck != 0 {
+    if data.showSummaryTotals && data.netCheck != 0 {
         let diff = data.netCheck > 0 ? "+\(formatLedgerChips(data.netCheck))" : formatLedgerChips(data.netCheck)
         lines.append("")
         lines.append("⚠️ Unbalanced: \(diff)")
