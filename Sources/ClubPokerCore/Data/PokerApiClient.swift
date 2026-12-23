@@ -1333,6 +1333,9 @@ public final class PokerApiClient: @unchecked Sendable {
                 "allow_run_it_twice": settings.allowRunItTwice,
                 "allow_rabbit_hunt": settings.allowRabbitHunt,
                 "allow_bomb_pots": settings.allowBombPots,
+                "default_club_pool_bps": settings.defaultClubPoolBps,
+                "default_club_pool_cap_chips": settings.defaultClubPoolCapChips,
+                "default_club_pool_no_flop_no_drop": settings.defaultClubPoolNoFlopNoDrop,
             ]
             if let trimmedName = settings.name?.trimmingCharacters(in: .whitespacesAndNewlines),
                !trimmedName.isEmpty {
@@ -1667,7 +1670,10 @@ public final class PokerApiClient: @unchecked Sendable {
             allowStraddles: obj.optBool("allow_straddles", default: true),
             allowRunItTwice: obj.optBool("allow_run_it_twice", default: true),
             allowRabbitHunt: obj.optBool("allow_rabbit_hunt", default: true),
-            allowBombPots: obj.optBool("allow_bomb_pots", default: true)
+            allowBombPots: obj.optBool("allow_bomb_pots", default: true),
+            defaultClubPoolBps: obj.optInt("default_club_pool_bps") ?? 0,
+            defaultClubPoolCapChips: obj.optInt64("default_club_pool_cap_chips") ?? 0,
+            defaultClubPoolNoFlopNoDrop: obj.optBool("default_club_pool_no_flop_no_drop", default: true)
         )
     }
 
@@ -1747,7 +1753,8 @@ public final class PokerApiClient: @unchecked Sendable {
                     playerCount: Int(t.optInt64("player_count") ?? 0),
                     totalBuyIn: t.optInt64("total_buy_in") ?? 0,
                     totalChipsOut: t.optInt64("total_chips_out") ?? 0,
-                    handsPlayed: t.optInt64("hands_played") ?? 0
+                    handsPlayed: t.optInt64("hands_played") ?? 0,
+                    clubPoolChips: t.optInt64("club_pool_chips")
                 )
             }
             let rows = obj.optObjList("rows").map { r in
@@ -1771,6 +1778,7 @@ public final class PokerApiClient: @unchecked Sendable {
                 totalBuyIn: obj.optInt64("total_buy_in") ?? 0,
                 totalChipsOut: obj.optInt64("total_chips_out") ?? 0,
                 netCheck: obj.optInt64("net_check") ?? 0,
+                totalClubPoolChips: obj.optInt64("total_club_pool_chips"),
                 tables: tables,
                 rows: rows
             )
@@ -2064,7 +2072,10 @@ public final class PokerApiClient: @unchecked Sendable {
         allowUtgStraddle: Bool = false,
         allowMississippiStraddle: Bool = false,
         requireBuyinApproval: Bool = false,
-        proTier: Bool = false
+        proTier: Bool = false,
+        clubPoolBps: Int = 0,
+        clubPoolCapChips: Int64 = 0,
+        clubPoolNoFlopNoDrop: Bool = true
     ) async -> Result<CreatedClubTable, Error> {
         await catchResult {
             let root = try resolveBaseUrl(serverUrl)
@@ -2091,6 +2102,9 @@ public final class PokerApiClient: @unchecked Sendable {
                 ("allow_mississippi_straddle", .bool(allowMississippiStraddle)),
                 ("require_buyin_approval", .bool(requireBuyinApproval)),
                 ("pro_tier", .bool(proTier)),
+                ("club_pool_bps", .int(Int64(max(0, min(1000, clubPoolBps))))),
+                ("club_pool_cap_chips", .int(max(0, clubPoolCapChips))),
+                ("club_pool_no_flop_no_drop", .bool(clubPoolNoFlopNoDrop)),
             ]
             if let actionClockMs {
                 pairs.append(("action_clock_ms", .int(actionClockMs)))
@@ -2325,6 +2339,7 @@ public final class PokerApiClient: @unchecked Sendable {
                 totalBuyIn: obj.optInt64("total_buy_in") ?? 0,
                 totalChipsOut: obj.optInt64("total_chips_out") ?? 0,
                 netCheck: obj.optInt64("net_check") ?? 0,
+                totalClubPoolChips: obj.optInt64("total_club_pool_chips"),
                 rows: rows
             )
         }

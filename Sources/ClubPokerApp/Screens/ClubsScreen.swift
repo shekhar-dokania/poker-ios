@@ -10,6 +10,7 @@ struct ClubsScreen: View {
     let session: UserSession
     let sessionStore: SessionStore
     let userPrefs: UserPreferencesStore
+    let remoteConfig: RemoteConfig
     let initialInviteCode: String?
     let unreadNotificationsCount: Int
     let onOpenNotifications: () -> Void
@@ -35,6 +36,7 @@ struct ClubsScreen: View {
         session: UserSession,
         sessionStore: SessionStore,
         userPrefs: UserPreferencesStore,
+        remoteConfig: RemoteConfig = .default,
         initialInviteCode: String? = nil,
         unreadNotificationsCount: Int = 0,
         onOpenNotifications: @escaping () -> Void = {},
@@ -47,6 +49,7 @@ struct ClubsScreen: View {
         self.session = session
         self.sessionStore = sessionStore
         self.userPrefs = userPrefs
+        self.remoteConfig = remoteConfig
         self.initialInviteCode = initialInviteCode
         self.unreadNotificationsCount = unreadNotificationsCount
         self.onOpenNotifications = onOpenNotifications
@@ -898,6 +901,8 @@ struct LaunchClubTableSheet: View {
     let session: UserSession
     let userPrefs: UserPreferencesStore
     let club: ClubSummary
+    let clubSettings: ClubSettings
+    let remoteConfig: RemoteConfig
     let existingTodayTableNames: [String]
     let onDismiss: () -> Void
     let onCreated: (_ tableId: Int64, _ tableName: String) -> Void
@@ -924,6 +929,10 @@ struct LaunchClubTableSheet: View {
     @State private var allowUtgStraddle: Bool
     @State private var allowMissStraddle: Bool
     @State private var requireBuyinApproval: Bool
+    @State private var clubPoolEnabled: Bool
+    @State private var clubPoolBps: Int
+    @State private var clubPoolCapInput: String
+    @State private var clubPoolNoFlop: Bool
     @State private var launching: Bool = false
     @State private var errorMessage: String?
 
@@ -932,6 +941,8 @@ struct LaunchClubTableSheet: View {
         session: UserSession,
         userPrefs: UserPreferencesStore,
         club: ClubSummary,
+        clubSettings: ClubSettings = ClubSettings(),
+        remoteConfig: RemoteConfig = .default,
         existingTodayTableNames: [String] = [],
         onDismiss: @escaping () -> Void,
         onCreated: @escaping (_ tableId: Int64, _ tableName: String) -> Void
@@ -940,6 +951,8 @@ struct LaunchClubTableSheet: View {
         self.session = session
         self.userPrefs = userPrefs
         self.club = club
+        self.clubSettings = clubSettings
+        self.remoteConfig = remoteConfig
         self.existingTodayTableNames = existingTodayTableNames
         self.onDismiss = onDismiss
         self.onCreated = onCreated
@@ -969,6 +982,14 @@ struct LaunchClubTableSheet: View {
         _allowUtgStraddle = State(initialValue: saved.allowUtgStraddle)
         _allowMissStraddle = State(initialValue: saved.allowMississippiStraddle)
         _requireBuyinApproval = State(initialValue: saved.requireBuyinApproval)
+        _clubPoolEnabled = State(initialValue: clubSettings.defaultClubPoolBps > 0)
+        _clubPoolBps = State(initialValue: clubSettings.defaultClubPoolBps > 0 ? clubSettings.defaultClubPoolBps : 500)
+        _clubPoolCapInput = State(
+            initialValue: clubSettings.defaultClubPoolCapChips > 0
+                ? String(clubSettings.defaultClubPoolCapChips)
+                : String(saved.bigBlind * 3)
+        )
+        _clubPoolNoFlop = State(initialValue: clubSettings.defaultClubPoolNoFlopNoDrop)
     }
 
     var body: some View {
@@ -1213,6 +1234,70 @@ struct LaunchClubTableSheet: View {
                     .font(.system(size: 14))
                     .foregroundColor(PokerColors.textPrimary)
 
+                    if remoteConfig.tables.clubPoolEnabled && club.isAdminOrManager {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Divider().overlay(PokerColors.surfaceElevated)
+                            Toggle("Club Pool (Play Chips)", isOn: $clubPoolEnabled)
+                                .tint(PokerColors.gold)
+                                .font(.system(size: 14))
+                                .foregroundColor(PokerColors.textPrimary)
+                            Text("Virtual play chips tracked in the club owner ledger. Leave off for zero-pool tables.")
+                                .font(.system(size: 11))
+                                .foregroundColor(PokerColors.textMuted)
+                            if clubPoolEnabled {
+                                let maxBps = min(max(remoteConfig.tables.clubPoolMaxBps, 0), 1000)
+                                let pctOptions = [250, 500, 750, 1000].filter { $0 <= maxBps }
+                                ScrollView(.horizontal, showsIndicators: false) {
+                                    HStack(spacing: 8) {
+                                        Text("Rate:")
+                                            .font(.system(size: 13, weight: .semibold))
+                                            .foregroundColor(PokerColors.textMuted)
+                                        ForEach(pctOptions, id: \.self) { bps in
+                                            let label = bps % 100 == 0
+                                                ? "\(bps / 100)%"
+                                                : String(format: "%.1f%%", Double(bps) / 100.0)
+                                            chipButton(title: label, selected: clubPoolBps == bps) {
+                                                clubPoolBps = bps
+                                            }
+                                        }
+                                    }
+                                }
+                                let effectiveBb: Int64 = {
+                                    if customBlindsExpanded, let sb = Int64(smallBlindText), sb > 0 {
+                                        return sb * 2
+                                    }
+                                    return bigBlind
+                                }()
+                                ScrollView(.horizontal, showsIndicators: false) {
+                                    HStack(spacing: 8) {
+                                        Text("Cap:")
+                                            .font(.system(size: 13, weight: .semibold))
+                                            .foregroundColor(PokerColors.textMuted)
+                                        ForEach([1, 2, 3, 5], id: \.self) { mult in
+                                            let capVal = effectiveBb * Int64(mult)
+                                            chipButton(
+                                                title: "\(mult) BB",
+                                                selected: clubPoolCapInput == String(capVal)
+                                            ) {
+                                                clubPoolCapInput = String(capVal)
+                                                errorMessage = nil
+                                            }
+                                        }
+                                    }
+                                }
+                                buyinField(title: "Club Pool cap (chips)", text: $clubPoolCapInput)
+                                    .onChange(of: clubPoolCapInput) { _, newValue in
+                                        let digits = String(newValue.filter(\.isNumber).prefix(6))
+                                        if digits != newValue { clubPoolCapInput = digits }
+                                    }
+                                Toggle("No Flop, No Drop", isOn: $clubPoolNoFlop)
+                                    .tint(PokerColors.gold)
+                                    .font(.system(size: 14))
+                                    .foregroundColor(PokerColors.textPrimary)
+                            }
+                        }
+                    }
+
                     if let errorMessage {
                         Text(errorMessage)
                             .font(.system(size: 12))
@@ -1334,6 +1419,13 @@ struct LaunchClubTableSheet: View {
             errorMessage = "Min buy-in cannot exceed max buy-in."
             return
         }
+        let poolActive = remoteConfig.tables.clubPoolEnabled && club.isAdminOrManager && clubPoolEnabled
+        if poolActive && (Int64(clubPoolCapInput) ?? 0) <= 0 {
+            errorMessage = "Club Pool cap must be greater than 0 chips."
+            return
+        }
+        let resolvedPoolBps = poolActive ? min(max(clubPoolBps, 0), remoteConfig.tables.clubPoolMaxBps) : 0
+        let resolvedPoolCap: Int64 = poolActive ? (Int64(clubPoolCapInput) ?? 0) : 0
 
         Task {
             launching = true
@@ -1360,7 +1452,10 @@ struct LaunchClubTableSheet: View {
                 allowUtgStraddle: allowUtgStraddle,
                 allowMississippiStraddle: allowMissStraddle,
                 requireBuyinApproval: requireBuyinApproval,
-                proTier: false
+                proTier: false,
+                clubPoolBps: resolvedPoolBps,
+                clubPoolCapChips: resolvedPoolCap,
+                clubPoolNoFlopNoDrop: clubPoolNoFlop
             )
             launching = false
             switch res {

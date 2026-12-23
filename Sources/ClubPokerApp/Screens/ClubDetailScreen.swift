@@ -5,6 +5,7 @@ struct ClubDetailScreen: View {
     let api: PokerApiClient
     let session: UserSession
     let userPrefs: UserPreferencesStore
+    var remoteConfig: RemoteConfig = .default
     let club: ClubSummary
     var initialOpenMembers: Bool = false
     let onOpenTable: (_ tableId: Int64, _ tableName: String) -> Void
@@ -334,6 +335,8 @@ struct ClubDetailScreen: View {
                 session: session,
                 userPrefs: userPrefs,
                 club: club,
+                clubSettings: clubSettings,
+                remoteConfig: remoteConfig,
                 existingTodayTableNames: todayTableNames,
                 onDismiss: { showLaunchSheet = false },
                 onCreated: { tableId, tableName in
@@ -349,6 +352,7 @@ struct ClubDetailScreen: View {
                 club: club,
                 currentClubName: displayedClubName,
                 initialSettings: clubSettings,
+                remoteConfig: remoteConfig,
                 onSaved: { updated in
                     clubSettings = updated
                     if let updatedName = updated.name?.trimmingCharacters(in: .whitespacesAndNewlines), !updatedName.isEmpty {
@@ -969,11 +973,16 @@ private struct ClubSettingsSheet: View {
     let api: PokerApiClient
     let session: UserSession
     let club: ClubSummary
+    let remoteConfig: RemoteConfig
     let onSaved: (ClubSettings) -> Void
     let onDismiss: () -> Void
 
     @State private var clubNameDraft: String
     @State private var settings: ClubSettings
+    @State private var clubPoolEnabledDraft: Bool
+    @State private var clubPoolBpsDraft: Int
+    @State private var clubPoolCapInput: String
+    @State private var clubPoolNoFlopDraft: Bool
     @State private var saving: Bool = false
     @State private var errorMessage: String?
 
@@ -991,16 +1000,26 @@ private struct ClubSettingsSheet: View {
         club: ClubSummary,
         currentClubName: String,
         initialSettings: ClubSettings,
+        remoteConfig: RemoteConfig = .default,
         onSaved: @escaping (ClubSettings) -> Void,
         onDismiss: @escaping () -> Void
     ) {
         self.api = api
         self.session = session
         self.club = club
+        self.remoteConfig = remoteConfig
         self.onSaved = onSaved
         self.onDismiss = onDismiss
         _clubNameDraft = State(initialValue: currentClubName)
         _settings = State(initialValue: initialSettings)
+        _clubPoolEnabledDraft = State(initialValue: initialSettings.defaultClubPoolBps > 0)
+        _clubPoolBpsDraft = State(initialValue: initialSettings.defaultClubPoolBps > 0 ? initialSettings.defaultClubPoolBps : 500)
+        _clubPoolCapInput = State(
+            initialValue: initialSettings.defaultClubPoolCapChips > 0
+                ? String(initialSettings.defaultClubPoolCapChips)
+                : "60"
+        )
+        _clubPoolNoFlopDraft = State(initialValue: initialSettings.defaultClubPoolNoFlopNoDrop)
     }
 
     var body: some View {
@@ -1048,6 +1067,39 @@ private struct ClubSettingsSheet: View {
                         .tint(PokerColors.gold)
                 }
 
+                if remoteConfig.tables.clubPoolEnabled {
+                    Section {
+                        Toggle("Enable by default", isOn: $clubPoolEnabledDraft)
+                            .tint(PokerColors.gold)
+                        if clubPoolEnabledDraft {
+                            let maxBps = min(max(remoteConfig.tables.clubPoolMaxBps, 0), 1000)
+                            let pctOptions = [250, 500, 750, 1000].filter { $0 <= maxBps }
+                            Picker("Default rate", selection: $clubPoolBpsDraft) {
+                                ForEach(pctOptions, id: \.self) { bps in
+                                    let label = bps % 100 == 0
+                                        ? "\(bps / 100)%"
+                                        : String(format: "%.1f%%", Double(bps) / 100.0)
+                                    Text(label).tag(bps)
+                                }
+                            }
+                            .pickerStyle(.segmented)
+                            TextField("Default cap (chips)", text: $clubPoolCapInput)
+                                .keyboardType(.numberPad)
+                                .foregroundStyle(PokerColors.textPrimary)
+                                .onChange(of: clubPoolCapInput) { _, next in
+                                    let digits = String(next.filter(\.isNumber).prefix(6))
+                                    if digits != next { clubPoolCapInput = digits }
+                                }
+                            Toggle("No Flop, No Drop", isOn: $clubPoolNoFlopDraft)
+                                .tint(PokerColors.gold)
+                        }
+                    } header: {
+                        Text("Club Pool (Play Chips)")
+                    } footer: {
+                        Text("Virtual play chips tracked in the club owner ledger. Tables can override this off or on at launch.")
+                    }
+                }
+
                 if let errorMessage {
                     Section {
                         Text(errorMessage)
@@ -1082,10 +1134,20 @@ private struct ClubSettingsSheet: View {
             errorMessage = "Club name must be 1 to 64 characters"
             return
         }
+        let maxBps = min(max(remoteConfig.tables.clubPoolMaxBps, 0), 1000)
+        if remoteConfig.tables.clubPoolEnabled && clubPoolEnabledDraft && (Int64(clubPoolCapInput) ?? 0) <= 0 {
+            errorMessage = "Club Pool cap must be greater than 0 chips"
+            return
+        }
         saving = true
         errorMessage = nil
         var payload = settings
         payload.name = trimmedClubName
+        if remoteConfig.tables.clubPoolEnabled {
+            payload.defaultClubPoolBps = clubPoolEnabledDraft ? min(max(clubPoolBpsDraft, 0), maxBps) : 0
+            payload.defaultClubPoolCapChips = clubPoolEnabledDraft ? (Int64(clubPoolCapInput) ?? 0) : 0
+            payload.defaultClubPoolNoFlopNoDrop = clubPoolNoFlopDraft
+        }
         let res = await api.updateClubSettings(
             serverUrl: session.serverUrl,
             token: session.accessToken,

@@ -197,11 +197,21 @@ struct ClubLedgerScreen: View {
 
         // KPI Summary Card
         HStack {
-            statBlock(label: "Players", value: "\(sortedRows.count)")
-            Spacer()
-            statBlock(label: "Total Buy-In", value: data.totalBuyIn.formatted())
-            Spacer()
-            statBlock(label: "Total Cash-Out", value: data.totalChipsOut.formatted())
+            if let pool = data.totalClubPoolChips, pool > 0 {
+                statBlock(label: "Players", value: "\(sortedRows.count)")
+                Spacer()
+                statBlock(label: "Buy-In", value: data.totalBuyIn.formatted())
+                Spacer()
+                statBlock(label: data.hasLiveTables ? "Out/Stack" : "Out", value: data.totalChipsOut.formatted())
+                Spacer()
+                statBlock(label: "Club Pool", value: pool.formatted(), valueColor: PokerColors.gold)
+            } else {
+                statBlock(label: "Players", value: "\(sortedRows.count)")
+                Spacer()
+                statBlock(label: "Total Buy-In", value: data.totalBuyIn.formatted())
+                Spacer()
+                statBlock(label: "Total Cash-Out", value: data.totalChipsOut.formatted())
+            }
         }
         .padding(14)
         .background(PokerColors.surfaceDark)
@@ -273,14 +283,14 @@ struct ClubLedgerScreen: View {
         }
     }
 
-    private func statBlock(label: String, value: String) -> some View {
+    private func statBlock(label: String, value: String, valueColor: Color = PokerColors.textPrimary) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(label)
                 .font(.system(size: 11))
                 .foregroundColor(PokerColors.textMuted)
             Text(value)
                 .font(.system(size: 16, weight: .bold, design: .monospaced))
-                .foregroundColor(PokerColors.textPrimary)
+                .foregroundColor(valueColor)
         }
     }
 
@@ -450,6 +460,7 @@ struct ClubLedgerScreen: View {
                 tableCount: data.tableCount,
                 totalBuyIn: data.totalBuyIn,
                 totalChipsOut: data.totalChipsOut,
+                clubPoolChips: data.totalClubPoolChips ?? 0,
                 rows: sortedRows
             )
         }
@@ -490,6 +501,7 @@ struct ClubLedgerScreen: View {
             tableCount: data.tableCount,
             totalBuyIn: data.totalBuyIn,
             totalChipsOut: data.totalChipsOut,
+            clubPoolChips: data.totalClubPoolChips ?? 0,
             rows: rows
         )
         .frame(width: 380)
@@ -534,6 +546,7 @@ private struct ClubScorecardCardView: View {
     let tableCount: Int
     let totalBuyIn: Int64
     let totalChipsOut: Int64
+    var clubPoolChips: Int64 = 0
     let rows: [CombinedLedgerPlayerRow]
 
     var body: some View {
@@ -571,11 +584,21 @@ private struct ClubScorecardCardView: View {
             }
 
             HStack {
-                scorecardStat(label: "Players", value: "\(rows.count)")
-                Spacer()
-                scorecardStat(label: "Total Buy-In", value: totalBuyIn.formatted())
-                Spacer()
-                scorecardStat(label: "Total Cash-Out", value: totalChipsOut.formatted())
+                if clubPoolChips > 0 {
+                    scorecardStat(label: "Players", value: "\(rows.count)")
+                    Spacer()
+                    scorecardStat(label: "Buy-In", value: totalBuyIn.formatted())
+                    Spacer()
+                    scorecardStat(label: "Out", value: totalChipsOut.formatted())
+                    Spacer()
+                    scorecardStat(label: "Club Pool", value: clubPoolChips.formatted(), valueColor: PokerColors.gold)
+                } else {
+                    scorecardStat(label: "Players", value: "\(rows.count)")
+                    Spacer()
+                    scorecardStat(label: "Total Buy-In", value: totalBuyIn.formatted())
+                    Spacer()
+                    scorecardStat(label: "Total Cash-Out", value: totalChipsOut.formatted())
+                }
             }
             .padding(12)
             .background(Color.black.opacity(0.24))
@@ -659,14 +682,14 @@ private struct ClubScorecardCardView: View {
         )
     }
 
-    private func scorecardStat(label: String, value: String) -> some View {
+    private func scorecardStat(label: String, value: String, valueColor: Color = PokerColors.textPrimary) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(label)
                 .font(.system(size: 10))
                 .foregroundColor(PokerColors.textMuted)
             Text(value)
                 .font(.system(size: 14, weight: .bold, design: .monospaced))
-                .foregroundColor(PokerColors.textPrimary)
+                .foregroundColor(valueColor)
         }
     }
 }

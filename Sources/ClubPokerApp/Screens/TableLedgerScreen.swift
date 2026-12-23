@@ -209,18 +209,33 @@ struct TableLedgerScreen: View {
             }
 
             // Summary KPI Card
-            HStack {
-                ledgerStat(label: "Players", value: "\(data.rows.count)")
-                Spacer()
-                ledgerStat(label: "Total Buy-In", value: "\(data.totalBuyIn)")
-                Spacer()
-                ledgerStat(label: isTerminated ? "Total Out" : "Total Stack", value: "\(data.totalChipsOut)")
-                Spacer()
-                ledgerStat(
-                    label: "Net Check",
-                    value: data.netCheck == 0 ? "0 ✓" : "\(data.netCheck)",
-                    valueColor: data.netCheck == 0 ? PokerColors.signalGood : PokerColors.signalFair
-                )
+            VStack(spacing: 10) {
+                HStack {
+                    ledgerStat(label: "Players", value: "\(data.rows.count)")
+                    Spacer()
+                    ledgerStat(label: "Total Buy-In", value: "\(data.totalBuyIn)")
+                    Spacer()
+                    ledgerStat(label: isTerminated ? "Total Out" : "Total Stack", value: "\(data.totalChipsOut)")
+                    Spacer()
+                    ledgerStat(
+                        label: "Net Check",
+                        value: data.netCheck == 0 ? "0 ✓" : "\(data.netCheck)",
+                        valueColor: data.netCheck == 0 ? PokerColors.signalGood : PokerColors.signalFair
+                    )
+                }
+                if let pool = data.totalClubPoolChips, pool > 0 {
+                    Divider().overlay(Color.white.opacity(0.08))
+                    HStack {
+                        Text("Club Pool (Play Chips)")
+                            .font(PokerTypography.labelSmall)
+                            .foregroundStyle(PokerColors.textMuted)
+                        Spacer()
+                        Text("\(pool)")
+                            .font(PokerTypography.titleMedium)
+                            .fontWeight(.bold)
+                            .foregroundStyle(PokerColors.gold)
+                    }
+                }
             }
             .padding(14)
             .background(PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -401,6 +416,9 @@ private func formatTableLedgerShareText(_ data: TableLedgerResponse) -> String {
     }
     metaParts.append("\(sorted.count) player\(sorted.count == 1 ? "" : "s")")
     metaParts.append("Total \(formatLedgerChips(data.totalBuyIn))")
+    if let pool = data.totalClubPoolChips, pool > 0 {
+        metaParts.append("Club Pool \(formatLedgerChips(pool))")
+    }
     lines.append(metaParts.joined(separator: " • "))
     lines.append("")
 

@@ -212,6 +212,9 @@ public struct ClubSettings: Sendable, Equatable {
     public var allowRunItTwice: Bool
     public var allowRabbitHunt: Bool
     public var allowBombPots: Bool
+    public var defaultClubPoolBps: Int
+    public var defaultClubPoolCapChips: Int64
+    public var defaultClubPoolNoFlopNoDrop: Bool
 
     public init(
         clubId: Int64 = 0,
@@ -223,7 +226,10 @@ public struct ClubSettings: Sendable, Equatable {
         allowStraddles: Bool = true,
         allowRunItTwice: Bool = true,
         allowRabbitHunt: Bool = true,
-        allowBombPots: Bool = true
+        allowBombPots: Bool = true,
+        defaultClubPoolBps: Int = 0,
+        defaultClubPoolCapChips: Int64 = 0,
+        defaultClubPoolNoFlopNoDrop: Bool = true
     ) {
         self.clubId = clubId
         self.name = name
@@ -235,6 +241,9 @@ public struct ClubSettings: Sendable, Equatable {
         self.allowRunItTwice = allowRunItTwice
         self.allowRabbitHunt = allowRabbitHunt
         self.allowBombPots = allowBombPots
+        self.defaultClubPoolBps = defaultClubPoolBps
+        self.defaultClubPoolCapChips = defaultClubPoolCapChips
+        self.defaultClubPoolNoFlopNoDrop = defaultClubPoolNoFlopNoDrop
     }
 }
 
@@ -909,6 +918,7 @@ public struct TableLedgerResponse: Sendable, Equatable {
     public var totalBuyIn: Int64
     public var totalChipsOut: Int64
     public var netCheck: Int64
+    public var totalClubPoolChips: Int64?
     public var rows: [TableLedgerPlayerRow]
 
     public init(
@@ -926,6 +936,7 @@ public struct TableLedgerResponse: Sendable, Equatable {
         totalBuyIn: Int64,
         totalChipsOut: Int64,
         netCheck: Int64,
+        totalClubPoolChips: Int64? = nil,
         rows: [TableLedgerPlayerRow]
     ) {
         self.tableId = tableId
@@ -942,6 +953,7 @@ public struct TableLedgerResponse: Sendable, Equatable {
         self.totalBuyIn = totalBuyIn
         self.totalChipsOut = totalChipsOut
         self.netCheck = netCheck
+        self.totalClubPoolChips = totalClubPoolChips
         self.rows = rows
     }
 }
@@ -1978,6 +1990,7 @@ public struct CombinedLedgerTableItem: Sendable, Equatable, Identifiable {
     public var totalBuyIn: Int64
     public var totalChipsOut: Int64
     public var handsPlayed: Int64
+    public var clubPoolChips: Int64?
 
     public var isLive: Bool {
         let lower = status.lowercased()
@@ -1996,7 +2009,8 @@ public struct CombinedLedgerTableItem: Sendable, Equatable, Identifiable {
         playerCount: Int,
         totalBuyIn: Int64,
         totalChipsOut: Int64,
-        handsPlayed: Int64
+        handsPlayed: Int64,
+        clubPoolChips: Int64? = nil
     ) {
         self.tableId = tableId
         self.tableName = tableName
@@ -2010,6 +2024,7 @@ public struct CombinedLedgerTableItem: Sendable, Equatable, Identifiable {
         self.totalBuyIn = totalBuyIn
         self.totalChipsOut = totalChipsOut
         self.handsPlayed = handsPlayed
+        self.clubPoolChips = clubPoolChips
     }
 }
 
@@ -2056,6 +2071,7 @@ public struct CombinedLedgerResponse: Sendable, Equatable {
     public var totalBuyIn: Int64
     public var totalChipsOut: Int64
     public var netCheck: Int64
+    public var totalClubPoolChips: Int64?
     public var tables: [CombinedLedgerTableItem]
     public var rows: [CombinedLedgerPlayerRow]
 
@@ -2067,6 +2083,7 @@ public struct CombinedLedgerResponse: Sendable, Equatable {
         totalBuyIn: Int64,
         totalChipsOut: Int64,
         netCheck: Int64,
+        totalClubPoolChips: Int64? = nil,
         tables: [CombinedLedgerTableItem],
         rows: [CombinedLedgerPlayerRow]
     ) {
@@ -2077,6 +2094,7 @@ public struct CombinedLedgerResponse: Sendable, Equatable {
         self.totalBuyIn = totalBuyIn
         self.totalChipsOut = totalChipsOut
         self.netCheck = netCheck
+        self.totalClubPoolChips = totalClubPoolChips
         self.tables = tables
         self.rows = rows
     }
@@ -2097,6 +2115,9 @@ public func formatCombinedLedgerShareText(_ data: CombinedLedgerResponse) -> Str
         "\(sorted.count) player\(sorted.count == 1 ? "" : "s")",
         "Total \(n(data.totalBuyIn))",
     ]
+    if let pool = data.totalClubPoolChips, pool > 0 {
+        meta.append("Club Pool \(n(pool))")
+    }
     if data.hasLiveTables {
         meta.append("Includes live stacks")
     }
@@ -2133,6 +2154,9 @@ public func formatCombinedLedgerCsv(_ data: CombinedLedgerResponse) -> String {
     var lines = ["Player,Tables Played,Hands Played,Buy-In,Out,Net"]
     for r in data.rows.sorted(by: { $0.netDelta > $1.netDelta }) {
         lines.append("\(esc(r.displayName)),\(r.tablesPlayed),\(r.handsPlayed),\(r.chipsIn),\(r.chipsOut),\(r.netDelta)")
+    }
+    if let pool = data.totalClubPoolChips, pool > 0 {
+        lines.append("Club Pool,0,0,0,\(pool),\(pool)")
     }
     return lines.joined(separator: "\n")
 }

@@ -915,6 +915,49 @@ public enum AppGateState: Sendable, Equatable {
     case maintenance(title: String, message: String, supportUrl: String)
 }
 
+public struct RemoteTableLimitsConfig: Sendable, Equatable, Codable {
+    public var clubPoolMaxBps: Int
+
+    public init(clubPoolMaxBps: Int = 1000) {
+        self.clubPoolMaxBps = clubPoolMaxBps
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case clubPoolMaxBps = "club_pool_max_bps"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        clubPoolMaxBps = min(1000, max(0, (try? c.decodeIfPresent(Int.self, forKey: .clubPoolMaxBps)) ?? 1000))
+    }
+}
+
+public struct RemoteTablesConfig: Sendable, Equatable, Codable {
+    public var clubPoolEnabled: Bool
+    public var limits: RemoteTableLimitsConfig
+
+    public var clubPoolMaxBps: Int { limits.clubPoolMaxBps }
+
+    public init(
+        clubPoolEnabled: Bool = false,
+        limits: RemoteTableLimitsConfig = RemoteTableLimitsConfig()
+    ) {
+        self.clubPoolEnabled = clubPoolEnabled
+        self.limits = limits
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case clubPoolEnabled = "club_pool_enabled"
+        case limits
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        clubPoolEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .clubPoolEnabled)) ?? false
+        limits = (try? c.decodeIfPresent(RemoteTableLimitsConfig.self, forKey: .limits)) ?? RemoteTableLimitsConfig()
+    }
+}
+
 public struct RemoteConfig: Sendable, Equatable, Codable {
     public static let `default` = RemoteConfig()
 
@@ -927,6 +970,7 @@ public struct RemoteConfig: Sendable, Equatable, Codable {
     public var auth: RemoteAuthConfig
     public var billing: RemoteBillingConfig
     public var quickSeat: RemoteQuickSeatConfig
+    public var tables: RemoteTablesConfig
     public var limits: RemoteLimitsConfig
 
     public init(
@@ -939,6 +983,7 @@ public struct RemoteConfig: Sendable, Equatable, Codable {
         auth: RemoteAuthConfig = RemoteAuthConfig(),
         billing: RemoteBillingConfig = RemoteBillingConfig(),
         quickSeat: RemoteQuickSeatConfig = RemoteQuickSeatConfig(),
+        tables: RemoteTablesConfig = RemoteTablesConfig(),
         limits: RemoteLimitsConfig = RemoteLimitsConfig()
     ) {
         self.schemaVersion = schemaVersion
@@ -950,6 +995,7 @@ public struct RemoteConfig: Sendable, Equatable, Codable {
         self.auth = auth
         self.billing = billing
         self.quickSeat = quickSeat
+        self.tables = tables
         self.limits = limits
     }
 
@@ -960,6 +1006,7 @@ public struct RemoteConfig: Sendable, Equatable, Codable {
         case ttlSecs = "ttl_secs"
         case maintenance, platforms, urls, auth, billing
         case quickSeat = "quick_seat"
+        case tables
         case limits
     }
 
@@ -975,6 +1022,7 @@ public struct RemoteConfig: Sendable, Equatable, Codable {
         auth = (try? c.decodeIfPresent(RemoteAuthConfig.self, forKey: .auth)) ?? d.auth
         billing = (try? c.decodeIfPresent(RemoteBillingConfig.self, forKey: .billing)) ?? d.billing
         quickSeat = (try? c.decodeIfPresent(RemoteQuickSeatConfig.self, forKey: .quickSeat)) ?? d.quickSeat
+        tables = (try? c.decodeIfPresent(RemoteTablesConfig.self, forKey: .tables)) ?? d.tables
         limits = (try? c.decodeIfPresent(RemoteLimitsConfig.self, forKey: .limits)) ?? d.limits
     }
 
@@ -989,6 +1037,7 @@ public struct RemoteConfig: Sendable, Equatable, Codable {
         try c.encode(auth, forKey: .auth)
         try c.encode(billing, forKey: .billing)
         try c.encode(quickSeat, forKey: .quickSeat)
+        try c.encode(tables, forKey: .tables)
         try c.encode(limits, forKey: .limits)
     }
 

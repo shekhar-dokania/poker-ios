@@ -1060,6 +1060,7 @@ struct MainNavigationView: View {
                 session: coordinator.session,
                 sessionStore: coordinator.sessionStore,
                 userPrefs: coordinator.userPrefs,
+                remoteConfig: coordinator.remoteConfig,
                 initialInviteCode: coordinator.pendingInviteCode,
                 unreadNotificationsCount: coordinator.unreadNotificationsCount,
                 onOpenNotifications: {
@@ -1094,6 +1095,7 @@ struct MainNavigationView: View {
                 api: coordinator.api,
                 session: coordinator.session,
                 userPrefs: coordinator.userPrefs,
+                remoteConfig: coordinator.remoteConfig,
                 club: ClubSummary(
                     clubId: clubId,
                     name: clubName,
