@@ -585,4 +585,286 @@ final class UiLogicAndValidationTests: XCTestCase {
             }
         }
     }
+
+    private func card(_ code: String) -> PokerCard {
+        let chars = Array(code)
+        precondition(chars.count == 2, "Invalid card code: \(code)")
+        let rankMap: [Character: Int] = [
+            "2": 0, "3": 1, "4": 2, "5": 3, "6": 4, "7": 5, "8": 6,
+            "9": 7, "T": 8, "J": 9, "Q": 10, "K": 11, "A": 12,
+        ]
+        let suitMap: [Character: Int] = [
+            "c": 0, "d": 1, "h": 2, "s": 3,
+        ]
+        let r = rankMap[chars[0]]!
+        let s = suitMap[chars[1]]!
+        return PokerCard(s * 13 + r)
+    }
+
+    func testPokerHandEvaluatorNlhPreflopAndAllTenRanks() {
+        // Empty hole cards -> nil
+        XCTAssertNil(PokerHandEvaluator.evaluateLabel(holeCards: [], boardA: [], variant: .nlh))
+
+        // Preflop NLH
+        XCTAssertEqual(
+            "Pocket Aces",
+            PokerHandEvaluator.evaluateLabel(holeCards: [card("As"), card("Ah")], boardA: [], variant: .nlh)
+        )
+        XCTAssertEqual(
+            "Pocket Twos",
+            PokerHandEvaluator.evaluateLabel(holeCards: [card("2c"), card("2d")], boardA: [], variant: .nlh)
+        )
+        XCTAssertEqual(
+            "Ace-High",
+            PokerHandEvaluator.evaluateLabel(holeCards: [card("Ad"), card("9c")], boardA: [], variant: .nlh)
+        )
+        XCTAssertEqual(
+            "King-High",
+            PokerHandEvaluator.evaluateLabel(holeCards: [card("Kd"), card("7s")], boardA: [], variant: .nlh)
+        )
+
+        // All 10 postflop ranks
+        XCTAssertEqual(
+            "Ace-High",
+            PokerHandEvaluator.evaluateLabel(
+                holeCards: [card("As"), card("9c")],
+                boardA: [card("Kd"), card("7h"), card("4s"), card("2c"), card("8d")],
+                variant: .nlh
+            )
+        )
+        XCTAssertEqual(
+            "Pair of Kings",
+            PokerHandEvaluator.evaluateLabel(
+                holeCards: [card("Ks"), card("9c")],
+                boardA: [card("Kd"), card("7h"), card("4s"), card("2c"), card("8d")],
+                variant: .nlh
+            )
+        )
+        XCTAssertEqual(
+            "Two Pair • Aces & Tens",
+            PokerHandEvaluator.evaluateLabel(
+                holeCards: [card("As"), card("Th")],
+                boardA: [card("Ad"), card("Tc"), card("4s"), card("2c"), card("8d")],
+                variant: .nlh
+            )
+        )
+        XCTAssertEqual(
+            "Three of a Kind",
+            PokerHandEvaluator.evaluateLabel(
+                holeCards: [card("7s"), card("7c")],
+                boardA: [card("7d"), card("Th"), card("4s"), card("2c"), card("Kd")],
+                variant: .nlh
+            )
+        )
+        // Wheel straight (A-2-3-4-5)
+        XCTAssertEqual(
+            "Straight",
+            PokerHandEvaluator.evaluateLabel(
+                holeCards: [card("As"), card("2d")],
+                boardA: [card("3c"), card("4h"), card("5s"), card("Kd"), card("9c")],
+                variant: .nlh
+            )
+        )
+        // Broadway straight beats wheel in comparison
+        let wheelEval = PokerHandEvaluator.evaluateBestHand(
+            holeCards: [card("As"), card("2d")],
+            board: [card("3c"), card("4h"), card("5s")],
+            variant: .nlh
+        )!
+        let sixHighEval = PokerHandEvaluator.evaluateBestHand(
+            holeCards: [card("6s"), card("2d")],
+            board: [card("3c"), card("4h"), card("5s")],
+            variant: .nlh
+        )!
+        XCTAssertLessThan(wheelEval, sixHighEval)
+
+        XCTAssertEqual(
+            "Flush",
+            PokerHandEvaluator.evaluateLabel(
+                holeCards: [card("As"), card("4s")],
+                boardA: [card("Ks"), card("9s"), card("2s"), card("7c"), card("3d")],
+                variant: .nlh
+            )
+        )
+        XCTAssertEqual(
+            "Full House",
+            PokerHandEvaluator.evaluateLabel(
+                holeCards: [card("As"), card("Ah")],
+                boardA: [card("Ad"), card("Kc"), card("Ks"), card("2c"), card("3d")],
+                variant: .nlh
+            )
+        )
+        XCTAssertEqual(
+            "Four of a Kind",
+            PokerHandEvaluator.evaluateLabel(
+                holeCards: [card("Qs"), card("Qh")],
+                boardA: [card("Qd"), card("Qc"), card("5s"), card("2c"), card("3d")],
+                variant: .nlh
+            )
+        )
+        XCTAssertEqual(
+            "Straight Flush",
+            PokerHandEvaluator.evaluateLabel(
+                holeCards: [card("9h"), card("8h")],
+                boardA: [card("7h"), card("6h"), card("5h"), card("Ac"), card("Kd")],
+                variant: .nlh
+            )
+        )
+        // Wheel straight flush is Straight Flush, NOT Royal Flush
+        XCTAssertEqual(
+            "Straight Flush",
+            PokerHandEvaluator.evaluateLabel(
+                holeCards: [card("Ah"), card("2h")],
+                boardA: [card("3h"), card("4h"), card("5h"), card("Kc"), card("Qd")],
+                variant: .nlh
+            )
+        )
+        XCTAssertEqual(
+            "Royal Flush",
+            PokerHandEvaluator.evaluateLabel(
+                holeCards: [card("As"), card("Ks")],
+                boardA: [card("Qs"), card("Js"), card("Ts"), card("2c"), card("3d")],
+                variant: .nlh
+            )
+        )
+
+        // Flop (3 cards) & Turn (4 cards)
+        XCTAssertEqual(
+            "Pair of Kings",
+            PokerHandEvaluator.evaluateLabel(
+                holeCards: [card("Kd"), card("9c")],
+                boardA: [card("Ks"), card("4h"), card("2d")],
+                variant: .nlh
+            )
+        )
+        XCTAssertEqual(
+            "Flush",
+            PokerHandEvaluator.evaluateLabel(
+                holeCards: [card("As"), card("9s")],
+                boardA: [card("Ks"), card("4s"), card("2s"), card("Jd")],
+                variant: .nlh
+            )
+        )
+    }
+
+    func testPokerHandEvaluatorExactPlo4AndDoubleBoard() {
+        // Preflop PLO4 (only 2 cards can play)
+        XCTAssertEqual(
+            "Pocket Aces",
+            PokerHandEvaluator.evaluateLabel(
+                holeCards: [card("As"), card("Ah"), card("Ks"), card("Kh")],
+                boardA: [],
+                variant: .plo4
+            )
+        )
+        XCTAssertEqual(
+            "Ace-High",
+            PokerHandEvaluator.evaluateLabel(
+                holeCards: [card("As"), card("Kd"), card("Qc"), card("Jh")],
+                boardA: [],
+                variant: .plo4
+            )
+        )
+
+        // Critical PLO4 Trap 1: 3 spades on board + 1 spade in hand is NOT a flush!
+        XCTAssertEqual(
+            "Two Pair • Aces & Kings",
+            PokerHandEvaluator.evaluateLabel(
+                holeCards: [card("Js"), card("Ah"), card("Kh"), card("Qh")],
+                boardA: [card("As"), card("Ks"), card("Qs"), card("2c"), card("3d")],
+                variant: .plo4
+            )
+        )
+
+        // Critical PLO4 Trap 2: 4 spades in hand + 1 spade on board is NOT a flush!
+        XCTAssertNotEqual(
+            "Flush",
+            PokerHandEvaluator.evaluateLabel(
+                holeCards: [card("2s"), card("3s"), card("4s"), card("5s")],
+                boardA: [card("As"), card("Kd"), card("Qc"), card("7h"), card("8d")],
+                variant: .plo4
+            )
+        )
+
+        // Critical PLO4 Trap 3: Quads on board CANNOT be played as Four of a Kind!
+        XCTAssertEqual(
+            "Three of a Kind",
+            PokerHandEvaluator.evaluateLabel(
+                holeCards: [card("9d"), card("8d"), card("7h"), card("6h")],
+                boardA: [card("Ac"), card("Ad"), card("Ah"), card("As"), card("2c")],
+                variant: .plo4
+            )
+        )
+
+        // Valid PLO4 Flush (2 spades in hand + 3 spades on board)
+        XCTAssertEqual(
+            "Flush",
+            PokerHandEvaluator.evaluateLabel(
+                holeCards: [card("As"), card("4s"), card("9h"), card("8d")],
+                boardA: [card("Ks"), card("Qs"), card("2s"), card("Jc"), card("Tc")],
+                variant: .plo4
+            )
+        )
+
+        // Valid PLO4 Wheel Straight (exact 2 from hand + 3 from board)
+        XCTAssertEqual(
+            "Straight",
+            PokerHandEvaluator.evaluateLabel(
+                holeCards: [card("As"), card("2d"), card("Kh"), card("Qc")],
+                boardA: [card("3c"), card("4h"), card("5s"), card("Kd"), card("9c")],
+                variant: .plo4
+            )
+        )
+
+        // Double-Board Bomb Pot (NLH)
+        XCTAssertEqual(
+            "A: Flush • B: Two Pair",
+            PokerHandEvaluator.evaluateLabel(
+                holeCards: [card("As"), card("Ts")],
+                boardA: [card("Ks"), card("9s"), card("4s"), card("2c"), card("3d")],
+                boardB: [card("Ah"), card("Th"), card("7c"), card("2d"), card("5h")],
+                variant: .nlh,
+                isDoubleBoard: true
+            )
+        )
+
+        // Double-Board Bomb Pot (PLO4)
+        XCTAssertEqual(
+            "A: Flush • B: Two Pair",
+            PokerHandEvaluator.evaluateLabel(
+                holeCards: [card("As"), card("Ts"), card("7d"), card("6c")],
+                boardA: [card("Ks"), card("9s"), card("4s"), card("2c"), card("3d")],
+                boardB: [card("Ah"), card("Th"), card("7c"), card("2d"), card("5h")],
+                variant: .plo4,
+                isDoubleBoard: true
+            )
+        )
+
+        // Double-Board Bomb Pot preflop (before flops dealt) falls back cleanly
+        XCTAssertEqual(
+            "Pocket Aces",
+            PokerHandEvaluator.evaluateLabel(
+                holeCards: [card("As"), card("Ah")],
+                boardA: [],
+                boardB: [],
+                variant: .nlh,
+                isDoubleBoard: true
+            )
+        )
+    }
+
+    func testShowHandStrengthPreferenceDefaultsTrueAndPersists() {
+        let suiteName = "com.clubpoker.tests.handstrength.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let store = UserPreferencesStore(defaults: defaults)
+        XCTAssertTrue(store.loadDisplayPrefs().showHandStrength)
+
+        store.setShowHandStrength(false)
+        XCTAssertFalse(store.loadDisplayPrefs().showHandStrength)
+
+        store.setShowHandStrength(true)
+        XCTAssertTrue(store.loadDisplayPrefs().showHandStrength)
+    }
 }

@@ -328,6 +328,15 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                                                 isSittingOut: hero.status == .sittingOut,
                                                 isPending: !enabled
                                             ) || preActionActive
+                                            let heroHandStrength: String? = (displayPrefs.showHandStrength && !hero.holeCards.isEmpty && hero.status != .folded && !heroMucked)
+                                                ? PokerHandEvaluator.evaluateLabel(
+                                                    holeCards: hero.holeCards,
+                                                    boardA: state.boardA,
+                                                    boardB: state.boardB,
+                                                    variant: state.variant,
+                                                    isDoubleBoard: state.isDoubleBoard
+                                                )
+                                                : nil
 
                                             PeekableHoleCardTrayView(
                                                 cards: hero.holeCards,
@@ -360,6 +369,7 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                                                 fanAngleDeg: isTwoCard ? 4.0 : 0.0,
                                                 showPeekHint: false,
                                                 showFoldCue: false,
+                                                handStrengthLabel: heroHandStrength,
                                                 selectableForShow: showMuckPending,
                                                 selectedShowMask: selectedShowMask,
                                                 alreadyShownMask: alreadyShownMask,
@@ -2212,6 +2222,15 @@ struct HeroZoneView: View {
                             isSittingOut: hero.status == .sittingOut,
                             isPending: state.pendingActionMsgId != nil
                         )
+                    let heroHandStrength: String? = (displayPrefs.showHandStrength && !hero.holeCards.isEmpty && hero.status != .folded && !heroMucked)
+                        ? PokerHandEvaluator.evaluateLabel(
+                            holeCards: hero.holeCards,
+                            boardA: state.boardA,
+                            boardB: state.boardB,
+                            variant: state.variant,
+                            isDoubleBoard: state.isDoubleBoard
+                        )
+                        : nil
 
                     PeekableHoleCardTrayView(
                         cards: hero.holeCards,
@@ -2229,6 +2248,7 @@ struct HeroZoneView: View {
                         cardWidth: isPloCards ? 44 : 62,
                         cardHeight: isPloCards ? 62 : 88,
                         cardSpacing: isPloCards ? 4 : 8,
+                        handStrengthLabel: heroHandStrength,
                         selectableForShow: showMuckPending,
                         selectedShowMask: selectedShowMask,
                         alreadyShownMask: alreadyShownMask,

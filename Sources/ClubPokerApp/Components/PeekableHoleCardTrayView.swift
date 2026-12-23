@@ -24,6 +24,7 @@ struct PeekableHoleCardTrayView: View {
     var fanAngleDeg: Double? = nil
     var showPeekHint: Bool = true
     var showFoldCue: Bool = true
+    var handStrengthLabel: String? = nil
     var selectableForShow: Bool = false
     var selectedShowMask: Int = 0
     var alreadyShownMask: Int = 0
@@ -157,6 +158,35 @@ struct PeekableHoleCardTrayView: View {
                         .scaleEffect(muckShrinkScale * checkKnockScale)
                         .rotationEffect(.degrees(muckOffsetY < -20 ? max(-12, min(0, Double(muckOffsetY) / 18.0)) : 0))
                         .opacity(muckAlpha)
+                    }
+                    .overlay(alignment: .bottom) {
+                        let cardsRevealed = !hideByDefault ||
+                            tapToggledOpen ||
+                            peekProgress >= 0.5 ||
+                            !forcedRevealedIndices.isEmpty ||
+                            alreadyShownMask != 0
+                        if let label = handStrengthLabel,
+                           !label.isEmpty,
+                           cardsRevealed,
+                           !muckDragging
+                        {
+                            Text(label)
+                                .font(.system(size: 10.5, weight: .bold))
+                                .foregroundStyle(PokerColors.gold)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 2.5)
+                                .background(Color(hex: 0x071711).opacity(0.88), in: Capsule())
+                                .overlay(
+                                    Capsule()
+                                        .strokeBorder(PokerColors.gold.opacity(0.45), lineWidth: 0.9)
+                                )
+                                .offset(y: 4)
+                                .allowsHitTesting(false)
+                                .accessibilityIdentifier("table_hand_strength_pill")
+                                .transition(.opacity)
+                        }
                     }
                     .overlay(alignment: .top) {
                         if showFoldCue && canDragToFold && !muckDragging && !holdPeekActive {

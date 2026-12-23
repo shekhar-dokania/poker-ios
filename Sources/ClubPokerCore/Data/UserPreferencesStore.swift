@@ -95,6 +95,7 @@ public struct GameplayDisplayPrefs: Sendable, Equatable {
     public var chatFloatingHeight: Float
     public var hasSeenRealFeltGuide: Bool
     public var showTableHud: Bool
+    public var showHandStrength: Bool
 
     public init(
         fourColorDeck: Bool = true,
@@ -113,7 +114,8 @@ public struct GameplayDisplayPrefs: Sendable, Equatable {
         chatFloatingWidth: Float = 0,
         chatFloatingHeight: Float = 0,
         hasSeenRealFeltGuide: Bool = false,
-        showTableHud: Bool = true
+        showTableHud: Bool = true,
+        showHandStrength: Bool = true
     ) {
         self.fourColorDeck = fourColorDeck
         self.displayInBigBlinds = displayInBigBlinds
@@ -132,6 +134,7 @@ public struct GameplayDisplayPrefs: Sendable, Equatable {
         self.chatFloatingHeight = chatFloatingHeight
         self.hasSeenRealFeltGuide = hasSeenRealFeltGuide
         self.showTableHud = showTableHud
+        self.showHandStrength = showHandStrength
     }
 }
 
@@ -155,6 +158,7 @@ public final class UserPreferencesStore {
         static let recentChatEmojis = "club_poker.prefs.recent_chat_emojis"
         static let hasSeenRealFeltGuide = "has_seen_real_felt_guide"
         static let showTableHud = "club_poker.prefs.show_table_hud"
+        static let showHandStrength = "club_poker.prefs.show_hand_strength"
         static let buyInPref = "club_poker.prefs.buyin_pref"
 
         static let tblVariant = "club_poker.prefs.tbl_variant"
@@ -213,7 +217,8 @@ public final class UserPreferencesStore {
             chatFloatingWidth: max(0, floatOrDefault(Keys.chatFloatingWidth, defaultValue: 0)),
             chatFloatingHeight: max(0, floatOrDefault(Keys.chatFloatingHeight, defaultValue: 0)),
             hasSeenRealFeltGuide: boolOrDefault(Keys.hasSeenRealFeltGuide, defaultValue: false),
-            showTableHud: boolOrDefault(Keys.showTableHud, defaultValue: true)
+            showTableHud: boolOrDefault(Keys.showTableHud, defaultValue: true),
+            showHandStrength: boolOrDefault(Keys.showHandStrength, defaultValue: true)
         )
     }
 
@@ -290,6 +295,10 @@ public final class UserPreferencesStore {
 
     public func setShowTableHud(_ enabled: Bool) {
         defaults.set(enabled, forKey: Keys.showTableHud)
+    }
+
+    public func setShowHandStrength(_ enabled: Bool) {
+        defaults.set(enabled, forKey: Keys.showHandStrength)
     }
 
     public func loadBuyInPreference() -> BuyInPreference {

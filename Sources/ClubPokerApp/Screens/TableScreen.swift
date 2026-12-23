@@ -712,6 +712,10 @@ public struct TableScreen: View {
                     prefsStore.setDisplayInBigBlinds(next)
                     displayPrefs.displayInBigBlinds = next
                 },
+                onToggleShowHandStrength: { next in
+                    prefsStore.setShowHandStrength(next)
+                    displayPrefs.showHandStrength = next
+                },
                 onToggleShowTableHud: { next in
                     prefsStore.setShowTableHud(next)
                     displayPrefs.showTableHud = next
@@ -910,6 +914,8 @@ public struct TableScreen: View {
                     tableHud: state.tableHud,
                     canManage: state.canManageTable,
                     trialDays: remoteConfig.stats.proTrialDays,
+                    proMonthlySku: remoteConfig.stats.proMonthlySku,
+                    proAnnualSku: remoteConfig.stats.proAnnualSku,
                     onOpenBilling: onOpenBilling,
                     onKick: {
                         opponentIntelTarget = nil
@@ -3661,6 +3667,7 @@ private struct TableSettingsSheet: View {
     let onToggleHideHoleCards: (Bool) -> Void
     let onToggleFourColor: (Bool) -> Void
     let onToggleBigBlinds: (Bool) -> Void
+    var onToggleShowHandStrength: (Bool) -> Void = { _ in }
     var onToggleShowTableHud: (Bool) -> Void = { _ in }
     let onToggleSound: (Bool) -> Void
     let onToggleHaptics: (Bool) -> Void
@@ -3761,6 +3768,12 @@ private struct TableSettingsSheet: View {
                         subtitle: "Display chip counts in Big Blinds",
                         isOn: displayPrefs.displayInBigBlinds,
                         onChange: onToggleBigBlinds
+                    )
+                    settingToggle(
+                        title: "Show Hand Strength",
+                        subtitle: "Display your current hand label near your cards",
+                        isOn: displayPrefs.showHandStrength,
+                        onChange: onToggleShowHandStrength
                     )
                     if statsEnabled {
                         settingToggle(
@@ -4418,6 +4431,8 @@ private struct OpponentIntelSheetView: View {
     let tableHud: TableHudResponse?
     let canManage: Bool
     let trialDays: Int
+    var proMonthlySku: String = ""
+    var proAnnualSku: String = ""
     var onOpenBilling: (() -> Void)? = nil
     let onKick: () -> Void
     let onForceSitOut: () -> Void
@@ -4483,6 +4498,8 @@ private struct OpponentIntelSheetView: View {
                 StatsProPaywallSheetView(
                     initialEntitlement: entitlement,
                     trialDays: trialDays,
+                    proMonthlySku: proMonthlySku,
+                    proAnnualSku: proAnnualSku,
                     complianceNotice: intel?.complianceNotice ?? STATS_COMPLIANCE_DEFAULT_NOTICE,
                     onLoadEntitlement: { await viewModel.getStatsEntitlement() },
                     onLoadWalletCenti: { await viewModel.fetchStatsWalletCenti() },

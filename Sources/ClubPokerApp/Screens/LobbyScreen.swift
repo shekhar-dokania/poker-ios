@@ -2809,12 +2809,15 @@ struct StatsProSectionHeader: View {
 struct StatsProPaywallSheetView: View {
     let initialEntitlement: StatsEntitlement?
     let trialDays: Int
+    let proMonthlySku: String
+    let proAnnualSku: String
     let initialWalletCenti: Int64?
     let complianceNotice: String
     let onLoadEntitlement: () async -> Result<StatsEntitlement, Error>
     let onLoadWalletCenti: () async -> Int64?
     let onStartTrial: () async -> Result<StatsTrialActivationResponse, Error>
     let onRedeemPass: (_ passKind: String, _ idempotencyKey: String) async -> Result<StatsRedeemPassResponse, Error>
+    let onSubscribeSku: ((String) -> Void)?
     let onOpenBilling: (() -> Void)?
     let onEntitlementUpdated: (StatsEntitlement) -> Void
     let onDismiss: () -> Void
@@ -2832,29 +2835,47 @@ struct StatsProPaywallSheetView: View {
     init(
         initialEntitlement: StatsEntitlement? = nil,
         trialDays: Int = 7,
+        proMonthlySku: String = "",
+        proAnnualSku: String = "",
         initialWalletCenti: Int64? = nil,
         complianceNotice: String = STATS_COMPLIANCE_DEFAULT_NOTICE,
         onLoadEntitlement: @escaping () async -> Result<StatsEntitlement, Error>,
         onLoadWalletCenti: @escaping () async -> Int64? = { nil },
         onStartTrial: @escaping () async -> Result<StatsTrialActivationResponse, Error>,
         onRedeemPass: @escaping (_ passKind: String, _ idempotencyKey: String) async -> Result<StatsRedeemPassResponse, Error>,
+        onSubscribeSku: ((String) -> Void)? = nil,
         onOpenBilling: (() -> Void)? = nil,
         onEntitlementUpdated: @escaping (StatsEntitlement) -> Void = { _ in },
         onDismiss: @escaping () -> Void
     ) {
         self.initialEntitlement = initialEntitlement
         self.trialDays = trialDays
+        self.proMonthlySku = proMonthlySku
+        self.proAnnualSku = proAnnualSku
         self.initialWalletCenti = initialWalletCenti
         self.complianceNotice = complianceNotice
         self.onLoadEntitlement = onLoadEntitlement
         self.onLoadWalletCenti = onLoadWalletCenti
         self.onStartTrial = onStartTrial
         self.onRedeemPass = onRedeemPass
+        self.onSubscribeSku = onSubscribeSku
         self.onOpenBilling = onOpenBilling
         self.onEntitlementUpdated = onEntitlementUpdated
         self.onDismiss = onDismiss
         _entitlement = State(initialValue: initialEntitlement)
         _walletCenti = State(initialValue: initialWalletCenti)
+    }
+
+    private var resolvedMonthlySku: String {
+        let fromConfig = proMonthlySku.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !fromConfig.isEmpty { return fromConfig }
+        return (entitlement?.proMonthlySku ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var resolvedAnnualSku: String {
+        let fromConfig = proAnnualSku.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !fromConfig.isEmpty { return fromConfig }
+        return (entitlement?.proAnnualSku ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     var body: some View {
@@ -2881,6 +2902,9 @@ struct StatsProPaywallSheetView: View {
                         statusBanner(successMessage, isError: false)
                     }
                     trialSection
+                    if !resolvedMonthlySku.isEmpty || !resolvedAnnualSku.isEmpty {
+                        subscriptionsSection
+                    }
                     creditPassesSection
                     comparisonCard
                     complianceFooter
@@ -3021,6 +3045,94 @@ struct StatsProPaywallSheetView: View {
     }
 
     @ViewBuilder
+    private var subscriptionsSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            StatsProSectionHeader(title: "App Store Subscription", icon: "crown.fill")
+            if !resolvedMonthlySku.isEmpty {
+                subscriptionCard(
+                    title: "Monthly Pro",
+                    subtitle: "Auto-renewing monthly Table Intel Pro access",
+                    badge: nil,
+                    sku: resolvedMonthlySku,
+                    identifier: "stats_pro_subscribe_monthly"
+                )
+            }
+            if !resolvedAnnualSku.isEmpty {
+                subscriptionCard(
+                    title: "Annual Pro",
+                    subtitle: "Auto-renewing yearly Table Intel Pro access",
+                    badge: "BEST VALUE",
+                    sku: resolvedAnnualSku,
+                    identifier: "stats_pro_subscribe_annual"
+                )
+            }
+            Text("Manage or cancel anytime in App Store settings.")
+                .font(.system(size: 11))
+                .foregroundStyle(PokerColors.textMuted)
+        }
+        .padding(14)
+        .background(PokerColors.deepBg, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(PokerColors.gold.opacity(0.35), lineWidth: 1)
+        )
+        .accessibilityIdentifier("stats_pro_subscriptions_section")
+    }
+
+    private func subscriptionCard(
+        title: String,
+        subtitle: String,
+        badge: String?,
+        sku: String,
+        identifier: String
+    ) -> some View {
+        let isHighlighted = badge != nil
+        let isEnabled = onSubscribeSku != nil && busyAction == nil
+        return HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(title)
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(PokerColors.textPrimary)
+                    if let badge {
+                        Text(badge)
+                            .font(.system(size: 9, weight: .heavy))
+                            .foregroundStyle(PokerColors.onGold)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(PokerColors.gold, in: Capsule())
+                    }
+                }
+                Text(subtitle)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(PokerColors.textMuted)
+            }
+            Spacer()
+            Button {
+                onSubscribeSku?(sku)
+            } label: {
+                Text(onSubscribeSku != nil ? "Subscribe" : "Coming Soon")
+                    .font(.system(size: 12.5, weight: .heavy))
+                    .foregroundStyle(onSubscribeSku != nil ? PokerColors.onGold : PokerColors.textMuted)
+                    .padding(.horizontal, 12)
+                    .frame(height: 34)
+                    .background(
+                        onSubscribeSku != nil ? PokerColors.gold : PokerColors.surfaceElevated,
+                        in: Capsule()
+                    )
+            }
+            .disabled(!isEnabled)
+            .accessibilityIdentifier(identifier)
+        }
+        .padding(10)
+        .background(PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(isHighlighted ? PokerColors.gold.opacity(0.6) : PokerColors.surfaceElevated, lineWidth: 1)
+        )
+    }
+
+    @ViewBuilder
     private var creditPassesSection: some View {
         let passes = (entitlement?.creditPasses.isEmpty == false)
             ? (entitlement?.creditPasses ?? [])
@@ -3079,11 +3191,6 @@ struct StatsProPaywallSheetView: View {
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
                         .strokeBorder(isPopular ? PokerColors.gold.opacity(0.6) : PokerColors.surfaceElevated, lineWidth: 1)
                 )
-            }
-            if let ent = entitlement, (!ent.proMonthlySku.isEmpty || !ent.proAnnualSku.isEmpty) {
-                Text("App Store subscriptions coming soon.")
-                    .font(.system(size: 11))
-                    .foregroundStyle(PokerColors.textMuted)
             }
         }
         .padding(14)
@@ -3318,6 +3425,8 @@ struct PlayerStatsScreen: View {
             StatsProPaywallSheetView(
                 initialEntitlement: entitlement,
                 trialDays: remoteConfig.stats.proTrialDays,
+                proMonthlySku: remoteConfig.stats.proMonthlySku,
+                proAnnualSku: remoteConfig.stats.proAnnualSku,
                 initialWalletCenti: walletCenti,
                 complianceNotice: stats?.complianceNotice ?? STATS_COMPLIANCE_DEFAULT_NOTICE,
                 onLoadEntitlement: {

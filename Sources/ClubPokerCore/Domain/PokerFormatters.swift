@@ -928,3 +928,317 @@ public enum FairDealCopy {
         return items
     }
 }
+
+// MARK: - Live Hand-Strength Evaluator (NLH, PLO4, Double-Board)
+
+public enum PokerHandEvaluator {
+    public enum HandCategory: Int, Sendable, Equatable, Comparable {
+        case highCard = 0
+        case onePair = 1
+        case twoPair = 2
+        case threeOfAKind = 3
+        case straight = 4
+        case flush = 5
+        case fullHouse = 6
+        case fourOfAKind = 7
+        case straightFlush = 8
+        case royalFlush = 9
+
+        public static func < (lhs: HandCategory, rhs: HandCategory) -> Bool {
+            lhs.rawValue < rhs.rawValue
+        }
+    }
+
+    public struct Evaluation: Sendable, Equatable, Comparable {
+        public let category: HandCategory
+        public let primaryRank: Int
+        public let secondaryRank: Int
+        public let score: Int
+
+        public static func < (lhs: Evaluation, rhs: Evaluation) -> Bool {
+            lhs.score < rhs.score
+        }
+
+        public var label: String {
+            switch category {
+            case .royalFlush: return "Royal Flush"
+            case .straightFlush: return "Straight Flush"
+            case .fourOfAKind: return "Four of a Kind"
+            case .fullHouse: return "Full House"
+            case .flush: return "Flush"
+            case .straight: return "Straight"
+            case .threeOfAKind: return "Three of a Kind"
+            case .twoPair: return "Two Pair • \(PokerHandEvaluator.rankPlural(primaryRank)) & \(PokerHandEvaluator.rankPlural(secondaryRank))"
+            case .onePair: return "Pair of \(PokerHandEvaluator.rankPlural(primaryRank))"
+            case .highCard: return "\(PokerHandEvaluator.rankSingular(primaryRank))-High"
+            }
+        }
+
+        public var shortLabel: String {
+            switch category {
+            case .royalFlush: return "Royal Flush"
+            case .straightFlush: return "Straight Flush"
+            case .fourOfAKind: return "Four of a Kind"
+            case .fullHouse: return "Full House"
+            case .flush: return "Flush"
+            case .straight: return "Straight"
+            case .threeOfAKind: return "Three of a Kind"
+            case .twoPair: return "Two Pair"
+            case .onePair: return "Pair"
+            case .highCard: return "\(PokerHandEvaluator.rankSingular(primaryRank))-High"
+            }
+        }
+    }
+
+    /// Evaluates the player's current made hand into a beginner-friendly display label.
+    /// Supports NLH (2 hole + 0/3/4/5 board), exact PLO4 (`C(4,2) × C(board,3)`),
+    /// wheel straights (`A-2-3-4-5`), and Double-Board Bomb Pots / dual runouts.
+    public static func evaluateLabel(
+        holeCards: [PokerCard],
+        boardA: [PokerCard],
+        boardB: [PokerCard] = [],
+        variant: GameVariant = .nlh,
+        isDoubleBoard: Bool = false
+    ) -> String? {
+        let validHole = holeCards.filter { (0...51).contains($0.raw) }
+        guard !validHole.isEmpty else { return nil }
+
+        let validA = boardA.filter { (0...51).contains($0.raw) }
+        let validB = boardB.filter { (0...51).contains($0.raw) }
+
+        if validA.isEmpty && validB.isEmpty {
+            return evaluatePreflopLabel(holeCards: validHole, variant: variant)
+        }
+
+        if (isDoubleBoard || !validB.isEmpty), validA.count >= 3, validB.count >= 3 {
+            guard let evalA = evaluateBestHand(holeCards: validHole, board: validA, variant: variant),
+                  let evalB = evaluateBestHand(holeCards: validHole, board: validB, variant: variant)
+            else {
+                return nil
+            }
+            return "A: \(evalA.shortLabel) • B: \(evalB.shortLabel)"
+        }
+
+        if validA.count >= 3 {
+            return evaluateBestHand(holeCards: validHole, board: validA, variant: variant)?.label
+        }
+        return nil
+    }
+
+    public static func evaluateBestHand(
+        holeCards: [PokerCard],
+        board: [PokerCard],
+        variant: GameVariant = .nlh
+    ) -> Evaluation? {
+        let validHole = holeCards.filter { (0...51).contains($0.raw) }
+        let validBoard = board.filter { (0...51).contains($0.raw) }
+        guard validBoard.count >= 3 else { return nil }
+
+        var best: Evaluation? = nil
+        if variant == .plo4 {
+            guard validHole.count >= 2 else { return nil }
+            let hCount = validHole.count
+            let bCount = validBoard.count
+            for h1 in 0..<(hCount - 1) {
+                for h2 in (h1 + 1)..<hCount {
+                    for b1 in 0..<(bCount - 2) {
+                        for b2 in (b1 + 1)..<(bCount - 1) {
+                            for b3 in (b2 + 1)..<bCount {
+                                let eval = evaluateFive(
+                                    validHole[h1],
+                                    validHole[h2],
+                                    validBoard[b1],
+                                    validBoard[b2],
+                                    validBoard[b3]
+                                )
+                                if best == nil || eval > best! {
+                                    best = eval
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            return best
+        }
+
+        let pool = validHole + validBoard
+        guard pool.count >= 5 else { return nil }
+        let n = pool.count
+        for i in 0..<(n - 4) {
+            for j in (i + 1)..<(n - 3) {
+                for k in (j + 1)..<(n - 2) {
+                    for l in (k + 1)..<(n - 1) {
+                        for m in (l + 1)..<n {
+                            let eval = evaluateFive(pool[i], pool[j], pool[k], pool[l], pool[m])
+                            if best == nil || eval > best! {
+                                best = eval
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return best
+    }
+
+    private static func evaluatePreflopLabel(holeCards: [PokerCard], variant: GameVariant) -> String? {
+        guard !holeCards.isEmpty else { return nil }
+        if variant == .plo4 && holeCards.count >= 2 {
+            var bestPairRank = -1
+            var highestRank = -1
+            for i in 0..<holeCards.count {
+                let ri = holeCards[i].rankIndex
+                if ri > highestRank { highestRank = ri }
+                for j in (i + 1)..<holeCards.count where holeCards[j].rankIndex == ri {
+                    if ri > bestPairRank { bestPairRank = ri }
+                }
+            }
+            if bestPairRank >= 0 {
+                return "Pocket \(rankPlural(bestPairRank))"
+            }
+            return "\(rankSingular(highestRank))-High"
+        }
+        if holeCards.count == 2 && holeCards[0].rankIndex == holeCards[1].rankIndex {
+            return "Pocket \(rankPlural(holeCards[0].rankIndex))"
+        }
+        let maxRank = holeCards.map(\.rankIndex).max() ?? 0
+        return "\(rankSingular(maxRank))-High"
+    }
+
+    private static func evaluateFive(
+        _ c0: PokerCard,
+        _ c1: PokerCard,
+        _ c2: PokerCard,
+        _ c3: PokerCard,
+        _ c4: PokerCard
+    ) -> Evaluation {
+        let cards = [c0, c1, c2, c3, c4]
+        let s0 = c0.suitIndex
+        let isFlush = c1.suitIndex == s0 && c2.suitIndex == s0 && c3.suitIndex == s0 && c4.suitIndex == s0
+
+        var counts = [Int](repeating: 0, count: 13)
+        var rankMask: UInt16 = 0
+        for card in cards {
+            let r = card.rankIndex
+            counts[r] += 1
+            rankMask |= UInt16(1 << r)
+        }
+
+        var straightHigh: Int? = nil
+        for high in stride(from: 12, through: 4, by: -1) {
+            let window: UInt16 = 0x1F << (high - 4)
+            if (rankMask & window) == window {
+                straightHigh = high
+                break
+            }
+        }
+        if straightHigh == nil {
+            let wheelMask: UInt16 = (1 << 12) | 0x0F // A-2-3-4-5
+            if (rankMask & wheelMask) == wheelMask {
+                straightHigh = 3 // 5-high straight
+            }
+        }
+
+        if isFlush, let sh = straightHigh {
+            let cat: HandCategory = (sh == 12) ? .royalFlush : .straightFlush
+            return Evaluation(category: cat, primaryRank: sh, secondaryRank: 0, score: packScore(cat, [sh]))
+        }
+
+        var groups: [(count: Int, rank: Int)] = []
+        groups.reserveCapacity(5)
+        for rank in stride(from: 12, through: 0, by: -1) {
+            if counts[rank] > 0 {
+                groups.append((count: counts[rank], rank: rank))
+            }
+        }
+        groups.sort { a, b in
+            if a.count != b.count { return a.count > b.count }
+            return a.rank > b.rank
+        }
+
+        if groups[0].count == 4 {
+            let quad = groups[0].rank
+            let kicker = groups[1].rank
+            return Evaluation(category: .fourOfAKind, primaryRank: quad, secondaryRank: kicker, score: packScore(.fourOfAKind, [quad, kicker]))
+        }
+        if groups[0].count == 3 && groups[1].count == 2 {
+            let trips = groups[0].rank
+            let pair = groups[1].rank
+            return Evaluation(category: .fullHouse, primaryRank: trips, secondaryRank: pair, score: packScore(.fullHouse, [trips, pair]))
+        }
+        if isFlush {
+            let ranksDesc = groups.map(\.rank)
+            return Evaluation(category: .flush, primaryRank: ranksDesc[0], secondaryRank: ranksDesc[1], score: packScore(.flush, ranksDesc))
+        }
+        if let sh = straightHigh {
+            return Evaluation(category: .straight, primaryRank: sh, secondaryRank: 0, score: packScore(.straight, [sh]))
+        }
+        if groups[0].count == 3 {
+            let trips = groups[0].rank
+            let k0 = groups[1].rank
+            let k1 = groups[2].rank
+            return Evaluation(category: .threeOfAKind, primaryRank: trips, secondaryRank: k0, score: packScore(.threeOfAKind, [trips, k0, k1]))
+        }
+        if groups[0].count == 2 && groups[1].count == 2 {
+            let highPair = groups[0].rank
+            let lowPair = groups[1].rank
+            let kicker = groups[2].rank
+            return Evaluation(category: .twoPair, primaryRank: highPair, secondaryRank: lowPair, score: packScore(.twoPair, [highPair, lowPair, kicker]))
+        }
+        if groups[0].count == 2 {
+            let pair = groups[0].rank
+            let kickers = [pair, groups[1].rank, groups[2].rank, groups[3].rank]
+            return Evaluation(category: .onePair, primaryRank: pair, secondaryRank: groups[1].rank, score: packScore(.onePair, kickers))
+        }
+
+        let ranksDesc = groups.map(\.rank)
+        return Evaluation(category: .highCard, primaryRank: ranksDesc[0], secondaryRank: ranksDesc[1], score: packScore(.highCard, ranksDesc))
+    }
+
+    private static func packScore(_ category: HandCategory, _ kickers: [Int]) -> Int {
+        var score = category.rawValue << 20
+        for idx in 0..<min(5, kickers.count) {
+            score |= (kickers[idx] & 0x0F) << ((4 - idx) * 4)
+        }
+        return score
+    }
+
+    private static func rankSingular(_ rank: Int) -> String {
+        switch rank {
+        case 0: return "Two"
+        case 1: return "Three"
+        case 2: return "Four"
+        case 3: return "Five"
+        case 4: return "Six"
+        case 5: return "Seven"
+        case 6: return "Eight"
+        case 7: return "Nine"
+        case 8: return "Ten"
+        case 9: return "Jack"
+        case 10: return "Queen"
+        case 11: return "King"
+        case 12: return "Ace"
+        default: return "?"
+        }
+    }
+
+    private static func rankPlural(_ rank: Int) -> String {
+        switch rank {
+        case 0: return "Twos"
+        case 1: return "Threes"
+        case 2: return "Fours"
+        case 3: return "Fives"
+        case 4: return "Sixes"
+        case 5: return "Sevens"
+        case 6: return "Eights"
+        case 7: return "Nines"
+        case 8: return "Tens"
+        case 9: return "Jacks"
+        case 10: return "Queens"
+        case 11: return "Kings"
+        case 12: return "Aces"
+        default: return "?"
+        }
+    }
+}
