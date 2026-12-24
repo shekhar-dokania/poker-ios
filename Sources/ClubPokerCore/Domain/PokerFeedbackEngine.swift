@@ -427,6 +427,13 @@ private final class AudioPlaybackWorker: @unchecked Sendable {
         }
     }
 
+    func flushPendingBuffers() {
+        queue.async { [weak self] in
+            guard let self, !self.released else { return }
+            self.player?.stop()
+        }
+    }
+
     func play(cue: PokerCue) {
         queue.async { [weak self] in
             guard let self, !self.released else { return }
@@ -438,7 +445,7 @@ private final class AudioPlaybackWorker: @unchecked Sendable {
                 return built
             }()
             guard let buffer, self.ensureEngineRunning(), let player = self.player else { return }
-            player.scheduleBuffer(buffer, at: nil, options: [], completionHandler: nil)
+            player.scheduleBuffer(buffer, at: nil, options: [.interrupts], completionHandler: nil)
             if !player.isPlaying {
                 player.play()
             }
@@ -458,11 +465,53 @@ private final class AudioPlaybackWorker: @unchecked Sendable {
     }
 }
 
+public struct PokerFeedbackPlaybackGate {
+    public static let resumeQuietWindowSec: TimeInterval = 0.85
+    public static let minInterCueIntervalSec: TimeInterval = 0.06
+    public static let sameCueCooldownSec: TimeInterval = 0.14
+
+    public private(set) var isForegroundActive: Bool = true
+    private var suppressNonUrgentUntilUptime: TimeInterval = -.infinity
+    private var lastAnySoundUptime: TimeInterval = -10.0
+    private var lastCueUptime: [PokerCue: TimeInterval] = [:]
+
+    public init() {}
+
+    public mutating func setForegroundActive(_ active: Bool, nowUptime: TimeInterval) {
+        if !active {
+            isForegroundActive = false
+            return
+        }
+        let wasInactive = !isForegroundActive
+        isForegroundActive = true
+        if wasInactive {
+            suppressNonUrgentUntilUptime = nowUptime + Self.resumeQuietWindowSec
+        }
+    }
+
+    public mutating func shouldPlaySound(cue: PokerCue, nowUptime: TimeInterval) -> Bool {
+        guard isForegroundActive else { return false }
+        if nowUptime < suppressNonUrgentUntilUptime, cue != .yourTurn {
+            return false
+        }
+        if nowUptime - (lastCueUptime[cue] ?? -10.0) < Self.sameCueCooldownSec {
+            return false
+        }
+        if cue != .yourTurn, nowUptime - lastAnySoundUptime < Self.minInterCueIntervalSec {
+            return false
+        }
+        lastCueUptime[cue] = nowUptime
+        lastAnySoundUptime = nowUptime
+        return true
+    }
+}
+
 @MainActor
 public final class PokerFeedbackEngine: ObservableObject {
     public static let shared = PokerFeedbackEngine()
 
     private let audioWorker = AudioPlaybackWorker()
+    private var playbackGate = PokerFeedbackPlaybackGate()
     private var released = false
 
     private let lightImpact = UIImpactFeedbackGenerator(style: .light)
@@ -473,12 +522,26 @@ public final class PokerFeedbackEngine: ObservableObject {
 
     public init() {}
 
+    public func setForegroundActive(_ active: Bool) {
+        playbackGate.setForegroundActive(active, nowUptime: ProcessInfo.processInfo.systemUptime)
+        audioWorker.flushPendingBuffers()
+    }
+
     public func play(_ cue: PokerCue, playSound: Bool, playHaptic: Bool) {
         guard !released else { return }
+        guard UIApplication.shared.applicationState == .active else {
+            audioWorker.flushPendingBuffers()
+            return
+        }
+        let nowUptime = ProcessInfo.processInfo.systemUptime
+        if !playbackGate.isForegroundActive {
+            playbackGate.setForegroundActive(true, nowUptime: nowUptime)
+            audioWorker.flushPendingBuffers()
+        }
         if playHaptic {
             triggerHaptic(cue)
         }
-        if playSound {
+        if playSound && playbackGate.shouldPlaySound(cue: cue, nowUptime: nowUptime) {
             audioWorker.play(cue: cue)
         }
     }

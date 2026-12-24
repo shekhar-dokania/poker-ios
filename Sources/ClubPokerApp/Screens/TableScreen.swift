@@ -482,6 +482,7 @@ public struct TableScreen: View {
             syncLiveActivity()
         }
         .onChange(of: scenePhase) { _, newPhase in
+            feedback.setForegroundActive(newPhase == .active)
             syncBackgroundTurnAlert()
             if newPhase == .active {
                 syncLiveActivity()
@@ -491,6 +492,7 @@ public struct TableScreen: View {
             syncLiveActivity()
         }
         .onAppear {
+            feedback.setForegroundActive(scenePhase == .active)
             syncLiveActivity()
         }
         .onDisappear {

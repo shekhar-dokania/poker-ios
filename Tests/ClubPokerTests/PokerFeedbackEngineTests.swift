@@ -27,4 +27,25 @@ final class PokerFeedbackEngineTests: XCTestCase {
             XCTAssertLessThanOrEqual(maxPeak, 32767, "PCM clip clipped for \(cue) (peak=\(maxPeak))")
         }
     }
+
+    func testPlaybackGateSuppressesBackgroundAndResumeBurst() {
+        var gate = PokerFeedbackPlaybackGate()
+
+        gate.setForegroundActive(false, nowUptime: 10.0)
+        XCTAssertFalse(gate.shouldPlaySound(cue: .chipBet, nowUptime: 10.1))
+        XCTAssertFalse(gate.shouldPlaySound(cue: .yourTurn, nowUptime: 10.2))
+
+        // Resume from Dynamic Island starts 0.85s quiet window for catch-up action cues.
+        gate.setForegroundActive(true, nowUptime: 20.0)
+        XCTAssertFalse(gate.shouldPlaySound(cue: .chipBet, nowUptime: 20.1))
+        XCTAssertFalse(gate.shouldPlaySound(cue: .foldMuck, nowUptime: 20.5))
+        // Urgent yourTurn cue is allowed once during resume window.
+        XCTAssertTrue(gate.shouldPlaySound(cue: .yourTurn, nowUptime: 20.52))
+        XCTAssertFalse(gate.shouldPlaySound(cue: .yourTurn, nowUptime: 20.56))
+
+        // After quiet window, normal opponent actions play again with 60ms coalescing.
+        XCTAssertTrue(gate.shouldPlaySound(cue: .chipCall, nowUptime: 20.9))
+        XCTAssertFalse(gate.shouldPlaySound(cue: .chipBet, nowUptime: 20.92))
+        XCTAssertTrue(gate.shouldPlaySound(cue: .chipBet, nowUptime: 21.0))
+    }
 }
