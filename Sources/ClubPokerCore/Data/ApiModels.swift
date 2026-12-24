@@ -1122,6 +1122,67 @@ public struct HandHistorySummary: Sendable, Equatable {
 
 public typealias HandSummaryItem = HandHistorySummary
 
+public struct SessionSwingHighlight: Sendable, Equatable, Identifiable {
+    public var id: Int64 { hand.handId }
+    public let tag: String
+    public let hand: HandHistorySummary
+    public let statLabel: String
+    public let toneKey: String // "win" | "loss" | "pot"
+
+    public init(tag: String, hand: HandHistorySummary, statLabel: String, toneKey: String) {
+        self.tag = tag
+        self.hand = hand
+        self.statLabel = statLabel
+        self.toneKey = toneKey
+    }
+}
+
+public func selectSessionTopSwings(hands: [HandHistorySummary]) -> [SessionSwingHighlight] {
+    guard hands.count >= 3 else { return [] }
+    var results: [SessionSwingHighlight] = []
+    var usedIds = Set<Int64>()
+
+    if let bestWin = hands
+        .filter({ ($0.viewerNetDelta ?? 0) > 0 })
+        .max(by: { ($0.viewerNetDelta ?? 0) < ($1.viewerNetDelta ?? 0) }),
+       let delta = bestWin.viewerNetDelta {
+        results.append(SessionSwingHighlight(
+            tag: "Biggest Win",
+            hand: bestWin,
+            statLabel: "+\(delta) chips",
+            toneKey: "win"
+        ))
+        usedIds.insert(bestWin.handId)
+    }
+
+    if let worstLoss = hands
+        .filter({ !usedIds.contains($0.handId) && ($0.viewerNetDelta ?? 0) < 0 })
+        .min(by: { ($0.viewerNetDelta ?? 0) < ($1.viewerNetDelta ?? 0) }),
+       let delta = worstLoss.viewerNetDelta {
+        results.append(SessionSwingHighlight(
+            tag: "Biggest Swing",
+            hand: worstLoss,
+            statLabel: "\(delta) chips",
+            toneKey: "loss"
+        ))
+        usedIds.insert(worstLoss.handId)
+    }
+
+    if let biggestPot = hands
+        .filter({ !usedIds.contains($0.handId) && $0.totalPot > 0 })
+        .max(by: { $0.totalPot < $1.totalPot }) {
+        results.append(SessionSwingHighlight(
+            tag: "Biggest Pot",
+            hand: biggestPot,
+            statLabel: "Pot \(biggestPot.totalPot)",
+            toneKey: "pot"
+        ))
+        usedIds.insert(biggestPot.handId)
+    }
+
+    return results
+}
+
 public struct ReplayParticipant: Sendable, Equatable {
     public var seat: Int
     public var userId: Int64?

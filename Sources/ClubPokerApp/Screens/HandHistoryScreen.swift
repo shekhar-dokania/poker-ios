@@ -382,6 +382,62 @@ struct HandHistoryScreen: View {
                         systemImage: "suit.spade.fill"
                     )
                 } else {
+                    let topSwings = selectSessionTopSwings(hands: hands)
+                    if !topSwings.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("KEY HANDS")
+                                .font(.system(size: 10.5, weight: .heavy))
+                                .foregroundColor(PokerColors.gold)
+                                .padding(.horizontal, 2)
+
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 8) {
+                                    ForEach(topSwings) { item in
+                                        let accent: Color = {
+                                            switch item.toneKey {
+                                            case "win": return PokerColors.signalGood
+                                            case "loss": return PokerColors.signalPoor
+                                            default: return PokerColors.gold
+                                            }
+                                        }()
+                                        let displayNum = item.hand.handNumber > 0 ? item.hand.handNumber : item.hand.handId
+                                        Button {
+                                            onOpenReplay(item.hand.handId)
+                                        } label: {
+                                            VStack(alignment: .leading, spacing: 4) {
+                                                Text(item.tag.uppercased())
+                                                    .font(.system(size: 9.5, weight: .heavy))
+                                                    .foregroundColor(accent)
+                                                    .lineLimit(1)
+                                                Text(item.statLabel)
+                                                    .font(.system(size: 14, weight: .bold, design: .monospaced))
+                                                    .foregroundColor(PokerColors.textPrimary)
+                                                    .lineLimit(1)
+                                                Text("Hand #\(displayNum)")
+                                                    .font(.system(size: 10.5, weight: .medium))
+                                                    .foregroundColor(PokerColors.textMuted)
+                                                    .lineLimit(1)
+                                            }
+                                            .padding(.horizontal, 12)
+                                            .padding(.vertical, 9)
+                                            .frame(minWidth: 132, alignment: .leading)
+                                            .background(PokerColors.surfaceDark)
+                                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                                            .overlay(
+                                                RoundedRectangle(cornerRadius: 12)
+                                                    .strokeBorder(accent.opacity(0.45), lineWidth: 1)
+                                            )
+                                        }
+                                        .buttonStyle(.plain)
+                                        .accessibilityIdentifier("history_swing_card_\(item.hand.handId)")
+                                    }
+                                }
+                            }
+                            .accessibilityIdentifier("history_top_swings_strip")
+                        }
+                        .padding(.bottom, 4)
+                    }
+
                     ForEach(hands, id: \.handId) { item in
                         HandSummaryCardView(
                             item: item,

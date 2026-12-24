@@ -883,7 +883,7 @@ public struct TableUiState: Sendable, Equatable {
             switch signalQuality {
             case .good:
                 return ConnectivityBadgeState(
-                    label: rttMs > 0 ? "Live · \(rttMs)ms" : "Live",
+                    label: "Live",
                     activeBars: 3,
                     tone: .good,
                     accessibilityLabel: rttMs > 0
@@ -892,7 +892,7 @@ public struct TableUiState: Sendable, Equatable {
                 )
             case .fair:
                 return ConnectivityBadgeState(
-                    label: rttMs > 0 ? "Fair · \(rttMs)ms" : "Fair",
+                    label: "Fair",
                     activeBars: 2,
                     tone: .fair,
                     accessibilityLabel: rttMs > 0
@@ -901,7 +901,7 @@ public struct TableUiState: Sendable, Equatable {
                 )
             case .poor:
                 return ConnectivityBadgeState(
-                    label: rttMs > 0 ? "Weak · \(rttMs)ms" : "Weak",
+                    label: "Weak",
                     activeBars: 1,
                     tone: .poor,
                     accessibilityLabel: rttMs > 0
@@ -1821,4 +1821,33 @@ public enum TableStateReducer {
         }
         return result
     }
+}
+
+public func explainShowdownWin(
+    awards: [BoardPotAward],
+    variant: GameVariant,
+    isDoubleBoard: Bool
+) -> String? {
+    guard !awards.isEmpty else { return nil }
+    if awards.contains(where: { $0.winnerSeats.count > 1 }) {
+        return "Exact 5-card tie — pot split evenly."
+    }
+    let hasDualBoards = isDoubleBoard || (
+        awards.contains(where: { $0.boardIndex == 0 }) &&
+        awards.contains(where: { $0.boardIndex == 1 })
+    )
+    if hasDualBoards {
+        if variant == .plo4 {
+            return "Double-board PLO4: each board awards half the pot using exactly 2 hole + 3 board cards."
+        }
+        return "Double-board pot: each board awards half the pot to its best 5-card hand."
+    }
+    if variant == .plo4 {
+        return "PLO4 rule: every player must use exactly 2 hole cards + 3 board cards (highlighted in gold)."
+    }
+    let firstDesc = awards.first?.handDescription.lowercased() ?? ""
+    if firstDesc.contains("high card") || firstDesc.contains("pair") || firstDesc.contains("three of a kind") {
+        return "Best 5-card combo wins — remaining highlighted cards play as kickers."
+    }
+    return "Best 5-card hand (highlighted in gold) takes the pot."
 }

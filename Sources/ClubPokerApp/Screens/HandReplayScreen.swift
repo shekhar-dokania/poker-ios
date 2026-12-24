@@ -27,6 +27,8 @@ struct HandReplayScreen: View {
     @State private var loading: Bool = false
     @State private var errorMessage: String?
     @State private var showShareSheet: Bool = false
+    @State private var showStoryShareSheet: Bool = false
+    @State private var storyShareUrl: URL?
     @State private var showTextLog: Bool = false
 
     @State private var stepIndex: Int = 0
@@ -165,6 +167,11 @@ struct HandReplayScreen: View {
                 )
             }
         }
+        .sheet(isPresented: $showStoryShareSheet) {
+            if let storyShareUrl {
+                ActivityShareSheet(items: [storyShareUrl])
+            }
+        }
     }
 
     private var topHeaderBar: some View {
@@ -190,7 +197,26 @@ struct HandReplayScreen: View {
                 }
             }
             Spacer()
-            if replay != nil, effectiveHandId != nil {
+            if let r = replay, effectiveHandId != nil {
+                Button {
+                    shareStoryCard(for: r)
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "photo.on.rectangle.angled")
+                            .font(.system(size: 11, weight: .semibold))
+                        Text("Story Card")
+                            .font(.system(size: 11, weight: .bold))
+                            .lineLimit(1)
+                    }
+                    .foregroundColor(PokerColors.gold)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 6)
+                    .background(PokerColors.gold.opacity(0.14), in: Capsule())
+                    .overlay(Capsule().strokeBorder(PokerColors.goldSoft, lineWidth: 1))
+                }
+                .accessibilityIdentifier("replay_share_story_btn")
+                .accessibilityLabel("Share story card")
+
                 Button {
                     showShareSheet = true
                 } label: {
@@ -737,6 +763,275 @@ struct HandReplayScreen: View {
             }
         }
         loading = false
+    }
+
+    @MainActor
+    private func shareStoryCard(for r: HandReplayView) {
+        let poster = HandStoryCardView(
+            replay: r,
+            heroUserId: session.userId,
+            fourColorDeck: fourColorDeck
+        )
+        let renderer = ImageRenderer(content: poster)
+        renderer.scale = 2.0
+        renderer.proposedSize = .init(width: 540, height: 960)
+        guard let image = renderer.uiImage, let pngData = image.pngData() else {
+            errorMessage = "Could not render story card image."
+            return
+        }
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("hand_\(r.handId)_story.png")
+        do {
+            try pngData.write(to: url, options: .atomic)
+            storyShareUrl = url
+            showStoryShareSheet = true
+        } catch {
+            errorMessage = "Could not save story card image."
+        }
+    }
+}
+
+private struct HandStoryCardView: View {
+    let replay: HandReplayView
+    let heroUserId: Int64
+    let fourColorDeck: Bool
+
+    var body: some View {
+        let isDoubleBoard = !(replay.boardB?.isEmpty ?? true)
+        let winningSet = Set(replay.winningCards)
+        let hasWinningCombo = !winningSet.isEmpty
+
+        let winnerNameList = replay.boardAWinnerNames.isEmpty ? replay.winnerNames : replay.boardAWinnerNames
+        let primaryWinner = replay.participants.first { p in
+            winnerNameList.contains { $0.caseInsensitiveCompare(p.displayName) == .orderedSame }
+        } ?? replay.participants.max(by: { $0.netDelta < $1.netDelta })
+
+        let winnerDisplayName: String = {
+            if !replay.winnerNames.isEmpty {
+                return replay.winnerNames.joined(separator: " & ")
+            }
+            if let primaryWinner {
+                return primaryWinner.displayName
+            }
+            return "Winner"
+        }()
+
+        let featuredParticipant: ReplayParticipant? = {
+            if let w = primaryWinner, w.holeCards.contains(where: { $0 != nil }) {
+                return w
+            }
+            if let hero = replay.participants.first(where: { $0.userId == heroUserId }),
+               hero.holeCards.contains(where: { $0 != nil }) {
+                return hero
+            }
+            return replay.participants.first(where: { $0.holeCards.contains(where: { $0 != nil }) })
+        }()
+
+        let featuredHoleCards = featuredParticipant?.holeCards ?? []
+        let handLabel: String = {
+            let trimmed = replay.winningHand.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { return trimmed }
+            return replay.boardA.count >= 5 ? "Showdown" : "Hand Complete"
+        }()
+
+        let potText: String = {
+            let base = "\(replay.totalPot) Play Chips"
+            guard replay.bigBlind > 0 else { return base }
+            let bb = Double(replay.totalPot) / Double(replay.bigBlind)
+            let formattedBb = bb.rounded() == bb ? String(Int(bb)) : String(format: "%.1f", bb)
+            return "\(base) (\(formattedBb) BB)"
+        }()
+
+        ZStack {
+            LinearGradient(
+                colors: [PokerColors.feltCenter, PokerColors.feltEdge, PokerColors.deepBg],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+
+            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                .strokeBorder(
+                    LinearGradient(
+                        colors: [PokerColors.gold.opacity(0.85), PokerColors.goldSoft, PokerColors.gold.opacity(0.75)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 3
+                )
+                .padding(20)
+
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .strokeBorder(PokerColors.gold.opacity(0.28), lineWidth: 1)
+                .padding(28)
+
+            VStack(spacing: 24) {
+                // Header
+                VStack(spacing: 10) {
+                    Text("ACE KICKER")
+                        .font(.system(size: 18, weight: .heavy))
+                        .tracking(5)
+                        .foregroundColor(PokerColors.gold)
+
+                    Text("HAND OF THE NIGHT")
+                        .font(.system(size: 30, weight: .black))
+                        .tracking(1.5)
+                        .foregroundColor(PokerColors.textPrimary)
+
+                    HStack(spacing: 10) {
+                        Text("\(replay.variant.uppercased()) • \(replay.smallBlind)/\(replay.bigBlind)")
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundColor(PokerColors.textPrimary)
+                        Text("•")
+                            .foregroundColor(PokerColors.gold)
+                        Text("Hand #\(replay.handId)")
+                            .font(.system(size: 15, weight: .semibold, design: .monospaced))
+                            .foregroundColor(PokerColors.gold)
+                    }
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 8)
+                    .background(Color.black.opacity(0.32), in: Capsule())
+                    .overlay(Capsule().strokeBorder(PokerColors.goldSoft, lineWidth: 1))
+                }
+                .padding(.top, 26)
+
+                Spacer(minLength: 8)
+
+                // Winning hand badge + Winner
+                VStack(spacing: 10) {
+                    Text(winnerDisplayName)
+                        .font(.system(size: 32, weight: .heavy))
+                        .foregroundColor(PokerColors.textPrimary)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 44)
+
+                    Text(handLabel)
+                        .font(.system(size: 20, weight: .bold))
+                        .foregroundColor(PokerColors.signalGood)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 8)
+                        .background(PokerColors.emeraldAction.opacity(0.28), in: Capsule())
+                        .overlay(Capsule().strokeBorder(PokerColors.signalGood.opacity(0.6), lineWidth: 1.2))
+                }
+
+                // Community Board(s)
+                VStack(spacing: 18) {
+                    if !replay.boardA.isEmpty {
+                        VStack(spacing: 8) {
+                            Text(isDoubleBoard ? "BOARD A" : "BOARD")
+                                .font(.system(size: 12, weight: .heavy))
+                                .tracking(2)
+                                .foregroundColor(PokerColors.gold)
+                            HStack(spacing: 10) {
+                                ForEach(Array(replay.boardA.enumerated()), id: \.offset) { _, raw in
+                                    let card = (0...51).contains(raw) ? PokerCard(raw) : nil
+                                    let inCombo = hasWinningCombo && winningSet.contains(raw)
+                                    let dimmed = hasWinningCombo && !inCombo
+                                    PlayingCardView(
+                                        card: card,
+                                        width: 72,
+                                        height: 104,
+                                        dimmed: dimmed,
+                                        fourColorDeck: fourColorDeck,
+                                        isWinningHighlight: inCombo
+                                    )
+                                    .offset(y: inCombo ? -6 : 0)
+                                }
+                            }
+                        }
+                    }
+
+                    if let boardB = replay.boardB, !boardB.isEmpty {
+                        let winSetB = Set(replay.winningCardsB)
+                        let hasWinB = !winSetB.isEmpty
+                        VStack(spacing: 8) {
+                            Text("BOARD B")
+                                .font(.system(size: 12, weight: .heavy))
+                                .tracking(2)
+                                .foregroundColor(PokerColors.gold)
+                            HStack(spacing: 10) {
+                                ForEach(Array(boardB.enumerated()), id: \.offset) { _, raw in
+                                    let card = (0...51).contains(raw) ? PokerCard(raw) : nil
+                                    let inCombo = hasWinB && winSetB.contains(raw)
+                                    let dimmed = hasWinB && !inCombo
+                                    PlayingCardView(
+                                        card: card,
+                                        width: 72,
+                                        height: 104,
+                                        dimmed: dimmed,
+                                        fourColorDeck: fourColorDeck,
+                                        isWinningHighlight: inCombo
+                                    )
+                                    .offset(y: inCombo ? -6 : 0)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Featured hole cards
+                if !featuredHoleCards.isEmpty {
+                    VStack(spacing: 8) {
+                        Text("\(featuredParticipant?.displayName.uppercased() ?? "HOLE CARDS")")
+                            .font(.system(size: 12, weight: .heavy))
+                            .tracking(2)
+                            .foregroundColor(PokerColors.textMuted)
+                            .lineLimit(1)
+                        HStack(spacing: 12) {
+                            ForEach(Array(featuredHoleCards.enumerated()), id: \.offset) { _, raw in
+                                let card = raw.flatMap { (0...51).contains($0) ? PokerCard($0) : nil }
+                                let inCombo = hasWinningCombo && raw != nil && winningSet.contains(raw!)
+                                let dimmed = hasWinningCombo && !inCombo
+                                PlayingCardView(
+                                    card: card,
+                                    width: featuredHoleCards.count > 2 ? 70 : 84,
+                                    height: featuredHoleCards.count > 2 ? 100 : 120,
+                                    dimmed: dimmed,
+                                    fourColorDeck: fourColorDeck,
+                                    isWinningHighlight: inCombo
+                                )
+                                .offset(y: inCombo ? -6 : 0)
+                            }
+                        }
+                    }
+                }
+
+                // Pot callout
+                VStack(spacing: 4) {
+                    Text("TOTAL POT")
+                        .font(.system(size: 12, weight: .heavy))
+                        .tracking(2.5)
+                        .foregroundColor(PokerColors.textMuted)
+                    Text(potText)
+                        .font(.system(size: 26, weight: .heavy, design: .monospaced))
+                        .foregroundColor(PokerColors.gold)
+                }
+                .padding(.horizontal, 28)
+                .padding(.vertical, 14)
+                .background(Color.black.opacity(0.36), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .strokeBorder(PokerColors.goldSoft, lineWidth: 1.2)
+                )
+
+                Spacer(minLength: 8)
+
+                // Footer (strict compliance copy)
+                VStack(spacing: 8) {
+                    Rectangle()
+                        .fill(PokerColors.gold.opacity(0.35))
+                        .frame(width: 180, height: 1)
+                    Text("Verified Fair Deal • Play Chips (No Cash Value) • acekicker.app")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(PokerColors.textMuted)
+                        .multilineTextAlignment(.center)
+                }
+                .padding(.bottom, 30)
+            }
+            .padding(.horizontal, 36)
+            .padding(.vertical, 28)
+        }
+        .frame(width: 540, height: 960)
     }
 }
 

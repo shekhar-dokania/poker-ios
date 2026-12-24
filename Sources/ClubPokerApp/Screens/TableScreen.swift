@@ -2223,10 +2223,13 @@ private struct PortraitPokerFeltView: View {
 
             if state.street == .showdown {
                 ShowdownResultCardView(
+                    handId: state.handId,
                     awards: state.lastAwards,
                     seats: state.seats,
                     bigBlind: max(1, state.bigBlind),
                     displayInBigBlinds: displayPrefs.displayInBigBlinds,
+                    variant: state.variant,
+                    isDoubleBoard: state.isDoubleBoard,
                     fallbackBanner: state.lastActionBanner
                 )
             }
@@ -2932,11 +2935,16 @@ private struct SeatNodeView: View {
 // MARK: - Live All-In Equity Pill
 
 private struct ShowdownResultCardView: View {
+    let handId: UInt64
     let awards: [BoardPotAward]
     let seats: [SeatView]
     let bigBlind: Int64
     let displayInBigBlinds: Bool
+    let variant: GameVariant
+    let isDoubleBoard: Bool
     let fallbackBanner: String?
+
+    @State private var expanded = false
 
     private func winnerNames(for seatIndices: [Int]) -> String {
         seatIndices.map { idx in
@@ -2951,30 +2959,68 @@ private struct ShowdownResultCardView: View {
         let board0Awards = awards.filter { $0.boardIndex == 0 }
         let board1Awards = awards.filter { $0.boardIndex == 1 }
         let hasDual = !board0Awards.isEmpty && !board1Awards.isEmpty
+        let explanation = explainShowdownWin(awards: awards, variant: variant, isDoubleBoard: isDoubleBoard)
 
-        if hasDual, let a0 = board0Awards.first, let a1 = board1Awards.first {
-            VStack(alignment: .leading, spacing: 3) {
-                showdownRow(runTag: "R1", award: a0)
-                showdownRow(runTag: "R2", award: a1)
+        Group {
+            if !awards.isEmpty, (hasDual && board0Awards.first != nil && board1Awards.first != nil) || awards.first != nil {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.18)) {
+                        expanded.toggle()
+                    }
+                } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 5) {
+                            if hasDual, let a0 = board0Awards.first, let a1 = board1Awards.first {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    showdownRow(runTag: "R1", award: a0)
+                                    showdownRow(runTag: "R2", award: a1)
+                                }
+                            } else if let top = awards.first {
+                                showdownRow(runTag: nil, award: top)
+                            }
+                            if explanation != nil {
+                                Image(systemName: "info.circle")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(PokerColors.gold.opacity(expanded ? 1.0 : 0.85))
+                            }
+                        }
+
+                        if expanded, let explanation {
+                            Text(explanation)
+                                .font(.system(size: 10.5, weight: .medium))
+                                .foregroundStyle(Color(hex: 0xE6F4EE))
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.top, 2)
+                        }
+                    }
+                    .frame(maxWidth: 240, alignment: .leading)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, expanded || hasDual ? 5 : 4)
+                    .background(
+                        Color.black.opacity(0.76),
+                        in: RoundedRectangle(cornerRadius: expanded || hasDual ? 10 : 18, style: .continuous)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: expanded || hasDual ? 10 : 18, style: .continuous)
+                            .strokeBorder(expanded ? PokerColors.gold : PokerColors.goldSoft, lineWidth: 1)
+                    )
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("table_showdown_explain_card")
+                .accessibilityHint("Double tap to explain why this hand won")
+                .onChange(of: handId) { _, _ in
+                    expanded = false
+                }
+            } else if let fallbackBanner, !fallbackBanner.isEmpty {
+                Text(fallbackBanner)
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(Color(hex: 0xE6F4EE))
+                    .lineLimit(1)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 3)
+                    .background(Color.black.opacity(0.65), in: Capsule())
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .background(Color.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(PokerColors.goldSoft, lineWidth: 1))
-        } else if let top = awards.first {
-            showdownRow(runTag: nil, award: top)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4)
-                .background(Color.black.opacity(0.72), in: Capsule())
-                .overlay(Capsule().strokeBorder(PokerColors.goldSoft, lineWidth: 1))
-        } else if let fallbackBanner, !fallbackBanner.isEmpty {
-            Text(fallbackBanner)
-                .font(.system(size: 11.5, weight: .semibold))
-                .foregroundStyle(Color(hex: 0xE6F4EE))
-                .lineLimit(1)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 3)
-                .background(Color.black.opacity(0.65), in: Capsule())
         }
     }
 

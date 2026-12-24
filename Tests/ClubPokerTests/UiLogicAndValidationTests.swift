@@ -900,7 +900,7 @@ final class UiLogicAndValidationTests: XCTestCase {
 
     func testConnectivityBadgeStatesAndRttFormatting() {
         let goodWithRtt = TableUiState(connectionState: .connected, rttMs: 45).connectivityBadge
-        XCTAssertEqual("Live · 45ms", goodWithRtt.label)
+        XCTAssertEqual("Live", goodWithRtt.label)
         XCTAssertEqual(3, goodWithRtt.activeBars)
         XCTAssertEqual(.good, goodWithRtt.tone)
         XCTAssertEqual("Connected, good signal, 45 milliseconds", goodWithRtt.accessibilityLabel)
@@ -912,13 +912,13 @@ final class UiLogicAndValidationTests: XCTestCase {
         XCTAssertEqual("Connected, good signal", goodNoRtt.accessibilityLabel)
 
         let fair = TableUiState(connectionState: .connected, rttMs: 180).connectivityBadge
-        XCTAssertEqual("Fair · 180ms", fair.label)
+        XCTAssertEqual("Fair", fair.label)
         XCTAssertEqual(2, fair.activeBars)
         XCTAssertEqual(.fair, fair.tone)
         XCTAssertEqual("Connected, fair signal, 180 milliseconds", fair.accessibilityLabel)
 
         let weak = TableUiState(connectionState: .connected, rttMs: 420).connectivityBadge
-        XCTAssertEqual("Weak · 420ms", weak.label)
+        XCTAssertEqual("Weak", weak.label)
         XCTAssertEqual(1, weak.activeBars)
         XCTAssertEqual(.poor, weak.tone)
         XCTAssertEqual("Connected, weak signal, 420 milliseconds", weak.accessibilityLabel)
@@ -1341,5 +1341,127 @@ final class UiLogicAndValidationTests: XCTestCase {
 
         let disconnectedOverride = TableUiState(connectionState: .disconnected, rttMs: 20, networkQualityOverride: .good)
         XCTAssertEqual(.poor, disconnectedOverride.signalQuality)
+    }
+
+    func testExplainShowdownWinCoversAllRuleBranches() {
+        // Empty awards -> nil
+        XCTAssertNil(explainShowdownWin(awards: [], variant: .nlh, isDoubleBoard: false))
+
+        // Split pot takes precedence even on double-board PLO4
+        let splitAward = BoardPotAward(boardIndex: 0, winnerSeats: [0, 2], amountEach: 500, handDescription: "Two Pair")
+        let board1Award = BoardPotAward(boardIndex: 1, winnerSeats: [1], amountEach: 500, handDescription: "Flush")
+        XCTAssertEqual(
+            "Exact 5-card tie — pot split evenly.",
+            explainShowdownWin(awards: [splitAward, board1Award], variant: .plo4, isDoubleBoard: true)
+        )
+
+        // Double-board NLH (flag and implicit via board indices)
+        let board0Award = BoardPotAward(boardIndex: 0, winnerSeats: [0], amountEach: 500, handDescription: "Flush")
+        XCTAssertEqual(
+            "Double-board pot: each board awards half the pot to its best 5-card hand.",
+            explainShowdownWin(awards: [board0Award], variant: .nlh, isDoubleBoard: true)
+        )
+        XCTAssertEqual(
+            "Double-board pot: each board awards half the pot to its best 5-card hand.",
+            explainShowdownWin(awards: [board0Award, board1Award], variant: .nlh, isDoubleBoard: false)
+        )
+
+        // Double-board PLO4
+        XCTAssertEqual(
+            "Double-board PLO4: each board awards half the pot using exactly 2 hole + 3 board cards.",
+            explainShowdownWin(awards: [board0Award, board1Award], variant: .plo4, isDoubleBoard: false)
+        )
+
+        // Single-board PLO4
+        XCTAssertEqual(
+            "PLO4 rule: every player must use exactly 2 hole cards + 3 board cards (highlighted in gold).",
+            explainShowdownWin(awards: [board0Award], variant: .plo4, isDoubleBoard: false)
+        )
+
+        // Kicker-decided NLH hands
+        for desc in ["High Card Ace", "Pair of Kings", "Three of a Kind, Sevens"] {
+            let award = BoardPotAward(boardIndex: 0, winnerSeats: [1], amountEach: 300, handDescription: desc)
+            XCTAssertEqual(
+                "Best 5-card combo wins — remaining highlighted cards play as kickers.",
+                explainShowdownWin(awards: [award], variant: .nlh, isDoubleBoard: false)
+            )
+        }
+
+        // Standard made hands (flush, full house, straight)
+        let madeHand = BoardPotAward(boardIndex: 0, winnerSeats: [3], amountEach: 800, handDescription: "Full House")
+        XCTAssertEqual(
+            "Best 5-card hand (highlighted in gold) takes the pot.",
+            explainShowdownWin(awards: [madeHand], variant: .nlh, isDoubleBoard: false)
+        )
+    }
+
+    func testSelectSessionTopSwingsCoversThresholdDistinctnessAndNoLossFallback() {
+        func makeHand(id: Int64, pot: Int64, delta: Int64?) -> HandHistorySummary {
+            HandHistorySummary(
+                handId: id,
+                handNumber: id,
+                timestampMs: 1_700_000_000_000 + id,
+                totalPot: pot,
+                viewerNetDelta: delta,
+                wentToShowdown: true,
+                hasRabbitHunt: false,
+                bookmarked: false
+            )
+        }
+
+        // Fewer than 3 hands -> []
+        XCTAssertEqual([], selectSessionTopSwings(hands: []))
+        XCTAssertEqual([], selectSessionTopSwings(hands: [makeHand(id: 1, pot: 100, delta: 50)]))
+        XCTAssertEqual([], selectSessionTopSwings(hands: [makeHand(id: 1, pot: 100, delta: 50), makeHand(id: 2, pot: 200, delta: -40)]))
+
+        // Distinct 3 selections: win, loss, pot
+        let mixed = [
+            makeHand(id: 1, pot: 500, delta: 220),   // biggest win
+            makeHand(id: 2, pot: 450, delta: -180),  // biggest swing (loss)
+            makeHand(id: 3, pot: 900, delta: 0),     // biggest pot
+            makeHand(id: 4, pot: 200, delta: 80),
+        ]
+        let swings = selectSessionTopSwings(hands: mixed)
+        XCTAssertEqual(3, swings.count)
+        XCTAssertEqual(3, Set(swings.map(\.hand.handId)).count)
+        XCTAssertEqual("Biggest Win", swings[0].tag)
+        XCTAssertEqual(1, swings[0].hand.handId)
+        XCTAssertEqual("+220 chips", swings[0].statLabel)
+        XCTAssertEqual("win", swings[0].toneKey)
+        XCTAssertEqual("Biggest Swing", swings[1].tag)
+        XCTAssertEqual(2, swings[1].hand.handId)
+        XCTAssertEqual("-180 chips", swings[1].statLabel)
+        XCTAssertEqual("loss", swings[1].toneKey)
+        XCTAssertEqual("Biggest Pot", swings[2].tag)
+        XCTAssertEqual(3, swings[2].hand.handId)
+        XCTAssertEqual("Pot 900", swings[2].statLabel)
+        XCTAssertEqual("pot", swings[2].toneKey)
+
+        // No-loss fallback: omits "Biggest Swing", keeps distinct "Biggest Win" and "Biggest Pot"
+        let winsOnly = [
+            makeHand(id: 10, pot: 800, delta: 400), // biggest win (also largest pot)
+            makeHand(id: 11, pot: 650, delta: 200), // next largest pot
+            makeHand(id: 12, pot: 300, delta: 100),
+        ]
+        let noLossSwings = selectSessionTopSwings(hands: winsOnly)
+        XCTAssertEqual(2, noLossSwings.count)
+        XCTAssertEqual(2, Set(noLossSwings.map(\.hand.handId)).count)
+        XCTAssertEqual("Biggest Win", noLossSwings[0].tag)
+        XCTAssertEqual(10, noLossSwings[0].hand.handId)
+        XCTAssertEqual("Biggest Pot", noLossSwings[1].tag)
+        XCTAssertEqual(11, noLossSwings[1].hand.handId)
+        XCTAssertEqual("Pot 650", noLossSwings[1].statLabel)
+        XCTAssertEqual("pot", noLossSwings[1].toneKey)
+
+        // Neutral/nil deltas only -> returns only "Biggest Pot"
+        let neutralOnly = [
+            makeHand(id: 20, pot: 100, delta: nil),
+            makeHand(id: 21, pot: 400, delta: 0),
+            makeHand(id: 22, pot: 250, delta: nil),
+        ]
+        let neutralSwings = selectSessionTopSwings(hands: neutralOnly)
+        XCTAssertEqual(1, neutralSwings.count)
+        XCTAssertEqual("Biggest Pot", neutralSwings[0].tag)
+        XCTAssertEqual(21, neutralSwings[0].hand.handId)
     }
 }
