@@ -408,6 +408,10 @@ public final class TableViewModel: ObservableObject {
         }
     }
 
+    public func refreshTableMetadata() {
+        loadTableMetadata()
+    }
+
     private func loadTableMetadata() {
         let idOrCode = uiState.tableIdOrCode
         metadataTask?.cancel()
@@ -430,6 +434,13 @@ public final class TableViewModel: ObservableObject {
                 self.uiState.serverCanManageFloor = detail.canManageFloor
                 self.uiState.serverCanManageCoHosts = detail.canManageCoHosts
                 self.uiState.coHostUserIds = Set(detail.coHostUserIds)
+                self.uiState.launchedByUserId = detail.launchedByUserId > 0 ? detail.launchedByUserId : nil
+                if let hostName = detail.launchedByName?.trimmingCharacters(in: .whitespacesAndNewlines), !hostName.isEmpty {
+                    self.uiState.launchedByName = hostName
+                } else {
+                    self.uiState.launchedByName = nil
+                }
+                self.uiState.clubManagerUserIds = Set(detail.clubManagerUserIds)
                 self.uiState.isQuickSeat = detail.isQuickSeat
                 self.uiState.minBuyin = max(1, detail.minBuyin)
                 self.uiState.maxBuyin = max(max(1, detail.minBuyin), detail.maxBuyin)
@@ -510,6 +521,7 @@ public final class TableViewModel: ObservableObject {
         if uiState.connectionState != .connected {
             uiState.rttMs = 0
         }
+        loadTableMetadata()
         ws.ensureConnectedOrResync()
     }
 

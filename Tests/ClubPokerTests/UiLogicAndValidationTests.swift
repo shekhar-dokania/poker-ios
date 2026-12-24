@@ -1995,4 +1995,91 @@ final class UiLogicAndValidationTests: XCTestCase {
         XCTAssertNil(extractGameScheduleInviteCode("https://acekicker.app/game/bad!"))
         XCTAssertNil(extractGameScheduleInviteCode("https://acekicker.app/tourney/ABCD2345"))
     }
+
+    func testTableHostIdentificationAndCoHostToggleEligibility() {
+        let clubState = TableUiState(
+            ownerId: 1,
+            clubId: 99,
+            serverCanManageFloor: true,
+            serverCanManageCoHosts: true,
+            coHostUserIds: [20],
+            launchedByUserId: 20,
+            launchedByName: "MemberHost",
+            clubManagerUserIds: [1, 5],
+            heroUserId: 1
+        )
+        XCTAssertTrue(clubState.isTableHostUser(20))
+        XCTAssertFalse(clubState.isTableHostUser(5))
+        XCTAssertTrue(clubState.canToggleCoHost(for: 20))
+        XCTAssertFalse(clubState.canToggleCoHost(for: 1))
+        XCTAssertFalse(clubState.canToggleCoHost(for: 5))
+        XCTAssertTrue(clubState.canToggleCoHost(for: 30))
+
+        var privateState = clubState
+        privateState.clubId = nil
+        privateState.clubManagerUserIds = []
+        XCTAssertTrue(privateState.isTableHostUser(20))
+        XCTAssertFalse(privateState.canToggleCoHost(for: 20))
+        XCTAssertTrue(privateState.canToggleCoHost(for: 30))
+
+        var quickSeat = clubState
+        quickSeat.isQuickSeat = true
+        XCTAssertFalse(quickSeat.isTableHostUser(20))
+        XCTAssertFalse(quickSeat.canToggleCoHost(for: 30))
+    }
+
+    func testStatGlossaryCoverageComplianceAndSmallSampleGuidance() {
+        let requiredKeys = [
+            "hands", "vpip", "pfr", "bb_per_100", "af", "afq", "wtsd", "wsd", "wwsf",
+            "archetype", "sample_confidence",
+            "profit_split", "showdown_bb_per_100", "non_showdown_bb_per_100", "recent_showdowns",
+            "preflop_frequencies", "threebet", "fold_to_3bet", "fourbet", "limp", "limp_fold",
+            "ats", "fold_bb_steal", "squeeze", "straddle",
+            "postflop_frequencies", "saw_flop", "cbet_flop", "fold_cbet_flop", "xr_flop",
+            "turn_barrel", "fold_turn", "river_bet", "fold_river", "donk_flop",
+            "river_bluff", "rit_accept", "bet_sizing",
+            "positions", "stack_depth", "top_leaks", "h2h", "h2h_net_chips", "h2h_3bet", "h2h_cbet_win",
+            "tournament_career", "itm", "wins", "avg_rank", "chip_prizes", "kos", "bounties",
+            "entries", "rebuys_addons",
+        ]
+        for key in requiredKeys {
+            guard let entry = StatGlossary.byKey(key) else {
+                return XCTFail("Missing glossary key: \(key)")
+            }
+            XCTAssertFalse(entry.badge.isEmpty, "Blank badge for \(key)")
+            XCTAssertFalse(entry.fullName.isEmpty, "Blank fullName for \(key)")
+            XCTAssertFalse(entry.summary.isEmpty, "Blank summary for \(key)")
+            XCTAssertFalse(entry.typicalRange.isEmpty, "Blank typicalRange for \(key)")
+            XCTAssertFalse(entry.tip.isEmpty, "Blank tip for \(key)")
+        }
+
+        let banned = ["rake", "real money", "cashout", "agent", "union", "payout", "withdraw", "deposit", "settlement"]
+        for entry in StatGlossary.entries {
+            let haystack = "\(entry.fullName) \(entry.summary) \(entry.typicalRange) \(entry.tip)".lowercased()
+            for term in banned {
+                XCTAssertFalse(haystack.contains(term), "Found banned term '\(term)' in \(entry.key)")
+            }
+        }
+
+        let earlyBb = StatGlossary.interpretValue(key: "bb_per_100", numericValue: 310.0, handsDealt: 18)
+        XCTAssertNotNil(earlyBb)
+        XCTAssertTrue(earlyBb!.localizedCaseInsensitiveContains("Early sample"))
+
+        let strongBb = StatGlossary.interpretValue(key: "bb_per_100", numericValue: 12.5, handsDealt: 500)
+        XCTAssertNotNil(strongBb)
+        XCTAssertTrue(strongBb!.localizedCaseInsensitiveContains("strong"))
+
+        let balancedVpip = StatGlossary.interpretValue(key: "vpip", numericValue: 24.0)
+        XCTAssertNotNil(balancedVpip)
+        XCTAssertTrue(balancedVpip!.localizedCaseInsensitiveContains("Balanced"))
+
+        let hint = StatGlossary.smallSampleHint(handsDealt: 18, bbPer100: 310.0)
+        XCTAssertNotNil(hint)
+        XCTAssertTrue(hint!.contains("18"))
+        XCTAssertTrue(hint!.contains("+310"))
+        XCTAssertTrue(hint!.contains("+5 to +15"))
+
+        XCTAssertNil(StatGlossary.smallSampleHint(handsDealt: 0, bbPer100: 0.0))
+        XCTAssertNil(StatGlossary.smallSampleHint(handsDealt: 120, bbPer100: 12.0))
+    }
 }

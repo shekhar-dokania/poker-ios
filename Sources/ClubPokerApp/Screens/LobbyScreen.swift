@@ -23,6 +23,7 @@ struct LobbyScreen: View {
     let onOpenGrievance: () -> Void
     var onOpenStats: () -> Void = {}
     var onOpenSavedHands: () -> Void = {}
+    var onOpenHandReplay: (_ handId: Int64) -> Void = { _ in }
     var remoteConfig: RemoteConfig = .default
     let onOpenHandHistory: (_ tableIdOrCode: String, _ tableName: String) -> Void
     let onOpenTableLedger: (_ tableIdOrCode: String, _ tableName: String) -> Void
@@ -64,6 +65,9 @@ struct LobbyScreen: View {
     @State private var clubNameById: [Int64: String] = [:]
     @State private var myTournaments: [MyTournamentItem] = []
     @State private var showAllTournaments: Bool = false
+    @State private var showAllTables: Bool = false
+    @State private var savedHands: [HandHistorySummary] = []
+    @State private var myStats: MyStatsResponse? = nil
 
     var body: some View {
         VStack(spacing: 0) {
@@ -108,20 +112,18 @@ struct LobbyScreen: View {
                     if hasLoadedLobby && myClubs.isEmpty && activeTables.isEmpty {
                         quickSeatHeroCard
                     }
+                    tablesSectionHeader
+                    tableTabsHeader
+                    tablesListSection
+                    primaryActionRow
                     if !myTournaments.isEmpty {
                         myTournamentsSection
                     }
                     myClubsSection
                     if remoteConfig.stats.enabled {
                         myStatsSection
-                    } else {
-                        savedHandsSection
                     }
-                    tablesSectionHeader
-                    primaryActionRow
-
-                    tableTabsHeader
-                    tablesListSection
+                    savedHandsSection
 
                     Spacer().frame(height: 16)
                 }
@@ -449,68 +451,215 @@ struct LobbyScreen: View {
                 .accessibilityIdentifier("lobby_stats_open_btn")
             }
             Button(action: onOpenStats) {
-                HStack(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Table Intel")
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundColor(PokerColors.textPrimary)
-                            .lineLimit(1)
-                        Text("VPIP, PFR, BB/100 & leaks • Play Chips")
-                            .font(.system(size: 11.5))
+                if let st = myStats, st.handsDealt > 0 {
+                    HStack(spacing: 8) {
+                        lobbyStatKpi(label: "HANDS", value: "\(st.handsDealt)", valueColor: PokerColors.textPrimary)
+                        lobbyStatKpi(
+                            label: "VPIP",
+                            value: String(format: "%.0f%%", st.basics.vpip),
+                            valueColor: PokerColors.textPrimary
+                        )
+                        lobbyStatKpi(
+                            label: "PFR",
+                            value: String(format: "%.0f%%", st.basics.pfr),
+                            valueColor: PokerColors.textPrimary
+                        )
+                        let bb = st.basics.bbPer100
+                        let bbText = String(format: "%@%.1f", bb > 0.05 ? "+" : "", bb)
+                        let bbColor: Color = bb > 0.05 ? PokerColors.signalGood : (bb < -0.05 ? PokerColors.signalPoor : PokerColors.textPrimary)
+                        lobbyStatKpi(label: "BB/100", value: bbText, valueColor: bbColor)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 12)
+                    .frame(maxWidth: .infinity)
+                    .background(PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 14))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14)
+                            .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
+                    )
+                } else {
+                    HStack(spacing: 12) {
+                        Text(myStats == nil ? "Loading VPIP, PFR & BB/100…" : "Play hands to unlock VPIP, PFR & BB/100")
+                            .font(.system(size: 12))
                             .foregroundColor(PokerColors.textMuted)
                             .lineLimit(1)
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundColor(PokerColors.textMuted)
                     }
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundColor(PokerColors.textMuted)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 14))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14)
+                            .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
+                    )
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 12)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 14))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14)
-                        .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
-                )
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("lobby_stats_card")
-            savedHandsCard
         }
         .padding(.top, 4)
+    }
+
+    private func lobbyStatKpi(label: String, value: String, valueColor: Color) -> some View {
+        VStack(spacing: 2) {
+            Text(value)
+                .font(.system(size: 15, weight: .heavy))
+                .foregroundColor(valueColor)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            Text(label)
+                .font(.system(size: 9.5, weight: .semibold))
+                .tracking(0.5)
+                .foregroundColor(PokerColors.textMuted)
+                .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 8)
+        .background(Color(hex: 0x0E1B16), in: RoundedRectangle(cornerRadius: 10))
     }
 
     private var savedHandsSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             Divider()
                 .overlay(PokerColors.surfaceElevated.opacity(0.75))
-            savedHandsCard
+            HStack {
+                HStack(spacing: 8) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 9)
+                            .fill(PokerColors.gold.opacity(0.14))
+                            .frame(width: 30, height: 30)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 9)
+                                    .strokeBorder(PokerColors.gold.opacity(0.35), lineWidth: 1)
+                            )
+                        Image(systemName: "bookmark.fill")
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .foregroundColor(PokerColors.gold)
+                    }
+                    Text("Saved Hands")
+                        .font(.system(size: 18, weight: .bold))
+                        .tracking(-0.2)
+                        .foregroundColor(PokerColors.textPrimary)
+                }
+                Spacer()
+                Button(action: onOpenSavedHands) {
+                    HStack(spacing: 2) {
+                        Text(savedHands.count > 3 ? "Show All (\(savedHands.count))" : "Open")
+                            .font(.system(size: 12, weight: .semibold))
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 10, weight: .bold))
+                    }
+                    .foregroundColor(PokerColors.gold)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(PokerColors.gold.opacity(0.12))
+                    .clipShape(Capsule())
+                    .overlay(
+                        Capsule()
+                            .strokeBorder(PokerColors.gold.opacity(0.35), lineWidth: 1)
+                    )
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("lobby_saved_hands_open_btn")
+            }
+            if savedHands.isEmpty {
+                Button(action: onOpenSavedHands) {
+                    Text("No saved hands yet. Bookmark hands during replay to revisit them here.")
+                        .font(.system(size: 12))
+                        .foregroundColor(PokerColors.textMuted)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 14)
+                        .background(PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 14))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 14)
+                                .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
+                        )
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("lobby_saved_hands_card")
+            } else {
+                VStack(spacing: 8) {
+                    ForEach(savedHands.prefix(3), id: \.handId) { hand in
+                        lobbySavedHandRow(hand)
+                    }
+                }
+            }
         }
         .padding(.top, 4)
+    }
+
+    private func lobbySavedHandRow(_ hand: HandHistorySummary) -> some View {
+        let trimmedTable = hand.tableName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let num = hand.handNumber > 0 ? hand.handNumber : hand.handId
+        let title = trimmedTable.isEmpty ? "Hand #\(num)" : trimmedTable
+        var parts: [String] = []
+        var prefix = ""
+        if !hand.variant.isEmpty { prefix += hand.variant.uppercased() }
+        if hand.smallBlind > 0 && hand.bigBlind > 0 {
+            prefix += (prefix.isEmpty ? "" : " ") + "\(hand.smallBlind)/\(hand.bigBlind)"
+        }
+        if !prefix.isEmpty { parts.append(prefix) }
+        if hand.totalPot > 0 { parts.append("Pot \(hand.totalPot.formatted())") }
+        let club = hand.clubName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !club.isEmpty { parts.append(club) }
+        let subtitle = parts.joined(separator: " • ")
+
+        return Button {
+            onOpenHandReplay(hand.handId)
+        } label: {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.system(size: 13.5, weight: .bold))
+                        .foregroundColor(PokerColors.textPrimary)
+                        .lineLimit(1)
+                    if !subtitle.isEmpty {
+                        Text(subtitle)
+                            .font(.system(size: 11))
+                            .foregroundColor(PokerColors.textMuted)
+                            .lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 8)
+                if let delta = hand.viewerNetDelta {
+                    let deltaText = delta > 0 ? "+\(delta.formatted())" : delta.formatted()
+                    let deltaColor: Color = delta > 0 ? PokerColors.signalGood : (delta < 0 ? PokerColors.signalPoor : PokerColors.textMuted)
+                    Text(deltaText)
+                        .font(.system(size: 12.5, weight: .bold))
+                        .foregroundColor(deltaColor)
+                } else {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(PokerColors.textMuted)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 12))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12)
+                    .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
+            )
+        }
+        .buttonStyle(.plain)
     }
 
     private var savedHandsCard: some View {
         Button(action: onOpenSavedHands) {
             HStack(spacing: 12) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 9)
-                        .fill(PokerColors.gold.opacity(0.14))
-                        .frame(width: 30, height: 30)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 9)
-                                .strokeBorder(PokerColors.gold.opacity(0.35), lineWidth: 1)
-                        )
-                    Image(systemName: "bookmark.fill")
-                        .font(.system(size: 13.5, weight: .semibold))
-                        .foregroundColor(PokerColors.gold)
-                }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Saved Hands")
+                    Text("Bookmarked Replays")
                         .font(.system(size: 14, weight: .bold))
                         .foregroundColor(PokerColors.textPrimary)
                         .lineLimit(1)
-                    Text("Bookmarked replays • up to 50 hands")
+                    Text("Saved hands across all your clubs • up to 50")
                         .font(.system(size: 11.5))
                         .foregroundColor(PokerColors.textMuted)
                         .lineLimit(1)
@@ -535,6 +684,8 @@ struct LobbyScreen: View {
 
     private var myClubsSection: some View {
         VStack(alignment: .leading, spacing: 10) {
+            Divider()
+                .overlay(PokerColors.surfaceElevated.opacity(0.75))
             HStack {
                 HStack(spacing: 8) {
                     ZStack {
@@ -656,6 +807,8 @@ struct LobbyScreen: View {
 
     private var myTournamentsSection: some View {
         VStack(alignment: .leading, spacing: 10) {
+            Divider()
+                .overlay(PokerColors.surfaceElevated.opacity(0.75))
             HStack(spacing: 8) {
                 ZStack {
                     RoundedRectangle(cornerRadius: 9)
@@ -806,9 +959,8 @@ struct LobbyScreen: View {
     }
 
     private var tablesSectionHeader: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Divider()
-                .overlay(PokerColors.surfaceElevated.opacity(0.75))
+        let displayedTableCount = showTerminatedTab ? terminatedTables.count : activeTables.count
+        return VStack(alignment: .leading, spacing: 10) {
             HStack {
                 HStack(spacing: 8) {
                     ZStack {
@@ -828,6 +980,23 @@ struct LobbyScreen: View {
                         .foregroundColor(PokerColors.textPrimary)
                 }
                 Spacer()
+                if displayedTableCount > 3 {
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            showAllTables.toggle()
+                        }
+                    } label: {
+                        Text(showAllTables ? "Show Less" : "Show All (\(displayedTableCount))")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundColor(PokerColors.gold)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(PokerColors.gold.opacity(0.12), in: Capsule())
+                            .overlay(Capsule().strokeBorder(PokerColors.gold.opacity(0.35), lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("lobby_tables_toggle")
+                }
             }
         }
         .padding(.top, 4)
@@ -1211,12 +1380,18 @@ struct LobbyScreen: View {
                 tabChip(
                     title: "Live (\(activeTables.count))",
                     selected: !showTerminatedTab,
-                    action: { showTerminatedTab = false }
+                    action: {
+                        showTerminatedTab = false
+                        showAllTables = false
+                    }
                 )
                 tabChip(
                     title: "History (\(terminatedTables.count))",
                     selected: showTerminatedTab,
-                    action: { showTerminatedTab = true }
+                    action: {
+                        showTerminatedTab = true
+                        showAllTables = false
+                    }
                 )
             }
             Spacer()
@@ -1251,14 +1426,16 @@ struct LobbyScreen: View {
             if terminatedTables.isEmpty {
                 emptyCard("No terminated tables yet.")
             } else {
-                ForEach(terminatedTables, id: \.tableId) { table in
+                let visibleTerminated = showAllTables ? terminatedTables : Array(terminatedTables.prefix(3))
+                ForEach(visibleTerminated, id: \.tableId) { table in
                     terminatedTableRow(table)
                 }
             }
         } else if activeTables.isEmpty {
-            emptyCard("No active tables yet. Tap 'Host Table' above to start a game.")
+            emptyCard("No active tables yet. Tap 'Host Table' below to start a game.")
         } else {
-            ForEach(activeTables, id: \.tableId) { table in
+            let visibleActive = showAllTables ? activeTables : Array(activeTables.prefix(3))
+            ForEach(visibleActive, id: \.tableId) { table in
                 activeTableRow(table)
             }
         }
@@ -1382,7 +1559,14 @@ struct LobbyScreen: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel("Play Tournament Table")
                 } else {
-                    Text("\(table.variant.uppercased()) • \(table.smallBlind)/\(table.bigBlind) • Buy-in \(table.minBuyin.formatted())–\(table.maxBuyin.formatted())")
+                    let hostSuffix: String = {
+                        if table.isQuickSeat { return "" }
+                        guard let host = table.launchedByName?.trimmingCharacters(in: .whitespacesAndNewlines), !host.isEmpty else {
+                            return ""
+                        }
+                        return " • Host: \(host)"
+                    }()
+                    Text("\(table.variant.uppercased()) • \(table.smallBlind)/\(table.bigBlind) • Buy-in \(table.minBuyin.formatted())–\(table.maxBuyin.formatted())\(hostSuffix)")
                         .font(.system(size: 12))
                         .foregroundColor(PokerColors.textMuted)
                         .lineLimit(1)
@@ -1646,10 +1830,20 @@ struct LobbyScreen: View {
         }
 
         async let clubsTask = api.listClubs(serverUrl: session.serverUrl, token: session.accessToken)
-        let (walletRes, profileRes, activeRes, termRes, clubsRes) = await (walletTask, profileTask, activeTask, termTask, clubsTask)
+        async let savedHandsTask = api.listBookmarkedHands(serverUrl: session.serverUrl, token: session.accessToken)
+        let (walletRes, profileRes, activeRes, termRes, clubsRes, savedHandsRes) = await (walletTask, profileTask, activeTask, termTask, clubsTask, savedHandsTask)
+        if remoteConfig.stats.enabled {
+            let statsRes = await api.getMyStats(serverUrl: session.serverUrl, token: session.accessToken)
+            if case let .success(st) = statsRes {
+                myStats = st
+            }
+        }
         if Task.isCancelled {
             refreshing = false
             return
+        }
+        if case let .success(resp) = savedHandsRes {
+            savedHands = resp.hands
         }
 
         if case let .success(cents) = walletRes {
@@ -2761,13 +2955,22 @@ struct StatsMiniKpiTile: View {
     let value: String
     var subtitle: String? = nil
     var accent: Color = PokerColors.textPrimary
+    var onInfoTap: (() -> Void)? = nil
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(label)
-                .font(.system(size: 10.5, weight: .semibold))
-                .foregroundStyle(PokerColors.textMuted)
-                .lineLimit(1)
+        let tile = VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 4) {
+                Text(label)
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(PokerColors.textMuted)
+                    .lineLimit(1)
+                Spacer(minLength: 2)
+                if onInfoTap != nil {
+                    Image(systemName: "info.circle")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(PokerColors.textMuted.opacity(0.75))
+                }
+            }
             Text(value)
                 .font(.system(size: 16, weight: .heavy, design: .monospaced))
                 .foregroundStyle(accent)
@@ -2788,6 +2991,64 @@ struct StatsMiniKpiTile: View {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
         )
+
+        if let onInfoTap {
+            Button(action: onInfoTap) {
+                tile
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(label): \(value). Tap for explanation.")
+        } else {
+            tile
+        }
+    }
+}
+
+struct StatsHandsSummaryTile: View {
+    let handsDealt: Int64?
+    let confidence: String?
+    var onInfoTap: (() -> Void)? = nil
+
+    var body: some View {
+        let confColor = statsConfidenceColor(confidence)
+        let tile = HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 4) {
+                    Text("Hands Played")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(PokerColors.textMuted)
+                    if onInfoTap != nil {
+                        Image(systemName: "info.circle")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(PokerColors.textMuted.opacity(0.75))
+                    }
+                }
+                Text("Sample: \(statsConfidenceLabel(confidence))")
+                    .font(.system(size: 9.5, weight: .medium))
+                    .foregroundStyle(confColor)
+            }
+            Spacer()
+            Text(handsDealt.map { $0.formatted() } ?? "—")
+                .font(.system(size: 16, weight: .heavy, design: .monospaced))
+                .foregroundStyle(PokerColors.textPrimary)
+                .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(PokerColors.deepBg, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
+        )
+
+        if let onInfoTap {
+            Button(action: onInfoTap) { tile }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Hands Played: \(handsDealt.map { $0.formatted() } ?? "none"). Tap for explanation.")
+        } else {
+            tile
+        }
     }
 }
 
@@ -2893,7 +3154,9 @@ struct StatsShowdownRowView: View {
 struct StatsProSectionHeader: View {
     let title: String
     var icon: String = "chart.bar.fill"
+    var subtitle: String? = nil
     var isProBadge: Bool = false
+    var onInfoTap: (() -> Void)? = nil
 
     var body: some View {
         HStack(spacing: 6) {
@@ -2903,6 +3166,7 @@ struct StatsProSectionHeader: View {
             Text(title)
                 .font(.system(size: 13.5, weight: .bold))
                 .foregroundStyle(PokerColors.textPrimary)
+                .lineLimit(1)
             if isProBadge {
                 Text("PRO")
                     .font(.system(size: 9, weight: .heavy))
@@ -2911,8 +3175,945 @@ struct StatsProSectionHeader: View {
                     .padding(.vertical, 2)
                     .background(PokerColors.gold, in: Capsule())
             }
+            if let onInfoTap {
+                Button(action: onInfoTap) {
+                    Image(systemName: "info.circle")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(PokerColors.gold.opacity(0.85))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("About \(title)")
+            }
+            Spacer(minLength: 4)
+            if let subtitle, !subtitle.isEmpty {
+                Text(subtitle)
+                    .font(.system(size: 10))
+                    .foregroundStyle(PokerColors.textMuted)
+                    .lineLimit(1)
+            }
+        }
+    }
+}
+
+struct StatInfoRequest: Identifiable, Equatable {
+    let key: String
+    let currentValue: String?
+    let numericValue: Double?
+    let handsDealt: Int64?
+
+    var id: String { "\(key)|\(currentValue ?? "")|\(handsDealt ?? -1)" }
+
+    init(key: String, currentValue: String? = nil, numericValue: Double? = nil, handsDealt: Int64? = nil) {
+        self.key = key
+        self.currentValue = currentValue
+        self.numericValue = numericValue
+        self.handsDealt = handsDealt
+    }
+}
+
+struct StatGuideHintRow: View {
+    var text: String = "Tap any stat to see what it means in plain English"
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Image(systemName: "info.circle")
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundStyle(PokerColors.gold.opacity(0.85))
+            Text(text)
+                .font(.system(size: 11))
+                .foregroundStyle(PokerColors.textMuted)
             Spacer()
         }
+    }
+}
+
+struct EarlySampleExplainerBanner: View {
+    let hint: String
+    var onTap: (() -> Void)? = nil
+
+    var body: some View {
+        let banner = HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "info.circle")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(PokerColors.gold)
+                .padding(.top, 1)
+            Text(hint)
+                .font(.system(size: 11.5))
+                .foregroundStyle(PokerColors.textPrimary.opacity(0.92))
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 9)
+        .background(PokerColors.gold.opacity(0.09), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(PokerColors.gold.opacity(0.35), lineWidth: 1)
+        )
+
+        if let onTap {
+            Button(action: onTap) { banner }
+                .buttonStyle(.plain)
+        } else {
+            banner
+        }
+    }
+}
+
+struct StatsLockedTeaserCard: View {
+    let title: String
+    let icon: String
+    let description: String
+    var ctaLabel: String = "Unlock Table Intel Pro"
+    var onInfoTap: (() -> Void)? = nil
+    let onUpgrade: () -> Void
+
+    var body: some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: "lock.fill")
+                    .font(.system(size: 12.5, weight: .bold))
+                    .foregroundStyle(PokerColors.gold)
+                Text(title)
+                    .font(.system(size: 13.5, weight: .bold))
+                    .foregroundStyle(PokerColors.textPrimary)
+                    .lineLimit(1)
+                Text("PRO")
+                    .font(.system(size: 9, weight: .heavy))
+                    .foregroundStyle(PokerColors.onGold)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(PokerColors.gold, in: Capsule())
+                if let onInfoTap {
+                    Button(action: onInfoTap) {
+                        Image(systemName: "info.circle")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(PokerColors.gold.opacity(0.85))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            Text(description)
+                .font(.system(size: 12))
+                .foregroundStyle(PokerColors.textMuted)
+                .multilineTextAlignment(.center)
+            Button(action: onUpgrade) {
+                HStack(spacing: 6) {
+                    Image(systemName: "star.fill")
+                        .font(.system(size: 11.5))
+                    Text(ctaLabel)
+                        .font(.system(size: 12, weight: .bold))
+                }
+                .foregroundStyle(PokerColors.onGold)
+                .padding(.horizontal, 16)
+                .frame(height: 36)
+                .background(PokerColors.gold, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+            .buttonStyle(.plain)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(14)
+        .background(PokerColors.deepBg, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(PokerColors.gold.opacity(0.35), lineWidth: 1)
+        )
+    }
+}
+
+struct StatsProfitSplitBarsView: View {
+    let split: PlayerProfitSplit
+    var onRowInfoTap: ((_ key: String, _ value: String, _ numeric: Double) -> Void)? = nil
+
+    var body: some View {
+        let maxMag = max(1.0, max(abs(split.bbPer100), max(abs(split.showdownBbPer100), abs(split.nonShowdownBbPer100))))
+        VStack(spacing: 8) {
+            profitRow(
+                label: "Total",
+                key: "bb_per_100",
+                bbPer100: split.bbPer100,
+                maxMag: maxMag,
+                accent: PokerColors.gold
+            )
+            profitRow(
+                label: "Showdown",
+                key: "showdown_bb_per_100",
+                bbPer100: split.showdownBbPer100,
+                maxMag: maxMag,
+                accent: Color(hex: 0x38BDF8)
+            )
+            profitRow(
+                label: "Non-Showdown",
+                key: "non_showdown_bb_per_100",
+                bbPer100: split.nonShowdownBbPer100,
+                maxMag: maxMag,
+                accent: Color(hex: 0xF87171)
+            )
+        }
+    }
+
+    @ViewBuilder
+    private func profitRow(label: String, key: String, bbPer100: Double, maxMag: Double, accent: Color) -> some View {
+        let frac = min(1.0, max(0.0, abs(bbPer100) / maxMag))
+        let formatted = "\(statsBb100Text(bbPer100)) BB/100"
+        let valueColor: Color = bbPer100 > 0.05 ? PokerColors.signalGood : (bbPer100 < -0.05 ? PokerColors.signalPoor : PokerColors.textMuted)
+        let row = VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 4) {
+                Text(label)
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(PokerColors.textMuted)
+                if onRowInfoTap != nil {
+                    Image(systemName: "info.circle")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(PokerColors.textMuted.opacity(0.7))
+                }
+                Spacer()
+                Text(formatted)
+                    .font(.system(size: 11.5, weight: .bold, design: .monospaced))
+                    .foregroundStyle(valueColor)
+            }
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(PokerColors.deepBg)
+                        .frame(height: 8)
+                    if frac > 0 {
+                        Capsule()
+                            .fill(bbPer100 < -0.05 ? PokerColors.signalPoor : accent)
+                            .frame(width: max(8, geo.size.width * frac), height: 8)
+                    }
+                }
+            }
+            .frame(height: 8)
+        }
+        if let onRowInfoTap {
+            Button { onRowInfoTap(key, formatted, bbPer100) } label: { row }
+                .buttonStyle(.plain)
+        } else {
+            row
+        }
+    }
+}
+
+struct StatsTendencyItem: Identifiable {
+    let key: String
+    let label: String
+    let pct: Double?
+    var id: String { key }
+}
+
+private struct StatsTendencyTileButton: View {
+    let item: StatsTendencyItem
+    let handsDealt: Int64?
+    let onInfoTap: (StatInfoRequest) -> Void
+
+    var body: some View {
+        let value = statsPctText(item.pct)
+        Button {
+            onInfoTap(StatInfoRequest(key: item.key, currentValue: value, numericValue: item.pct, handsDealt: handsDealt))
+        } label: {
+            VStack(spacing: 2) {
+                HStack(spacing: 2) {
+                    Text(item.label)
+                        .font(.system(size: 10))
+                        .foregroundStyle(PokerColors.textMuted)
+                        .lineLimit(1)
+                    Image(systemName: "info.circle")
+                        .font(.system(size: 9))
+                        .foregroundStyle(PokerColors.textMuted.opacity(0.68))
+                }
+                Text(value)
+                    .font(.system(size: 13, weight: .bold, design: .monospaced))
+                    .foregroundStyle(PokerColors.textPrimary)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 7)
+            .background(PokerColors.deepBg, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(PokerColors.surfaceElevated, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+struct StatsTendenciesCardView: View {
+    let title: String
+    let advanced: PlayerAdvancedStats
+    let handsDealt: Int64?
+    var isProBadge: Bool = true
+    var cardBackground: Color = PokerColors.surfaceDark
+    var cardPadding: CGFloat = 14
+    let onInfoTap: (StatInfoRequest) -> Void
+
+    var body: some View {
+        let preflopItems: [StatsTendencyItem] = [
+            StatsTendencyItem(key: "threebet", label: "3-Bet", pct: advanced.threebetPct),
+            StatsTendencyItem(key: "fold_to_3bet", label: "Fold 3B", pct: advanced.foldTo3betPct),
+            StatsTendencyItem(key: "fourbet", label: "4-Bet", pct: advanced.fourbetPct),
+            StatsTendencyItem(key: "limp", label: "Limp", pct: advanced.limpPct),
+            StatsTendencyItem(key: "limp_fold", label: "Limp-Fold", pct: advanced.limpFoldPct),
+            StatsTendencyItem(key: "squeeze", label: "Squeeze", pct: advanced.squeezePct),
+            StatsTendencyItem(key: "ats", label: "ATS", pct: advanced.atsPct),
+            StatsTendencyItem(key: "fold_bb_steal", label: "Fold BB Steal", pct: advanced.foldBbVsStealPct),
+            StatsTendencyItem(key: "straddle", label: "Straddle", pct: advanced.straddlePct),
+        ]
+        let postflopItems: [StatsTendencyItem] = [
+            StatsTendencyItem(key: "saw_flop", label: "Saw Flop", pct: advanced.sawFlopPct),
+            StatsTendencyItem(key: "cbet_flop", label: "Flop C-Bet", pct: advanced.cbetFlopPct),
+            StatsTendencyItem(key: "fold_cbet_flop", label: "Fold C-Bet", pct: advanced.foldCbetFlopPct),
+            StatsTendencyItem(key: "xr_flop", label: "Flop X/R", pct: advanced.xrFlopPct),
+            StatsTendencyItem(key: "turn_barrel", label: "Turn Barrel", pct: advanced.turnBarrelPct),
+            StatsTendencyItem(key: "fold_turn", label: "Fold Turn", pct: advanced.foldTurnBarrelPct),
+            StatsTendencyItem(key: "river_bet", label: "River Bet", pct: advanced.riverBetPct),
+            StatsTendencyItem(key: "fold_river", label: "Fold River", pct: advanced.foldRiverBetPct),
+            StatsTendencyItem(key: "donk_flop", label: "Donk Flop", pct: advanced.donkFlopPct),
+            StatsTendencyItem(key: "river_bluff", label: "River Bluff", pct: advanced.riverBluffPct),
+            StatsTendencyItem(key: "rit_accept", label: "RIT Accept", pct: advanced.ritAcceptPct),
+        ]
+        let cols = [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())]
+        VStack(alignment: .leading, spacing: 10) {
+            StatsProSectionHeader(
+                title: title,
+                icon: "rectangle.stack.fill",
+                isProBadge: isProBadge,
+                onInfoTap: { onInfoTap(StatInfoRequest(key: "preflop_frequencies", handsDealt: handsDealt)) }
+            )
+            Text("PREFLOP")
+                .font(.system(size: 10, weight: .bold))
+                .tracking(0.7)
+                .foregroundStyle(PokerColors.gold)
+            LazyVGrid(columns: cols, spacing: 6) {
+                ForEach(preflopItems) { item in
+                    StatsTendencyTileButton(item: item, handsDealt: handsDealt, onInfoTap: onInfoTap)
+                }
+            }
+            Divider().overlay(PokerColors.surfaceElevated)
+            Text("POSTFLOP & SHOWDOWN")
+                .font(.system(size: 10, weight: .bold))
+                .tracking(0.7)
+                .foregroundStyle(PokerColors.gold)
+            LazyVGrid(columns: cols, spacing: 6) {
+                ForEach(postflopItems) { item in
+                    StatsTendencyTileButton(item: item, handsDealt: handsDealt, onInfoTap: onInfoTap)
+                }
+            }
+        }
+        .padding(cardPadding)
+        .background(cardBackground, in: RoundedRectangle(cornerRadius: cardPadding == 12 ? 12 : 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: cardPadding == 12 ? 12 : 14, style: .continuous).strokeBorder(PokerColors.surfaceElevated, lineWidth: 1))
+    }
+}
+
+struct StatsProfitSplitCardView: View {
+    let split: PlayerProfitSplit
+    let handsDealt: Int64?
+    var isProBadge: Bool = true
+    var cardBackground: Color = PokerColors.surfaceDark
+    var cardPadding: CGFloat = 14
+    let onInfoTap: (StatInfoRequest) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            StatsProSectionHeader(
+                title: "Showdown vs Non-Showdown",
+                icon: "chart.line.uptrend.xyaxis",
+                subtitle: "BB/100 • Play Chips",
+                isProBadge: isProBadge,
+                onInfoTap: { onInfoTap(StatInfoRequest(key: "profit_split", handsDealt: handsDealt)) }
+            )
+            StatsProfitSplitBarsView(split: split) { key, formatted, numeric in
+                onInfoTap(StatInfoRequest(key: key, currentValue: formatted, numericValue: numeric, handsDealt: handsDealt))
+            }
+        }
+        .padding(cardPadding)
+        .background(cardBackground, in: RoundedRectangle(cornerRadius: cardPadding == 12 ? 12 : 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: cardPadding == 12 ? 12 : 14, style: .continuous).strokeBorder(PokerColors.surfaceElevated, lineWidth: 1))
+    }
+}
+
+struct StatsSizingCardView: View {
+    let sizing: PlayerBetSizingStats
+    let handsDealt: Int64?
+    var isProBadge: Bool = true
+    var cardBackground: Color = PokerColors.surfaceDark
+    var cardPadding: CGFloat = 14
+    let onInfoTap: (StatInfoRequest) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            StatsProSectionHeader(
+                title: "Postflop Bet Sizing",
+                icon: "chart.bar.fill",
+                isProBadge: isProBadge,
+                onInfoTap: { onInfoTap(StatInfoRequest(key: "bet_sizing", handsDealt: handsDealt)) }
+            )
+            StatsSizingBarsView(sizing: sizing)
+        }
+        .padding(cardPadding)
+        .background(cardBackground, in: RoundedRectangle(cornerRadius: cardPadding == 12 ? 12 : 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: cardPadding == 12 ? 12 : 14, style: .continuous).strokeBorder(PokerColors.surfaceElevated, lineWidth: 1))
+    }
+}
+
+struct StatsPositionsCardView: View {
+    let rows: [PlayerPositionStatRow]
+    let handsDealt: Int64?
+    var isProBadge: Bool = true
+    var cardBackground: Color = PokerColors.surfaceDark
+    var cardPadding: CGFloat = 14
+    let onInfoTap: (StatInfoRequest) -> Void
+
+    var body: some View {
+        let order = ["ep", "mp", "co", "btn", "sb", "bb"]
+        let sortedRows = rows.sorted { lhs, rhs in
+            (order.firstIndex(of: lhs.position.lowercased()) ?? 99) < (order.firstIndex(of: rhs.position.lowercased()) ?? 99)
+        }
+        VStack(alignment: .leading, spacing: 8) {
+            StatsProSectionHeader(
+                title: "Positional Breakdown",
+                icon: "circle.grid.3x3.fill",
+                isProBadge: isProBadge,
+                onInfoTap: { onInfoTap(StatInfoRequest(key: "positions", handsDealt: handsDealt)) }
+            )
+            if sortedRows.isEmpty {
+                Text("No positional samples yet.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(PokerColors.textMuted)
+            } else {
+                HStack {
+                    Text("POS").frame(width: 40, alignment: .leading)
+                    Text("Hands").frame(width: 40, alignment: .trailing)
+                    Text("VPIP").frame(maxWidth: .infinity, alignment: .trailing)
+                    Text("PFR").frame(maxWidth: .infinity, alignment: .trailing)
+                    Text("3B").frame(maxWidth: .infinity, alignment: .trailing)
+                    Text("BB/100").frame(width: 56, alignment: .trailing)
+                }
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(PokerColors.textMuted)
+                Divider().overlay(PokerColors.surfaceElevated)
+                ForEach(sortedRows) { r in
+                    HStack {
+                        Text(r.displayLabel).fontWeight(.bold).foregroundStyle(PokerColors.gold).frame(width: 40, alignment: .leading)
+                        Text("\(r.handsDealt)").foregroundStyle(PokerColors.textMuted).frame(width: 40, alignment: .trailing)
+                        Text(statsPctText(r.vpip)).frame(maxWidth: .infinity, alignment: .trailing)
+                        Text(statsPctText(r.pfr)).frame(maxWidth: .infinity, alignment: .trailing)
+                        Text(statsPctText(r.threebetPct)).frame(maxWidth: .infinity, alignment: .trailing)
+                        Text(statsBb100Text(r.bbPer100))
+                            .foregroundStyle(r.bbPer100 >= 0 ? PokerColors.signalGood : PokerColors.signalPoor)
+                            .frame(width: 56, alignment: .trailing)
+                    }
+                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(PokerColors.textPrimary)
+                }
+            }
+        }
+        .padding(cardPadding)
+        .background(cardBackground, in: RoundedRectangle(cornerRadius: cardPadding == 12 ? 12 : 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: cardPadding == 12 ? 12 : 14, style: .continuous).strokeBorder(PokerColors.surfaceElevated, lineWidth: 1))
+    }
+}
+
+struct StatsStackSplitsCardView: View {
+    let rows: [PlayerStackStatRow]
+    let handsDealt: Int64?
+    var isProBadge: Bool = true
+    var cardBackground: Color = PokerColors.surfaceDark
+    var cardPadding: CGFloat = 14
+    let onInfoTap: (StatInfoRequest) -> Void
+
+    var body: some View {
+        let order = ["lt15", "b15_30", "b30_60", "b60_100", "gt100"]
+        let sortedRows = rows.sorted { lhs, rhs in
+            (order.firstIndex(of: lhs.stackBucket.lowercased()) ?? 99) < (order.firstIndex(of: rhs.stackBucket.lowercased()) ?? 99)
+        }
+        VStack(alignment: .leading, spacing: 8) {
+            StatsProSectionHeader(
+                title: "Stack-Depth Splits",
+                icon: "square.3.layers.3d",
+                isProBadge: isProBadge,
+                onInfoTap: { onInfoTap(StatInfoRequest(key: "stack_depth", handsDealt: handsDealt)) }
+            )
+            if sortedRows.isEmpty {
+                Text("No stack-depth samples yet.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(PokerColors.textMuted)
+            } else {
+                HStack {
+                    Text("DEPTH").frame(width: 68, alignment: .leading)
+                    Text("Hands").frame(width: 38, alignment: .trailing)
+                    Text("VPIP").frame(maxWidth: .infinity, alignment: .trailing)
+                    Text("PFR").frame(maxWidth: .infinity, alignment: .trailing)
+                    Text("BB/100").frame(width: 56, alignment: .trailing)
+                }
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(PokerColors.textMuted)
+                Divider().overlay(PokerColors.surfaceElevated)
+                ForEach(sortedRows) { r in
+                    HStack {
+                        Text(r.displayLabel).fontWeight(.bold).foregroundStyle(PokerColors.gold).frame(width: 68, alignment: .leading)
+                        Text("\(r.handsDealt)").foregroundStyle(PokerColors.textMuted).frame(width: 38, alignment: .trailing)
+                        Text(statsPctText(r.vpip)).frame(maxWidth: .infinity, alignment: .trailing)
+                        Text(statsPctText(r.pfr)).frame(maxWidth: .infinity, alignment: .trailing)
+                        Text(statsBb100Text(r.bbPer100))
+                            .foregroundStyle(r.bbPer100 >= 0 ? PokerColors.signalGood : PokerColors.signalPoor)
+                            .frame(width: 56, alignment: .trailing)
+                    }
+                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(PokerColors.textPrimary)
+                }
+            }
+        }
+        .padding(cardPadding)
+        .background(cardBackground, in: RoundedRectangle(cornerRadius: cardPadding == 12 ? 12 : 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: cardPadding == 12 ? 12 : 14, style: .continuous).strokeBorder(PokerColors.surfaceElevated, lineWidth: 1))
+    }
+}
+
+struct StatsShowdownsCardView: View {
+    let showdowns: [ShowdownSampleView]
+    let handsDealt: Int64?
+    var maxCount: Int = 15
+    var isProBadge: Bool = true
+    var cardBackground: Color = PokerColors.surfaceDark
+    var cardPadding: CGFloat = 14
+    let onInfoTap: (StatInfoRequest) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            StatsProSectionHeader(
+                title: "Recent Showdowns",
+                icon: "suit.heart.fill",
+                subtitle: "\(showdowns.count) revealed",
+                isProBadge: isProBadge,
+                onInfoTap: { onInfoTap(StatInfoRequest(key: "recent_showdowns", handsDealt: handsDealt)) }
+            )
+            if showdowns.isEmpty {
+                Text("No revealed showdown hands yet in this filter.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(PokerColors.textMuted)
+            } else {
+                ForEach(showdowns.prefix(maxCount)) { sample in
+                    StatsShowdownRowView(sample: sample)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(cardPadding)
+        .background(cardBackground, in: RoundedRectangle(cornerRadius: cardPadding == 12 ? 12 : 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: cardPadding == 12 ? 12 : 14, style: .continuous).strokeBorder(PokerColors.surfaceElevated, lineWidth: 1))
+    }
+}
+
+struct StatsKpiGridItem: Identifiable {
+    let key: String
+    let label: String
+    let value: String
+    var subtitle: String? = nil
+    var accent: Color = PokerColors.textPrimary
+    var numericValue: Double? = nil
+    var infoValue: String? = nil
+    var id: String { "\(key)|\(label)" }
+}
+
+struct StatsCareerOverviewCardView: View {
+    let stats: MyStatsResponse
+    let selectedClubName: String?
+    let minHands: Int64
+    let onPlayHand: () -> Void
+    let onInfoTap: (StatInfoRequest) -> Void
+
+    var body: some View {
+        let b = stats.basics
+        let archColor = statsArchetypeColor(stats.archetype.key)
+        let confColor = statsConfidenceColor(stats.sampleConfidence)
+        let winColor: Color = b.bbPer100 > 0.05 ? PokerColors.signalGood : (b.bbPer100 < -0.05 ? PokerColors.signalPoor : PokerColors.textMuted)
+        let items: [StatsKpiGridItem] = [
+            StatsKpiGridItem(key: "vpip", label: "VPIP", value: statsPctText(b.vpip), numericValue: b.vpip),
+            StatsKpiGridItem(key: "pfr", label: "PFR", value: statsPctText(b.pfr), numericValue: b.pfr),
+            StatsKpiGridItem(
+                key: "bb_per_100",
+                label: "Virtual Chip Win Rate",
+                value: statsBb100Text(b.bbPer100),
+                subtitle: "BB/100 • No Cash Value",
+                accent: winColor,
+                numericValue: b.bbPer100,
+                infoValue: "\(statsBb100Text(b.bbPer100)) BB/100"
+            ),
+            StatsKpiGridItem(
+                key: "af",
+                label: "Aggression (AF)",
+                value: statsRatioText(b.af),
+                subtitle: "Bets + Raises ÷ Calls",
+                accent: PokerColors.gold,
+                numericValue: b.af
+            ),
+            StatsKpiGridItem(key: "wtsd", label: "WTSD", value: statsPctText(b.wtsd), numericValue: b.wtsd),
+            StatsKpiGridItem(key: "wsd", label: "W$SD", value: statsPctText(b.wsd), numericValue: b.wsd), // compliance-allow: standard poker stat acronym W$SD (Won at Showdown)
+            StatsKpiGridItem(key: "wwsf", label: "WWSF", value: statsPctText(b.wwsf), numericValue: b.wwsf),
+            StatsKpiGridItem(key: "afq", label: "AFq", value: statsPctText(b.afq), numericValue: b.afq),
+        ]
+        VStack(alignment: .leading, spacing: 10) {
+            StatsProSectionHeader(
+                title: "Career Overview",
+                icon: "gauge.with.dots.needle.67percent",
+                subtitle: selectedClubName ?? "Play Chips • No Cash Value",
+                onInfoTap: {
+                    onInfoTap(StatInfoRequest(
+                        key: "bb_per_100",
+                        currentValue: "\(statsBb100Text(b.bbPer100)) BB/100",
+                        numericValue: b.bbPer100,
+                        handsDealt: stats.handsDealt
+                    ))
+                }
+            )
+            HStack(spacing: 8) {
+                Button {
+                    onInfoTap(StatInfoRequest(key: "archetype", currentValue: stats.archetype.label, handsDealt: stats.handsDealt))
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(stats.archetype.label)
+                            .font(.system(size: 11, weight: .heavy))
+                        Image(systemName: "info.circle")
+                            .font(.system(size: 10.5, weight: .semibold))
+                    }
+                    .foregroundStyle(archColor)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 3.5)
+                    .background(archColor.opacity(0.16), in: Capsule())
+                    .overlay(Capsule().strokeBorder(archColor.opacity(0.5), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    onInfoTap(StatInfoRequest(key: "sample_confidence", currentValue: "\(stats.handsDealt.formatted()) hands", handsDealt: stats.handsDealt))
+                } label: {
+                    HStack(spacing: 4) {
+                        Text("\(statsConfidenceLabel(stats.sampleConfidence)) • \(stats.handsDealt.formatted())h")
+                            .font(.system(size: 10.5, weight: .semibold))
+                        Image(systemName: "info.circle")
+                            .font(.system(size: 10, weight: .semibold))
+                    }
+                    .foregroundStyle(confColor)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3.5)
+                    .background(confColor.opacity(0.14), in: Capsule())
+                    .overlay(Capsule().strokeBorder(confColor.opacity(0.45), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                Spacer()
+            }
+            if !stats.archetype.summary.isEmpty {
+                Text(stats.archetype.summary)
+                    .font(.system(size: 12))
+                    .foregroundStyle(PokerColors.textMuted)
+            }
+            if stats.handsDealt < minHands {
+                let progress = min(max(stats.handsDealt, 0), minHands)
+                VStack(alignment: .leading, spacing: 7) {
+                    HStack {
+                        Text("\(progress) / \(minHands) hands to unlock Archetype & Leaks")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(PokerColors.gold)
+                        Spacer()
+                        Button(action: onPlayHand) {
+                            Text("Play a Hand")
+                                .font(.system(size: 11, weight: .heavy))
+                                .foregroundStyle(PokerColors.onGold)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(PokerColors.gold, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    ProgressView(value: Double(progress), total: Double(minHands))
+                        .tint(PokerColors.gold)
+                }
+                .padding(10)
+                .background(PokerColors.deepBg, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(PokerColors.gold.opacity(0.35), lineWidth: 1))
+            }
+
+            StatGuideHintRow()
+
+            StatsHandsSummaryTile(handsDealt: stats.handsDealt, confidence: stats.sampleConfidence) {
+                onInfoTap(StatInfoRequest(key: "hands", currentValue: "\(stats.handsDealt.formatted()) hands", handsDealt: stats.handsDealt))
+            }
+
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+                ForEach(items) { item in
+                    StatsMiniKpiTile(label: item.label, value: item.value, subtitle: item.subtitle, accent: item.accent) {
+                        onInfoTap(StatInfoRequest(
+                            key: item.key,
+                            currentValue: item.infoValue ?? item.value,
+                            numericValue: item.numericValue,
+                            handsDealt: stats.handsDealt
+                        ))
+                    }
+                }
+            }
+
+            if let hint = StatGlossary.smallSampleHint(handsDealt: stats.handsDealt, bbPer100: b.bbPer100) {
+                EarlySampleExplainerBanner(hint: hint) {
+                    onInfoTap(StatInfoRequest(
+                        key: "bb_per_100",
+                        currentValue: "\(statsBb100Text(b.bbPer100)) BB/100",
+                        numericValue: b.bbPer100,
+                        handsDealt: stats.handsDealt
+                    ))
+                }
+            }
+        }
+        .padding(14)
+        .background(PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
+        )
+    }
+}
+
+struct StatsTournamentCareerCardView: View {
+    let tc: PlayerTournamentCareerSummary
+    let onInfoTap: (StatInfoRequest) -> Void
+
+    var body: some View {
+        let avgText = tc.avgFinishRank.map { String(format: "#%.1f", $0) } ?? "—"
+        let rebuyAddonText = "\(tc.totalRebuys) / \(tc.totalAddons)"
+        let items: [StatsKpiGridItem] = [
+            StatsKpiGridItem(key: "tournament_career", label: "Played", value: "\(tc.tournamentsPlayed)"),
+            StatsKpiGridItem(key: "wins", label: "Wins", value: "\(tc.wins)", accent: PokerColors.gold),
+            StatsKpiGridItem(key: "itm", label: "ITM%", value: statsPctText(tc.itmPct), subtitle: "\(tc.itmCount) finishes"),
+            StatsKpiGridItem(key: "chip_prizes", label: "Chip Prizes", value: tc.totalPayoutChips.formatted(), subtitle: "Play Chips", accent: PokerColors.signalGood),
+            StatsKpiGridItem(key: "kos", label: "KOs", value: "\(tc.totalKnockouts)"),
+            StatsKpiGridItem(key: "bounties", label: "Bounties", value: tc.bountiesWonChips.formatted()),
+            StatsKpiGridItem(key: "avg_rank", label: "Avg Finish", value: avgText),
+            StatsKpiGridItem(key: "entries", label: "Entries", value: "\(tc.totalEntries)"),
+            StatsKpiGridItem(key: "rebuys_addons", label: "Rebuys / Add", value: rebuyAddonText),
+        ]
+        VStack(alignment: .leading, spacing: 10) {
+            StatsProSectionHeader(
+                title: "Tournament Career",
+                icon: "trophy.fill",
+                subtitle: "Play Chips • No Cash Value",
+                onInfoTap: { onInfoTap(StatInfoRequest(key: "tournament_career", currentValue: "\(tc.tournamentsPlayed) played")) }
+            )
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+                ForEach(items) { item in
+                    StatsMiniKpiTile(label: item.label, value: item.value, subtitle: item.subtitle, accent: item.accent) {
+                        onInfoTap(StatInfoRequest(key: item.key, currentValue: item.value))
+                    }
+                }
+            }
+        }
+        .padding(14)
+        .background(PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(PokerColors.surfaceElevated, lineWidth: 1))
+    }
+}
+
+struct StatInfoSheetView: View {
+    let request: StatInfoRequest
+    var onOpenFullGuide: (() -> Void)? = nil
+    let onDismiss: () -> Void
+
+    var body: some View {
+        let entry = StatGlossary.byKey(request.key)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                if let entry {
+                    HStack(spacing: 8) {
+                        Text(entry.badge)
+                            .font(.system(size: 10, weight: .heavy))
+                            .foregroundStyle(PokerColors.onGold)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(PokerColors.gold, in: Capsule())
+                        Text(entry.category.title)
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(PokerColors.textMuted)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(PokerColors.deepBg, in: Capsule())
+                            .overlay(Capsule().strokeBorder(PokerColors.surfaceElevated, lineWidth: 1))
+                        Spacer()
+                    }
+                    Text(entry.fullName)
+                        .font(.system(size: 18, weight: .heavy))
+                        .foregroundStyle(PokerColors.textPrimary)
+
+                    if let currentValue = request.currentValue, !currentValue.isEmpty {
+                        let interp = StatGlossary.interpretValue(
+                            key: entry.key,
+                            numericValue: request.numericValue,
+                            handsDealt: request.handsDealt
+                        )
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 6) {
+                                Text("Current Reading:")
+                                    .font(.system(size: 11.5))
+                                    .foregroundStyle(PokerColors.textMuted)
+                                Text(currentValue)
+                                    .font(.system(size: 14, weight: .heavy, design: .monospaced))
+                                    .foregroundStyle(PokerColors.gold)
+                            }
+                            if let interp, !interp.isEmpty {
+                                Text(interp)
+                                    .font(.system(size: 12.5))
+                                    .foregroundStyle(PokerColors.textPrimary)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(12)
+                        .background(PokerColors.deepBg, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .strokeBorder(PokerColors.gold.opacity(0.4), lineWidth: 1)
+                        )
+                    }
+
+                    infoBlock(label: "WHAT IT MEANS", bodyText: entry.summary, highlighted: false)
+                    infoBlock(label: "TYPICAL RANGE", bodyText: entry.typicalRange, highlighted: true)
+                    infoBlock(label: "HOW TO USE IT", bodyText: entry.tip, highlighted: false)
+                } else {
+                    Text("Stat Details")
+                        .font(.system(size: 17, weight: .heavy))
+                        .foregroundStyle(PokerColors.textPrimary)
+                    Text("No explanation available for this stat yet.")
+                        .font(.system(size: 13))
+                        .foregroundStyle(PokerColors.textMuted)
+                }
+
+                if let onOpenFullGuide {
+                    Button(action: onOpenFullGuide) {
+                        Text("Browse Full Stat Guide")
+                            .font(.system(size: 13.5, weight: .bold))
+                            .foregroundStyle(PokerColors.gold)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 44)
+                            .background(PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .strokeBorder(PokerColors.gold.opacity(0.6), lineWidth: 1)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                Button(action: onDismiss) {
+                    Text("Got It")
+                        .font(.system(size: 14, weight: .heavy))
+                        .foregroundStyle(PokerColors.onGold)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 44)
+                        .background(PokerColors.gold, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(18)
+        }
+        .background(PokerColors.surfaceDark.ignoresSafeArea())
+    }
+
+    private func infoBlock(label: String, bodyText: String, highlighted: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(label)
+                .font(.system(size: 10, weight: .heavy))
+                .tracking(0.6)
+                .foregroundStyle(highlighted ? PokerColors.gold : PokerColors.textMuted)
+            Text(bodyText)
+                .font(.system(size: 12.5))
+                .foregroundStyle(PokerColors.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(11)
+        .background(
+            highlighted ? PokerColors.emeraldAction.opacity(0.16) : PokerColors.deepBg,
+            in: RoundedRectangle(cornerRadius: 11, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .strokeBorder(highlighted ? PokerColors.gold.opacity(0.32) : PokerColors.surfaceElevated, lineWidth: 1)
+        )
+    }
+}
+
+struct StatGuideSheetView: View {
+    let onDismiss: () -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Beginner's Stat Guide")
+                        .font(.system(size: 19, weight: .heavy))
+                        .foregroundStyle(PokerColors.textPrimary)
+                    Text("Plain-English definitions and typical ranges for every Play Chips stat (No Cash Value).")
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(PokerColors.textMuted)
+                }
+
+                EarlySampleExplainerBanner(
+                    hint: "Quick rule of thumb: BB/100 measures big blinds won per 100 hands. Under 100 hands, swings like +310 BB/100 are normal after winning a few big pots. Over 1,000+ hands, +5 to +15 BB/100 is already strong."
+                )
+
+                ForEach(StatGlossaryCategory.allCases) { category in
+                    let items = StatGlossary.entries(for: category)
+                    if !items.isEmpty {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text(category.title.uppercased())
+                                .font(.system(size: 11, weight: .heavy))
+                                .tracking(0.7)
+                                .foregroundStyle(PokerColors.gold)
+                            ForEach(Array(items.enumerated()), id: \.element.id) { idx, entry in
+                                if idx > 0 {
+                                    Divider().overlay(PokerColors.surfaceElevated.opacity(0.75))
+                                }
+                                VStack(alignment: .leading, spacing: 3) {
+                                    HStack(spacing: 7) {
+                                        Text(entry.badge)
+                                            .font(.system(size: 9.5, weight: .heavy))
+                                            .foregroundStyle(PokerColors.gold)
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 2)
+                                            .background(PokerColors.gold.opacity(0.16), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(PokerColors.gold.opacity(0.45), lineWidth: 1))
+                                        Text(entry.fullName)
+                                            .font(.system(size: 12.5, weight: .bold))
+                                            .foregroundStyle(PokerColors.textPrimary)
+                                    }
+                                    Text(entry.summary)
+                                        .font(.system(size: 11.5))
+                                        .foregroundStyle(PokerColors.textPrimary.opacity(0.88))
+                                        .fixedSize(horizontal: false, vertical: true)
+                                    Text("Typical: \(entry.typicalRange)")
+                                        .font(.system(size: 10.5))
+                                        .foregroundStyle(PokerColors.gold.opacity(0.9))
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(12)
+                        .background(PokerColors.deepBg, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(PokerColors.surfaceElevated, lineWidth: 1))
+                    }
+                }
+
+                Button(action: onDismiss) {
+                    Text("Done")
+                        .font(.system(size: 14, weight: .heavy))
+                        .foregroundStyle(PokerColors.onGold)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 44)
+                        .background(PokerColors.gold, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(16)
+        }
+        .background(PokerColors.surfaceDark.ignoresSafeArea())
     }
 }
 
@@ -3506,6 +4707,8 @@ struct PlayerStatsScreen: View {
     @State private var loading = false
     @State private var errorMessage: String?
     @State private var showPaywall = false
+    @State private var activeStatInfo: StatInfoRequest? = nil
+    @State private var showStatGuide = false
 
     private let formatOptions: [(id: String, label: String)] = [
         ("all", "All"),
@@ -3570,6 +4773,30 @@ struct PlayerStatsScreen: View {
             )
             .presentationDetents([.large])
         }
+        .sheet(item: $activeStatInfo) { req in
+            StatInfoSheetView(
+                request: req,
+                onOpenFullGuide: {
+                    activeStatInfo = nil
+                    showStatGuide = true
+                },
+                onDismiss: { activeStatInfo = nil }
+            )
+            .presentationDetents([.medium, .large])
+        }
+        .sheet(isPresented: $showStatGuide) {
+            StatGuideSheetView(onDismiss: { showStatGuide = false })
+                .presentationDetents([.large])
+        }
+    }
+
+    private var isProActive: Bool {
+        entitlement?.isPro ?? stats?.isPro ?? false
+    }
+
+    private var selectedClubName: String? {
+        guard let selectedClubId else { return nil }
+        return myClubs.first(where: { $0.clubId == selectedClubId })?.name
     }
 
     @ViewBuilder
@@ -3589,35 +4816,51 @@ struct PlayerStatsScreen: View {
                     Text("My Stats")
                         .font(.system(size: 18, weight: .heavy))
                         .foregroundStyle(PokerColors.textPrimary)
-                    if stats?.isPro == true || entitlement?.isPro == true {
-                        Text("PRO")
+                    Button {
+                        showPaywall = true
+                    } label: {
+                        Text(isProActive ? "PRO" : "FREE")
                             .font(.system(size: 9.5, weight: .heavy))
-                            .foregroundStyle(PokerColors.onGold)
-                            .padding(.horizontal, 6)
+                            .foregroundStyle(isProActive ? PokerColors.gold : PokerColors.textMuted)
+                            .padding(.horizontal, 7)
                             .padding(.vertical, 2)
-                            .background(PokerColors.gold, in: Capsule())
+                            .background(
+                                isProActive ? PokerColors.gold.opacity(0.2) : PokerColors.surfaceElevated,
+                                in: Capsule()
+                            )
+                            .overlay(
+                                Capsule().strokeBorder(
+                                    isProActive ? PokerColors.gold : PokerColors.textMuted.opacity(0.4),
+                                    lineWidth: 1
+                                )
+                            )
                     }
+                    .buttonStyle(.plain)
                 }
                 Text("Play Chips • Virtual Chip Win Rate (BB/100)")
-                    .font(.system(size: 11))
+                    .font(.system(size: 10.5))
                     .foregroundStyle(PokerColors.textMuted)
+                    .lineLimit(1)
             }
 
             Spacer()
 
-            if stats?.proLocked == true || (entitlement != nil && entitlement?.isPro == false) {
-                Button {
-                    showPaywall = true
-                } label: {
-                    Text("Upgrade")
-                        .font(.system(size: 12, weight: .heavy))
-                        .foregroundStyle(PokerColors.onGold)
-                        .padding(.horizontal, 11)
-                        .padding(.vertical, 6)
-                        .background(PokerColors.gold, in: Capsule())
+            Button {
+                showStatGuide = true
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "info.circle")
+                        .font(.system(size: 12.5, weight: .bold))
+                    Text("Guide")
+                        .font(.system(size: 11.5, weight: .bold))
                 }
-                .buttonStyle(.plain)
+                .foregroundStyle(PokerColors.gold)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(PokerColors.gold.opacity(0.14), in: Capsule())
+                .overlay(Capsule().strokeBorder(PokerColors.gold.opacity(0.45), lineWidth: 1))
             }
+            .buttonStyle(.plain)
 
             Button {
                 Task { await refreshAll() }
@@ -3625,7 +4868,7 @@ struct PlayerStatsScreen: View {
                 Image(systemName: "arrow.clockwise")
                     .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(PokerColors.textMuted)
-                    .frame(width: 32, height: 32)
+                    .frame(width: 30, height: 30)
             }
             .buttonStyle(.plain)
             .disabled(loading)
@@ -3640,45 +4883,84 @@ struct PlayerStatsScreen: View {
         ScrollView {
             LazyVStack(spacing: 12) {
                 filtersBar
+                proStatusBannerCard
                 if let errorMessage {
                     errorCard(errorMessage)
                 } else if loading && stats == nil {
                     loadingCard
                 } else if let stats {
-                    archetypeBanner(stats)
-                    careerKpisCard(stats)
+                    StatsCareerOverviewCardView(
+                        stats: stats,
+                        selectedClubName: selectedClubName,
+                        minHands: Int64(max(1, remoteConfig.stats.minHandsForArchetype)),
+                        onPlayHand: onBack,
+                        onInfoTap: { activeStatInfo = $0 }
+                    )
                     if stats.proLocked {
-                        proUpgradeCtaCard
+                        StatsLockedTeaserCard(
+                            title: "Showdown vs Non-Showdown",
+                            icon: "chart.line.uptrend.xyaxis",
+                            description: "Separate your showdown Play Chips win rate from non-showdown pressure.",
+                            onInfoTap: { activeStatInfo = StatInfoRequest(key: "profit_split") },
+                            onUpgrade: { showPaywall = true }
+                        )
+                        StatsLockedTeaserCard(
+                            title: "Preflop, Postflop & Bet Sizing",
+                            icon: "rectangle.stack.fill",
+                            description: "Track 3-Bet, Fold to C-Bet, Turn Barrel, River Bluff, and sizing buckets across your Play Chips hands.",
+                            onInfoTap: { activeStatInfo = StatInfoRequest(key: "preflop_frequencies") },
+                            onUpgrade: { showPaywall = true }
+                        )
+                        StatsLockedTeaserCard(
+                            title: "Positional Breakdown",
+                            icon: "circle.grid.3x3.fill",
+                            description: "Compare VPIP, PFR, 3-Bet, and Virtual Chip Win Rate (BB/100) from every seat (EP / MP / CO / BTN / SB / BB).",
+                            onInfoTap: { activeStatInfo = StatInfoRequest(key: "positions") },
+                            onUpgrade: { showPaywall = true }
+                        )
+                        StatsLockedTeaserCard(
+                            title: "Stack-Depth Splits",
+                            icon: "square.3.layers.3d",
+                            description: "Measure how your play shifts from short stacks (<15 BB) to deep Play Chips games (100+ BB).",
+                            onInfoTap: { activeStatInfo = StatInfoRequest(key: "stack_depth") },
+                            onUpgrade: { showPaywall = true }
+                        )
                     } else {
                         if let split = stats.profitSplit {
-                            profitSplitCard(split)
+                            StatsProfitSplitCardView(split: split, handsDealt: stats.handsDealt) { activeStatInfo = $0 }
                         }
                         if let adv = stats.advanced {
-                            preflopCard(adv)
-                            postflopCard(adv)
+                            StatsTendenciesCardView(title: "Preflop & Postflop Tendencies", advanced: adv, handsDealt: stats.handsDealt) { activeStatInfo = $0 }
                         }
                         if let sizing = stats.sizing {
-                            sizingCard(sizing)
+                            StatsSizingCardView(sizing: sizing, handsDealt: stats.handsDealt) { activeStatInfo = $0 }
                         }
-                        if let byPos = stats.byPosition, !byPos.isEmpty {
-                            positionsCard(byPos)
-                        }
-                        if let byStack = stats.byStack, !byStack.isEmpty {
-                            stackSplitsCard(byStack)
-                        }
+                        StatsPositionsCardView(rows: stats.byPosition ?? [], handsDealt: stats.handsDealt) { activeStatInfo = $0 }
+                        StatsStackSplitsCardView(rows: stats.byStack ?? [], handsDealt: stats.handsDealt) { activeStatInfo = $0 }
                     }
-                    tournamentCareerCard(stats.tournamentCareer)
+                    StatsTournamentCareerCardView(tc: stats.tournamentCareer) { activeStatInfo = $0 }
                     if !stats.proLocked {
                         if let leaks = stats.leaks, !leaks.isEmpty {
-                            leaksCard(leaks)
+                            leaksCard(leaks, handsDealt: stats.handsDealt)
                         } else {
                             leaksEmptyOrProgressCard(handsDealt: stats.handsDealt)
                         }
-                        if let showdowns = stats.showdowns, !showdowns.isEmpty {
-                            showdownsCard(showdowns)
-                        } else {
-                            showdownsEmptyCard
-                        }
+                        StatsShowdownsCardView(showdowns: stats.showdowns ?? [], handsDealt: stats.handsDealt) { activeStatInfo = $0 }
+                    } else {
+                        StatsLockedTeaserCard(
+                            title: "Top Leaks Finder",
+                            icon: "exclamationmark.triangle.fill",
+                            description: "Surface actionable leaks with estimated BB/100 impact from your Play Chips history.",
+                            onInfoTap: { activeStatInfo = StatInfoRequest(key: "top_leaks") },
+                            onUpgrade: { showPaywall = true }
+                        )
+                        StatsLockedTeaserCard(
+                            title: "Recent Revealed Showdowns",
+                            icon: "suit.heart.fill",
+                            description: "Review your publicly revealed showdown hands with board textures and Play Chips results.",
+                            onInfoTap: { activeStatInfo = StatInfoRequest(key: "recent_showdowns") },
+                            onUpgrade: { showPaywall = true }
+                        )
                     }
                     Text(stats.complianceNotice.isEmpty ? STATS_COMPLIANCE_DEFAULT_NOTICE : stats.complianceNotice)
                         .font(.system(size: 10.5))
@@ -3750,257 +5032,86 @@ struct PlayerStatsScreen: View {
     }
 
     @ViewBuilder
-    private func archetypeBanner(_ stats: MyStatsResponse) -> some View {
-        let archColor = statsArchetypeColor(stats.archetype.key)
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(stats.archetype.label)
-                    .font(.system(size: 13, weight: .heavy))
-                    .foregroundStyle(archColor)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background(archColor.opacity(0.16), in: Capsule())
-                    .overlay(Capsule().strokeBorder(archColor.opacity(0.45), lineWidth: 1))
+    private var proStatusBannerCard: some View {
+        let isPro = isProActive
+        let expiryText: String? = {
+            guard let secs = entitlement?.expiresAtSecs, secs > 0 else { return nil }
+            let remaining = secs - Int64(Date().timeIntervalSince1970)
+            if remaining <= 0 { return "Expired" }
+            let days = remaining / 86_400
+            let hours = (remaining % 86_400) / 3_600
+            let mins = (remaining % 3_600) / 60
+            if days >= 2 { return "\(days)d \(hours)h left" }
+            if days == 1 { return "1d \(hours)h left" }
+            if hours >= 1 { return "\(hours)h \(mins)m left" }
+            return "\(max(1, mins))m left"
+        }()
+        let tierLabel: String = {
+            switch (entitlement?.tier ?? "trial").lowercased() {
+            case "trial": return "Trial"
+            case "pass_24h": return "24h Pass"
+            case "pass_7d": return "7d Pass"
+            case "pass_30d": return "30d Pass"
+            case "credit_pass": return "Credit Pass"
+            case "monthly", "pro_monthly": return "Monthly"
+            case "annual", "pro_annual": return "Annual"
+            case "pro": return "Pro"
+            default: return (entitlement?.tier ?? "Trial").replacingOccurrences(of: "_", with: " ").capitalized
+            }
+        }()
+        Button {
+            showPaywall = true
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "star.fill")
+                    .font(.system(size: 18))
+                    .foregroundStyle(PokerColors.gold)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(isPro ? "Table Intel Pro • \(tierLabel)" : "Upgrade to Table Intel Pro")
+                        .font(.system(size: 13.5, weight: .bold))
+                        .foregroundStyle(isPro ? PokerColors.gold : PokerColors.textPrimary)
+                    Text(
+                        isPro
+                            ? (expiryText.map { "Active — \($0). Tap to extend." } ?? "All advanced analytics & scouting unlocked.")
+                            : (entitlement?.trialAvailable == true
+                                ? "Start your \(remoteConfig.stats.proTrialDays)-day free trial or use Hosting Credits."
+                                : "Unlock leaks, splits, Vs You & written notes.")
+                    )
+                    .font(.system(size: 11))
+                    .foregroundStyle(PokerColors.textMuted)
+                }
                 Spacer()
-                Text("\(stats.handsDealt.formatted()) hands • \(statsConfidenceLabel(stats.sampleConfidence))")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(statsConfidenceColor(stats.sampleConfidence))
-            }
-            if !stats.archetype.summary.isEmpty {
-                Text(stats.archetype.summary)
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(PokerColors.textPrimary.opacity(0.92))
-            }
-            if stats.handsDealt < 30 {
-                let target: Int64 = 30
-                let progress = min(max(stats.handsDealt, 0), target)
-                VStack(alignment: .leading, spacing: 5) {
-                    ProgressView(value: Double(progress), total: Double(target))
-                        .tint(PokerColors.gold)
-                    Text("\(progress) / \(target) hands to unlock Archetype & Leaks")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(PokerColors.textMuted)
+                if !isPro {
+                    Text(entitlement?.trialAvailable == true ? "Try Free" : "Upgrade")
+                        .font(.system(size: 11.5, weight: .heavy))
+                        .foregroundStyle(PokerColors.onGold)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(PokerColors.gold, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .accessibilityIdentifier("stats_unlock_pass_btn")
                 }
-                .padding(.top, 2)
             }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .background(isPro ? PokerColors.emeraldAction.opacity(0.16) : PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(isPro ? PokerColors.gold : PokerColors.gold.opacity(0.45), lineWidth: 1)
+            )
         }
-        .padding(14)
-        .background(PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(archColor.opacity(0.35), lineWidth: 1)
-        )
+        .buttonStyle(.plain)
     }
 
     @ViewBuilder
-    private func careerKpisCard(_ stats: MyStatsResponse) -> some View {
-        let b = stats.basics
-        let winColor: Color = b.bbPer100 > 0 ? PokerColors.signalGood : (b.bbPer100 < 0 ? PokerColors.signalPoor : PokerColors.textPrimary)
-        VStack(alignment: .leading, spacing: 10) {
-            StatsProSectionHeader(title: "Career Play Chips KPIs", icon: "gauge.with.dots.needle.67percent")
-            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
-                StatsMiniKpiTile(label: "VPIP", value: statsPctText(b.vpip))
-                StatsMiniKpiTile(label: "PFR", value: statsPctText(b.pfr))
-                StatsMiniKpiTile(
-                    label: "Virtual Chip Win Rate",
-                    value: "\(statsBb100Text(b.bbPer100))",
-                    subtitle: "BB/100 • No Cash Value",
-                    accent: winColor
-                )
-                StatsMiniKpiTile(label: "Aggression Factor (AF)", value: statsRatioText(b.af))
-                StatsMiniKpiTile(label: "AFq", value: statsPctText(b.afq))
-                StatsMiniKpiTile(label: "WTSD", value: statsPctText(b.wtsd))
-                StatsMiniKpiTile(label: "W$SD", value: statsPctText(b.wsd))
-                StatsMiniKpiTile(label: "WWSF", value: statsPctText(b.wwsf))
-            }
-        }
-        .padding(14)
-        .background(PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
-        )
-    }
-
-    @ViewBuilder
-    private func profitSplitCard(_ split: PlayerProfitSplit) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            StatsProSectionHeader(title: "Showdown vs Non-Showdown", icon: "chart.line.uptrend.xyaxis", isProBadge: true)
-            HStack(spacing: 8) {
-                StatsMiniKpiTile(
-                    label: "Total BB/100",
-                    value: statsBb100Text(split.bbPer100),
-                    subtitle: "Play Chips",
-                    accent: split.bbPer100 >= 0 ? PokerColors.signalGood : PokerColors.signalPoor
-                )
-                StatsMiniKpiTile(
-                    label: "Showdown BB/100",
-                    value: statsBb100Text(split.showdownBbPer100),
-                    accent: split.showdownBbPer100 >= 0 ? Color(hex: 0x60A5FA) : PokerColors.signalPoor
-                )
-                StatsMiniKpiTile(
-                    label: "Non-SD BB/100",
-                    value: statsBb100Text(split.nonShowdownBbPer100),
-                    accent: split.nonShowdownBbPer100 >= 0 ? PokerColors.signalGood : Color(hex: 0xF87171)
-                )
-            }
-        }
-        .padding(14)
-        .background(PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(PokerColors.surfaceElevated, lineWidth: 1))
-    }
-
-    @ViewBuilder
-    private func preflopCard(_ adv: PlayerAdvancedStats) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            StatsProSectionHeader(title: "Preflop Frequencies", icon: "rectangle.stack.fill", isProBadge: true)
-            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
-                StatsMiniKpiTile(label: "3-Bet", value: statsPctText(adv.threebetPct))
-                StatsMiniKpiTile(label: "Fold vs 3B", value: statsPctText(adv.foldTo3betPct))
-                StatsMiniKpiTile(label: "4-Bet", value: statsPctText(adv.fourbetPct))
-                StatsMiniKpiTile(label: "Limp", value: statsPctText(adv.limpPct))
-                StatsMiniKpiTile(label: "Limp-Fold", value: statsPctText(adv.limpFoldPct))
-                StatsMiniKpiTile(label: "Squeeze", value: statsPctText(adv.squeezePct))
-                StatsMiniKpiTile(label: "ATS", value: statsPctText(adv.atsPct))
-                StatsMiniKpiTile(label: "Fold BB Steal", value: statsPctText(adv.foldBbVsStealPct))
-                StatsMiniKpiTile(label: "Straddle", value: statsPctText(adv.straddlePct))
-            }
-        }
-        .padding(14)
-        .background(PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(PokerColors.surfaceElevated, lineWidth: 1))
-    }
-
-    @ViewBuilder
-    private func postflopCard(_ adv: PlayerAdvancedStats) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            StatsProSectionHeader(title: "Postflop Frequencies", icon: "suit.spade.fill", isProBadge: true)
-            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
-                StatsMiniKpiTile(label: "Saw Flop", value: statsPctText(adv.sawFlopPct))
-                StatsMiniKpiTile(label: "C-Bet Flop", value: statsPctText(adv.cbetFlopPct))
-                StatsMiniKpiTile(label: "Fold C-Bet", value: statsPctText(adv.foldCbetFlopPct))
-                StatsMiniKpiTile(label: "XR Flop", value: statsPctText(adv.xrFlopPct))
-                StatsMiniKpiTile(label: "Turn Barrel", value: statsPctText(adv.turnBarrelPct))
-                StatsMiniKpiTile(label: "Fold Turn", value: statsPctText(adv.foldTurnBarrelPct))
-                StatsMiniKpiTile(label: "River Bet", value: statsPctText(adv.riverBetPct))
-                StatsMiniKpiTile(label: "Fold River", value: statsPctText(adv.foldRiverBetPct))
-                StatsMiniKpiTile(label: "Donk Flop", value: statsPctText(adv.donkFlopPct))
-                StatsMiniKpiTile(label: "River Bluff", value: statsPctText(adv.riverBluffPct))
-                StatsMiniKpiTile(label: "RIT Accept", value: statsPctText(adv.ritAcceptPct))
-            }
-        }
-        .padding(14)
-        .background(PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(PokerColors.surfaceElevated, lineWidth: 1))
-    }
-
-    @ViewBuilder
-    private func sizingCard(_ sizing: PlayerBetSizingStats) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            StatsProSectionHeader(title: "Postflop Bet Sizing", icon: "chart.bar.fill", isProBadge: true)
-            StatsSizingBarsView(sizing: sizing)
-        }
-        .padding(14)
-        .background(PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(PokerColors.surfaceElevated, lineWidth: 1))
-    }
-
-    @ViewBuilder
-    private func positionsCard(_ rows: [PlayerPositionStatRow]) -> some View {
+    private func leaksCard(_ leaks: [StatsHeroLeak], handsDealt: Int64) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            StatsProSectionHeader(title: "Positional Breakdown", icon: "circle.grid.3x3.fill", isProBadge: true)
-            HStack {
-                Text("POS").frame(width: 44, alignment: .leading)
-                Text("H").frame(width: 42, alignment: .trailing)
-                Text("VPIP").frame(maxWidth: .infinity, alignment: .trailing)
-                Text("PFR").frame(maxWidth: .infinity, alignment: .trailing)
-                Text("3B").frame(maxWidth: .infinity, alignment: .trailing)
-                Text("BB/100").frame(width: 60, alignment: .trailing)
-            }
-            .font(.system(size: 10, weight: .bold))
-            .foregroundStyle(PokerColors.textMuted)
-            Divider().overlay(PokerColors.surfaceElevated)
-            ForEach(rows) { r in
-                HStack {
-                    Text(r.displayLabel).fontWeight(.bold).foregroundStyle(PokerColors.gold).frame(width: 44, alignment: .leading)
-                    Text("\(r.handsDealt)").foregroundStyle(PokerColors.textMuted).frame(width: 42, alignment: .trailing)
-                    Text(statsPctText(r.vpip)).frame(maxWidth: .infinity, alignment: .trailing)
-                    Text(statsPctText(r.pfr)).frame(maxWidth: .infinity, alignment: .trailing)
-                    Text(statsPctText(r.threebetPct)).frame(maxWidth: .infinity, alignment: .trailing)
-                    Text(statsBb100Text(r.bbPer100))
-                        .foregroundStyle(r.bbPer100 >= 0 ? PokerColors.signalGood : PokerColors.signalPoor)
-                        .frame(width: 60, alignment: .trailing)
-                }
-                .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                .foregroundStyle(PokerColors.textPrimary)
-            }
-        }
-        .padding(14)
-        .background(PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(PokerColors.surfaceElevated, lineWidth: 1))
-    }
-
-    @ViewBuilder
-    private func stackSplitsCard(_ rows: [PlayerStackStatRow]) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            StatsProSectionHeader(title: "Stack-Depth Splits", icon: "square.3.layers.3d", isProBadge: true)
-            HStack {
-                Text("DEPTH").frame(width: 72, alignment: .leading)
-                Text("H").frame(width: 38, alignment: .trailing)
-                Text("VPIP").frame(maxWidth: .infinity, alignment: .trailing)
-                Text("PFR").frame(maxWidth: .infinity, alignment: .trailing)
-                Text("BB/100").frame(width: 60, alignment: .trailing)
-            }
-            .font(.system(size: 10, weight: .bold))
-            .foregroundStyle(PokerColors.textMuted)
-            Divider().overlay(PokerColors.surfaceElevated)
-            ForEach(rows) { r in
-                HStack {
-                    Text(r.displayLabel).fontWeight(.bold).foregroundStyle(PokerColors.gold).frame(width: 72, alignment: .leading)
-                    Text("\(r.handsDealt)").foregroundStyle(PokerColors.textMuted).frame(width: 38, alignment: .trailing)
-                    Text(statsPctText(r.vpip)).frame(maxWidth: .infinity, alignment: .trailing)
-                    Text(statsPctText(r.pfr)).frame(maxWidth: .infinity, alignment: .trailing)
-                    Text(statsBb100Text(r.bbPer100))
-                        .foregroundStyle(r.bbPer100 >= 0 ? PokerColors.signalGood : PokerColors.signalPoor)
-                        .frame(width: 60, alignment: .trailing)
-                }
-                .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                .foregroundStyle(PokerColors.textPrimary)
-            }
-        }
-        .padding(14)
-        .background(PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(PokerColors.surfaceElevated, lineWidth: 1))
-    }
-
-    @ViewBuilder
-    private func tournamentCareerCard(_ tc: PlayerTournamentCareerSummary) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            StatsProSectionHeader(title: "Tournament Career (Play Chips)", icon: "trophy.fill")
-            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
-                StatsMiniKpiTile(label: "Played", value: "\(tc.tournamentsPlayed)")
-                StatsMiniKpiTile(label: "Wins", value: "\(tc.wins)", accent: PokerColors.gold)
-                StatsMiniKpiTile(label: "ITM", value: statsPctText(tc.itmPct), subtitle: "\(tc.itmCount) finishes")
-                StatsMiniKpiTile(label: "Prizes", value: tc.totalPayoutChips.formatted(), subtitle: "Play Chips")
-                StatsMiniKpiTile(label: "Knockouts", value: "\(tc.totalKnockouts)")
-                StatsMiniKpiTile(label: "Bounties", value: tc.bountiesWonChips.formatted())
-                StatsMiniKpiTile(
-                    label: "Avg Finish",
-                    value: tc.avgFinishRank.map { String(format: "#%.1f", $0) } ?? "—"
-                )
-                StatsMiniKpiTile(label: "Entries", value: "\(tc.totalEntries)")
-                StatsMiniKpiTile(label: "Rebuys / Add", value: "\(tc.totalRebuys) / \(tc.totalAddons)")
-            }
-        }
-        .padding(14)
-        .background(PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(PokerColors.surfaceElevated, lineWidth: 1))
-    }
-
-    @ViewBuilder
-    private func leaksCard(_ leaks: [StatsHeroLeak]) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            StatsProSectionHeader(title: "Top Leaks", icon: "exclamationmark.triangle.fill", isProBadge: true)
+            StatsProSectionHeader(
+                title: "Top Leaks",
+                icon: "exclamationmark.triangle.fill",
+                subtitle: "Auto-detected",
+                isProBadge: true,
+                onInfoTap: { activeStatInfo = StatInfoRequest(key: "top_leaks", handsDealt: handsDealt) }
+            )
             ForEach(leaks) { leak in
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
@@ -4032,9 +5143,15 @@ struct PlayerStatsScreen: View {
     }
 
     @ViewBuilder
-    private func showdownsCard(_ showdowns: [ShowdownSampleView]) -> some View {
+    private func showdownsCard(_ showdowns: [ShowdownSampleView], handsDealt: Int64) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            StatsProSectionHeader(title: "Recent Showdowns", icon: "suit.heart.fill", isProBadge: true)
+            StatsProSectionHeader(
+                title: "Recent Showdowns",
+                icon: "suit.heart.fill",
+                subtitle: "\(showdowns.count) revealed",
+                isProBadge: true,
+                onInfoTap: { activeStatInfo = StatInfoRequest(key: "recent_showdowns", handsDealt: handsDealt) }
+            )
             ForEach(showdowns.prefix(15)) { sample in
                 StatsShowdownRowView(sample: sample)
             }
@@ -4046,18 +5163,24 @@ struct PlayerStatsScreen: View {
 
     @ViewBuilder
     private func leaksEmptyOrProgressCard(handsDealt: Int64) -> some View {
+        let minHands = Int64(max(1, remoteConfig.stats.minHandsForArchetype))
         VStack(alignment: .leading, spacing: 8) {
-            StatsProSectionHeader(title: "Top Leaks", icon: "exclamationmark.triangle.fill", isProBadge: true)
-            if handsDealt < 30 {
-                let target: Int64 = 30
-                let progress = min(max(handsDealt, 0), target)
-                ProgressView(value: Double(progress), total: Double(target))
+            StatsProSectionHeader(
+                title: "Top Leaks",
+                icon: "exclamationmark.triangle.fill",
+                subtitle: "Auto-detected",
+                isProBadge: true,
+                onInfoTap: { activeStatInfo = StatInfoRequest(key: "top_leaks", handsDealt: handsDealt) }
+            )
+            if handsDealt < minHands {
+                let progress = min(max(handsDealt, 0), minHands)
+                ProgressView(value: Double(progress), total: Double(minHands))
                     .tint(PokerColors.gold)
-                Text("\(progress) / \(target) hands to unlock Archetype & Leaks")
+                Text("\(progress) / \(minHands) hands to unlock Archetype & Leaks")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(PokerColors.textMuted)
             } else {
-                Text("No major leaks detected in this sample yet.")
+                Text("No major leaks flagged in this sample yet. Keep building hand volume!")
                     .font(.system(size: 12))
                     .foregroundStyle(PokerColors.textMuted)
             }
@@ -4069,10 +5192,16 @@ struct PlayerStatsScreen: View {
     }
 
     @ViewBuilder
-    private var showdownsEmptyCard: some View {
+    private func showdownsEmptyCard(handsDealt: Int64) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            StatsProSectionHeader(title: "Recent Showdowns", icon: "suit.heart.fill", isProBadge: true)
-            Text("No revealed showdowns yet for this filter.")
+            StatsProSectionHeader(
+                title: "Recent Showdowns",
+                icon: "suit.heart.fill",
+                subtitle: "0 revealed",
+                isProBadge: true,
+                onInfoTap: { activeStatInfo = StatInfoRequest(key: "recent_showdowns", handsDealt: handsDealt) }
+            )
+            Text("No revealed showdown hands yet in this filter.")
                 .font(.system(size: 12))
                 .foregroundStyle(PokerColors.textMuted)
         }

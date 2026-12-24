@@ -2106,7 +2106,12 @@ public final class PokerApiClient: @unchecked Sendable {
                     isHeroSeated: t.optBool("is_hero_seated", default: false),
                     isHeroTurn: t.optBool("is_hero_turn", default: false),
                     canTerminate: t.optBool("can_terminate", default: false),
-                    terminating: t.optBool("terminating", default: false)
+                    terminating: t.optBool("terminating", default: false),
+                    launchedByUserId: t.optInt64("launched_by_user_id") ?? 0,
+                    launchedByName: t.optString("launched_by_name").flatMap { raw in
+                        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                        return trimmed.isEmpty ? nil : formatPlayerDisplayName(trimmed)
+                    }
                 )
             }
         }
@@ -2540,7 +2545,12 @@ public final class PokerApiClient: @unchecked Sendable {
                     isHeroTurn: t.optBool("is_hero_turn", default: false),
                     isQuickSeat: t.optBool("is_quick_seat", default: false),
                     tournamentId: t.optInt64("tournament_id"),
-                    tournamentName: t.optString("tournament_name")
+                    tournamentName: t.optString("tournament_name"),
+                    launchedByUserId: t.optInt64("launched_by_user_id") ?? 0,
+                    launchedByName: t.optString("launched_by_name").flatMap { raw in
+                        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                        return trimmed.isEmpty ? nil : formatPlayerDisplayName(trimmed)
+                    }
                 )
             }
         }
@@ -2603,6 +2613,12 @@ public final class PokerApiClient: @unchecked Sendable {
                 canManageFloor: obj["can_manage_floor"]?.boolValue,
                 canManageCoHosts: obj.optBool("can_manage_co_hosts", default: false),
                 coHostUserIds: obj.optIntList("co_host_user_ids").map { Int64($0) },
+                launchedByUserId: obj.optInt64("launched_by_user_id") ?? 0,
+                launchedByName: obj.optString("launched_by_name").flatMap { raw in
+                    let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                    return trimmed.isEmpty ? nil : formatPlayerDisplayName(trimmed)
+                },
+                clubManagerUserIds: obj.optIntList("club_manager_user_ids").map { Int64($0) },
                 isQuickSeat: obj.optBool("is_quick_seat", default: false),
                 tournamentId: obj.optInt64("tournament_id"),
                 tournamentName: obj.optString("tournament_name"),

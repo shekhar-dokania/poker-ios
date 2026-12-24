@@ -1092,6 +1092,9 @@ struct ClubDetailScreen: View {
         let isTerminating = table.terminating || table.status.caseInsensitiveCompare("Terminating") == .orderedSame
         let gameLabel = formatReadableVariantName(table.variant)
         var metaParts: [String] = ["\(gameLabel) • \(table.smallBlind)/\(table.bigBlind)"]
+        if let host = table.launchedByName?.trimmingCharacters(in: .whitespacesAndNewlines), !host.isEmpty {
+            metaParts.append("Host: \(host)")
+        }
         if !table.isLive && table.playerCount > 0 {
             metaParts.append("\(table.playerCount) \(table.playerCount == 1 ? "player" : "players")")
         }

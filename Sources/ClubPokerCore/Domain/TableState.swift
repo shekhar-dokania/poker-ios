@@ -366,6 +366,9 @@ public struct TableUiState: Sendable, Equatable {
     public var serverCanManageFloor: Bool?
     public var serverCanManageCoHosts: Bool
     public var coHostUserIds: Set<Int64>
+    public var launchedByUserId: Int64?
+    public var launchedByName: String?
+    public var clubManagerUserIds: Set<Int64>
     public var coHostBusyUserId: Int64?
     public var isQuickSeat: Bool
     public var isTerminating: Bool
@@ -491,6 +494,9 @@ public struct TableUiState: Sendable, Equatable {
         serverCanManageFloor: Bool? = nil,
         serverCanManageCoHosts: Bool = false,
         coHostUserIds: Set<Int64> = [],
+        launchedByUserId: Int64? = nil,
+        launchedByName: String? = nil,
+        clubManagerUserIds: Set<Int64> = [],
         coHostBusyUserId: Int64? = nil,
         isQuickSeat: Bool = false,
         isTerminating: Bool = false,
@@ -615,6 +621,9 @@ public struct TableUiState: Sendable, Equatable {
         self.serverCanManageFloor = serverCanManageFloor
         self.serverCanManageCoHosts = serverCanManageCoHosts
         self.coHostUserIds = coHostUserIds
+        self.launchedByUserId = launchedByUserId
+        self.launchedByName = launchedByName
+        self.clubManagerUserIds = clubManagerUserIds
         self.coHostBusyUserId = coHostBusyUserId
         self.isQuickSeat = isQuickSeat
         self.isTerminating = isTerminating
@@ -790,6 +799,18 @@ public struct TableUiState: Sendable, Equatable {
 
     public var canManageCoHosts: Bool {
         !isQuickSeat && !isTournamentMode && serverCanManageCoHosts
+    }
+
+    public func isTableHostUser(_ userId: Int64) -> Bool {
+        !isQuickSeat && !isTournamentMode && userId > 0 && launchedByUserId == userId
+    }
+
+    public func canToggleCoHost(for userId: Int64) -> Bool {
+        canManageCoHosts &&
+            userId > 0 &&
+            userId != heroUserId &&
+            !clubManagerUserIds.contains(userId) &&
+            !(clubId == nil && isTableHostUser(userId))
     }
 
     public var showLowCreditsAlertPill: Bool {

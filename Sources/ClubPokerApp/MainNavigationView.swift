@@ -1269,6 +1269,9 @@ struct MainNavigationView: View {
                         onOpenGrievance: { coordinator.push(.grievance(initialCategory: "Gameplay")) },
                         onOpenStats: { coordinator.push(.playerStats) },
                         onOpenSavedHands: { coordinator.push(.savedHands) },
+                        onOpenHandReplay: { handId in
+                            coordinator.push(.handReplay(handId: handId, shareSlug: nil))
+                        },
                         remoteConfig: coordinator.remoteConfig,
                         onOpenHandHistory: { idOrCode, tableName in
                             coordinator.push(.tableHands(tableIdOrCode: idOrCode, tableName: tableName))

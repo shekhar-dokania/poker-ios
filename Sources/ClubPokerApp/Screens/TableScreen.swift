@@ -719,6 +719,9 @@ public struct TableScreen: View {
                     onDismiss: { buyInSeatTarget = nil }
                 )
                 .presentationDetents([.medium])
+                .onAppear {
+                    viewModel.refreshTableMetadata()
+                }
             }
         }
         .sheet(isPresented: $heroSeatActionsOpen) {
@@ -792,6 +795,9 @@ public struct TableScreen: View {
                     onDismiss: { topUpOpen = false }
                 )
                 .presentationDetents([.medium])
+                .onAppear {
+                    viewModel.refreshTableMetadata()
+                }
             }
         }
         .sheet(
@@ -819,6 +825,7 @@ public struct TableScreen: View {
                 displayPrefs: displayPrefs,
                 currentAvatarId: currentAvatarId,
                 heroDisplayName: resolvedHeroDisplayName,
+                hostedByName: (!state.isQuickSeat && !state.isTournamentMode) ? state.launchedByName : nil,
                 tableShareText: state.isQuickSeat ? nil : tableShareText,
                 straddleEnabled: state.straddleEnabled && state.heroSeat != nil,
                 straddleSubtitle: straddleSubtitleText,
@@ -923,6 +930,9 @@ public struct TableScreen: View {
                 onDismiss: { settingsOpen = false }
             )
             .presentationDetents([.large])
+            .onAppear {
+                viewModel.refreshTableMetadata()
+            }
         }
         .sheet(isPresented: $avatarPickerOpen) {
             PokerAvatarPickerSheet(
@@ -994,6 +1004,7 @@ public struct TableScreen: View {
             )
             .presentationDetents([.large])
             .onAppear {
+                viewModel.refreshTableMetadata()
                 viewModel.listBuyinRequests()
             }
         }
@@ -1012,6 +1023,7 @@ public struct TableScreen: View {
             )
             .presentationDetents([.medium, .large])
             .onAppear {
+                viewModel.refreshTableMetadata()
                 viewModel.listBuyinRequests()
             }
         }
@@ -1051,12 +1063,16 @@ public struct TableScreen: View {
         )) {
             if let seat = opponentIntelTarget {
                 let isTargetCoHost = state.coHostUserIds.contains(seat.userId)
+                let isTargetHost = state.isTableHostUser(seat.userId)
+                let isTargetClubManager = state.clubManagerUserIds.contains(seat.userId)
                 OpponentIntelSheetView(
                     seat: seat,
                     viewModel: viewModel,
                     tableHud: state.tableHud,
                     canManage: state.canManageTable,
-                    canManageCoHosts: state.canManageCoHosts && seat.userId != state.heroUserId,
+                    canManageCoHosts: state.canToggleCoHost(for: seat.userId),
+                    isTableHost: isTargetHost,
+                    isClubManager: isTargetClubManager,
                     isCoHost: isTargetCoHost,
                     coHostBusy: state.coHostBusyUserId == seat.userId,
                     onToggleCoHost: {
@@ -1086,11 +1102,18 @@ public struct TableScreen: View {
                 )
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
+                .onAppear {
+                    viewModel.refreshTableMetadata()
+                }
             } else if let seat = managerSeatTarget {
                 let isTargetCoHost = state.coHostUserIds.contains(seat.userId)
+                let isTargetHost = state.isTableHostUser(seat.userId)
+                let isTargetClubManager = state.clubManagerUserIds.contains(seat.userId)
                 ManagerSeatActionSheet(
                     seat: seat,
-                    canManageCoHosts: state.canManageCoHosts && seat.userId != state.heroUserId,
+                    canManageCoHosts: state.canToggleCoHost(for: seat.userId),
+                    isTableHost: isTargetHost,
+                    isClubManager: isTargetClubManager,
                     isCoHost: isTargetCoHost,
                     coHostBusy: state.coHostBusyUserId == seat.userId,
                     onToggleCoHost: {
@@ -1113,6 +1136,9 @@ public struct TableScreen: View {
                     onDismiss: { managerSeatTarget = nil }
                 )
                 .presentationDetents([.medium])
+                .onAppear {
+                    viewModel.refreshTableMetadata()
+                }
             }
         }
         .alert(
@@ -3972,6 +3998,7 @@ private struct TableSettingsSheet: View {
     let displayPrefs: GameplayDisplayPrefs
     let currentAvatarId: String?
     let heroDisplayName: String
+    var hostedByName: String? = nil
     var tableShareText: String? = nil
     let straddleEnabled: Bool
     let straddleSubtitle: String
@@ -4019,6 +4046,19 @@ private struct TableSettingsSheet: View {
                     Text("Saved automatically across all tables")
                         .font(.system(size: 12.5))
                         .foregroundStyle(PokerColors.textMuted)
+
+                    if let hostedBy = hostedByName, !hostedBy.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        Text("Hosted by \(hostedBy)")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(PokerColors.gold)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 3.5)
+                            .background(PokerColors.gold.opacity(0.14), in: Capsule())
+                            .overlay(
+                                Capsule()
+                                    .strokeBorder(PokerColors.gold.opacity(0.35), lineWidth: 1)
+                            )
+                    }
 
                     // Quick Table Actions (Share Table & Fair Deal)
                     VStack(spacing: 8) {
@@ -4334,7 +4374,18 @@ private struct FloorControlsSheet: View {
             SheetHeaderBar(title: "Floor Player Controls", onDismiss: onDismiss)
                 .padding(.horizontal, 20)
                 .padding(.top, 18)
-                .padding(.bottom, 10)
+                .padding(.bottom, 6)
+
+            if !state.isQuickSeat, !state.isTournamentMode, let hostedBy = state.launchedByName, !hostedBy.isEmpty {
+                HStack {
+                    Text("Hosted by \(hostedBy)")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(PokerColors.gold)
+                    Spacer()
+                }
+                .padding(.horizontal, 20)
+                .padding(.bottom, 8)
+            }
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
@@ -4349,8 +4400,10 @@ private struct FloorControlsSheet: View {
                             .foregroundStyle(PokerColors.textMuted)
                     } else {
                         ForEach(seatedPlayers, id: \.seat) { seat in
+                            let isSeatHost = state.isTableHostUser(seat.userId)
+                            let isSeatClubManager = state.clubManagerUserIds.contains(seat.userId)
                             let isSeatCoHost = state.coHostUserIds.contains(seat.userId)
-                            let canToggleSeatCoHost = state.canManageCoHosts && seat.userId != state.heroUserId
+                            let canToggleSeatCoHost = state.canToggleCoHost(for: seat.userId)
                             let coHostBusy = state.coHostBusyUserId == seat.userId
                             VStack(alignment: .leading, spacing: 8) {
                                 HStack(spacing: 6) {
@@ -4358,13 +4411,30 @@ private struct FloorControlsSheet: View {
                                         .font(.system(size: 13.5, weight: .semibold))
                                         .foregroundStyle(PokerColors.textPrimary)
                                         .lineLimit(1)
-                                    if isSeatCoHost {
-                                        Text("CO-HOST")
+                                    if isSeatHost {
+                                        Text("HOST")
                                             .font(.system(size: 9, weight: .heavy))
                                             .foregroundStyle(PokerColors.onGold)
                                             .padding(.horizontal, 5)
                                             .padding(.vertical, 2)
                                             .background(PokerColors.gold, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                                    } else if isSeatClubManager {
+                                        Text("MANAGER")
+                                            .font(.system(size: 9, weight: .heavy))
+                                            .foregroundStyle(PokerColors.signalGood)
+                                            .padding(.horizontal, 5)
+                                            .padding(.vertical, 2)
+                                            .background(PokerColors.signalGood.opacity(0.16), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                                            .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(PokerColors.signalGood.opacity(0.45), lineWidth: 1))
+                                    }
+                                    if isSeatCoHost {
+                                        Text("CO-HOST")
+                                            .font(.system(size: 9, weight: .heavy))
+                                            .foregroundStyle(isSeatHost ? PokerColors.gold : PokerColors.onGold)
+                                            .padding(.horizontal, 5)
+                                            .padding(.vertical, 2)
+                                            .background(isSeatHost ? PokerColors.gold.opacity(0.16) : PokerColors.gold, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                                            .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(isSeatHost ? PokerColors.gold.opacity(0.55) : Color.clear, lineWidth: 1))
                                     }
                                     Spacer()
                                     Text("\(seat.stack) chips")
@@ -4399,17 +4469,6 @@ private struct FloorControlsSheet: View {
                                             .background(PokerColors.surfaceElevated, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                                     }
 
-                                    Button {
-                                        selectedSeatForAdjust = (selectedSeatForAdjust == seat.seat) ? nil : seat.seat
-                                    } label: {
-                                        Text("Adjust Stack")
-                                            .font(.system(size: 11.5, weight: .semibold))
-                                            .foregroundStyle(PokerColors.gold)
-                                            .padding(.horizontal, 10)
-                                            .frame(height: 30)
-                                            .background(PokerColors.surfaceElevated, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                                    }
-
                                     Spacer()
 
                                     Button {
@@ -4421,37 +4480,6 @@ private struct FloorControlsSheet: View {
                                             .padding(.horizontal, 10)
                                             .frame(height: 30)
                                             .background(PokerColors.crimsonFold, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                                    }
-                                }
-
-                                if selectedSeatForAdjust == seat.seat {
-                                    VStack(spacing: 6) {
-                                        HStack(spacing: 8) {
-                                            TextField("Delta (e.g. 500 or -200)", text: $stackDeltaText)
-                                                .keyboardType(.numbersAndPunctuation)
-                                                .padding(8)
-                                                .background(PokerColors.deepBg, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                                                .foregroundStyle(PokerColors.textPrimary)
-
-                                            Button {
-                                                if let delta = Int64(stackDeltaText.trimmingCharacters(in: .whitespacesAndNewlines)), delta != 0 {
-                                                    onAdjustStack(seat.seat, delta, stackReason)
-                                                    stackDeltaText = ""
-                                                    selectedSeatForAdjust = nil
-                                                }
-                                            } label: {
-                                                Text("Apply")
-                                                    .font(.system(size: 12, weight: .bold))
-                                                    .foregroundStyle(PokerColors.onGold)
-                                                    .padding(.horizontal, 12)
-                                                    .frame(height: 34)
-                                                    .background(PokerColors.gold, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                                            }
-                                        }
-                                        TextField("Reason", text: $stackReason)
-                                            .padding(8)
-                                            .background(PokerColors.deepBg, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                                            .foregroundStyle(PokerColors.textPrimary)
                                     }
                                 }
                             }
@@ -4467,8 +4495,11 @@ private struct FloorControlsSheet: View {
                             .foregroundStyle(PokerColors.gold)
                         ForEach(unseatedCoHosts, id: \.self) { uid in
                             let busy = state.coHostBusyUserId == uid
+                            let label = (uid == state.launchedByUserId && !(state.launchedByName ?? "").isEmpty)
+                                ? "\(state.launchedByName ?? "") (Host)"
+                                : "Player #\(uid)"
                             HStack {
-                                Text("Player #\(uid)")
+                                Text(label)
                                     .font(.system(size: 13.5, weight: .medium))
                                     .foregroundStyle(PokerColors.textPrimary)
                                 Spacer()
@@ -4659,6 +4690,8 @@ private struct BuyinRequestsListSection: View {
 private struct ManagerSeatActionSheet: View {
     let seat: SeatView
     var canManageCoHosts: Bool = false
+    var isTableHost: Bool = false
+    var isClubManager: Bool = false
     var isCoHost: Bool = false
     var coHostBusy: Bool = false
     var onToggleCoHost: () -> Void = {}
@@ -4670,6 +4703,8 @@ private struct ManagerSeatActionSheet: View {
     @State private var showAdjustFields = false
     @State private var deltaText = ""
     @State private var reasonText = "Floor adjustment"
+    @State private var activeStatInfo: StatInfoRequest? = nil
+    @State private var showStatGuide = false
 
     var body: some View {
         let name = seat.displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -4690,13 +4725,30 @@ private struct ManagerSeatActionSheet: View {
                             Text(name)
                                 .font(.system(size: 16, weight: .bold))
                                 .foregroundStyle(PokerColors.textPrimary)
-                            if isCoHost {
-                                Text("CO-HOST")
+                            if isTableHost {
+                                Text("HOST")
                                     .font(.system(size: 9, weight: .heavy))
                                     .foregroundStyle(PokerColors.onGold)
                                     .padding(.horizontal, 5)
                                     .padding(.vertical, 2)
                                     .background(PokerColors.gold, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                            } else if isClubManager {
+                                Text("MANAGER")
+                                    .font(.system(size: 9, weight: .heavy))
+                                    .foregroundStyle(PokerColors.signalGood)
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 2)
+                                    .background(PokerColors.signalGood.opacity(0.16), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                                    .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(PokerColors.signalGood.opacity(0.45), lineWidth: 1))
+                            }
+                            if isCoHost {
+                                Text("CO-HOST")
+                                    .font(.system(size: 9, weight: .heavy))
+                                    .foregroundStyle(isTableHost ? PokerColors.gold : PokerColors.onGold)
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 2)
+                                    .background(isTableHost ? PokerColors.gold.opacity(0.16) : PokerColors.gold, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                                    .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(isTableHost ? PokerColors.gold.opacity(0.55) : Color.clear, lineWidth: 1))
                             }
                         }
                         Text("Seat \(seat.seat + 1) • Stack \(seat.stack) chips")
@@ -4744,51 +4796,6 @@ private struct ManagerSeatActionSheet: View {
                     .background(PokerColors.surfaceElevated, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
 
-                Button {
-                    showAdjustFields.toggle()
-                } label: {
-                    HStack {
-                        Label("Adjust Stack", systemImage: "slider.horizontal.3")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(PokerColors.gold)
-                        Spacer()
-                        Image(systemName: showAdjustFields ? "chevron.up" : "chevron.down")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(PokerColors.textMuted)
-                    }
-                    .padding(14)
-                    .background(PokerColors.surfaceElevated, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                }
-
-                if showAdjustFields {
-                    VStack(spacing: 8) {
-                        HStack(spacing: 8) {
-                            TextField("Delta (e.g. 500 or -200)", text: $deltaText)
-                                .keyboardType(.numbersAndPunctuation)
-                                .padding(10)
-                                .background(PokerColors.deepBg, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                                .foregroundStyle(PokerColors.textPrimary)
-
-                            Button {
-                                if let delta = Int64(deltaText.trimmingCharacters(in: .whitespacesAndNewlines)), delta != 0 {
-                                    onAdjustStack(delta, reasonText)
-                                }
-                            } label: {
-                                Text("Apply")
-                                    .font(.system(size: 13, weight: .bold))
-                                    .foregroundStyle(PokerColors.onGold)
-                                    .padding(.horizontal, 14)
-                                    .frame(height: 40)
-                                    .background(PokerColors.gold, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                            }
-                        }
-                        TextField("Reason", text: $reasonText)
-                            .padding(10)
-                            .background(PokerColors.deepBg, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                            .foregroundStyle(PokerColors.textPrimary)
-                    }
-                }
-
                 Spacer(minLength: 0)
             }
             .padding(20)
@@ -4815,6 +4822,8 @@ private struct OpponentIntelSheetView: View {
     let tableHud: TableHudResponse?
     let canManage: Bool
     var canManageCoHosts: Bool = false
+    var isTableHost: Bool = false
+    var isClubManager: Bool = false
     var isCoHost: Bool = false
     var coHostBusy: Bool = false
     var onToggleCoHost: () -> Void = {}
@@ -4861,6 +4870,8 @@ private struct OpponentIntelSheetView: View {
     @State private var showAdjustFields = false
     @State private var deltaText = ""
     @State private var reasonText = "Floor adjustment"
+    @State private var activeStatInfo: StatInfoRequest? = nil
+    @State private var showStatGuide = false
 
     private var playerName: String {
         let trimmed = seat.displayName.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -4918,6 +4929,21 @@ private struct OpponentIntelSheetView: View {
         }
         .onChange(of: seat.userId) { _, _ in
             selectedTab = .stats
+        }
+        .sheet(item: $activeStatInfo) { req in
+            StatInfoSheetView(
+                request: req,
+                onOpenFullGuide: {
+                    activeStatInfo = nil
+                    showStatGuide = true
+                },
+                onDismiss: { activeStatInfo = nil }
+            )
+            .presentationDetents([.medium, .large])
+        }
+        .sheet(isPresented: $showStatGuide) {
+            StatGuideSheetView(onDismiss: { showStatGuide = false })
+                .presentationDetents([.large])
         }
     }
 
@@ -5010,27 +5036,53 @@ private struct OpponentIntelSheetView: View {
             if intel.statsSuppressed || !intel.hudAllowed {
                 suppressedCard
             } else {
-                coreStatsCard(intel)
+                OpponentCoreStatsCardView(intel: intel) { activeStatInfo = $0 }
                 if intel.proLocked {
                     proLockedTeaserCard
                 } else {
                     if let tips = intel.exploitTips, !tips.isEmpty {
-                        exploitTipsCard(tips)
+                        OpponentExploitTipsCardView(tips: tips)
                     }
                     if let adv = intel.advanced {
-                        advancedCard(adv)
+                        StatsTendenciesCardView(
+                            title: "Preflop & Postflop Tendencies",
+                            advanced: adv,
+                            handsDealt: intel.handsDealt,
+                            cardBackground: Color(hex: 0x0A1813),
+                            cardPadding: 12
+                        ) { activeStatInfo = $0 }
                     }
                     if let split = intel.profitSplit {
-                        profitSplitMiniCard(split)
+                        StatsProfitSplitCardView(
+                            split: split,
+                            handsDealt: intel.handsDealt,
+                            cardBackground: Color(hex: 0x0A1813),
+                            cardPadding: 12
+                        ) { activeStatInfo = $0 }
                     }
                     if let sizing = intel.sizing {
-                        sizingMiniCard(sizing)
+                        StatsSizingCardView(
+                            sizing: sizing,
+                            handsDealt: intel.handsDealt,
+                            cardBackground: Color(hex: 0x0A1813),
+                            cardPadding: 12
+                        ) { activeStatInfo = $0 }
                     }
                     if let pos = intel.byPosition, !pos.isEmpty {
-                        positionsMiniCard(pos)
+                        StatsPositionsCardView(
+                            rows: pos,
+                            handsDealt: intel.handsDealt,
+                            cardBackground: Color(hex: 0x0A1813),
+                            cardPadding: 12
+                        ) { activeStatInfo = $0 }
                     }
                     if let stk = intel.byStack, !stk.isEmpty {
-                        stacksMiniCard(stk)
+                        StatsStackSplitsCardView(
+                            rows: stk,
+                            handsDealt: intel.handsDealt,
+                            cardBackground: Color(hex: 0x0A1813),
+                            cardPadding: 12
+                        ) { activeStatInfo = $0 }
                     }
                 }
             }
@@ -5049,7 +5101,7 @@ private struct OpponentIntelSheetView: View {
             } else if intel.proLocked {
                 proLockedTeaserCard
             } else if let h2h = intel.h2h, h2h.handsTogether > 0 {
-                h2hCard(h2h)
+                OpponentH2hCardView(h2h: h2h) { activeStatInfo = $0 }
             } else {
                 intelEmptyMessageCard("No shared hands recorded against this player yet.")
             }
@@ -5068,7 +5120,13 @@ private struct OpponentIntelSheetView: View {
             } else if intel.proLocked {
                 proLockedTeaserCard
             } else if let showdowns = intel.showdowns, !showdowns.isEmpty {
-                showdownsMiniCard(showdowns)
+                StatsShowdownsCardView(
+                    showdowns: showdowns,
+                    handsDealt: intel.handsDealt,
+                    maxCount: 10,
+                    cardBackground: Color(hex: 0x0A1813),
+                    cardPadding: 12
+                ) { activeStatInfo = $0 }
             } else {
                 intelEmptyMessageCard("No revealed showdowns recorded yet.")
             }
@@ -5120,6 +5178,31 @@ private struct OpponentIntelSheetView: View {
                     Text("Seat \(seat.seat + 1) • \(seat.stack.formatted()) chips")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(PokerColors.gold)
+                    if isTableHost {
+                        Text("HOST")
+                            .font(.system(size: 9, weight: .heavy))
+                            .foregroundStyle(PokerColors.onGold)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1.5)
+                            .background(PokerColors.gold, in: Capsule())
+                    } else if isClubManager {
+                        Text("MANAGER")
+                            .font(.system(size: 9, weight: .heavy))
+                            .foregroundStyle(PokerColors.signalGood)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1.5)
+                            .background(PokerColors.signalGood.opacity(0.16), in: Capsule())
+                            .overlay(Capsule().strokeBorder(PokerColors.signalGood.opacity(0.45), lineWidth: 1))
+                    }
+                    if isCoHost {
+                        Text("CO-HOST")
+                            .font(.system(size: 9, weight: .heavy))
+                            .foregroundStyle(isTableHost ? PokerColors.gold : PokerColors.onGold)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1.5)
+                            .background(isTableHost ? PokerColors.gold.opacity(0.16) : PokerColors.gold, in: Capsule())
+                            .overlay(Capsule().strokeBorder(isTableHost ? PokerColors.gold.opacity(0.55) : Color.clear, lineWidth: 1))
+                    }
                     if isPro {
                         Text("PRO")
                             .font(.system(size: 9, weight: .heavy))
@@ -5131,15 +5214,38 @@ private struct OpponentIntelSheetView: View {
                 }
                 if let arch = intel?.archetype, !(intel?.statsSuppressed ?? false) {
                     HStack(spacing: 6) {
-                        Text(arch.label)
-                            .font(.system(size: 11, weight: .heavy))
+                        Button {
+                            activeStatInfo = StatInfoRequest(key: "archetype", currentValue: arch.label, handsDealt: intel?.handsDealt)
+                        } label: {
+                            HStack(spacing: 3) {
+                                Text(arch.label)
+                                    .font(.system(size: 11, weight: .heavy))
+                                Image(systemName: "info.circle")
+                                    .font(.system(size: 9.5, weight: .semibold))
+                            }
                             .foregroundStyle(archColor)
                             .padding(.horizontal, 7)
                             .padding(.vertical, 2)
                             .background(archColor.opacity(0.16), in: Capsule())
-                        Text("\(intel?.handsDealt ?? 0) hands • \(statsConfidenceLabel(intel?.sampleConfidence))")
-                            .font(.system(size: 10.5))
+                        }
+                        .buttonStyle(.plain)
+
+                        Button {
+                            activeStatInfo = StatInfoRequest(
+                                key: "sample_confidence",
+                                currentValue: intel?.handsDealt.map { "\($0.formatted()) hands" },
+                                handsDealt: intel?.handsDealt
+                            )
+                        } label: {
+                            HStack(spacing: 3) {
+                                Text("\(intel?.handsDealt ?? 0) hands • \(statsConfidenceLabel(intel?.sampleConfidence))")
+                                    .font(.system(size: 10.5))
+                                Image(systemName: "info.circle")
+                                    .font(.system(size: 9.5))
+                            }
                             .foregroundStyle(statsConfidenceColor(intel?.sampleConfidence))
+                        }
+                        .buttonStyle(.plain)
                     }
                 }
             }
@@ -5181,35 +5287,6 @@ private struct OpponentIntelSheetView: View {
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(PokerColors.deepBg, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-    }
-
-    @ViewBuilder
-    private func coreStatsCard(_ intel: OpponentIntelResponse) -> some View {
-        let b = intel.basics ?? PlayerBasicStats()
-        VStack(alignment: .leading, spacing: 8) {
-            StatsProSectionHeader(title: "Core Stats", icon: "chart.bar.xaxis")
-            if let summary = intel.archetype?.summary, !summary.isEmpty {
-                Text(summary)
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(PokerColors.textMuted)
-            }
-            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 7) {
-                StatsMiniKpiTile(label: "VPIP", value: statsPctText(b.vpip))
-                StatsMiniKpiTile(label: "PFR", value: statsPctText(b.pfr))
-                StatsMiniKpiTile(
-                    label: "BB/100",
-                    value: statsBb100Text(b.bbPer100),
-                    subtitle: "Play Chips",
-                    accent: b.bbPer100 >= 0 ? PokerColors.signalGood : PokerColors.signalPoor
-                )
-                StatsMiniKpiTile(label: "AF", value: statsRatioText(b.af))
-                StatsMiniKpiTile(label: "WTSD", value: statsPctText(b.wtsd))
-                StatsMiniKpiTile(label: "W$SD", value: statsPctText(b.wsd))
-            }
-        }
-        .padding(12)
-        .background(Color(hex: 0x0A1813), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(PokerColors.surfaceElevated, lineWidth: 1))
     }
 
     @ViewBuilder
@@ -5337,186 +5414,14 @@ private struct OpponentIntelSheetView: View {
 
     @ViewBuilder
     private var proLockedTeaserCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                Image(systemName: "sparkles")
-                    .foregroundStyle(PokerColors.gold)
-                Text("Unlock H2H, Exploit Tips & Sizing")
-                    .font(.system(size: 13.5, weight: .heavy))
-                    .foregroundStyle(PokerColors.textPrimary)
-            }
-            Text("See Head-to-Head results, tendency tips, 3-bet/c-bet splits, bet sizing, and revealed showdowns.")
-                .font(.system(size: 11.5))
-                .foregroundStyle(PokerColors.textMuted)
-            Button {
-                showPaywall = true
-            } label: {
-                Text("Upgrade to Table Intel Pro")
-                    .font(.system(size: 13, weight: .heavy))
-                    .foregroundStyle(PokerColors.onGold)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 38)
-                    .background(PokerColors.gold, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            }
-            .buttonStyle(.plain)
-        }
-        .padding(12)
-        .background(PokerColors.feltCenter.opacity(0.45), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(PokerColors.gold.opacity(0.45), lineWidth: 1))
-    }
-
-    @ViewBuilder
-    private func h2hCard(_ h2h: PlayerH2hStats) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            StatsProSectionHeader(title: "Head-to-Head vs You", icon: "arrow.left.arrow.right", isProBadge: true)
-            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 7) {
-                StatsMiniKpiTile(label: "Hands", value: "\(h2h.handsTogether)")
-                StatsMiniKpiTile(
-                    label: "Net Chips",
-                    value: h2h.heroNetChips >= 0 ? "+\(h2h.heroNetChips.formatted())" : h2h.heroNetChips.formatted(),
-                    accent: h2h.heroNetChips >= 0 ? PokerColors.signalGood : PokerColors.signalPoor
-                )
-                StatsMiniKpiTile(
-                    label: "Net BB/100",
-                    value: statsBb100Text(h2h.heroNetBbPer100),
-                    accent: h2h.heroNetBbPer100 >= 0 ? PokerColors.signalGood : PokerColors.signalPoor
-                )
-                StatsMiniKpiTile(label: "Best Won", value: "+\(h2h.biggestPotWon.formatted())")
-                StatsMiniKpiTile(label: "Worst Lost", value: "-\(abs(h2h.biggestPotLost).formatted())")
-                StatsMiniKpiTile(label: "3-Bet vs", value: statsPctText(h2h.hero3betVsPct))
-            }
-        }
-        .padding(12)
-        .background(Color(hex: 0x0A1813), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(PokerColors.surfaceElevated, lineWidth: 1))
-    }
-
-    @ViewBuilder
-    private func exploitTipsCard(_ tips: [StatsExploitTip]) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            StatsProSectionHeader(title: "Historical Tendencies", icon: "lightbulb.fill", isProBadge: true)
-            ForEach(tips) { tip in
-                let tint: Color = tip.tone == "exploit" ? PokerColors.signalGood : (tip.tone == "caution" ? PokerColors.signalFair : Color(hex: 0x60A5FA))
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(tip.title)
-                        .font(.system(size: 12.5, weight: .bold))
-                        .foregroundStyle(tint)
-                    Text(tip.body)
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(PokerColors.textPrimary.opacity(0.9))
-                }
-                .padding(9)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(PokerColors.deepBg, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(tint.opacity(0.32), lineWidth: 1))
-            }
-        }
-        .padding(12)
-        .background(Color(hex: 0x0A1813), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(PokerColors.surfaceElevated, lineWidth: 1))
-    }
-
-    @ViewBuilder
-    private func advancedCard(_ adv: PlayerAdvancedStats) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            StatsProSectionHeader(title: "Advanced Frequencies", icon: "slider.horizontal.3", isProBadge: true)
-            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 7) {
-                StatsMiniKpiTile(label: "3-Bet", value: statsPctText(adv.threebetPct))
-                StatsMiniKpiTile(label: "Fold vs 3B", value: statsPctText(adv.foldTo3betPct))
-                StatsMiniKpiTile(label: "4-Bet", value: statsPctText(adv.fourbetPct))
-                StatsMiniKpiTile(label: "C-Bet Flop", value: statsPctText(adv.cbetFlopPct))
-                StatsMiniKpiTile(label: "Fold C-Bet", value: statsPctText(adv.foldCbetFlopPct))
-                StatsMiniKpiTile(label: "Turn Barrel", value: statsPctText(adv.turnBarrelPct))
-                StatsMiniKpiTile(label: "ATS", value: statsPctText(adv.atsPct))
-                StatsMiniKpiTile(label: "Fold BB Stl", value: statsPctText(adv.foldBbVsStealPct))
-                StatsMiniKpiTile(label: "River Bluff", value: statsPctText(adv.riverBluffPct))
-            }
-        }
-        .padding(12)
-        .background(Color(hex: 0x0A1813), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(PokerColors.surfaceElevated, lineWidth: 1))
-    }
-
-    @ViewBuilder
-    private func profitSplitMiniCard(_ split: PlayerProfitSplit) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            StatsProSectionHeader(title: "Showdown vs Non-Showdown BB/100", icon: "chart.line.uptrend.xyaxis", isProBadge: true)
-            HStack(spacing: 7) {
-                StatsMiniKpiTile(label: "Showdown", value: statsBb100Text(split.showdownBbPer100), subtitle: "BB/100")
-                StatsMiniKpiTile(label: "Non-SD", value: statsBb100Text(split.nonShowdownBbPer100), subtitle: "BB/100")
-            }
-        }
-        .padding(12)
-        .background(Color(hex: 0x0A1813), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(PokerColors.surfaceElevated, lineWidth: 1))
-    }
-
-    @ViewBuilder
-    private func sizingMiniCard(_ sizing: PlayerBetSizingStats) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            StatsProSectionHeader(title: "Bet Sizing", icon: "chart.bar.fill", isProBadge: true)
-            StatsSizingBarsView(sizing: sizing)
-        }
-        .padding(12)
-        .background(Color(hex: 0x0A1813), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(PokerColors.surfaceElevated, lineWidth: 1))
-    }
-
-    @ViewBuilder
-    private func positionsMiniCard(_ rows: [PlayerPositionStatRow]) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            StatsProSectionHeader(title: "By Position", icon: "circle.grid.3x3.fill", isProBadge: true)
-            ForEach(rows) { r in
-                HStack {
-                    Text(r.displayLabel).fontWeight(.bold).foregroundStyle(PokerColors.gold).frame(width: 40, alignment: .leading)
-                    Text("\(r.handsDealt)h").foregroundStyle(PokerColors.textMuted).frame(width: 40, alignment: .trailing)
-                    Text("\(statsPctText(r.vpip))/\(statsPctText(r.pfr))").frame(maxWidth: .infinity, alignment: .trailing)
-                    Text(statsBb100Text(r.bbPer100))
-                        .foregroundStyle(r.bbPer100 >= 0 ? PokerColors.signalGood : PokerColors.signalPoor)
-                        .frame(width: 56, alignment: .trailing)
-                }
-                .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                .foregroundStyle(PokerColors.textPrimary)
-            }
-        }
-        .padding(12)
-        .background(Color(hex: 0x0A1813), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(PokerColors.surfaceElevated, lineWidth: 1))
-    }
-
-    @ViewBuilder
-    private func stacksMiniCard(_ rows: [PlayerStackStatRow]) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            StatsProSectionHeader(title: "By Stack Depth", icon: "square.3.layers.3d", isProBadge: true)
-            ForEach(rows) { r in
-                HStack {
-                    Text(r.displayLabel).fontWeight(.bold).foregroundStyle(PokerColors.gold).frame(width: 68, alignment: .leading)
-                    Text("\(r.handsDealt)h").foregroundStyle(PokerColors.textMuted).frame(width: 38, alignment: .trailing)
-                    Text("\(statsPctText(r.vpip))/\(statsPctText(r.pfr))").frame(maxWidth: .infinity, alignment: .trailing)
-                    Text(statsBb100Text(r.bbPer100))
-                        .foregroundStyle(r.bbPer100 >= 0 ? PokerColors.signalGood : PokerColors.signalPoor)
-                        .frame(width: 56, alignment: .trailing)
-                }
-                .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                .foregroundStyle(PokerColors.textPrimary)
-            }
-        }
-        .padding(12)
-        .background(Color(hex: 0x0A1813), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(PokerColors.surfaceElevated, lineWidth: 1))
-    }
-
-    @ViewBuilder
-    private func showdownsMiniCard(_ showdowns: [ShowdownSampleView]) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            StatsProSectionHeader(title: "Recent Showdowns", icon: "suit.heart.fill", isProBadge: true)
-            ForEach(showdowns.prefix(10)) { sample in
-                StatsShowdownRowView(sample: sample)
-            }
-        }
-        .padding(12)
-        .background(Color(hex: 0x0A1813), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(PokerColors.surfaceElevated, lineWidth: 1))
+        StatsLockedTeaserCard(
+            title: "Unlock H2H, Tendencies & Sizing",
+            icon: "sparkles",
+            description: "See Head-to-Head results, Historical Tendencies, 3-Bet/C-Bet splits, Bet Sizing, Position splits, and revealed Showdowns.",
+            ctaLabel: "Upgrade to Table Intel Pro",
+            onInfoTap: { activeStatInfo = StatInfoRequest(key: "preflop_frequencies") },
+            onUpgrade: { showPaywall = true }
+        )
     }
 
     @ViewBuilder
@@ -5569,44 +5474,6 @@ private struct OpponentIntelSheetView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(11)
                         .background(PokerColors.surfaceElevated, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                }
-                Button {
-                    showAdjustFields.toggle()
-                } label: {
-                    HStack {
-                        Label("Adjust Stack", systemImage: "slider.horizontal.3")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(PokerColors.gold)
-                        Spacer()
-                        Image(systemName: showAdjustFields ? "chevron.up" : "chevron.down")
-                            .font(.system(size: 11))
-                            .foregroundStyle(PokerColors.textMuted)
-                    }
-                    .padding(11)
-                    .background(PokerColors.surfaceElevated, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                }
-                if showAdjustFields {
-                    HStack(spacing: 8) {
-                        TextField("Delta (e.g. 500 or -200)", text: $deltaText)
-                            .keyboardType(.numbersAndPunctuation)
-                            .padding(9)
-                            .background(PokerColors.deepBg, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                            .foregroundStyle(PokerColors.textPrimary)
-                        Button("Apply") {
-                            if let delta = Int64(deltaText.trimmingCharacters(in: .whitespacesAndNewlines)), delta != 0 {
-                                onAdjustStack(delta, reasonText)
-                            }
-                        }
-                        .font(.system(size: 12.5, weight: .bold))
-                        .foregroundStyle(PokerColors.onGold)
-                        .padding(.horizontal, 12)
-                        .frame(height: 36)
-                        .background(PokerColors.gold, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                    }
-                    TextField("Reason", text: $reasonText)
-                        .padding(9)
-                        .background(PokerColors.deepBg, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                        .foregroundStyle(PokerColors.textPrimary)
                 }
             }
         }
@@ -5666,6 +5533,153 @@ private struct OpponentIntelSheetView: View {
                 showPaywall = true
             }
         }
+    }
+}
+
+private struct OpponentCoreStatsCardView: View {
+    let intel: OpponentIntelResponse
+    let onInfoTap: (StatInfoRequest) -> Void
+
+    var body: some View {
+        let b = intel.basics ?? PlayerBasicStats()
+        let hands = intel.handsDealt
+        let items: [StatsKpiGridItem] = [
+            StatsKpiGridItem(key: "vpip", label: "VPIP", value: statsPctText(b.vpip), numericValue: b.vpip),
+            StatsKpiGridItem(key: "pfr", label: "PFR", value: statsPctText(b.pfr), numericValue: b.pfr),
+            StatsKpiGridItem(
+                key: "bb_per_100",
+                label: "BB/100",
+                value: statsBb100Text(b.bbPer100),
+                subtitle: "Play Chips",
+                accent: b.bbPer100 >= 0 ? PokerColors.signalGood : PokerColors.signalPoor,
+                numericValue: b.bbPer100,
+                infoValue: "\(statsBb100Text(b.bbPer100)) BB/100"
+            ),
+            StatsKpiGridItem(key: "af", label: "Aggression (AF)", value: statsRatioText(b.af), accent: PokerColors.gold, numericValue: b.af),
+            StatsKpiGridItem(key: "wtsd", label: "WTSD", value: statsPctText(b.wtsd), numericValue: b.wtsd),
+            StatsKpiGridItem(key: "wsd", label: "W$SD", value: statsPctText(b.wsd), numericValue: b.wsd), // compliance-allow: standard poker stat acronym W$SD (Won at Showdown)
+            StatsKpiGridItem(key: "wwsf", label: "WWSF", value: statsPctText(b.wwsf), numericValue: b.wwsf),
+            StatsKpiGridItem(key: "afq", label: "AFq", value: statsPctText(b.afq), numericValue: b.afq),
+        ]
+        VStack(alignment: .leading, spacing: 8) {
+            StatsProSectionHeader(
+                title: "Core Stats",
+                icon: "chart.bar.xaxis",
+                onInfoTap: { onInfoTap(StatInfoRequest(key: "vpip", currentValue: statsPctText(b.vpip), numericValue: b.vpip, handsDealt: hands)) }
+            )
+            if let summary = intel.archetype?.summary, !summary.isEmpty {
+                Text(summary)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(PokerColors.textMuted)
+            }
+            StatGuideHintRow(text: "Tap any stat for a plain-English guide")
+            StatsHandsSummaryTile(handsDealt: hands, confidence: intel.sampleConfidence) {
+                onInfoTap(StatInfoRequest(key: "hands", currentValue: hands.map { "\($0.formatted()) hands" }, handsDealt: hands))
+            }
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 7) {
+                ForEach(items) { item in
+                    StatsMiniKpiTile(label: item.label, value: item.value, subtitle: item.subtitle, accent: item.accent) {
+                        onInfoTap(StatInfoRequest(
+                            key: item.key,
+                            currentValue: item.infoValue ?? item.value,
+                            numericValue: item.numericValue,
+                            handsDealt: hands
+                        ))
+                    }
+                }
+            }
+            if let hands, let hint = StatGlossary.smallSampleHint(handsDealt: hands, bbPer100: b.bbPer100) {
+                EarlySampleExplainerBanner(hint: hint) {
+                    onInfoTap(StatInfoRequest(
+                        key: "bb_per_100",
+                        currentValue: "\(statsBb100Text(b.bbPer100)) BB/100",
+                        numericValue: b.bbPer100,
+                        handsDealt: hands
+                    ))
+                }
+            }
+        }
+        .padding(12)
+        .background(Color(hex: 0x0A1813), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(PokerColors.surfaceElevated, lineWidth: 1))
+    }
+}
+
+private struct OpponentExploitTipsCardView: View {
+    let tips: [StatsExploitTip]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            StatsProSectionHeader(title: "Historical Tendencies", icon: "lightbulb.fill", isProBadge: true)
+            ForEach(tips) { tip in
+                let tint: Color = tip.tone == "exploit" ? PokerColors.signalGood : (tip.tone == "caution" ? PokerColors.signalFair : Color(hex: 0x60A5FA))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(tip.title)
+                        .font(.system(size: 12.5, weight: .bold))
+                        .foregroundStyle(tint)
+                    Text(tip.body)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(PokerColors.textPrimary.opacity(0.9))
+                }
+                .padding(9)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(PokerColors.deepBg, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(tint.opacity(0.32), lineWidth: 1))
+            }
+        }
+        .padding(12)
+        .background(Color(hex: 0x0A1813), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(PokerColors.surfaceElevated, lineWidth: 1))
+    }
+}
+
+private struct OpponentH2hCardView: View {
+    let h2h: PlayerH2hStats
+    let onInfoTap: (StatInfoRequest) -> Void
+
+    var body: some View {
+        let netChipsStr = h2h.heroNetChips >= 0 ? "+\(h2h.heroNetChips.formatted())" : h2h.heroNetChips.formatted()
+        VStack(alignment: .leading, spacing: 8) {
+            StatsProSectionHeader(
+                title: "Head-to-Head vs You",
+                icon: "arrow.left.arrow.right",
+                subtitle: "\(h2h.handsTogether)h",
+                isProBadge: true,
+                onInfoTap: { onInfoTap(StatInfoRequest(key: "h2h", currentValue: "\(h2h.handsTogether) hands", handsDealt: h2h.handsTogether)) }
+            )
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 7) {
+                StatsMiniKpiTile(
+                    label: "Net Chips",
+                    value: netChipsStr,
+                    accent: h2h.heroNetChips >= 0 ? PokerColors.signalGood : PokerColors.signalPoor
+                ) {
+                    onInfoTap(StatInfoRequest(key: "h2h_net_chips", currentValue: netChipsStr, handsDealt: h2h.handsTogether))
+                }
+                StatsMiniKpiTile(
+                    label: "Net BB/100",
+                    value: statsBb100Text(h2h.heroNetBbPer100),
+                    accent: h2h.heroNetBbPer100 >= 0 ? PokerColors.signalGood : PokerColors.signalPoor
+                ) {
+                    onInfoTap(StatInfoRequest(key: "bb_per_100", currentValue: "\(statsBb100Text(h2h.heroNetBbPer100)) BB/100", numericValue: h2h.heroNetBbPer100, handsDealt: h2h.handsTogether))
+                }
+                StatsMiniKpiTile(label: "Best Won", value: "+\(h2h.biggestPotWon.formatted())")
+                StatsMiniKpiTile(label: "Worst Lost", value: "-\(abs(h2h.biggestPotLost).formatted())")
+            }
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 7) {
+                StatsMiniKpiTile(label: "3-Bet vs", value: statsPctText(h2h.hero3betVsPct)) {
+                    onInfoTap(StatInfoRequest(key: "h2h_3bet", currentValue: statsPctText(h2h.hero3betVsPct), numericValue: h2h.hero3betVsPct, handsDealt: h2h.handsTogether))
+                }
+                StatsMiniKpiTile(label: "C-Bet Win", value: statsPctText(h2h.heroCbetWinPct)) {
+                    onInfoTap(StatInfoRequest(key: "h2h_cbet_win", currentValue: statsPctText(h2h.heroCbetWinPct), numericValue: h2h.heroCbetWinPct, handsDealt: h2h.handsTogether))
+                }
+                StatsMiniKpiTile(label: "V Bluff", value: statsPctText(h2h.villainRiverBluffPct)) {
+                    onInfoTap(StatInfoRequest(key: "river_bluff", currentValue: statsPctText(h2h.villainRiverBluffPct), numericValue: h2h.villainRiverBluffPct, handsDealt: h2h.handsTogether))
+                }
+            }
+        }
+        .padding(12)
+        .background(Color(hex: 0x0A1813), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(PokerColors.surfaceElevated, lineWidth: 1))
     }
 }
 
