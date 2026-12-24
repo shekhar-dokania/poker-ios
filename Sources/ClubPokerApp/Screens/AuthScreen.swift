@@ -165,7 +165,7 @@ struct AuthScreen: View {
                                         .tracking(0.3)
                                         .foregroundColor(PokerColors.textPrimary)
                                     Text("Private home games • Low-latency NLH & PLO4")
-                                        .font(.system(size: 14))
+                                        .font(PokerTypography.bodyMedium)
                                         .foregroundColor(PokerColors.textMuted)
                                         .multilineTextAlignment(.center)
                                     FairDealTrustPill {
@@ -189,7 +189,7 @@ struct AuthScreen: View {
                                         .font(.system(size: 18, weight: .semibold))
                                         .foregroundColor(PokerColors.gold)
                                     Text(pendingLinkContext)
-                                        .font(.system(size: 13.5, weight: .semibold))
+                                        .font(PokerTypography.bodyMedium.weight(.semibold))
                                         .foregroundColor(PokerColors.textPrimary)
                                         .multilineTextAlignment(.leading)
                                     Spacer(minLength: 0)
@@ -214,7 +214,7 @@ struct AuthScreen: View {
                                     .font(.system(size: 14, weight: .semibold))
                                     .foregroundColor(PokerColors.gold)
                                 Text("Server Environment")
-                                    .font(.system(size: 14, weight: .semibold))
+                                    .font(PokerTypography.bodyMedium.weight(.semibold))
                                     .foregroundColor(PokerColors.textPrimary)
                             }
                             Spacer()

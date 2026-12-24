@@ -17,6 +17,7 @@ Canonical UI test identifiers in **iOS** (SwiftUI `.accessibilityIdentifier(...)
 | Tournament | 5 |
 | Stats & Billing | 4 |
 | Notifications | 4 |
+| State Primitives | 8 |
 
 ## Auth
 
@@ -88,3 +89,16 @@ Canonical UI test identifiers in **iOS** (SwiftUI `.accessibilityIdentifier(...)
 | `lobby_notif_badge` | `Sources/ClubPokerApp/Screens/NotificationsSheetView.swift` | Unread count badge. |
 | `notif_mark_all_read_btn` | `Sources/ClubPokerApp/Screens/NotificationsSheetView.swift` | Mark all read button. |
 | Filter chip IDs | `Sources/ClubPokerApp/Screens/NotificationsSheetView.swift` | Dynamic notification filter chip identifiers. |
+
+## State Primitives
+
+| Test ID | File & Control | Notes |
+| --- | --- | --- |
+| `state_loading` | `Sources/ClubPokerCore/Theme/PokerTheme.swift` | `PokerStateCardView` container in `.loading` state. |
+| `state_empty` | `Sources/ClubPokerCore/Theme/PokerTheme.swift` | `PokerStateCardView` container in `.empty` state. |
+| `state_error` | `Sources/ClubPokerCore/Theme/PokerTheme.swift` | `PokerStateCardView` container in `.error` state. |
+| `state_offline` | `Sources/ClubPokerCore/Theme/PokerTheme.swift` | `PokerStateCardView` container in `.offline` state. |
+| `state_disabled` | `Sources/ClubPokerCore/Theme/PokerTheme.swift` | `PokerStateCardView` container in `.disabled` state. |
+| `state_content` | `Sources/ClubPokerCore/Theme/PokerTheme.swift` | `PokerStateCardView` container in `.content` state. |
+| `state_retry_btn` | `Sources/ClubPokerCore/Theme/PokerTheme.swift` | `PokerStateCardView` Retry action button (`>= 44pt` touch target). |
+| `state_cta_btn` | `Sources/ClubPokerCore/Theme/PokerTheme.swift` | `PokerStateCardView` primary CTA button (`>= 44pt` touch target). |

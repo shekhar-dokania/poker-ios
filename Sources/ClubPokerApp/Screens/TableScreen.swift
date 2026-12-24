@@ -106,6 +106,7 @@ public struct TableScreen: View {
                 to: attachLifecycleHandlers(to: rootZStack)
             )
         )
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
 
     @ViewBuilder

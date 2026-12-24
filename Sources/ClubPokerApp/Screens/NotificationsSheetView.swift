@@ -153,7 +153,7 @@ struct NotificationsSheetView: View {
                     selectedFilter = filter
                 } label: {
                     Text(label)
-                        .font(.system(size: 12, weight: .bold))
+                        .font(PokerTypography.labelMedium.weight(.bold))
                         .foregroundColor(isSelected ? PokerColors.onGold : PokerColors.textPrimary)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 6)
@@ -182,13 +182,32 @@ struct NotificationsSheetView: View {
     private var feedBodyView: some View {
         if loading && notifications.isEmpty {
             Spacer()
-            ProgressView().tint(PokerColors.gold)
+            PokerStateCardView(
+                kind: .loading,
+                title: "Loading Notifications",
+                message: "Checking for recent updates and requests…"
+            )
+            Spacer()
+        } else if let errorMessage, notifications.isEmpty {
+            Spacer()
+            PokerStateCardView(
+                kind: .error,
+                title: "Couldn't Load Notifications",
+                message: errorMessage,
+                retryTitle: "Retry",
+                onRetry: { Task { await loadAll() } }
+            )
             Spacer()
         } else if filteredNotifications.isEmpty {
             Spacer()
-            Text(selectedFilter == .all ? "No notifications yet." : "No matching notifications.")
-                .font(.system(size: 14))
-                .foregroundColor(PokerColors.textMuted)
+            PokerStateCardView(
+                kind: .empty,
+                title: selectedFilter == .all ? "No Notifications Yet" : "No Matching Notifications",
+                message: selectedFilter == .all
+                    ? "Club invites, game alerts, and requests will appear here."
+                    : "Try switching filters to see all notifications.",
+                systemImage: "bell.slash"
+            )
             Spacer()
         } else {
             ScrollView {
@@ -214,7 +233,7 @@ struct NotificationsSheetView: View {
 
     private func sectionLabel(_ title: String, tint: Color) -> some View {
         Text(title)
-            .font(.system(size: 10.5, weight: .heavy))
+            .font(PokerTypography.labelSmall.weight(.heavy))
             .tracking(0.8)
             .foregroundColor(tint)
             .padding(.horizontal, 2)
@@ -410,12 +429,12 @@ struct NotificationsSheetView: View {
                     VStack(alignment: .leading, spacing: 3) {
                         HStack(spacing: 6) {
                             Text(item.title)
-                                .font(.system(size: 14, weight: .bold))
+                                .font(PokerTypography.bodyMedium.weight(.bold))
                                 .foregroundColor(PokerColors.textPrimary)
                                 .lineLimit(1)
                             Spacer()
                             Text(formatRelativeSecs(item.createdAtSecs))
-                                .font(.system(size: 11))
+                                .font(PokerTypography.labelSmall)
                                 .foregroundColor(PokerColors.textMuted)
                             if !item.isRead {
                                 Circle()
@@ -424,7 +443,7 @@ struct NotificationsSheetView: View {
                             }
                         }
                         Text(item.body)
-                            .font(.system(size: 12))
+                            .font(PokerTypography.labelMedium)
                             .foregroundColor(PokerColors.textMuted)
                             .lineLimit(2)
                             .multilineTextAlignment(.leading)

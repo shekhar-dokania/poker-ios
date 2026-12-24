@@ -57,15 +57,15 @@ struct GrievanceScreen: View {
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Support & Grievance")
-                        .font(.system(size: 17, weight: .bold))
+                        .font(PokerTypography.titleMedium)
                         .foregroundColor(PokerColors.textPrimary)
                     #if DEBUG
                     Text("Compliance & reporting • \(ServerEnvironment.shortLabel(session.serverUrl))")
-                        .font(.system(size: 11))
+                        .font(PokerTypography.labelSmall)
                         .foregroundColor(PokerColors.textMuted)
                     #else
                     Text("Compliance & reporting")
-                        .font(.system(size: 11))
+                        .font(PokerTypography.labelSmall)
                         .foregroundColor(PokerColors.textMuted)
                     #endif
                 }
@@ -114,16 +114,16 @@ struct GrievanceScreen: View {
                     .foregroundColor(PokerColors.signalGood)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Grievance Submitted")
-                        .font(.system(size: 20, weight: .bold))
+                        .font(PokerTypography.titleLarge)
                         .foregroundColor(PokerColors.signalGood)
                     Text("Report Submitted")
-                        .font(.system(size: 16, weight: .bold))
+                        .font(PokerTypography.titleMedium)
                         .foregroundColor(PokerColors.gold)
                 }
             }
 
             Text("Your report has been logged for review under category \"\(selectedCategory)\".")
-                .font(.system(size: 14))
+                .font(PokerTypography.bodyMedium)
                 .foregroundColor(PokerColors.textPrimary)
 
             HStack(spacing: 10) {
@@ -169,7 +169,7 @@ struct GrievanceScreen: View {
     private var formCard: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Category")
-                .font(.system(size: 13, weight: .semibold))
+                .font(PokerTypography.labelMedium)
                 .foregroundColor(PokerColors.gold)
 
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 95), spacing: 8)], spacing: 8) {

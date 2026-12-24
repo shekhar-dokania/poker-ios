@@ -89,7 +89,7 @@ struct HandHistoryScreen: View {
                         .font(.system(size: 13))
                         .foregroundColor(PokerColors.signalGood)
                     Text("Every hand is sealed before the flop — open Step Replay to verify.")
-                        .font(.system(size: 11, weight: .medium))
+                        .font(PokerTypography.labelSmall)
                         .foregroundColor(PokerColors.textPrimary)
                         .lineLimit(1)
                     Spacer()
@@ -142,7 +142,7 @@ struct HandHistoryScreen: View {
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text("Hand History")
-                    .font(.system(size: 20, weight: .bold))
+                    .font(PokerTypography.titleLarge)
                     .foregroundColor(PokerColors.textPrimary)
                 let durationSuffix: String = {
                     guard let created = hands.first?.tableCreatedAtMs, created > 0 else { return "" }
@@ -150,7 +150,7 @@ struct HandHistoryScreen: View {
                     return " • \(formatTableDuration(fromMs: created, toMs: endMs))"
                 }()
                 Text("\(tableName)\(durationSuffix)")
-                    .font(.system(size: 11))
+                    .font(PokerTypography.labelSmall)
                     .foregroundColor(PokerColors.textMuted)
                     .lineLimit(1)
             }
@@ -333,21 +333,13 @@ struct HandHistoryScreen: View {
                     .padding(.bottom, 8)
                 }
             } else if let previewError {
-                VStack(spacing: 8) {
-                    Spacer()
-                    Text(previewError)
-                        .font(.system(size: 12))
-                        .foregroundColor(PokerColors.errorTint)
-                        .multilineTextAlignment(.center)
-                    if let activeId {
-                        Button("Retry Preview") {
-                            Task { await selectHandAsync(activeId, forceReload: true) }
-                        }
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundColor(PokerColors.gold)
-                    }
-                    Spacer()
-                }
+                PokerStateCardView(
+                    kind: .error,
+                    title: "Preview Unavailable",
+                    message: previewError,
+                    retryTitle: activeId != nil ? "Retry Preview" : nil,
+                    onRetry: activeId.map { id in { Task { await selectHandAsync(id, forceReload: true) } } }
+                )
                 .padding(.horizontal, 16)
             } else {
                 VStack(spacing: 8) {
@@ -369,22 +361,26 @@ struct HandHistoryScreen: View {
         ScrollView {
             LazyVStack(spacing: 10) {
                 if loadingInitial && hands.isEmpty {
-                    ProgressView()
-                        .tint(PokerColors.gold)
-                        .padding(.vertical, 40)
+                    PokerStateCardView(
+                        kind: .loading,
+                        title: "Loading Hands",
+                        message: "Fetching completed hands for this table…"
+                    )
+                } else if let errorMessage, hands.isEmpty {
+                    PokerStateCardView(
+                        kind: .error,
+                        title: "Couldn't Load Hand History",
+                        message: errorMessage,
+                        retryTitle: "Retry",
+                        onRetry: { Task { await loadFirstPageAsync() } }
+                    )
                 } else if hands.isEmpty {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("No Hands Recorded Yet")
-                            .font(.system(size: 17, weight: .bold))
-                            .foregroundColor(PokerColors.textPrimary)
-                        Text("Completed hands at this table will appear here with pot totals, chip results, and full street-by-street replays.")
-                            .font(.system(size: 13))
-                            .foregroundColor(PokerColors.textMuted)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(20)
-                    .background(PokerColors.surfaceDark)
-                    .clipShape(RoundedRectangle(cornerRadius: 16))
+                    PokerStateCardView(
+                        kind: .empty,
+                        title: "No Hands Recorded Yet",
+                        message: "Completed hands at this table will appear here with pot totals, chip results, and full street-by-street replays.",
+                        systemImage: "suit.spade.fill"
+                    )
                 } else {
                     ForEach(hands, id: \.handId) { item in
                         HandSummaryCardView(
@@ -412,7 +408,7 @@ struct HandHistoryScreen: View {
                                     ProgressView().tint(PokerColors.gold)
                                 } else {
                                     Text("Load Older Hands")
-                                        .font(.system(size: 14, weight: .semibold))
+                                        .font(PokerTypography.bodyMedium.weight(.semibold))
                                         .foregroundColor(PokerColors.gold)
                                 }
                             }

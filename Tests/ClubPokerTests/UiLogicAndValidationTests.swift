@@ -1027,4 +1027,46 @@ final class UiLogicAndValidationTests: XCTestCase {
                 $0.label.caseInsensitiveCompare("roe") == .orderedSame
         })
     }
+
+    func testPokerColorsMeetWcagAaContrast() {
+        XCTAssertEqual(PokerColorHex.emeraldAction, 0x167A52)
+
+        let pairs: [(name: String, fg: UInt32, bg: UInt32)] = [
+            ("white on emeraldAction", PokerColorHex.white, PokerColorHex.emeraldAction),
+            ("textPrimary on emeraldAction", PokerColorHex.textPrimary, PokerColorHex.emeraldAction),
+            ("white on crimsonFold", PokerColorHex.white, PokerColorHex.crimsonFold),
+            ("white on callSlate", PokerColorHex.white, PokerColorHex.callSlate),
+            ("onGold on gold", PokerColorHex.onGold, PokerColorHex.gold),
+            ("textPrimary on deepBg", PokerColorHex.textPrimary, PokerColorHex.deepBg),
+            ("textPrimary on surfaceDark", PokerColorHex.textPrimary, PokerColorHex.surfaceDark),
+            ("textPrimary on surfaceElevated", PokerColorHex.textPrimary, PokerColorHex.surfaceElevated),
+            ("textMuted on deepBg", PokerColorHex.textMuted, PokerColorHex.deepBg),
+            ("textMuted on surfaceDark", PokerColorHex.textMuted, PokerColorHex.surfaceDark),
+            ("textMuted on surfaceElevated", PokerColorHex.textMuted, PokerColorHex.surfaceElevated),
+            ("gold on deepBg", PokerColorHex.gold, PokerColorHex.deepBg),
+            ("gold on surfaceDark", PokerColorHex.gold, PokerColorHex.surfaceDark),
+            ("errorTint on deepBg", PokerColorHex.errorTint, PokerColorHex.deepBg),
+            ("errorTint on surfaceDark", PokerColorHex.errorTint, PokerColorHex.surfaceDark),
+        ]
+
+        for pair in pairs {
+            let ratio = PokerColorContrast.ratio(fgHex: pair.fg, bgHex: pair.bg)
+            XCTAssertGreaterThanOrEqual(
+                ratio,
+                4.5,
+                "\(pair.name) contrast ratio \(String(format: "%.2f", ratio)):1 is below WCAG 2.2 AA (4.5:1)"
+            )
+        }
+    }
+
+    func testPokerScreenStateKindCoversAllSixStatesWithUniqueIds() {
+        let kinds = PokerScreenStateKind.allCases
+        XCTAssertEqual(6, kinds.count)
+        let ids = kinds.map(\.accessibilityId)
+        XCTAssertEqual(
+            Set(["state_loading", "state_empty", "state_error", "state_offline", "state_disabled", "state_content"]),
+            Set(ids)
+        )
+        XCTAssertEqual(ids.count, Set(ids).count)
+    }
 }

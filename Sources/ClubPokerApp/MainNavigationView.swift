@@ -1305,6 +1305,7 @@ struct MainNavigationView: View {
         }
         .background(PokerColors.deepBg.ignoresSafeArea())
         .tint(PokerColors.gold)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .overlay {
             let isInActiveTable: Bool = {
                 if case .table = coordinator.path.last { return true }

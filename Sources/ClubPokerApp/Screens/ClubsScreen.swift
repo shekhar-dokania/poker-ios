@@ -100,7 +100,7 @@ struct ClubsScreen: View {
                                 Text("Create Club")
                                     .fontWeight(.bold)
                             }
-                            .font(.system(size: 14))
+                            .font(PokerTypography.bodyMedium)
                             .foregroundColor(PokerColors.onGold)
                             .frame(maxWidth: .infinity)
                             .frame(height: 48)
@@ -118,7 +118,7 @@ struct ClubsScreen: View {
                                     .fontWeight(.semibold)
                                     .foregroundColor(PokerColors.textPrimary)
                             }
-                            .font(.system(size: 14))
+                            .font(PokerTypography.bodyMedium)
                             .frame(maxWidth: .infinity)
                             .frame(height: 48)
                             .background(PokerColors.surfaceDark)
@@ -131,22 +131,28 @@ struct ClubsScreen: View {
                     }
 
                     if loading && clubs.isEmpty {
-                        ProgressView()
-                            .tint(PokerColors.gold)
-                            .padding(.vertical, 36)
+                        PokerStateCardView(
+                            kind: .loading,
+                            title: "Loading Clubs",
+                            message: "Fetching your private clubs and live tables…"
+                        )
+                    } else if let errorMessage, clubs.isEmpty {
+                        PokerStateCardView(
+                            kind: .error,
+                            title: "Couldn't Load Clubs",
+                            message: errorMessage,
+                            retryTitle: "Retry",
+                            onRetry: { Task { await refreshClubsAsync() } }
+                        )
                     } else if clubs.isEmpty {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("No Clubs Yet")
-                                .font(.system(size: 17, weight: .bold))
-                                .foregroundColor(PokerColors.textPrimary)
-                            Text("Create your own private poker club or join an existing club using an invite link or code.")
-                                .font(.system(size: 13))
-                                .foregroundColor(PokerColors.textMuted)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(20)
-                        .background(PokerColors.surfaceDark)
-                        .clipShape(RoundedRectangle(cornerRadius: 16))
+                        PokerStateCardView(
+                            kind: .empty,
+                            title: "No Clubs Yet",
+                            message: "Create your own private poker club or join an existing club using an invite link or code.",
+                            systemImage: "person.3.fill",
+                            ctaTitle: "Create Club",
+                            onCta: { showCreateDialog = true }
+                        )
                     } else {
                         if clubs.count > 5 {
                             HStack(spacing: 8) {
@@ -323,15 +329,15 @@ struct ClubsScreen: View {
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text("Private Clubs")
-                    .font(.system(size: 20, weight: .bold))
+                    .font(PokerTypography.titleLarge)
                     .foregroundColor(PokerColors.textPrimary)
                 #if DEBUG
                 Text("Create, join & manage • \(ServerEnvironment.shortLabel(session.serverUrl))")
-                    .font(.system(size: 11))
+                    .font(PokerTypography.labelSmall)
                     .foregroundColor(PokerColors.textMuted)
                 #else
                 Text("Create, join & manage")
-                    .font(.system(size: 11))
+                    .font(PokerTypography.labelSmall)
                     .foregroundColor(PokerColors.textMuted)
                 #endif
             }
