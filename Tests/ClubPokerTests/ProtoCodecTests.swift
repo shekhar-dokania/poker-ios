@@ -488,16 +488,22 @@ final class ProtoCodecTests: XCTestCase {
     // MARK: - Layer 2 Cross-Repo Protobuf Wire Goldens
 
     private static func contractsProtoDir() throws -> URL {
-        let dir = URL(fileURLWithPath: #filePath)
+        let repoRoot = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent() // ClubPokerTests
             .deletingLastPathComponent() // Tests
             .deletingLastPathComponent() // poker-ios
+        let localDir = repoRoot.appendingPathComponent("contracts/v1/proto", isDirectory: true)
+        if FileManager.default.fileExists(atPath: localDir.path) {
+            return localDir
+        }
+        let siblingDir = repoRoot
             .deletingLastPathComponent() // workspace
             .appendingPathComponent("poker-backend/contracts/v1/proto", isDirectory: true)
-        guard FileManager.default.fileExists(atPath: dir.path) else {
-            throw XCTSkip("Cross-repo contracts directory not found at \(dir.path)")
+        if FileManager.default.fileExists(atPath: siblingDir.path) {
+            return siblingDir
         }
-        return dir
+        XCTFail("Contracts proto directory not found at \(localDir.path) or \(siblingDir.path)")
+        throw CocoaError(.fileNoSuchFile)
     }
 
     private func loadProtoGolden(_ name: String) throws -> Data {

@@ -949,4 +949,41 @@ final class UiLogicAndValidationTests: XCTestCase {
             "Table top-bar controls must meet the 44x44pt Apple HIG / WCAG 2.2 AA minimum hit target"
         )
     }
+
+    func testRemoteConfigSentryTagsReflectMixedFlagStates() {
+        var config = RemoteConfig.default
+        config.tournaments.enabled = true
+        config.stats.enabled = false
+        config.stats.opponentHudEnabled = true
+        config.quickSeat.enabled = false
+        config.maintenance.enabled = true
+
+        XCTAssertEqual(
+            [
+                "rc_tournaments": "true",
+                "rc_stats": "false",
+                "rc_opponent_hud": "true",
+                "rc_quick_seat": "false",
+                "rc_maintenance": "true",
+            ],
+            SentryScrubber.remoteConfigTags(for: config)
+        )
+
+        config.tournaments.enabled = false
+        config.stats.enabled = true
+        config.stats.opponentHudEnabled = false
+        config.quickSeat.enabled = true
+        config.maintenance.enabled = false
+
+        XCTAssertEqual(
+            [
+                "rc_tournaments": "false",
+                "rc_stats": "true",
+                "rc_opponent_hud": "false",
+                "rc_quick_seat": "true",
+                "rc_maintenance": "false",
+            ],
+            SentryScrubber.remoteConfigTags(for: config)
+        )
+    }
 }

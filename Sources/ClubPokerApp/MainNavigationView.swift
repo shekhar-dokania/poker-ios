@@ -1,5 +1,6 @@
 import ClubPokerCore
 import Combine
+import Sentry
 import SwiftUI
 import UIKit
 
@@ -109,7 +110,8 @@ final class AppCoordinator: ObservableObject {
         loaded = sessionStore.load()
         #endif
         self.session = loaded
-        self.remoteConfig = self.remoteConfigStore.loadForServer(loaded.serverUrl)
+        let initialRemoteConfig = self.remoteConfigStore.loadForServer(loaded.serverUrl)
+        self.remoteConfig = initialRemoteConfig
         self.recentCodes = sessionStore.recentRoomCodes(serverUrl: loaded.serverUrl)
         self.recentTables = sessionStore.recentTableIds(serverUrl: loaded.serverUrl)
         if loaded.isSignedIn && loaded.ageVerified,
@@ -129,6 +131,7 @@ final class AppCoordinator: ObservableObject {
             self.autoResumedTableInstanceId = resumedInstanceId
         }
 
+        self.applyRemoteConfigSentryTags(initialRemoteConfig)
         self.api.attachSessionCoordinator(self.sessionCoordinator)
         weak let weakSelf = self
         self.sessionCoordinator.setCallbacks(
@@ -170,6 +173,7 @@ final class AppCoordinator: ObservableObject {
             let previousSkus = self.remoteConfig.billing.packSkus
             let updated = await self.remoteConfigStore.refresh(api: self.api, serverUrl: loaded.serverUrl, force: false)
             self.remoteConfig = updated
+            self.applyRemoteConfigSentryTags(updated)
             if updated.billing.packSkus != previousSkus && !updated.billing.packSkus.isEmpty {
                 await self.storeBilling.loadProducts(skus: updated.billing.packSkus)
             }
@@ -211,8 +215,18 @@ final class AppCoordinator: ObservableObject {
             let previousSkus = self.remoteConfig.billing.packSkus
             let updated = await self.remoteConfigStore.refresh(api: self.api, serverUrl: currentServerUrl, force: force)
             self.remoteConfig = updated
+            self.applyRemoteConfigSentryTags(updated)
             if updated.billing.packSkus != previousSkus && !updated.billing.packSkus.isEmpty {
                 await self.storeBilling.loadProducts(skus: updated.billing.packSkus)
+            }
+        }
+    }
+
+    private func applyRemoteConfigSentryTags(_ config: RemoteConfig) {
+        let tags = SentryScrubber.remoteConfigTags(for: config)
+        SentrySDK.configureScope { scope in
+            for (key, value) in tags {
+                scope.setTag(value: value, key: key)
             }
         }
     }

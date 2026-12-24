@@ -240,6 +240,18 @@ public enum SentryScrubber {
         }
         return event
     }
+
+    /// Returns a privacy-safe Sentry tag map capturing the active Remote Config
+    /// feature flags for issue/regression correlation.
+    public static func remoteConfigTags(for config: RemoteConfig) -> [String: String] {
+        [
+            "rc_tournaments": config.tournaments.enabled ? "true" : "false",
+            "rc_stats": config.stats.enabled ? "true" : "false",
+            "rc_opponent_hud": config.stats.opponentHudEnabled ? "true" : "false",
+            "rc_quick_seat": config.quickSeat.enabled ? "true" : "false",
+            "rc_maintenance": config.maintenance.enabled ? "true" : "false",
+        ]
+    }
 }
 
 /// Thread-safe in-memory rolling ring buffer of sanitized diagnostic breadcrumbs
@@ -604,6 +616,7 @@ public final class PokerApiClient: @unchecked Sendable {
         let appVersion = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "1.0"
         let appBuild = (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String) ?? "1"
         request.setValue("ios", forHTTPHeaderField: "X-Platform")
+        request.setValue("ios", forHTTPHeaderField: "X-App-Platform")
         request.setValue(appVersion, forHTTPHeaderField: "X-App-Version")
         request.setValue(appBuild, forHTTPHeaderField: "X-App-Build")
         request.setValue("AceKicker-iOS/\(appVersion) (\(appBuild))", forHTTPHeaderField: "User-Agent")
@@ -1227,6 +1240,7 @@ public final class PokerApiClient: @unchecked Sendable {
         let appVersion = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "1.0"
         let appBuild = (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String) ?? "1"
         request.setValue("ios", forHTTPHeaderField: "X-Platform")
+        request.setValue("ios", forHTTPHeaderField: "X-App-Platform")
         request.setValue(appVersion, forHTTPHeaderField: "X-App-Version")
         request.setValue(appBuild, forHTTPHeaderField: "X-App-Build")
         request.setValue("AceKicker-iOS/\(appVersion) (\(appBuild))", forHTTPHeaderField: "User-Agent")

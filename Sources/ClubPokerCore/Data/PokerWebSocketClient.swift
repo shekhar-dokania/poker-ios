@@ -323,6 +323,7 @@ public final class PokerWebSocketClient: ObservableObject {
         let appVersion = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "1.0"
         let appBuild = (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String) ?? "1"
         wsRequest.setValue("ios", forHTTPHeaderField: "X-Platform")
+        wsRequest.setValue("ios", forHTTPHeaderField: "X-App-Platform")
         wsRequest.setValue(appVersion, forHTTPHeaderField: "X-App-Version")
         wsRequest.setValue(appBuild, forHTTPHeaderField: "X-App-Build")
         wsRequest.setValue("AceKicker-iOS/\(appVersion) (\(appBuild))", forHTTPHeaderField: "User-Agent")
@@ -998,6 +999,13 @@ public final class TournamentLobbyWebSocketClient: ObservableObject {
         config.waitsForConnectivity = false
         let session = URLSession(configuration: config, delegate: proxy, delegateQueue: nil)
         var req = URLRequest(url: url)
+        let appVersion = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "1.0"
+        let appBuild = (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String) ?? "1"
+        req.setValue("ios", forHTTPHeaderField: "X-Platform")
+        req.setValue("ios", forHTTPHeaderField: "X-App-Platform")
+        req.setValue(appVersion, forHTTPHeaderField: "X-App-Version")
+        req.setValue(appBuild, forHTTPHeaderField: "X-App-Build")
+        req.setValue("AceKicker-iOS/\(appVersion) (\(appBuild))", forHTTPHeaderField: "User-Agent")
         let trimmedJwt = targetJwt.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmedJwt.isEmpty {
             req.setValue("Bearer \(trimmedJwt)", forHTTPHeaderField: "Authorization")

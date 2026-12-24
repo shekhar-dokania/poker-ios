@@ -1337,16 +1337,22 @@ final class ApiAndWsContractTests: XCTestCase {
     // MARK: - 12. Layer 2 Cross-Repo JSON & Manifest Wire Goldens
 
     private static func contractsRootDir() throws -> URL {
-        let dir = URL(fileURLWithPath: #filePath)
+        let repoRoot = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent() // ClubPokerTests
             .deletingLastPathComponent() // Tests
             .deletingLastPathComponent() // poker-ios
+        let localDir = repoRoot.appendingPathComponent("contracts/v1", isDirectory: true)
+        if FileManager.default.fileExists(atPath: localDir.path) {
+            return localDir
+        }
+        let siblingDir = repoRoot
             .deletingLastPathComponent() // workspace
             .appendingPathComponent("poker-backend/contracts/v1", isDirectory: true)
-        guard FileManager.default.fileExists(atPath: dir.path) else {
-            throw XCTSkip("Cross-repo contracts directory not found at \(dir.path)")
+        if FileManager.default.fileExists(atPath: siblingDir.path) {
+            return siblingDir
         }
-        return dir
+        XCTFail("Contracts directory not found at \(localDir.path) or \(siblingDir.path)")
+        throw CocoaError(.fileNoSuchFile)
     }
 
     private func loadContractFile(_ relPath: String) throws -> Data {
@@ -1384,7 +1390,7 @@ final class ApiAndWsContractTests: XCTestCase {
         XCTAssertFalse(cfg.maintenance.enabled)
         XCTAssertTrue(cfg.maintenance.allowActiveTables)
         XCTAssertEqual(1, cfg.ios.minSupportedBuild)
-        XCTAssertEqual(46, cfg.ios.recommendedBuild)
+        XCTAssertEqual(49, cfg.ios.recommendedBuild)
         XCTAssertEqual("1.0", cfg.ios.latestVersion)
         XCTAssertEqual("1.0", cfg.ios.minSupportedVersion)
         XCTAssertEqual("https://apps.apple.com/app/id6846965652", cfg.ios.storeUrl)
@@ -1700,6 +1706,248 @@ final class ApiAndWsContractTests: XCTestCase {
         XCTAssertEqual(18, fin.totalEntries)
     }
 
+    // MARK: - 13. Mixed-Version (N-1 / N / N+1) JSON Compatibility
+
+    func testMixedVersionJsonCompatForRemoteConfig() throws {
+        // N-1: older server omits newly added sections and optional fields.
+        let nMinus1 = Data(#"{"schema_version":1,"config_version":3,"maintenance":{"enabled":true}}"#.utf8)
+        let oldCfg = try JSONDecoder().decode(RemoteConfig.self, from: nMinus1)
+        XCTAssertEqual(1, oldCfg.schemaVersion)
+        XCTAssertEqual(3, oldCfg.configVersion)
+        XCTAssertTrue(oldCfg.maintenance.enabled)
+        XCTAssertEqual(RemoteConfig.default.tournaments.enabled, oldCfg.tournaments.enabled)
+        XCTAssertEqual(RemoteConfig.default.stats.enabled, oldCfg.stats.enabled)
+        XCTAssertEqual(RemoteConfig.default.quickSeat.enabled, oldCfg.quickSeat.enabled)
+        XCTAssertEqual(RemoteConfig.default.limits, oldCfg.limits)
+
+        // N+1: newer server includes unknown top-level and nested fields.
+        let nPlus1 = Data(
+            #"""
+            {
+              "schema_version": 2,
+              "config_version": 99,
+              "ttl_secs": 120,
+              "future_experiment": {"rollout_pct": 50, "variant": "felt_v3"},
+              "maintenance": {"enabled": false, "allow_active_tables": true, "eta_secs": 300},
+              "tournaments": {"enabled": true, "max_players": 180, "bounty_v2_enabled": true},
+              "stats": {"enabled": true, "opponent_hud_enabled": false, "ai_coach_enabled": true},
+              "quick_seat": {"enabled": true, "future_mode": "turbo"}
+            }
+            """#.utf8
+        )
+        let futureCfg = try JSONDecoder().decode(RemoteConfig.self, from: nPlus1)
+        XCTAssertEqual(2, futureCfg.schemaVersion)
+        XCTAssertEqual(99, futureCfg.configVersion)
+        XCTAssertEqual(120, futureCfg.ttlSecs)
+        XCTAssertFalse(futureCfg.maintenance.enabled)
+        XCTAssertTrue(futureCfg.tournaments.enabled)
+        XCTAssertEqual(180, futureCfg.tournaments.maxPlayers)
+        XCTAssertTrue(futureCfg.stats.enabled)
+        XCTAssertFalse(futureCfg.stats.opponentHudEnabled)
+        XCTAssertTrue(futureCfg.quickSeat.enabled)
+    }
+
+    func testMixedVersionJsonCompatForMyStatsResponse() throws {
+        // N-1: minimal payload missing optional nested objects and arrays.
+        let nMinus1 = Data(#"{"user_id":42,"hands_dealt":12,"basics":{"vpip":33.3,"pfr":16.7,"bb_per_100":5.5}}"#.utf8)
+        let oldStats = try PokerApiClient.parseMyStatsResponse(nMinus1)
+        XCTAssertEqual(42, oldStats.userId)
+        XCTAssertEqual("global_self", oldStats.scopeKind)
+        XCTAssertNil(oldStats.clubId)
+        XCTAssertFalse(oldStats.isPro)
+        XCTAssertTrue(oldStats.proLocked)
+        XCTAssertEqual(12, oldStats.handsDealt)
+        XCTAssertEqual(33.3, oldStats.basics.vpip, accuracy: 0.01)
+        XCTAssertEqual(16.7, oldStats.basics.pfr, accuracy: 0.01)
+        XCTAssertEqual(5.5, oldStats.basics.bbPer100, accuracy: 0.01)
+        XCTAssertNil(oldStats.advanced)
+        XCTAssertNil(oldStats.byPosition)
+        XCTAssertNil(oldStats.byStack)
+        XCTAssertNil(oldStats.sizing)
+        XCTAssertNil(oldStats.profitSplit)
+        XCTAssertNil(oldStats.leaks)
+        XCTAssertNil(oldStats.showdowns)
+        XCTAssertTrue(oldStats.complianceNotice.contains("No Cash Value"))
+
+        // N+1: extra unknown top-level and nested fields are ignored cleanly.
+        let nPlus1 = Data(
+            #"""
+            {
+              "user_id": 42,
+              "scope_kind": "club",
+              "club_id": 7,
+              "is_pro": true,
+              "pro_locked": false,
+              "hands_dealt": 120,
+              "sample_confidence": "reliable",
+              "future_metric_v2": {"score": 9.4, "trend": "up"},
+              "basics": {"vpip": 24.5, "pfr": 19.0, "bb_per_100": 11.2, "extra_stat": 4.2},
+              "archetype": {"key": "tag", "label": "Tight Aggressive", "summary": "Solid", "future_badge": "gold"},
+              "compliance_notice": "Play Chips only — No Cash Value."
+            }
+            """#.utf8
+        )
+        let futureStats = try PokerApiClient.parseMyStatsResponse(nPlus1)
+        XCTAssertEqual(42, futureStats.userId)
+        XCTAssertEqual(7, futureStats.clubId)
+        XCTAssertTrue(futureStats.isPro)
+        XCTAssertFalse(futureStats.proLocked)
+        XCTAssertEqual(120, futureStats.handsDealt)
+        XCTAssertEqual("tag", futureStats.archetype.key)
+        XCTAssertEqual(24.5, futureStats.basics.vpip, accuracy: 0.01)
+        XCTAssertEqual("Play Chips only — No Cash Value.", futureStats.complianceNotice)
+    }
+
+    func testMixedVersionJsonCompatForTournamentLobbyAndActiveTableView() async throws {
+        // N-1 TournamentLobbyResponse omits optional fields (config, standings, tables, events, club_pool_chips, next_blinds, invite_code).
+        let lobbyNMinus1 = Data(#"{"id":10,"club_id":7,"name":"Legacy SNG","status":"REGISTERING","config":{"variant":"Nlh"}}"#.utf8)
+        // N+1 TournamentLobbyResponse adds unknown top-level and nested fields.
+        let lobbyNPlus1 = Data(
+            #"""
+            {
+              "id": 11,
+              "club_id": 7,
+              "name": "Future PKO",
+              "status": "RUNNING",
+              "is_director": false,
+              "prize_pool_chips": 2500,
+              "future_satellite_info": {"target_event_id": 99},
+              "config": {
+                "variant": "Plo4",
+                "table_size": 6,
+                "future_icm_flag": true
+              },
+              "current_blinds": {
+                "level": 2,
+                "small_blind": 50,
+                "big_blind": 100,
+                "ante": 10,
+                "big_blind_ante": false,
+                "future_timer_color": "amber"
+              },
+              "standings": [
+                {
+                  "user_id": 5,
+                  "display_name": "Alice",
+                  "status": "SEATED",
+                  "stack_chips": 12000,
+                  "future_chip_delta_1h": 2000
+                }
+              ]
+            }
+            """#.utf8
+        )
+        // N-1 omits optional fields; N+1 adds unknown fields.
+        let activeTablesPayload = Data(
+            #"""
+            {
+              "tables": [
+                {"table_id": 1001},
+                {
+                  "table_id": 1002,
+                  "room_code": "FUT123",
+                  "table_name": "Future PLO4",
+                  "variant": "Plo4",
+                  "small_blind": 25,
+                  "big_blind": 50,
+                  "min_buyin": 1000,
+                  "max_buyin": 5000,
+                  "max_seats": 6,
+                  "seated_players": 4,
+                  "club_id": 7,
+                  "club_name": "Sharks",
+                  "is_hero_seated": true,
+                  "is_hero_turn": true,
+                  "tournament_id": 11,
+                  "tournament_name": "Future PKO",
+                  "future_table_theme": "emerald_v2",
+                  "future_nested": {"x": 1}
+                }
+              ],
+              "future_cursor": "abc"
+            }
+            """#.utf8
+        )
+
+        let recordedHeaders = LockedBox<[[String: String]]>([])
+        let api = makeMockApiClient { req in
+            recordedHeaders.withLock { $0.append(req.headers) }
+            switch (req.method, req.path) {
+            case ("GET", "/v1/clubs/7/tournaments/10"):
+                return MockHttpResponse(status: 200, contentType: "application/json", body: lobbyNMinus1)
+            case ("GET", "/v1/clubs/7/tournaments/11"):
+                return MockHttpResponse(status: 200, contentType: "application/json", body: lobbyNPlus1)
+            case ("GET", "/v1/tables/active"):
+                return MockHttpResponse(status: 200, contentType: "application/json", body: activeTablesPayload)
+            default:
+                return MockHttpResponse(status: 404, contentType: "application/json", body: Data(#"{"error":"not_found"}"#.utf8))
+            }
+        }
+        defer { MockURLProtocol.clearHandler() }
+
+        let oldLobby = try await api.getTournamentLobby(
+            serverUrl: "http://127.0.0.1:8443",
+            token: "tok",
+            clubId: 7,
+            tournamentId: 10
+        ).get()
+        XCTAssertEqual(10, oldLobby.id)
+        XCTAssertEqual(7, oldLobby.clubId)
+        XCTAssertEqual("Legacy SNG", oldLobby.name)
+        XCTAssertEqual(.registering, oldLobby.status)
+        XCTAssertFalse(oldLobby.isDirector)
+        XCTAssertNil(oldLobby.clubPoolChips)
+        XCTAssertNil(oldLobby.nextBlinds)
+        XCTAssertTrue(oldLobby.standings.isEmpty)
+        XCTAssertTrue(oldLobby.events.isEmpty)
+
+        let futureLobby = try await api.getTournamentLobby(
+            serverUrl: "http://127.0.0.1:8443",
+            token: "tok",
+            clubId: 7,
+            tournamentId: 11
+        ).get()
+        XCTAssertEqual(11, futureLobby.id)
+        XCTAssertEqual(.running, futureLobby.status)
+        XCTAssertEqual("Plo4", futureLobby.config.variant)
+        XCTAssertEqual(6, futureLobby.config.tableSize)
+        XCTAssertEqual(2, futureLobby.currentBlinds.level)
+        XCTAssertEqual(100, futureLobby.currentBlinds.bigBlind)
+        XCTAssertEqual(1, futureLobby.standings.count)
+        XCTAssertEqual(12_000, futureLobby.standings[0].stackChips)
+
+        let tables = try await api.listActiveTables(baseUrl: "http://127.0.0.1:8443", authJwt: "tok").get()
+        XCTAssertEqual(2, tables.count)
+        // N-1 defaults
+        XCTAssertEqual(1001, tables[0].tableId)
+        XCTAssertNil(tables[0].roomCode)
+        XCTAssertEqual("Table", tables[0].tableName)
+        XCTAssertEqual("Nlh", tables[0].variant)
+        XCTAssertEqual(6, tables[0].maxSeats)
+        XCTAssertFalse(tables[0].isHeroSeated)
+        XCTAssertNil(tables[0].tournamentId)
+        // N+1 populated + unknown fields ignored
+        XCTAssertEqual(1002, tables[1].tableId)
+        XCTAssertEqual("FUT123", tables[1].roomCode)
+        XCTAssertEqual("Future PLO4", tables[1].tableName)
+        XCTAssertTrue(tables[1].isHeroSeated)
+        XCTAssertTrue(tables[1].isHeroTurn)
+        XCTAssertEqual(11, tables[1].tournamentId)
+        XCTAssertEqual("Future PKO", tables[1].tournamentName)
+
+        // Verify client platform/version/build headers on HTTP requests
+        XCTAssertEqual(3, recordedHeaders.value.count)
+        for hdrs in recordedHeaders.value {
+            let lower = Dictionary(uniqueKeysWithValues: hdrs.map { ($0.key.lowercased(), $0.value) })
+            XCTAssertEqual("ios", lower["x-platform"])
+            XCTAssertEqual("ios", lower["x-app-platform"])
+            XCTAssertNotNil(lower["x-app-version"])
+            XCTAssertFalse((lower["x-app-version"] ?? "").isEmpty)
+            XCTAssertNotNil(lower["x-app-build"])
+            XCTAssertFalse((lower["x-app-build"] ?? "").isEmpty)
+        }
+    }
+
     // MARK: - Helpers
 
     private func makeMockApiClient(handler: @escaping @Sendable (RecordedMockRequest) -> MockHttpResponse) -> PokerApiClient {
@@ -1757,6 +2005,7 @@ private struct RecordedMockRequest: Sendable {
     let query: String?
     let authorization: String?
     let body: String
+    let headers: [String: String]
 }
 
 private struct MockHttpResponse: Sendable {
@@ -1800,7 +2049,8 @@ private final class MockURLProtocol: URLProtocol, @unchecked Sendable {
             path: url.path,
             query: url.query,
             authorization: request.value(forHTTPHeaderField: "Authorization"),
-            body: String(data: bodyData, encoding: .utf8) ?? ""
+            body: String(data: bodyData, encoding: .utf8) ?? "",
+            headers: request.allHTTPHeaderFields ?? [:]
         )
 
         let resp = activeHandler(recorded)
