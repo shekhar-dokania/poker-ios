@@ -1552,4 +1552,89 @@ final class UiLogicAndValidationTests: XCTestCase {
         XCTAssertEqual("P9", tenSummary?.leaderName)
         XCTAssertEqual(1_000, tenSummary?.leaderStack)
     }
+
+    func testClubGameScheduleAndRsvpDecoding() throws {
+        let json = """
+        {
+          "schedules": [
+            {
+              "id": 77,
+              "club_id": 12,
+              "title": "Friday Night Hold'em",
+              "variant": "PLO4",
+              "small_blind": 25,
+              "big_blind": 50,
+              "max_seats": 9,
+              "scheduled_start_ms": 1766563200000,
+              "recurrence": "weekly",
+              "in_count": 6,
+              "maybe_count": 2,
+              "out_count": 1,
+              "viewer_rsvp": "in",
+              "can_manage": true
+            }
+          ]
+        }
+        """.data(using: .utf8)!
+        let decoded = try JSONDecoder().decode(ClubSchedulesResponse.self, from: json)
+        XCTAssertEqual(1, decoded.schedules.count)
+        let s = decoded.schedules[0]
+        XCTAssertEqual(77, s.id)
+        XCTAssertEqual(12, s.clubId)
+        XCTAssertEqual("Friday Night Hold'em", s.title)
+        XCTAssertEqual("PLO4", s.variant)
+        XCTAssertEqual(25, s.smallBlind)
+        XCTAssertEqual(50, s.bigBlind)
+        XCTAssertEqual(9, s.maxSeats)
+        XCTAssertEqual(1766563200000, s.scheduledStartMs)
+        XCTAssertEqual("weekly", s.recurrence)
+        XCTAssertEqual(6, s.inCount)
+        XCTAssertEqual(2, s.maybeCount)
+        XCTAssertEqual(1, s.outCount)
+        XCTAssertEqual("in", s.viewerRsvp)
+        XCTAssertTrue(s.canManage)
+
+        let minimal = "{}".data(using: .utf8)!
+        let empty = try JSONDecoder().decode(ClubSchedulesResponse.self, from: minimal)
+        XCTAssertTrue(empty.schedules.isEmpty)
+
+        let cancelled = try JSONDecoder().decode(
+            CancelClubScheduleResponse.self,
+            from: "{\"cancelled\":true}".data(using: .utf8)!
+        )
+        XCTAssertTrue(cancelled.cancelled)
+    }
+
+    func testFormatYourTurnAlertCopy() {
+        let callCopy = formatYourTurnAlertCopy(tableName: "Home Game", toCall: 250, remainingSeconds: 18)
+        XCTAssertEqual("Your Turn at Home Game", callCopy.title)
+        XCTAssertEqual("250 Play Chips to call • 18s left to act.", callCopy.body)
+
+        let checkCopy = formatYourTurnAlertCopy(tableName: "   ", toCall: 0, remainingSeconds: 0)
+        XCTAssertEqual("Your Turn at your table", checkCopy.title)
+        XCTAssertEqual("Check or bet — tap to return to the table.", checkCopy.body)
+    }
+
+    func testResolveNotificationDeepLinkWave3Kinds() {
+        XCTAssertEqual(
+            .openTable(tableId: 404),
+            resolveNotificationDeepLink(kind: "YOUR_TURN", clubId: 12, tableId: 404)
+        )
+        XCTAssertEqual(
+            .openClubDetail(clubId: 12),
+            resolveNotificationDeepLink(kind: "YOUR_TURN", clubId: 12, tableId: nil)
+        )
+        XCTAssertEqual(
+            .openClubDetail(clubId: 12),
+            resolveNotificationDeepLink(kind: "CLUB_GAME_SCHEDULED", clubId: 12, tableId: nil)
+        )
+        XCTAssertEqual(
+            .openClubDetail(clubId: 12),
+            resolveNotificationDeepLink(kind: "CLUB_GAME_REMINDER", clubId: 12, tableId: nil)
+        )
+        XCTAssertEqual(
+            .openClubs,
+            resolveNotificationDeepLink(kind: "CLUB_GAME_REMINDER", clubId: nil, tableId: nil)
+        )
+    }
 }

@@ -4239,6 +4239,94 @@ public final class PokerApiClient: @unchecked Sendable {
         }
     }
 
+    // MARK: - Club Upcoming Games & RSVP
+
+    public func getClubSchedules(
+        serverUrl: String,
+        token: String,
+        clubId: Int64
+    ) async -> Result<[ClubGameSchedule], Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            do {
+                let data = try await performRequest(
+                    urlString: "\(root)/v1/clubs/\(clubId)/schedules",
+                    method: "GET",
+                    token: token
+                )
+                let decoded = try JSONDecoder().decode(ClubSchedulesResponse.self, from: data)
+                return decoded.schedules
+            } catch let PokerApiError.http(statusCode, _) where statusCode == 404 {
+                return []
+            }
+        }
+    }
+
+    public func createClubSchedule(
+        serverUrl: String,
+        token: String,
+        clubId: Int64,
+        request: CreateClubScheduleRequest
+    ) async -> Result<ClubGameSchedule, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let bodyData = try JSONEncoder().encode(request)
+            let body = String(data: bodyData, encoding: .utf8) ?? "{}"
+            let data = try await performRequest(
+                urlString: "\(root)/v1/clubs/\(clubId)/schedules",
+                method: "POST",
+                token: token,
+                jsonBody: body
+            )
+            let decoded = try JSONDecoder().decode(CreateClubScheduleResponse.self, from: data)
+            return decoded.schedule
+        }
+    }
+
+    public func rsvpClubSchedule(
+        serverUrl: String,
+        token: String,
+        clubId: Int64,
+        scheduleId: Int64,
+        status: String
+    ) async -> Result<ClubGameSchedule, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let bodyData = try JSONEncoder().encode(ClubScheduleRsvpRequest(status: status))
+            let body = String(data: bodyData, encoding: .utf8) ?? "{}"
+            let data = try await performRequest(
+                urlString: "\(root)/v1/clubs/\(clubId)/schedules/\(scheduleId)/rsvp",
+                method: "POST",
+                token: token,
+                jsonBody: body
+            )
+            let decoded = try JSONDecoder().decode(CreateClubScheduleResponse.self, from: data)
+            return decoded.schedule
+        }
+    }
+
+    public func deleteClubSchedule(
+        serverUrl: String,
+        token: String,
+        clubId: Int64,
+        scheduleId: Int64
+    ) async -> Result<Bool, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            do {
+                let data = try await performRequest(
+                    urlString: "\(root)/v1/clubs/\(clubId)/schedules/\(scheduleId)",
+                    method: "DELETE",
+                    token: token
+                )
+                let decoded = try JSONDecoder().decode(CancelClubScheduleResponse.self, from: data)
+                return decoded.cancelled
+            } catch let PokerApiError.http(statusCode, _) where statusCode == 404 {
+                return false
+            }
+        }
+    }
+
     // MARK: - Helpers
 
     private func catchResult<T>(_ block: () async throws -> T) async -> Result<T, Error> {

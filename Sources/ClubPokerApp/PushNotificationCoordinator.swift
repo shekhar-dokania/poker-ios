@@ -137,14 +137,70 @@ final class PushNotificationCoordinator: NSObject, UIApplicationDelegate, UNUser
         }
     }
 
+    static func localTurnAlertIdentifier(tableId: Int64) -> String {
+        "ace_kicker_your_turn_\(tableId)"
+    }
+
+    func scheduleLocalTurnAlert(
+        tableId: Int64,
+        tableName: String,
+        toCall: Int64,
+        remainingSeconds: Int
+    ) {
+        guard tableId > 0 else { return }
+        let identifier = Self.localTurnAlertIdentifier(tableId: tableId)
+        Task { @MainActor in
+            let center = UNUserNotificationCenter.current()
+            let settings = await center.notificationSettings()
+            switch settings.authorizationStatus {
+            case .authorized, .provisional, .ephemeral:
+                break
+            case .denied, .notDetermined:
+                return
+            @unknown default:
+                return
+            }
+            let copy = formatYourTurnAlertCopy(
+                tableName: tableName,
+                toCall: toCall,
+                remainingSeconds: remainingSeconds
+            )
+            let content = UNMutableNotificationContent()
+            content.title = copy.title
+            content.body = copy.body
+            content.sound = .default
+            content.interruptionLevel = .timeSensitive
+            content.userInfo = [
+                "kind": "YOUR_TURN",
+                "table_id": tableId,
+            ]
+            let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 0.2, repeats: false)
+            let request = UNNotificationRequest(identifier: identifier, content: content, trigger: trigger)
+            try? await center.add(request)
+        }
+    }
+
+    func cancelLocalTurnAlert(tableId: Int64) {
+        guard tableId > 0 else { return }
+        let identifier = Self.localTurnAlertIdentifier(tableId: tableId)
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: [identifier])
+        center.removeDeliveredNotifications(withIdentifiers: [identifier])
+    }
+
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
+        let identifier = notification.request.identifier
         nonisolated(unsafe) let handler = completionHandler
         DispatchQueue.main.async {
-            handler([.banner, .sound, .badge])
+            if identifier.hasPrefix("ace_kicker_your_turn_") && UIApplication.shared.applicationState == .active {
+                handler([])
+            } else {
+                handler([.banner, .sound, .badge])
+            }
         }
     }
 

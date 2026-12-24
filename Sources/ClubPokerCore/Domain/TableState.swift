@@ -1890,3 +1890,26 @@ public func computeRailModeSummary(state: TableUiState) -> RailModeSummary? {
         isFinalTable: (2...9).contains(count)
     )
 }
+
+public func formatYourTurnAlertCopy(
+    tableName: String,
+    toCall: Int64,
+    remainingSeconds: Int
+) -> (title: String, body: String) {
+    let trimmedName = tableName.trimmingCharacters(in: .whitespacesAndNewlines)
+    let resolvedName = trimmedName.isEmpty ? "your table" : trimmedName
+    let title = "Your Turn at \(resolvedName)"
+    let actionHint: String
+    if toCall > 0 {
+        actionHint = "\(toCall.formatted()) Play Chips to call"
+    } else {
+        actionHint = "Check or bet"
+    }
+    let body: String
+    if remainingSeconds > 0 {
+        body = "\(actionHint) • \(remainingSeconds)s left to act."
+    } else {
+        body = "\(actionHint) — tap to return to the table."
+    }
+    return (title: title, body: body)
+}

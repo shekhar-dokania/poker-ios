@@ -17,6 +17,10 @@ struct ClubDetailScreen: View {
     let onBack: () -> Void
 
     @State private var clubTables: [ClubTableSummary] = []
+    @State private var clubSchedules: [ClubGameSchedule] = []
+    @State private var showScheduleSheet: Bool = false
+    @State private var rsvpBusyIds: Set<Int64> = []
+    @State private var cancellingScheduleId: Int64? = nil
     @State private var tournamentList: TournamentListResponse = TournamentListResponse()
     @State private var tournamentsLoading: Bool = false
     @State private var showCreateTournamentSheet: Bool = false
@@ -309,6 +313,10 @@ struct ClubDetailScreen: View {
                             }
                         }
 
+                        if club.isActive && !selectMode && (!clubSchedules.isEmpty || club.isAdminOrManager) {
+                            upcomingGamesSection
+                        }
+
                         tablesSection
 
                         Spacer().frame(height: selectMode ? 84 : 16)
@@ -348,6 +356,19 @@ struct ClubDetailScreen: View {
                 onCreated: { tableId, tableName in
                     showLaunchSheet = false
                     onOpenTable(tableId, tableName)
+                }
+            )
+        }
+        .sheet(isPresented: $showScheduleSheet) {
+            CreateClubScheduleSheet(
+                api: api,
+                session: session,
+                clubId: club.clubId,
+                onDismiss: { showScheduleSheet = false },
+                onCreated: { created in
+                    showScheduleSheet = false
+                    clubSchedules = (clubSchedules + [created]).sorted { $0.scheduledStartMs < $1.scheduledStartMs }
+                    statusNotice = "Scheduled \"\(created.title)\"."
                 }
             )
         }
@@ -718,6 +739,215 @@ struct ClubDetailScreen: View {
     }
 
     @ViewBuilder
+    private var upcomingGamesSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: "calendar")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundColor(PokerColors.gold)
+                Text("Upcoming Games")
+                    .font(.system(size: 12.5, weight: .bold))
+                    .foregroundColor(PokerColors.gold)
+                    .textCase(.uppercase)
+                if !clubSchedules.isEmpty {
+                    Text("(\(clubSchedules.count))")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundColor(PokerColors.textMuted)
+                }
+                Spacer()
+                if club.isAdminOrManager {
+                    Button {
+                        showScheduleSheet = true
+                    } label: {
+                        Text("+ Schedule Game")
+                            .font(.system(size: 11.5, weight: .bold))
+                            .foregroundColor(PokerColors.gold)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(PokerColors.gold.opacity(0.14), in: Capsule())
+                            .overlay(
+                                Capsule()
+                                    .strokeBorder(PokerColors.gold.opacity(0.45), lineWidth: 1)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 2)
+            .padding(.top, 2)
+
+            if clubSchedules.isEmpty {
+                emptyCard("No upcoming games scheduled yet. Tap '+ Schedule Game' to rally your club.")
+            } else {
+                ForEach(clubSchedules) { schedule in
+                    clubScheduleCard(schedule)
+                }
+            }
+        }
+    }
+
+    private func clubScheduleCard(_ schedule: ClubGameSchedule) -> some View {
+        let startDate = Date(timeIntervalSince1970: Double(schedule.scheduledStartMs) / 1000.0)
+        let formattedTime = startDate.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().hour().minute())
+        let isBusy = rsvpBusyIds.contains(schedule.id) || cancellingScheduleId == schedule.id
+        let isWeekly = schedule.recurrence.lowercased() == "weekly"
+
+        return VStack(alignment: .leading, spacing: 9) {
+            HStack(alignment: .top, spacing: 8) {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        Text(schedule.title)
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundColor(PokerColors.textPrimary)
+                            .lineLimit(1)
+                        if isWeekly {
+                            Text("Weekly")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundColor(PokerColors.gold)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(PokerColors.gold.opacity(0.16), in: Capsule())
+                        }
+                    }
+                    Text("\(formattedTime) • \(formatReadableVariantName(schedule.variant)) \(schedule.smallBlind)/\(schedule.bigBlind)")
+                        .font(.system(size: 12))
+                        .foregroundColor(PokerColors.textMuted)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 4)
+                if schedule.canManage || club.isAdminOrManager {
+                    Button {
+                        cancelSchedule(schedule)
+                    } label: {
+                        Text(cancellingScheduleId == schedule.id ? "Cancelling…" : "Cancel")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundColor(PokerColors.crimsonFold)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 8)
+                                    .strokeBorder(PokerColors.crimsonFold.opacity(0.55), lineWidth: 1)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isBusy)
+                }
+            }
+
+            Text("\(schedule.inCount)/\(schedule.maxSeats) In · \(schedule.maybeCount) Maybe")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundColor(PokerColors.signalGood)
+
+            HStack(spacing: 8) {
+                scheduleRsvpPill(
+                    schedule: schedule,
+                    status: "in",
+                    label: "I'm In",
+                    activeColor: PokerColors.emeraldAction,
+                    identifier: "club_rsvp_in_\(schedule.id)",
+                    disabled: isBusy
+                )
+                scheduleRsvpPill(
+                    schedule: schedule,
+                    status: "maybe",
+                    label: "Maybe",
+                    activeColor: PokerColors.gold,
+                    identifier: "club_rsvp_maybe_\(schedule.id)",
+                    disabled: isBusy
+                )
+                scheduleRsvpPill(
+                    schedule: schedule,
+                    status: "out",
+                    label: "Out",
+                    activeColor: PokerColors.crimsonFold,
+                    identifier: "club_rsvp_out_\(schedule.id)",
+                    disabled: isBusy
+                )
+                Spacer(minLength: 0)
+            }
+        }
+        .padding(14)
+        .background(PokerColors.surfaceDark)
+        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14)
+                .strokeBorder(PokerColors.gold.opacity(0.28), lineWidth: 1)
+        )
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("club_schedule_card_\(schedule.id)")
+    }
+
+    private func scheduleRsvpPill(
+        schedule: ClubGameSchedule,
+        status: String,
+        label: String,
+        activeColor: Color,
+        identifier: String,
+        disabled: Bool
+    ) -> some View {
+        let isSelected = schedule.viewerRsvp?.lowercased() == status
+        return Button {
+            rsvpSchedule(schedule, status: status)
+        } label: {
+            Text(label)
+                .font(.system(size: 12, weight: isSelected ? .bold : .semibold))
+                .foregroundColor(isSelected ? PokerColors.deepBg : PokerColors.textPrimary)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(isSelected ? activeColor : PokerColors.surfaceElevated.opacity(0.75), in: Capsule())
+                .overlay(
+                    Capsule()
+                        .strokeBorder(isSelected ? activeColor : PokerColors.surfaceElevated, lineWidth: 1)
+                )
+        }
+        .buttonStyle(.plain)
+        .disabled(disabled)
+        .accessibilityIdentifier(identifier)
+    }
+
+    private func rsvpSchedule(_ schedule: ClubGameSchedule, status: String) {
+        Task {
+            rsvpBusyIds.insert(schedule.id)
+            defer { rsvpBusyIds.remove(schedule.id) }
+            let res = await api.rsvpClubSchedule(
+                serverUrl: session.serverUrl,
+                token: session.accessToken,
+                clubId: club.clubId,
+                scheduleId: schedule.id,
+                status: status
+            )
+            switch res {
+            case let .success(updated):
+                if let idx = clubSchedules.firstIndex(where: { $0.id == updated.id }) {
+                    clubSchedules[idx] = updated
+                }
+            case let .failure(err):
+                errorMessage = err.userFriendlyMessage(fallback: "Failed to update RSVP.")
+            }
+        }
+    }
+
+    private func cancelSchedule(_ schedule: ClubGameSchedule) {
+        Task {
+            cancellingScheduleId = schedule.id
+            defer { cancellingScheduleId = nil }
+            let res = await api.deleteClubSchedule(
+                serverUrl: session.serverUrl,
+                token: session.accessToken,
+                clubId: club.clubId,
+                scheduleId: schedule.id
+            )
+            switch res {
+            case .success:
+                clubSchedules.removeAll { $0.id == schedule.id }
+                statusNotice = "Cancelled \"\(schedule.title)\"."
+            case let .failure(err):
+                errorMessage = err.userFriendlyMessage(fallback: "Failed to cancel scheduled game.")
+            }
+        }
+    }
+
+    @ViewBuilder
     private var tablesSection: some View {
         let sections = filteredSections
         if clubTables.isEmpty {
@@ -953,7 +1183,8 @@ struct ClubDetailScreen: View {
         errorMessage = nil
         async let tablesTask = api.listClubTables(serverUrl: session.serverUrl, token: session.accessToken, clubId: club.clubId)
         async let settingsTask = api.getClubSettings(serverUrl: session.serverUrl, token: session.accessToken, clubId: club.clubId)
-        let (tablesRes, settingsRes) = await (tablesTask, settingsTask)
+        async let schedulesTask = api.getClubSchedules(serverUrl: session.serverUrl, token: session.accessToken, clubId: club.clubId)
+        let (tablesRes, settingsRes, schedulesRes) = await (tablesTask, settingsTask, schedulesTask)
         switch tablesRes {
         case let .success(all):
             clubTables = all
@@ -969,6 +1200,9 @@ struct ClubDetailScreen: View {
             if let loadedName = loadedSettings.name?.trimmingCharacters(in: .whitespacesAndNewlines), !loadedName.isEmpty {
                 clubNameOverride = loadedName
             }
+        }
+        if case let .success(loadedSchedules) = schedulesRes {
+            clubSchedules = loadedSchedules
         }
         if remoteConfig.tournaments.enabled && club.isActive {
             await refreshTournamentsAsync()
@@ -4321,6 +4555,147 @@ struct TournamentLobbyScreen: View {
             sharePayload = TournamentSharePayload(items: [tempUrl])
         } catch {
             errorMessage = "Unable to export scorecard PNG."
+        }
+    }
+}
+
+private struct CreateClubScheduleSheet: View {
+    let api: PokerApiClient
+    let session: UserSession
+    let clubId: Int64
+    let onDismiss: () -> Void
+    let onCreated: (ClubGameSchedule) -> Void
+
+    @State private var title: String = "Friday Night Game"
+    @State private var variant: String = "NLH"
+    @State private var smallBlindText: String = "10"
+    @State private var bigBlindText: String = "20"
+    @State private var maxSeats: Int = 6
+    @State private var scheduledDate: Date = Date().addingTimeInterval(2 * 3600)
+    @State private var recurrence: String = "once"
+    @State private var submitting: Bool = false
+    @State private var errorMessage: String? = nil
+
+    private let variants = ["NLH", "PLO4", "ROE"]
+    private let seatOptions = [2, 6, 9]
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if let errorMessage {
+                    Section {
+                        Text(errorMessage)
+                            .font(.system(size: 13))
+                            .foregroundColor(PokerColors.crimsonFold)
+                    }
+                }
+
+                Section("Game Details") {
+                    TextField("Title", text: $title)
+                    Picker("Variant", selection: $variant) {
+                        ForEach(variants, id: \.self) { v in
+                            Text(v).tag(v)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+
+                    HStack {
+                        Text("Small Blind")
+                        Spacer()
+                        TextField("10", text: $smallBlindText)
+                            .keyboardType(.numberPad)
+                            .multilineTextAlignment(.trailing)
+                            .frame(width: 90)
+                    }
+                    HStack {
+                        Text("Big Blind")
+                        Spacer()
+                        TextField("20", text: $bigBlindText)
+                            .keyboardType(.numberPad)
+                            .multilineTextAlignment(.trailing)
+                            .frame(width: 90)
+                    }
+                    Picker("Max Seats", selection: $maxSeats) {
+                        ForEach(seatOptions, id: \.self) { seats in
+                            Text("\(seats) seats").tag(seats)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                }
+
+                Section("Schedule") {
+                    DatePicker("Start Time", selection: $scheduledDate, in: Date()...)
+                    Picker("Repeat", selection: $recurrence) {
+                        Text("Once").tag("once")
+                        Text("Weekly").tag("weekly")
+                    }
+                    .pickerStyle(.segmented)
+                }
+
+                Section {
+                    Text("All scheduled games use Play Chips only (No Cash Value). Club members can RSVP with one tap.")
+                        .font(.system(size: 12))
+                        .foregroundColor(PokerColors.textMuted)
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(PokerColors.deepBg)
+            .navigationTitle("Schedule Game")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel", action: onDismiss)
+                        .disabled(submitting)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(submitting ? "Saving…" : "Schedule") {
+                        submit()
+                    }
+                    .fontWeight(.bold)
+                    .disabled(submitting)
+                }
+            }
+        }
+        .preferredColorScheme(.dark)
+    }
+
+    private func submit() {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            errorMessage = "Please enter a game title."
+            return
+        }
+        let sb = Int64(smallBlindText.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
+        let bb = Int64(bigBlindText.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
+        guard sb > 0, bb >= sb else {
+            errorMessage = "Enter valid Play Chips blinds (BB must be ≥ SB)."
+            return
+        }
+        submitting = true
+        errorMessage = nil
+        let req = CreateClubScheduleRequest(
+            title: trimmed,
+            variant: variant,
+            smallBlind: sb,
+            bigBlind: bb,
+            maxSeats: maxSeats,
+            scheduledStartMs: Int64(scheduledDate.timeIntervalSince1970 * 1000.0),
+            recurrence: recurrence
+        )
+        Task {
+            let res = await api.createClubSchedule(
+                serverUrl: session.serverUrl,
+                token: session.accessToken,
+                clubId: clubId,
+                request: req
+            )
+            submitting = false
+            switch res {
+            case let .success(created):
+                onCreated(created)
+            case let .failure(err):
+                errorMessage = err.userFriendlyMessage(fallback: "Failed to schedule game.")
+            }
         }
     }
 }

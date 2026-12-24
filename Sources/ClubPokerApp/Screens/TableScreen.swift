@@ -20,6 +20,7 @@ public struct TableScreen: View {
     private let feedback = PokerFeedbackEngine.shared
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.scenePhase) private var scenePhase
     @State private var displayPrefs: GameplayDisplayPrefs
     @State private var settingsOpen = false
     @State private var avatarPickerOpen = false
@@ -50,6 +51,7 @@ public struct TableScreen: View {
     @State private var didOfferSitDownGreet: Bool = false
     @State private var didAutoLeaveMissingTable: Bool = false
     @State private var isScreenCaptured: Bool = UIScreen.main.isCaptured
+    @State private var lastBackgroundTurnAlertToken: UInt64? = nil
 
     public init(
         viewModel: TableViewModel,
@@ -304,6 +306,7 @@ public struct TableScreen: View {
             displayPrefs: displayPrefs,
             feedback: feedback,
             onAction: { kind, amt in
+                cancelLocalTurnAlertAndReset()
                 viewModel.sendAction(kind, amount: amt)
             },
             onActivateTimebank: {
@@ -361,7 +364,10 @@ public struct TableScreen: View {
                         viewModel.showCards(mask: mask, customMask: customMask)
                     },
                     onRabbitHunt: { viewModel.requestRabbitHunt() },
-                    onFoldByMuck: { viewModel.sendAction(.fold, amount: 0) },
+                    onFoldByMuck: {
+                        cancelLocalTurnAlertAndReset()
+                        viewModel.sendAction(.fold, amount: 0)
+                    },
                     onOpenTopUp: { topUpOpen = true },
                     onSitBackIn: { viewModel.toggleSitOut(false) },
                     maskHoleCardsForScreenCapture: shouldMaskHoleCardsForScreenCapture(
@@ -377,6 +383,7 @@ public struct TableScreen: View {
                             displayPrefs: displayPrefs,
                             onAction: { kind, amt in
                                 playQuickButtonFeedback(kind)
+                                cancelLocalTurnAlertAndReset()
                                 viewModel.sendAction(kind, amount: amt)
                             },
                             onActivateTimebank: {
@@ -471,6 +478,13 @@ public struct TableScreen: View {
                     playHaptic: displayPrefs.hapticsEnabled
                 )
             }
+            syncBackgroundTurnAlert()
+        }
+        .onChange(of: scenePhase) { _, _ in
+            syncBackgroundTurnAlert()
+        }
+        .onDisappear {
+            cancelLocalTurnAlertAndReset()
         }
         .onChange(of: state.handId) { _, _ in
             lastBoardCount = state.boardA.count
@@ -565,6 +579,39 @@ public struct TableScreen: View {
                 playSound: displayPrefs.soundEffectsEnabled,
                 playHaptic: heroWon && displayPrefs.hapticsEnabled
             )
+        }
+    }
+
+    private var resolvedNumericTableId: Int64 {
+        state.numericTableId ?? Int64(state.tableIdOrCode) ?? 0
+    }
+
+    private func cancelLocalTurnAlertAndReset() {
+        lastBackgroundTurnAlertToken = nil
+        let tid = resolvedNumericTableId
+        if tid > 0 {
+            PushNotificationCoordinator.shared.cancelLocalTurnAlert(tableId: tid)
+        }
+    }
+
+    private func syncBackgroundTurnAlert() {
+        let tid = resolvedNumericTableId
+        guard tid > 0 else { return }
+        if scenePhase != .active && state.isHeroTurn && !state.tableTerminated && !state.isPaused {
+            let token = state.turnToken
+            guard lastBackgroundTurnAlertToken != token else { return }
+            lastBackgroundTurnAlertToken = token
+            let heroBet = state.heroSeat?.streetBet ?? 0
+            let toCall = max(0, state.currentBet - heroBet)
+            let remSecs = max(0, (state.turnRemainingMs + 999) / 1000)
+            PushNotificationCoordinator.shared.scheduleLocalTurnAlert(
+                tableId: tid,
+                tableName: state.tableName,
+                toCall: toCall,
+                remainingSeconds: remSecs
+            )
+        } else {
+            cancelLocalTurnAlertAndReset()
         }
     }
 

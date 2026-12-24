@@ -511,7 +511,7 @@ public func resolveNotificationDeepLink(
             return .openClubDetail(clubId: clubId)
         }
         return .openClubs
-    case "CLUB_TABLE_STARTED", "TABLE_RESUMED", "TABLE_RECOVERED", "TABLE_BUYIN_REQUEST", "TABLE_BUYIN_DECISION":
+    case "CLUB_TABLE_STARTED", "TABLE_RESUMED", "TABLE_RECOVERED", "TABLE_BUYIN_REQUEST", "TABLE_BUYIN_DECISION", "YOUR_TURN":
         if let tableId, tableId > 0 {
             return .openTable(tableId: tableId)
         }
@@ -524,7 +524,7 @@ public func resolveNotificationDeepLink(
             return .openClubMembers(clubId: clubId)
         }
         return .openClubs
-    case "CLUB_JOIN_DECISION", "CLUB_ROLE_CHANGED":
+    case "CLUB_JOIN_DECISION", "CLUB_ROLE_CHANGED", "CLUB_GAME_SCHEDULED", "CLUB_GAME_REMINDER":
         if let clubId, clubId > 0 {
             return .openClubDetail(clubId: clubId)
         }
@@ -4680,5 +4680,171 @@ public struct OpponentIntelResponse: Sendable, Equatable {
         self.exploitTips = exploitTips
         self.showdowns = showdowns
         self.complianceNotice = complianceNotice
+    }
+}
+
+// MARK: - Club Upcoming Games & RSVP DTOs
+
+public struct ClubGameSchedule: Codable, Sendable, Equatable, Identifiable {
+    public var id: Int64
+    public var clubId: Int64
+    public var title: String
+    public var variant: String
+    public var smallBlind: Int64
+    public var bigBlind: Int64
+    public var maxSeats: Int
+    public var scheduledStartMs: Int64
+    public var recurrence: String
+    public var inCount: Int
+    public var maybeCount: Int
+    public var outCount: Int
+    public var viewerRsvp: String?
+    public var canManage: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case clubId = "club_id"
+        case title
+        case variant
+        case smallBlind = "small_blind"
+        case bigBlind = "big_blind"
+        case maxSeats = "max_seats"
+        case scheduledStartMs = "scheduled_start_ms"
+        case recurrence
+        case inCount = "in_count"
+        case maybeCount = "maybe_count"
+        case outCount = "out_count"
+        case viewerRsvp = "viewer_rsvp"
+        case canManage = "can_manage"
+    }
+
+    public init(
+        id: Int64,
+        clubId: Int64,
+        title: String,
+        variant: String = "NLH",
+        smallBlind: Int64 = 10,
+        bigBlind: Int64 = 20,
+        maxSeats: Int = 6,
+        scheduledStartMs: Int64 = 0,
+        recurrence: String = "once",
+        inCount: Int = 0,
+        maybeCount: Int = 0,
+        outCount: Int = 0,
+        viewerRsvp: String? = nil,
+        canManage: Bool = false
+    ) {
+        self.id = id
+        self.clubId = clubId
+        self.title = title
+        self.variant = variant
+        self.smallBlind = smallBlind
+        self.bigBlind = bigBlind
+        self.maxSeats = maxSeats
+        self.scheduledStartMs = scheduledStartMs
+        self.recurrence = recurrence
+        self.inCount = inCount
+        self.maybeCount = maybeCount
+        self.outCount = outCount
+        self.viewerRsvp = viewerRsvp
+        self.canManage = canManage
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(Int64.self, forKey: .id) ?? 0
+        clubId = try c.decodeIfPresent(Int64.self, forKey: .clubId) ?? 0
+        title = try c.decodeIfPresent(String.self, forKey: .title) ?? "Club Game"
+        variant = try c.decodeIfPresent(String.self, forKey: .variant) ?? "NLH"
+        smallBlind = try c.decodeIfPresent(Int64.self, forKey: .smallBlind) ?? 10
+        bigBlind = try c.decodeIfPresent(Int64.self, forKey: .bigBlind) ?? 20
+        maxSeats = try c.decodeIfPresent(Int.self, forKey: .maxSeats) ?? 6
+        scheduledStartMs = try c.decodeIfPresent(Int64.self, forKey: .scheduledStartMs) ?? 0
+        recurrence = try c.decodeIfPresent(String.self, forKey: .recurrence) ?? "once"
+        inCount = try c.decodeIfPresent(Int.self, forKey: .inCount) ?? 0
+        maybeCount = try c.decodeIfPresent(Int.self, forKey: .maybeCount) ?? 0
+        outCount = try c.decodeIfPresent(Int.self, forKey: .outCount) ?? 0
+        viewerRsvp = try c.decodeIfPresent(String.self, forKey: .viewerRsvp)
+        canManage = try c.decodeIfPresent(Bool.self, forKey: .canManage) ?? false
+    }
+}
+
+public struct ClubSchedulesResponse: Codable, Sendable, Equatable {
+    public var schedules: [ClubGameSchedule]
+
+    public init(schedules: [ClubGameSchedule] = []) {
+        self.schedules = schedules
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        schedules = try c.decodeIfPresent([ClubGameSchedule].self, forKey: .schedules) ?? []
+    }
+}
+
+public struct CreateClubScheduleRequest: Codable, Sendable, Equatable {
+    public var title: String
+    public var variant: String
+    public var smallBlind: Int64
+    public var bigBlind: Int64
+    public var maxSeats: Int
+    public var scheduledStartMs: Int64
+    public var recurrence: String
+
+    enum CodingKeys: String, CodingKey {
+        case title
+        case variant
+        case smallBlind = "small_blind"
+        case bigBlind = "big_blind"
+        case maxSeats = "max_seats"
+        case scheduledStartMs = "scheduled_start_ms"
+        case recurrence
+    }
+
+    public init(
+        title: String,
+        variant: String = "NLH",
+        smallBlind: Int64 = 10,
+        bigBlind: Int64 = 20,
+        maxSeats: Int = 6,
+        scheduledStartMs: Int64,
+        recurrence: String = "once"
+    ) {
+        self.title = title
+        self.variant = variant
+        self.smallBlind = smallBlind
+        self.bigBlind = bigBlind
+        self.maxSeats = maxSeats
+        self.scheduledStartMs = scheduledStartMs
+        self.recurrence = recurrence
+    }
+}
+
+public struct CreateClubScheduleResponse: Codable, Sendable, Equatable {
+    public var schedule: ClubGameSchedule
+
+    public init(schedule: ClubGameSchedule) {
+        self.schedule = schedule
+    }
+}
+
+public struct ClubScheduleRsvpRequest: Codable, Sendable, Equatable {
+    public var status: String
+
+    public init(status: String) {
+        self.status = status
+    }
+}
+
+public struct CancelClubScheduleResponse: Codable, Sendable, Equatable {
+    public var cancelled: Bool
+
+    public init(cancelled: Bool = false) {
+        self.cancelled = cancelled
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        cancelled = try c.decodeIfPresent(Bool.self, forKey: .cancelled) ?? false
     }
 }
