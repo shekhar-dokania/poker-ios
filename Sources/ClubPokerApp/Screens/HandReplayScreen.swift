@@ -2,6 +2,11 @@ import ClubPokerCore
 import SwiftUI
 import UIKit
 
+private struct HandStorySharePayload: Identifiable {
+    let id = UUID()
+    let items: [Any]
+}
+
 struct HandReplayScreen: View {
     let api: PokerApiClient
     let session: UserSession
@@ -27,8 +32,7 @@ struct HandReplayScreen: View {
     @State private var loading: Bool = false
     @State private var errorMessage: String?
     @State private var showShareSheet: Bool = false
-    @State private var showStoryShareSheet: Bool = false
-    @State private var storyShareUrl: URL?
+    @State private var storySharePayload: HandStorySharePayload?
     @State private var showTextLog: Bool = false
 
     @State private var stepIndex: Int = 0
@@ -167,10 +171,8 @@ struct HandReplayScreen: View {
                 )
             }
         }
-        .sheet(isPresented: $showStoryShareSheet) {
-            if let storyShareUrl {
-                ActivityShareSheet(items: [storyShareUrl])
-            }
+        .sheet(item: $storySharePayload) { payload in
+            ActivityShareSheet(items: payload.items)
         }
     }
 
@@ -783,8 +785,7 @@ struct HandReplayScreen: View {
             .appendingPathComponent("hand_\(r.handId)_story.png")
         do {
             try pngData.write(to: url, options: .atomic)
-            storyShareUrl = url
-            showStoryShareSheet = true
+            storySharePayload = HandStorySharePayload(items: [url])
         } catch {
             errorMessage = "Could not save story card image."
         }
