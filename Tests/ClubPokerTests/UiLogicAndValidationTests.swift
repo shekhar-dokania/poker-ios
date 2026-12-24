@@ -2098,4 +2098,70 @@ final class UiLogicAndValidationTests: XCTestCase {
         let obj = try MiniJson.parseObject(raw)
         XCTAssertEqual(obj.optStringList("suggestions"), ["BossMan 2", "BossManPro", "BossAce"])
     }
+
+    func testSmartEventTimeDstNoteCalendarIcsAndLegacyScheduleDecoding() throws {
+        let laTz = TimeZone(identifier: "America/Los_Angeles")!
+        let nyTz = TimeZone(identifier: "America/New_York")!
+        // 2026-12-26T05:00:00Z == Fri Dec 25, 2026 9:00 PM PST == Sat Dec 26, 2026 12:00 AM EST
+        let eventMs: Int64 = 1_798_261_200_000
+        let nowMs: Int64 = eventMs - 45 * 60_000
+
+        let sameZone = formatSmartEventTime(
+            scheduledStartMs: eventMs,
+            eventTimeZoneId: "America/Los_Angeles",
+            viewerTimeZone: laTz,
+            nowMs: nowMs,
+            locale: Locale(identifier: "en_US_POSIX")
+        )
+        XCTAssertFalse(sameZone.isCrossTimezone)
+        XCTAssertNil(sameZone.hostZoneNote)
+        XCTAssertTrue(sameZone.primaryLocalLabel.contains("9:00 PM PST"))
+        XCTAssertEqual(sameZone.countdownLabel, "In 45m")
+        XCTAssertTrue(sameZone.shareLabel.contains("9:00 PM PST (UTC-8)"))
+
+        let crossZone = formatSmartEventTime(
+            scheduledStartMs: eventMs,
+            eventTimeZoneId: "America/Los_Angeles",
+            viewerTimeZone: nyTz,
+            nowMs: nowMs,
+            locale: Locale(identifier: "en_US_POSIX")
+        )
+        XCTAssertTrue(crossZone.isCrossTimezone)
+        XCTAssertTrue(crossZone.primaryLocalLabel.contains("12:00 AM EST"))
+        XCTAssertEqual(crossZone.hostZoneNote, "Host: Fri 9:00 PM PST")
+
+        // DST spring-forward boundary in America/Los_Angeles (2026-03-08 09:30Z -> 10:30Z)
+        let dstBoundary = Date(timeIntervalSince1970: 1_772_964_000) // 2026-03-08T10:00:00Z
+        let dstNote = detectDstTransitionNote(date: dstBoundary, timeZone: laTz)
+        XCTAssertNotNil(dstNote)
+        XCTAssertTrue(dstNote!.contains("spring forward"))
+
+        // RFC 5545 calendar.ics helper
+        let ics = buildCalendarIcsString(
+            uid: "game-1@acekicker.app",
+            title: "Friday, Play Chips",
+            description: "Line 1\nLine 2; semi",
+            startMs: eventMs,
+            durationMs: 2 * 3_600_000,
+            isWeekly: true,
+            inviteUrl: "https://acekicker.app/game/ABCDEFGH",
+            nowMs: 1_798_000_000_000
+        )
+        XCTAssertTrue(ics.contains("BEGIN:VCALENDAR\r\n"))
+        XCTAssertTrue(ics.contains("DTSTART:20261226T050000Z\r\n"))
+        XCTAssertTrue(ics.contains("DTEND:20261226T070000Z\r\n"))
+        XCTAssertTrue(ics.contains("RRULE:FREQ=WEEKLY\r\n"))
+        XCTAssertTrue(ics.contains("SUMMARY:Friday\\, Play Chips\r\n"))
+        XCTAssertTrue(ics.contains("DESCRIPTION:Line 1\\nLine 2\\; semi\r\n"))
+        XCTAssertTrue(ics.contains("URL:https://acekicker.app/game/ABCDEFGH\r\n"))
+        XCTAssertTrue(ics.contains("TRIGGER:-PT15M\r\n"))
+        XCTAssertTrue(ics.hasSuffix("END:VCALENDAR\r\n"))
+
+        // Backward-compatible schedule decoding without timezone defaults to UTC
+        let legacyJson = Data("""
+        {"id":1,"club_id":2,"title":"Legacy Game","variant":"NLH","small_blind":5,"big_blind":10,"max_seats":9,"scheduled_start_ms":1798261200000,"recurrence":"once"}
+        """.utf8)
+        let decoded = try JSONDecoder().decode(ClubGameSchedule.self, from: legacyJson)
+        XCTAssertEqual(decoded.timezone, "UTC")
+    }
 }

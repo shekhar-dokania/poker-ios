@@ -3087,6 +3087,7 @@ public struct TournamentConfig: Sendable, Equatable {
     public var buyinChips: Int64
     public var startMode: TournamentStartMode
     public var scheduledStartMs: Int64?
+    public var timezone: String?
     public var entryMode: TournamentEntryMode
     public var maxReentries: Int
     public var lateRegLevels: Int
@@ -3116,6 +3117,7 @@ public struct TournamentConfig: Sendable, Equatable {
         buyinChips: Int64 = 1_000,
         startMode: TournamentStartMode = .sng,
         scheduledStartMs: Int64? = nil,
+        timezone: String? = nil,
         entryMode: TournamentEntryMode = .freezeout,
         maxReentries: Int = 0,
         lateRegLevels: Int = 0,
@@ -3143,6 +3145,7 @@ public struct TournamentConfig: Sendable, Equatable {
         self.buyinChips = buyinChips
         self.startMode = startMode
         self.scheduledStartMs = scheduledStartMs
+        self.timezone = timezone
         self.entryMode = entryMode
         self.maxReentries = maxReentries
         self.lateRegLevels = lateRegLevels
@@ -3195,6 +3198,7 @@ public struct TournamentSummary: Sendable, Equatable, Identifiable {
     public var startingStack: Int64
     public var startMode: TournamentStartMode
     public var scheduledStartMs: Int64?
+    public var timezone: String?
     public var entryMode: TournamentEntryMode
     public var bountyMode: TournamentBountyMode
     public var bountyChips: Int64
@@ -3232,6 +3236,7 @@ public struct TournamentSummary: Sendable, Equatable, Identifiable {
         startingStack: Int64 = 10_000,
         startMode: TournamentStartMode = .sng,
         scheduledStartMs: Int64? = nil,
+        timezone: String? = nil,
         entryMode: TournamentEntryMode = .freezeout,
         bountyMode: TournamentBountyMode = .none,
         bountyChips: Int64 = 0,
@@ -3267,6 +3272,7 @@ public struct TournamentSummary: Sendable, Equatable, Identifiable {
         self.startingStack = startingStack
         self.startMode = startMode
         self.scheduledStartMs = scheduledStartMs
+        self.timezone = timezone
         self.entryMode = entryMode
         self.bountyMode = bountyMode
         self.bountyChips = bountyChips
@@ -3325,6 +3331,7 @@ public struct MyTournamentItem: Sendable, Equatable, Identifiable {
     public var playersRemaining: Int
     public var totalEntries: Int
     public var scheduledStartMs: Int64?
+    public var timezone: String?
     public var updatedAtMs: Int64
     public var endedAtMs: Int64?
 }
@@ -4772,6 +4779,7 @@ public struct ClubGameSchedule: Codable, Sendable, Equatable, Identifiable {
     public var maxSeats: Int
     public var scheduledStartMs: Int64
     public var recurrence: String
+    public var timezone: String
     public var inCount: Int
     public var maybeCount: Int
     public var outCount: Int
@@ -4800,6 +4808,7 @@ public struct ClubGameSchedule: Codable, Sendable, Equatable, Identifiable {
         case maxSeats = "max_seats"
         case scheduledStartMs = "scheduled_start_ms"
         case recurrence
+        case timezone
         case inCount = "in_count"
         case maybeCount = "maybe_count"
         case outCount = "out_count"
@@ -4819,6 +4828,7 @@ public struct ClubGameSchedule: Codable, Sendable, Equatable, Identifiable {
         maxSeats: Int = 6,
         scheduledStartMs: Int64 = 0,
         recurrence: String = "once",
+        timezone: String = "UTC",
         inCount: Int = 0,
         maybeCount: Int = 0,
         outCount: Int = 0,
@@ -4836,6 +4846,7 @@ public struct ClubGameSchedule: Codable, Sendable, Equatable, Identifiable {
         self.maxSeats = maxSeats
         self.scheduledStartMs = scheduledStartMs
         self.recurrence = recurrence
+        self.timezone = timezone
         self.inCount = inCount
         self.maybeCount = maybeCount
         self.outCount = outCount
@@ -4856,6 +4867,7 @@ public struct ClubGameSchedule: Codable, Sendable, Equatable, Identifiable {
         maxSeats = try c.decodeIfPresent(Int.self, forKey: .maxSeats) ?? 6
         scheduledStartMs = try c.decodeIfPresent(Int64.self, forKey: .scheduledStartMs) ?? 0
         recurrence = try c.decodeIfPresent(String.self, forKey: .recurrence) ?? "once"
+        timezone = (try c.decodeIfPresent(String.self, forKey: .timezone))?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty ?? "UTC"
         inCount = try c.decodeIfPresent(Int.self, forKey: .inCount) ?? 0
         maybeCount = try c.decodeIfPresent(Int.self, forKey: .maybeCount) ?? 0
         outCount = try c.decodeIfPresent(Int.self, forKey: .outCount) ?? 0
@@ -5105,6 +5117,7 @@ public struct CreateClubScheduleRequest: Codable, Sendable, Equatable {
     public var maxSeats: Int
     public var scheduledStartMs: Int64
     public var recurrence: String
+    public var timezone: String
 
     enum CodingKeys: String, CodingKey {
         case title
@@ -5114,6 +5127,7 @@ public struct CreateClubScheduleRequest: Codable, Sendable, Equatable {
         case maxSeats = "max_seats"
         case scheduledStartMs = "scheduled_start_ms"
         case recurrence
+        case timezone
     }
 
     public init(
@@ -5123,7 +5137,8 @@ public struct CreateClubScheduleRequest: Codable, Sendable, Equatable {
         bigBlind: Int64 = 20,
         maxSeats: Int = 6,
         scheduledStartMs: Int64,
-        recurrence: String = "once"
+        recurrence: String = "once",
+        timezone: String = TimeZone.current.identifier
     ) {
         self.title = title
         self.variant = variant
@@ -5132,6 +5147,7 @@ public struct CreateClubScheduleRequest: Codable, Sendable, Equatable {
         self.maxSeats = maxSeats
         self.scheduledStartMs = scheduledStartMs
         self.recurrence = recurrence
+        self.timezone = timezone
     }
 }
 
@@ -6151,4 +6167,277 @@ public enum StatGlossary {
         }
         return "Early sample (\(handsDealt) hands): Early stats swing quickly and settle down after 100+ hands. Tap any stat to see a plain-English guide."
     }
+}
+
+extension String {
+    var nilIfEmpty: String? {
+        isEmpty ? nil : self
+    }
+}
+
+// MARK: - Smart Timezone Engine & Calendar (.ics) Helper
+
+public struct PokerTimeZoneOption: Sendable, Equatable, Identifiable {
+    public var id: String
+    public var cityLabel: String
+    public var regionHint: String
+
+    public init(id: String, cityLabel: String, regionHint: String) {
+        self.id = id
+        self.cityLabel = cityLabel
+        self.regionHint = regionHint
+    }
+}
+
+public let curatedPokerTimeZones: [PokerTimeZoneOption] = [
+    PokerTimeZoneOption(id: "America/Los_Angeles", cityLabel: "Los Angeles", regionHint: "US Pacific"),
+    PokerTimeZoneOption(id: "America/Denver", cityLabel: "Denver", regionHint: "US Mountain"),
+    PokerTimeZoneOption(id: "America/Chicago", cityLabel: "Chicago", regionHint: "US Central"),
+    PokerTimeZoneOption(id: "America/New_York", cityLabel: "New York", regionHint: "US Eastern"),
+    PokerTimeZoneOption(id: "America/Toronto", cityLabel: "Toronto", regionHint: "Canada Eastern"),
+    PokerTimeZoneOption(id: "America/Sao_Paulo", cityLabel: "São Paulo", regionHint: "Brazil"),
+    PokerTimeZoneOption(id: "Europe/London", cityLabel: "London", regionHint: "UK"),
+    PokerTimeZoneOption(id: "Europe/Berlin", cityLabel: "Berlin", regionHint: "Central Europe"),
+    PokerTimeZoneOption(id: "Asia/Dubai", cityLabel: "Dubai", regionHint: "Gulf"),
+    PokerTimeZoneOption(id: "Asia/Kolkata", cityLabel: "Mumbai / Delhi", regionHint: "India"),
+    PokerTimeZoneOption(id: "Asia/Singapore", cityLabel: "Singapore", regionHint: "SEA"),
+    PokerTimeZoneOption(id: "Asia/Tokyo", cityLabel: "Tokyo", regionHint: "Japan"),
+    PokerTimeZoneOption(id: "Australia/Sydney", cityLabel: "Sydney", regionHint: "Australia"),
+    PokerTimeZoneOption(id: "UTC", cityLabel: "UTC", regionHint: "Coordinated Universal Time"),
+]
+
+public struct SmartEventTime: Sendable, Equatable {
+    public var primaryLocalLabel: String
+    public var countdownLabel: String?
+    public var hostZoneNote: String?
+    public var shareLabel: String
+    public var eventTzShort: String
+    public var isCrossTimezone: Bool
+
+    public init(
+        primaryLocalLabel: String,
+        countdownLabel: String?,
+        hostZoneNote: String?,
+        shareLabel: String,
+        eventTzShort: String,
+        isCrossTimezone: Bool
+    ) {
+        self.primaryLocalLabel = primaryLocalLabel
+        self.countdownLabel = countdownLabel
+        self.hostZoneNote = hostZoneNote
+        self.shareLabel = shareLabel
+        self.eventTzShort = eventTzShort
+        self.isCrossTimezone = isCrossTimezone
+    }
+}
+
+public func resolveSafeTimeZone(_ identifier: String?) -> TimeZone {
+    let trimmed = identifier?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    if !trimmed.isEmpty, let tz = TimeZone(identifier: trimmed) {
+        return tz
+    }
+    return TimeZone(identifier: "UTC")!
+}
+
+public func formatUtcOffset(_ tz: TimeZone, at date: Date) -> String {
+    let totalSecs = tz.secondsFromGMT(for: date)
+    if totalSecs == 0 { return "UTC" }
+    let sign = totalSecs >= 0 ? "+" : "-"
+    let absMins = abs(totalSecs) / 60
+    let hours = absMins / 60
+    let mins = absMins % 60
+    return mins == 0 ? "UTC\(sign)\(hours)" : String(format: "UTC%@%d:%02d", sign, hours, mins)
+}
+
+public func formatShortTzAbbrev(_ tz: TimeZone, at date: Date, locale: Locale = Locale(identifier: "en_US_POSIX")) -> String {
+    if let abbrev = tz.abbreviation(for: date), !abbrev.isEmpty, abbrev.count <= 5, !abbrev.hasPrefix("GMT+") && !abbrev.hasPrefix("GMT-") {
+        return abbrev
+    }
+    let fmt = DateFormatter()
+    fmt.locale = locale
+    fmt.timeZone = tz
+    fmt.dateFormat = "zzz"
+    let raw = fmt.string(from: date).trimmingCharacters(in: .whitespacesAndNewlines)
+    if !raw.isEmpty && raw.count <= 5 && !raw.hasPrefix("GMT+") && !raw.hasPrefix("GMT-") {
+        return raw
+    }
+    return formatUtcOffset(tz, at: date)
+}
+
+public func friendlyTimeZoneCityLabel(_ tzId: String) -> String {
+    if let opt = curatedPokerTimeZones.first(where: { $0.id.caseInsensitiveCompare(tzId) == .orderedSame }) {
+        return opt.cityLabel
+    }
+    let last = tzId.split(separator: "/").last.map { $0.replacingOccurrences(of: "_", with: " ") } ?? tzId
+    return last.isEmpty ? tzId : last
+}
+
+private func smartDayPrefix(date: Date, now: Date, tz: TimeZone, locale: Locale) -> String {
+    var cal = Calendar(identifier: .gregorian)
+    cal.timeZone = tz
+    if cal.isDate(date, inSameDayAs: now) { return "Today" }
+    if let tomorrow = cal.date(byAdding: .day, value: 1, to: now), cal.isDate(date, inSameDayAs: tomorrow) {
+        return "Tomorrow"
+    }
+    let fmt = DateFormatter()
+    fmt.locale = locale
+    fmt.timeZone = tz
+    fmt.dateFormat = "EEE, MMM d"
+    return fmt.string(from: date)
+}
+
+public func formatCountdownLabel(scheduledStartMs: Int64, nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000.0)) -> String? {
+    let diffMin = (scheduledStartMs - nowMs) / 60_000
+    switch diffMin {
+    case 0...2: return "Starting soon"
+    case 3...59: return "In \(diffMin)m"
+    case 60...1439:
+        let h = diffMin / 60
+        let m = diffMin % 60
+        return m > 0 ? "In \(h)h \(m)m" : "In \(h)h"
+    case 1440...2879:
+        let d = diffMin / 1440
+        let h = (diffMin % 1440) / 60
+        return h > 0 ? "In \(d)d \(h)h" : "In \(d)d"
+    case -120 ... -1:
+        return "Started \(-diffMin)m ago"
+    default:
+        return nil
+    }
+}
+
+public func formatSmartEventTime(
+    scheduledStartMs: Int64,
+    eventTimeZoneId: String?,
+    viewerTimeZone: TimeZone = .current,
+    nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000.0),
+    locale: Locale = .current
+) -> SmartEventTime {
+    guard scheduledStartMs > 0 else {
+        return SmartEventTime(
+            primaryLocalLabel: "TBD",
+            countdownLabel: nil,
+            hostZoneNote: nil,
+            shareLabel: "TBD",
+            eventTzShort: "UTC",
+            isCrossTimezone: false
+        )
+    }
+    let date = Date(timeIntervalSince1970: Double(scheduledStartMs) / 1000.0)
+    let now = Date(timeIntervalSince1970: Double(nowMs) / 1000.0)
+    let eventTz = resolveSafeTimeZone(eventTimeZoneId)
+    let viewerAbbrev = formatShortTzAbbrev(viewerTimeZone, at: date, locale: locale)
+    let eventAbbrev = formatShortTzAbbrev(eventTz, at: date, locale: locale)
+    let eventOffset = formatUtcOffset(eventTz, at: date)
+
+    let viewerDay = smartDayPrefix(date: date, now: now, tz: viewerTimeZone, locale: locale)
+    let clockFmt = DateFormatter()
+    clockFmt.locale = locale
+    clockFmt.timeZone = viewerTimeZone
+    clockFmt.dateFormat = "h:mm a"
+    let primary = "\(viewerDay) · \(clockFmt.string(from: date)) \(viewerAbbrev)"
+
+    let hostDayFmt = DateFormatter()
+    hostDayFmt.locale = locale
+    hostDayFmt.timeZone = eventTz
+    hostDayFmt.dateFormat = "EEE, MMM d"
+    let hostClockFmt = DateFormatter()
+    hostClockFmt.locale = locale
+    hostClockFmt.timeZone = eventTz
+    hostClockFmt.dateFormat = "h:mm a"
+    let hostShortDayFmt = DateFormatter()
+    hostShortDayFmt.locale = locale
+    hostShortDayFmt.timeZone = eventTz
+    hostShortDayFmt.dateFormat = "EEE"
+    let shareLabel = "\(hostDayFmt.string(from: date)) · \(hostClockFmt.string(from: date)) \(eventAbbrev) (\(eventOffset))"
+
+    let isCross = viewerTimeZone.secondsFromGMT(for: date) != eventTz.secondsFromGMT(for: date)
+    let hostNote = isCross ? "Host: \(hostShortDayFmt.string(from: date)) \(hostClockFmt.string(from: date)) \(eventAbbrev)" : nil
+
+    return SmartEventTime(
+        primaryLocalLabel: primary,
+        countdownLabel: formatCountdownLabel(scheduledStartMs: scheduledStartMs, nowMs: nowMs),
+        hostZoneNote: hostNote,
+        shareLabel: shareLabel,
+        eventTzShort: eventAbbrev,
+        isCrossTimezone: isCross
+    )
+}
+
+public func detectDstTransitionNote(
+    date: Date,
+    timeZone: TimeZone,
+    isWeekly: Bool = false
+) -> String? {
+    let before = date.addingTimeInterval(-3600)
+    let after = date.addingTimeInterval(3600)
+    if timeZone.secondsFromGMT(for: before) != timeZone.secondsFromGMT(for: after) {
+        let direction = timeZone.secondsFromGMT(for: after) > timeZone.secondsFromGMT(for: before) ? "spring forward" : "fall back"
+        return "Heads up: clocks \(direction) for DST near this time in \(friendlyTimeZoneCityLabel(timeZone.identifier))."
+    }
+    if isWeekly {
+        let nextWeek = date.addingTimeInterval(7 * 86_400)
+        if timeZone.secondsFromGMT(for: date) != timeZone.secondsFromGMT(for: nextWeek) {
+            return "DST shifts next week in \(friendlyTimeZoneCityLabel(timeZone.identifier)) — weekly start stays at your chosen local wall clock."
+        }
+    }
+    return nil
+}
+
+private func escapeIcsText(_ raw: String) -> String {
+    raw.replacingOccurrences(of: "\\", with: "\\\\")
+        .replacingOccurrences(of: ";", with: "\\;")
+        .replacingOccurrences(of: ",", with: "\\,")
+        .replacingOccurrences(of: "\r\n", with: "\\n")
+        .replacingOccurrences(of: "\n", with: "\\n")
+}
+
+private func formatIcsUtcTimestamp(_ epochMs: Int64) -> String {
+    let fmt = DateFormatter()
+    fmt.locale = Locale(identifier: "en_US_POSIX")
+    fmt.timeZone = TimeZone(identifier: "UTC")
+    fmt.dateFormat = "yyyyMMdd'T'HHmmss'Z'"
+    return fmt.string(from: Date(timeIntervalSince1970: Double(epochMs) / 1000.0))
+}
+
+public func buildCalendarIcsString(
+    uid: String,
+    title: String,
+    description: String,
+    startMs: Int64,
+    durationMs: Int64 = 2 * 3_600_000,
+    isWeekly: Bool = false,
+    inviteUrl: String? = nil,
+    nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000.0)
+) -> String {
+    let summary = escapeIcsText(title)
+    let desc = escapeIcsText(description)
+    var lines = [
+        "BEGIN:VCALENDAR",
+        "VERSION:2.0",
+        "PRODID:-//Ace Kicker//Club Poker//EN",
+        "CALSCALE:GREGORIAN",
+        "METHOD:PUBLISH",
+        "BEGIN:VEVENT",
+        "UID:\(uid)",
+        "DTSTAMP:\(formatIcsUtcTimestamp(nowMs))",
+        "DTSTART:\(formatIcsUtcTimestamp(startMs))",
+        "DTEND:\(formatIcsUtcTimestamp(startMs + max(durationMs, 15 * 60_000)))",
+    ]
+    if isWeekly {
+        lines.append("RRULE:FREQ=WEEKLY")
+    }
+    lines.append("SUMMARY:\(summary)")
+    lines.append("DESCRIPTION:\(desc)")
+    if let url = inviteUrl?.trimmingCharacters(in: .whitespacesAndNewlines), !url.isEmpty {
+        lines.append("URL:\(url)")
+    }
+    lines.append("BEGIN:VALARM")
+    lines.append("TRIGGER:-PT15M")
+    lines.append("ACTION:DISPLAY")
+    lines.append("DESCRIPTION:\(summary) starts in 15 minutes")
+    lines.append("END:VALARM")
+    lines.append("END:VEVENT")
+    lines.append("END:VCALENDAR")
+    return lines.joined(separator: "\r\n") + "\r\n"
 }

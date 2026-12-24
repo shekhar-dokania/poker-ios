@@ -16,6 +16,7 @@ struct ClubDetailScreen: View {
     let onClubDeleted: () -> Void
     let onBack: () -> Void
 
+    @Environment(\.openURL) private var openURL
     @State private var clubTables: [ClubTableSummary] = []
     @State private var clubSchedules: [ClubGameSchedule] = []
     @State private var showScheduleSheet: Bool = false
@@ -826,8 +827,10 @@ struct ClubDetailScreen: View {
     }
 
     private func clubScheduleCard(_ schedule: ClubGameSchedule) -> some View {
-        let startDate = Date(timeIntervalSince1970: Double(schedule.scheduledStartMs) / 1000.0)
-        let formattedTime = startDate.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().hour().minute())
+        let smartTime = formatSmartEventTime(
+            scheduledStartMs: schedule.scheduledStartMs,
+            eventTimeZoneId: schedule.timezone
+        )
         let isBusy = rsvpBusyIds.contains(schedule.id) || cancellingScheduleId == schedule.id
         let isWeekly = schedule.recurrence.lowercased() == "weekly"
 
@@ -848,16 +851,51 @@ struct ClubDetailScreen: View {
                                 .background(PokerColors.gold.opacity(0.16), in: Capsule())
                         }
                     }
-                    Text("\(formattedTime) • \(formatReadableVariantName(schedule.variant)) \(schedule.smallBlind)/\(schedule.bigBlind) • \(schedule.maxSeats)-max")
+                    HStack(spacing: 5) {
+                        Text(smartTime.primaryLocalLabel)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundColor(PokerColors.gold)
+                            .lineLimit(1)
+                        if let cd = smartTime.countdownLabel {
+                            Text(cd)
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundColor(PokerColors.gold)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1)
+                                .background(PokerColors.gold.opacity(0.16), in: Capsule())
+                        }
+                    }
+                    if let hostNote = smartTime.hostZoneNote {
+                        Text(hostNote)
+                            .font(.system(size: 10.5))
+                            .foregroundColor(PokerColors.textMuted)
+                            .lineLimit(1)
+                    }
+                    Text("\(formatReadableVariantName(schedule.variant)) \(schedule.smallBlind)/\(schedule.bigBlind) • \(schedule.maxSeats)-max")
                         .font(.system(size: 12))
                         .foregroundColor(PokerColors.textMuted)
                         .lineLimit(1)
                 }
                 Spacer(minLength: 4)
+                if let code = schedule.inviteCode?.trimmingCharacters(in: .whitespacesAndNewlines),
+                   !code.isEmpty,
+                   let calUrl = URL(string: "https://acekicker.app/game/\(code.uppercased())/calendar.ics") {
+                    Button {
+                        openURL(calUrl)
+                    } label: {
+                        Image(systemName: "calendar.badge.plus")
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .foregroundColor(PokerColors.gold)
+                            .frame(width: 28, height: 28)
+                            .background(PokerColors.gold.opacity(0.12), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Add to calendar")
+                }
                 if let shareUrl = schedule.resolvedInviteUrl, let url = URL(string: shareUrl) {
                     ShareLink(
                         item: url,
-                        message: Text("Join \"\(schedule.title)\" on Ace Kicker!\n\(formattedTime) • \(formatReadableVariantName(schedule.variant)) \(schedule.smallBlind)/\(schedule.bigBlind) • \(schedule.inCount)/\(schedule.maxSeats) In")
+                        message: Text("Join \"\(schedule.title)\" on Ace Kicker!\n\(smartTime.shareLabel) • \(formatReadableVariantName(schedule.variant)) \(schedule.smallBlind)/\(schedule.bigBlind) • \(schedule.inCount)/\(schedule.maxSeats) In")
                     ) {
                         Image(systemName: "square.and.arrow.up")
                             .font(.system(size: 13.5, weight: .semibold))
@@ -1490,8 +1528,8 @@ struct ClubDetailScreen: View {
                                 .foregroundColor(PokerColors.textPrimary)
                         }
                     } else if item.startMode == .scheduled, let startMs = item.scheduledStartMs, startMs > 0 {
-                        let dt = Date(timeIntervalSince1970: Double(startMs) / 1000.0)
-                        Text(dt.formatted(date: .abbreviated, time: .shortened))
+                        let smart = formatSmartEventTime(scheduledStartMs: startMs, eventTimeZoneId: item.timezone)
+                        Text(smart.primaryLocalLabel)
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundColor(PokerColors.gold)
                     }
@@ -2142,6 +2180,9 @@ struct CreateTournamentSheet: View {
     @State private var nameEditedByUser: Bool = false
     @State private var variant: String = "Nlh"
     @State private var scheduledDate: Date = Date().addingTimeInterval(3600)
+    @State private var selectedTimezoneId: String = TimeZone.current.identifier
+    @State private var showTimezonePicker: Bool = false
+    @State private var didLoadClubTz: Bool = false
     @State private var tableSize: Int = 6
     @State private var multiTableSng: Bool = false
     @State private var minPlayers: Int = 2
@@ -2308,6 +2349,26 @@ struct CreateTournamentSheet: View {
                     .fontWeight(.bold)
                 }
             }
+            .onAppear {
+                if !didLoadClubTz {
+                    didLoadClubTz = true
+                    if let savedTz = UserPreferencesStore().clubScheduleTimezone(clubId: clubId) {
+                        selectedTimezoneId = savedTz
+                    }
+                }
+            }
+            .sheet(isPresented: $showTimezonePicker) {
+                TimezonePickerSheetView(
+                    selectedTimezoneId: selectedTimezoneId,
+                    referenceDate: scheduledDate,
+                    lastUsedClubTimezoneId: UserPreferencesStore().clubScheduleTimezone(clubId: clubId),
+                    onSelect: { newId in
+                        selectedTimezoneId = newId
+                        showTimezonePicker = false
+                    },
+                    onDismiss: { showTimezonePicker = false }
+                )
+            }
         }
     }
 
@@ -2395,13 +2456,51 @@ struct CreateTournamentSheet: View {
             .pickerStyle(.segmented)
 
             if startMode == .scheduled {
+                let selectedTz = resolveSafeTimeZone(selectedTimezoneId)
+                let startMs = Int64(scheduledDate.timeIntervalSince1970 * 1000.0)
+                let previewSmart = formatSmartEventTime(scheduledStartMs: startMs, eventTimeZoneId: selectedTz.identifier, viewerTimeZone: .current)
+
+                HStack {
+                    Text("Timezone")
+                        .font(.system(size: 13))
+                        .foregroundColor(PokerColors.textMuted)
+                    Spacer()
+                    Button {
+                        showTimezonePicker = true
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "globe")
+                                .font(.system(size: 11, weight: .semibold))
+                            Text("\(friendlyTimeZoneCityLabel(selectedTz.identifier)) · \(formatShortTzAbbrev(selectedTz, at: scheduledDate))")
+                                .font(.system(size: 12, weight: .bold))
+                        }
+                        .foregroundColor(PokerColors.gold)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(PokerColors.gold.opacity(0.14), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+
                 DatePicker(
                     "Start Time",
                     selection: $scheduledDate,
                     in: Date().addingTimeInterval(60)...,
                     displayedComponents: [.date, .hourAndMinute]
                 )
+                .environment(\.timeZone, selectedTz)
                 .tint(PokerColors.gold)
+
+                if previewSmart.isCrossTimezone {
+                    Text("Your time: \(previewSmart.primaryLocalLabel) (\(formatUtcOffset(.current, at: scheduledDate)))")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundColor(PokerColors.gold)
+                }
+                if let dstNote = detectDstTransitionNote(date: scheduledDate, timeZone: selectedTz) {
+                    Text(dstNote)
+                        .font(.system(size: 11))
+                        .foregroundColor(PokerColors.gold.opacity(0.9))
+                }
 
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
@@ -3168,6 +3267,7 @@ struct CreateTournamentSheet: View {
             buyinChips: buyinChipsVal,
             startMode: startMode,
             scheduledStartMs: scheduledMs,
+            timezone: startMode == .scheduled ? selectedTimezoneId : nil,
             entryMode: submitEntryMode,
             maxReentries: maxReentries,
             lateRegLevels: lateRegLevels,
@@ -3198,6 +3298,9 @@ struct CreateTournamentSheet: View {
         submitting = false
         switch res {
         case let .success(lobby):
+            if startMode == .scheduled {
+                UserPreferencesStore().setClubScheduleTimezone(clubId: clubId, timezoneId: selectedTimezoneId)
+            }
             onCreated(lobby)
         case let .failure(err):
             errorMessage = err.userFriendlyMessage(fallback: "Failed to create tournament.")
@@ -3254,6 +3357,7 @@ struct TournamentLobbyScreen: View {
     @State private var breakMinutesText: String = "5"
     @State private var showCancelAlert: Bool = false
     @State private var removeTarget: TournamentEntryStanding?
+    @Environment(\.openURL) private var openURL
     @State private var sharePayload: TournamentSharePayload?
     @State private var showClubInviteSheet: Bool = false
     @State private var joiningClub: Bool = false
@@ -3537,11 +3641,51 @@ struct TournamentLobbyScreen: View {
                 }
             }
             Spacer()
+            if let l = lobby,
+               l.status != .finished,
+               l.config.startMode == .scheduled,
+               let startMs = l.config.scheduledStartMs,
+               startMs > 0 {
+                Button {
+                    if l.allowGuestLink,
+                       let inviteUrl = l.inviteUrl,
+                       let code = inviteUrl.split(separator: "/").last,
+                       let calUrl = URL(string: "https://acekicker.app/tourney/\(code)/calendar.ics") {
+                        openURL(calUrl)
+                    } else {
+                        let desc = "\(l.config.variant) \(l.config.tableSize)-Max • \(l.config.startingStack.formatted()) starting chips"
+                        let ics = buildCalendarIcsString(
+                            uid: "tourney-\(l.id)@acekicker.app",
+                            title: l.name,
+                            description: desc,
+                            startMs: startMs,
+                            durationMs: 3 * 3_600_000,
+                            isWeekly: false,
+                            inviteUrl: l.inviteUrl
+                        )
+                        let tempUrl = FileManager.default.temporaryDirectory
+                            .appendingPathComponent("ace-kicker-tourney-\(l.id).ics")
+                        try? ics.write(to: tempUrl, atomically: true, encoding: .utf8)
+                        sharePayload = TournamentSharePayload(items: [tempUrl])
+                    }
+                } label: {
+                    Image(systemName: "calendar.badge.plus")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(PokerColors.gold)
+                        .frame(width: 32, height: 32)
+                }
+                .accessibilityLabel("Add to calendar")
+            }
             if let l = lobby, l.allowGuestLink, let url = l.inviteUrl, !url.isEmpty, (isDirector || l.myEntry != nil) {
                 Button {
                     let hostClub = l.clubName ?? clubName
                     let variantLabel = l.config.variant.caseInsensitiveCompare("Plo4") == .orderedSame ? "PLO4" : "NLH"
-                    let msg = "🃏 \(l.name)\nHosted by \(hostClub) • \(variantLabel) \(l.config.tableSize)-Max • \(l.config.startingStack.formatted()) starting chips\n\nSeats are open — tap to jump in on Ace Kicker:\n\(url)"
+                    var timeLine = ""
+                    if let startMs = l.config.scheduledStartMs, startMs > 0 {
+                        let smart = formatSmartEventTime(scheduledStartMs: startMs, eventTimeZoneId: l.config.timezone)
+                        timeLine = "\nStarts: \(smart.shareLabel)"
+                    }
+                    let msg = "🃏 \(l.name)\nHosted by \(hostClub) • \(variantLabel) \(l.config.tableSize)-Max • \(l.config.startingStack.formatted()) starting chips\(timeLine)\n\nSeats are open — tap to jump in on Ace Kicker:\n\(url)"
                     sharePayload = TournamentSharePayload(items: [msg])
                 } label: {
                     Image(systemName: "square.and.arrow.up")
@@ -3616,13 +3760,24 @@ struct TournamentLobbyScreen: View {
                             .foregroundColor(isBreak ? PokerColors.signalFair : PokerColors.gold)
                     }
                 } else if l.config.startMode == .scheduled, let startMs = l.config.scheduledStartMs, startMs > 0 {
+                    let smart = formatSmartEventTime(scheduledStartMs: startMs, eventTimeZoneId: l.config.timezone)
                     VStack(alignment: .trailing, spacing: 2) {
                         Text("STARTS")
                             .font(.system(size: 10, weight: .bold))
                             .foregroundColor(PokerColors.textMuted)
-                        Text(Date(timeIntervalSince1970: Double(startMs) / 1000.0).formatted(date: .abbreviated, time: .shortened))
-                            .font(.system(size: 12.5, weight: .bold))
+                        Text(smart.primaryLocalLabel)
+                            .font(.system(size: 12, weight: .bold))
                             .foregroundColor(PokerColors.gold)
+                        if let cd = smart.countdownLabel {
+                            Text(cd)
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundColor(PokerColors.gold)
+                        }
+                        if let hostNote = smart.hostZoneNote {
+                            Text(hostNote)
+                                .font(.system(size: 10))
+                                .foregroundColor(PokerColors.textMuted)
+                        }
                     }
                 }
             }
@@ -4657,11 +4812,13 @@ private struct CreateClubScheduleSheet: View {
     @State private var hasEditedBigBlind: Bool
     @State private var maxSeats: Int
     @State private var scheduledDate: Date
+    @State private var selectedTimezoneId: String
+    @State private var showTimezonePicker: Bool = false
     @State private var recurrence: String = "once"
     @State private var submitting: Bool = false
     @State private var errorMessage: String? = nil
 
-    private let quickTimes: [ScheduleQuickTimeOption]
+    private let lastUsedClubTz: String?
 
     init(
         api: PokerApiClient,
@@ -4681,7 +4838,12 @@ private struct CreateClubScheduleSheet: View {
         self.onCreated = onCreated
 
         let saved = userPrefs.loadTableCreationDefaults()
-        let initialDate = defaultClubScheduleStartDate()
+        let savedTzId = userPrefs.clubScheduleTimezone(clubId: clubId)
+        self.lastUsedClubTz = savedTzId
+        let initialTzId = savedTzId ?? TimeZone.current.identifier
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = resolveSafeTimeZone(initialTzId)
+        let initialDate = defaultClubScheduleStartDate(calendar: cal)
         let initialSb = max(saved.smallBlind, 1)
         let initialBb = max(saved.bigBlind, initialSb)
         let isPreset = clubScheduleBlindPresets.contains { $0.0 == initialSb && $0.1 == initialBb }
@@ -4696,8 +4858,8 @@ private struct CreateClubScheduleSheet: View {
         _hasEditedBigBlind = State(initialValue: initialBb != initialSb * 2)
         _maxSeats = State(initialValue: initialSeats)
         _scheduledDate = State(initialValue: initialDate)
-        _title = State(initialValue: formatAutoScheduleTitle(date: initialDate, variant: saved.variant.rawValue))
-        self.quickTimes = buildScheduleQuickTimeOptions()
+        _selectedTimezoneId = State(initialValue: initialTzId)
+        _title = State(initialValue: formatAutoScheduleTitle(date: initialDate, variant: saved.variant.rawValue, calendar: cal))
     }
 
     var body: some View {
@@ -4832,11 +4994,42 @@ private struct CreateClubScheduleSheet: View {
                         }
                     }
 
-                    // Start Time quick chips + DatePicker
+                    // Start Time quick chips + Timezone pill + DatePicker
+                    let selectedTz = resolveSafeTimeZone(selectedTimezoneId)
+                    let tzCal: Calendar = {
+                        var c = Calendar(identifier: .gregorian)
+                        c.timeZone = selectedTz
+                        return c
+                    }()
+                    let quickTimes = buildScheduleQuickTimeOptions(calendar: tzCal)
+                    let previewSmart = formatSmartEventTime(
+                        scheduledStartMs: Int64(scheduledDate.timeIntervalSince1970 * 1000.0),
+                        eventTimeZoneId: selectedTz.identifier,
+                        viewerTimeZone: .current
+                    )
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("Start Time")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundColor(PokerColors.textMuted)
+                        HStack {
+                            Text("Start Time")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundColor(PokerColors.textMuted)
+                            Spacer()
+                            Button {
+                                dismissKeyboard()
+                                showTimezonePicker = true
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "globe")
+                                        .font(.system(size: 11, weight: .semibold))
+                                    Text("\(friendlyTimeZoneCityLabel(selectedTz.identifier)) · \(formatShortTzAbbrev(selectedTz, at: scheduledDate))")
+                                        .font(.system(size: 11.5, weight: .bold))
+                                }
+                                .foregroundColor(PokerColors.gold)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 4)
+                                .background(PokerColors.gold.opacity(0.14), in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 8) {
                                 ForEach(quickTimes) { option in
@@ -4844,7 +5037,7 @@ private struct CreateClubScheduleSheet: View {
                                     chipButton(title: option.label, selected: isSelected) {
                                         scheduledDate = option.date
                                         if !hasEditedTitle {
-                                            title = formatAutoScheduleTitle(date: option.date, variant: variant.rawValue)
+                                            title = formatAutoScheduleTitle(date: option.date, variant: variant.rawValue, calendar: tzCal)
                                         }
                                         errorMessage = nil
                                     }
@@ -4857,6 +5050,7 @@ private struct CreateClubScheduleSheet: View {
                             in: Date()...,
                             displayedComponents: [.date, .hourAndMinute]
                         )
+                        .environment(\.timeZone, selectedTz)
                         .datePickerStyle(.compact)
                         .tint(PokerColors.gold)
                         .padding(11)
@@ -4868,9 +5062,19 @@ private struct CreateClubScheduleSheet: View {
                         )
                         .onChange(of: scheduledDate) { _, newDate in
                             if !hasEditedTitle {
-                                title = formatAutoScheduleTitle(date: newDate, variant: variant.rawValue)
+                                title = formatAutoScheduleTitle(date: newDate, variant: variant.rawValue, calendar: tzCal)
                             }
                             errorMessage = nil
+                        }
+                        if previewSmart.isCrossTimezone {
+                            Text("Your time: \(previewSmart.primaryLocalLabel) (\(formatUtcOffset(.current, at: scheduledDate)))")
+                                .font(.system(size: 11.5, weight: .medium))
+                                .foregroundColor(PokerColors.gold)
+                        }
+                        if let dstNote = detectDstTransitionNote(date: scheduledDate, timeZone: selectedTz, isWeekly: recurrence == "weekly") {
+                            Text(dstNote)
+                                .font(.system(size: 11))
+                                .foregroundColor(PokerColors.gold.opacity(0.9))
                         }
                     }
 
@@ -4940,6 +5144,23 @@ private struct CreateClubScheduleSheet: View {
         }
         .preferredColorScheme(.dark)
         .interactiveDismissDisabled(submitting)
+        .sheet(isPresented: $showTimezonePicker) {
+            TimezonePickerSheetView(
+                selectedTimezoneId: selectedTimezoneId,
+                referenceDate: scheduledDate,
+                lastUsedClubTimezoneId: lastUsedClubTz,
+                onSelect: { newId in
+                    selectedTimezoneId = newId
+                    showTimezonePicker = false
+                    if !hasEditedTitle {
+                        var cal = Calendar(identifier: .gregorian)
+                        cal.timeZone = resolveSafeTimeZone(newId)
+                        title = formatAutoScheduleTitle(date: scheduledDate, variant: variant.rawValue, calendar: cal)
+                    }
+                },
+                onDismiss: { showTimezonePicker = false }
+            )
+        }
     }
 
     private func chipButton(title: String, selected: Bool, action: @escaping () -> Void) -> some View {
@@ -5015,7 +5236,8 @@ private struct CreateClubScheduleSheet: View {
             bigBlind: bb,
             maxSeats: maxSeats,
             scheduledStartMs: startMs,
-            recurrence: recurrence
+            recurrence: recurrence,
+            timezone: selectedTimezoneId
         )
         Task {
             let res = await api.createClubSchedule(
@@ -5027,10 +5249,130 @@ private struct CreateClubScheduleSheet: View {
             submitting = false
             switch res {
             case let .success(created):
+                userPrefs.setClubScheduleTimezone(clubId: clubId, timezoneId: selectedTimezoneId)
                 onCreated(created)
             case let .failure(err):
                 errorMessage = err.userFriendlyMessage(fallback: "Failed to schedule game.")
             }
         }
+    }
+}
+
+private struct TimezonePickerSheetView: View {
+    let selectedTimezoneId: String
+    let referenceDate: Date
+    let lastUsedClubTimezoneId: String?
+    let onSelect: (String) -> Void
+    let onDismiss: () -> Void
+
+    @State private var searchText: String = ""
+
+    private var quickOptions: [(option: PokerTimeZoneOption, badge: String?)] {
+        var list: [(PokerTimeZoneOption, String?)] = []
+        var seen = Set<String>()
+        let deviceId = TimeZone.current.identifier
+        list.append((PokerTimeZoneOption(id: deviceId, cityLabel: friendlyTimeZoneCityLabel(deviceId), regionHint: deviceId), "Device"))
+        seen.insert(deviceId.lowercased())
+        if let clubTz = lastUsedClubTimezoneId, !clubTz.isEmpty, !seen.contains(clubTz.lowercased()) {
+            list.append((PokerTimeZoneOption(id: clubTz, cityLabel: friendlyTimeZoneCityLabel(clubTz), regionHint: clubTz), "Club last"))
+            seen.insert(clubTz.lowercased())
+        }
+        for opt in curatedPokerTimeZones where !seen.contains(opt.id.lowercased()) {
+            list.append((opt, nil))
+            seen.insert(opt.id.lowercased())
+        }
+        return list
+    }
+
+    private var filteredAll: [PokerTimeZoneOption] {
+        let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !q.isEmpty else { return [] }
+        return TimeZone.knownTimeZoneIdentifiers
+            .filter { id in
+                id.lowercased().contains(q)
+                    || friendlyTimeZoneCityLabel(id).lowercased().contains(q)
+            }
+            .prefix(40)
+            .map { id in
+                PokerTimeZoneOption(id: id, cityLabel: friendlyTimeZoneCityLabel(id), regionHint: id)
+            }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Section("Suggested") {
+                        ForEach(quickOptions, id: \.option.id) { item in
+                            tzRow(item.option, badge: item.badge)
+                        }
+                    }
+                } else if filteredAll.isEmpty {
+                    Text("No matching timezones")
+                        .foregroundColor(PokerColors.textMuted)
+                } else {
+                    Section("Matches") {
+                        ForEach(filteredAll) { opt in
+                            tzRow(opt, badge: nil)
+                        }
+                    }
+                }
+            }
+            .listStyle(.insetGrouped)
+            .searchable(text: $searchText, prompt: "Search city or timezone")
+            .navigationTitle("Select Timezone")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel", action: onDismiss)
+                        .foregroundStyle(PokerColors.textMuted)
+                }
+            }
+        }
+        .preferredColorScheme(.dark)
+    }
+
+    private func tzRow(_ opt: PokerTimeZoneOption, badge: String?) -> some View {
+        let tz = resolveSafeTimeZone(opt.id)
+        let isSelected = opt.id.caseInsensitiveCompare(selectedTimezoneId) == .orderedSame
+        let clockFmt = DateFormatter()
+        clockFmt.timeZone = tz
+        clockFmt.dateFormat = "h:mm a"
+        let clockNow = clockFmt.string(from: Date())
+        let offset = formatUtcOffset(tz, at: referenceDate)
+        return Button {
+            onSelect(opt.id)
+        } label: {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text(opt.cityLabel)
+                            .font(.system(size: 14.5, weight: .semibold))
+                            .foregroundColor(PokerColors.textPrimary)
+                        if let badge {
+                            Text(badge)
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundColor(PokerColors.gold)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 1.5)
+                                .background(PokerColors.gold.opacity(0.16), in: Capsule())
+                        }
+                    }
+                    Text("\(opt.id) · \(offset)")
+                        .font(.system(size: 11.5))
+                        .foregroundColor(PokerColors.textMuted)
+                }
+                Spacer()
+                Text(clockNow)
+                    .font(.system(size: 12.5, weight: .medium, design: .monospaced))
+                    .foregroundColor(PokerColors.textMuted)
+                if isSelected {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundColor(PokerColors.gold)
+                }
+            }
+        }
+        .buttonStyle(.plain)
     }
 }

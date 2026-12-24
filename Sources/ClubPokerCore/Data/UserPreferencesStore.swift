@@ -1322,3 +1322,22 @@ public let statsVariantFilterOptions: [(id: String, label: String)] = [
     ("Nlh", "NLH"),
     ("Plo4", "PLO4"),
 ]
+
+public extension UserPreferencesStore {
+    private static let clubScheduleTimezonePrefix = "club_schedule_tz_"
+
+    func clubScheduleTimezone(clubId: Int64) -> String? {
+        guard clubId > 0 else { return nil }
+        let raw = UserDefaults.standard.string(forKey: "\(Self.clubScheduleTimezonePrefix)\(clubId)")?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let raw, !raw.isEmpty, TimeZone(identifier: raw) != nil else { return nil }
+        return raw
+    }
+
+    func setClubScheduleTimezone(clubId: Int64, timezoneId: String) {
+        guard clubId > 0 else { return }
+        let trimmed = timezoneId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, TimeZone(identifier: trimmed) != nil else { return }
+        UserDefaults.standard.set(trimmed, forKey: "\(Self.clubScheduleTimezonePrefix)\(clubId)")
+    }
+}

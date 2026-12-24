@@ -3352,6 +3352,7 @@ public final class PokerApiClient: @unchecked Sendable {
                 ("buyin_chips", .int(cfg.buyinChips)),
                 ("start_mode", .string(cfg.startMode.rawValue)),
                 ("scheduled_start_ms", cfg.startMode == .scheduled ? (cfg.scheduledStartMs.map(MiniJsonValue.int) ?? .null) : .null),
+                ("timezone", cfg.startMode == .scheduled ? (cfg.timezone.map(MiniJsonValue.string) ?? .null) : .null),
                 ("entry_mode", .string(cfg.entryMode.rawValue)),
                 ("max_reentries", .int(Int64(cfg.maxReentries))),
                 ("late_reg_levels", .int(Int64(cfg.lateRegLevels))),
@@ -3477,6 +3478,7 @@ public final class PokerApiClient: @unchecked Sendable {
                     playersRemaining: t.optInt("players_remaining") ?? 0,
                     totalEntries: t.optInt("total_entries") ?? 0,
                     scheduledStartMs: t.optInt64("scheduled_start_ms"),
+                    timezone: t.optString("timezone")?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty,
                     updatedAtMs: t.optInt64("updated_at_ms") ?? 0,
                     endedAtMs: t.optInt64("ended_at_ms")
                 )
@@ -3724,6 +3726,7 @@ public final class PokerApiClient: @unchecked Sendable {
             startingStack: obj.optInt64("starting_stack") ?? 10_000,
             startMode: TournamentStartMode.fromWire(obj.optString("start_mode")),
             scheduledStartMs: obj.optInt64("scheduled_start_ms"),
+            timezone: obj.optString("timezone")?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty,
             entryMode: TournamentEntryMode.fromWire(obj.optString("entry_mode")),
             bountyMode: TournamentBountyMode.fromWire(obj.optString("bounty_mode")),
             bountyChips: obj.optInt64("bounty_chips") ?? 0,
@@ -3759,6 +3762,7 @@ public final class PokerApiClient: @unchecked Sendable {
             buyinChips: cfgObj.optInt64("buyin_chips") ?? 0,
             startMode: TournamentStartMode.fromWire(cfgObj.optString("start_mode")),
             scheduledStartMs: cfgObj.optInt64("scheduled_start_ms"),
+            timezone: cfgObj.optString("timezone")?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty,
             entryMode: TournamentEntryMode.fromWire(cfgObj.optString("entry_mode")),
             maxReentries: cfgObj.optInt("max_reentries") ?? 0,
             lateRegLevels: cfgObj.optInt("late_reg_levels") ?? 0,
