@@ -2082,4 +2082,20 @@ final class UiLogicAndValidationTests: XCTestCase {
         XCTAssertNil(StatGlossary.smallSampleHint(handsDealt: 0, bbPer100: 0.0))
         XCTAssertNil(StatGlossary.smallSampleHint(handsDealt: 120, bbPer100: 12.0))
     }
+
+    func testClubMemberNicknameLockDefaultAndSuggestionsParsing() throws {
+        let member = ClubMemberView(
+            userId: 42,
+            nickname: "BossMan",
+            role: "Member",
+            status: "Active"
+        )
+        XCTAssertFalse(member.nicknameLocked)
+
+        let raw = """
+        {"code":"club_nickname_taken","message":"That nickname is already taken.","suggestions":["BossMan 2","BossManPro","BossAce"]}
+        """
+        let obj = try MiniJson.parseObject(raw)
+        XCTAssertEqual(obj.optStringList("suggestions"), ["BossMan 2", "BossManPro", "BossAce"])
+    }
 }

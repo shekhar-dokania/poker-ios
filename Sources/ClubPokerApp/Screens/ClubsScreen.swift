@@ -800,7 +800,7 @@ private struct JoinClubSheet: View {
         self.onDismiss = onDismiss
         self.onJoined = onJoined
         _codeOrIdInput = State(initialValue: initialCode ?? "")
-        _nickname = State(initialValue: String(session.displayName.prefix(32)))
+        _nickname = State(initialValue: String(session.displayName.prefix(24)))
     }
 
     var body: some View {
@@ -847,7 +847,7 @@ private struct JoinClubSheet: View {
                                 .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
                         )
                         .onChange(of: nickname) { _, newValue in
-                            if newValue.count > 32 { nickname = String(newValue.prefix(32)) }
+                            if newValue.count > 24 { nickname = String(newValue.prefix(24)) }
                         }
                 }
 

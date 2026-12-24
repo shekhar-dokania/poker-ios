@@ -320,6 +320,7 @@ public struct ClubMemberView: Sendable, Equatable {
     public var status: String
     public var joinedAtSecs: Int64
     public var avatarId: String?
+    public var nicknameLocked: Bool
 
     public init(
         userId: Int64,
@@ -327,7 +328,8 @@ public struct ClubMemberView: Sendable, Equatable {
         role: String,
         status: String,
         joinedAtSecs: Int64 = 0,
-        avatarId: String? = nil
+        avatarId: String? = nil,
+        nicknameLocked: Bool = false
     ) {
         self.userId = userId
         self.nickname = nickname
@@ -335,6 +337,26 @@ public struct ClubMemberView: Sendable, Equatable {
         self.status = status
         self.joinedAtSecs = joinedAtSecs
         self.avatarId = avatarId
+        self.nicknameLocked = nicknameLocked
+    }
+}
+
+public struct ClubNicknameUpdateResult: Sendable, Equatable {
+    public var clubId: Int64
+    public var userId: Int64
+    public var nickname: String
+    public var nicknameLocked: Bool
+
+    public init(
+        clubId: Int64,
+        userId: Int64,
+        nickname: String,
+        nicknameLocked: Bool = false
+    ) {
+        self.clubId = clubId
+        self.userId = userId
+        self.nickname = nickname
+        self.nicknameLocked = nicknameLocked
     }
 }
 

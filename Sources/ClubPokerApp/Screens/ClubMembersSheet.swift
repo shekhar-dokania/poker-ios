@@ -7,6 +7,7 @@ struct ClubMembersSheet: View {
     let club: ClubSummary
     var embedded: Bool = false
     var onPendingCountChanged: (Int) -> Void = { _ in }
+    var onOwnNicknameChanged: (String) -> Void = { _ in }
     let onDismiss: () -> Void
 
     @State private var loading: Bool = true
@@ -16,6 +17,7 @@ struct ClubMembersSheet: View {
     @State private var busyUserId: Int64?
     @State private var removeTarget: ClubMemberView?
     @State private var roleChangeTarget: ClubMemberView?
+    @State private var nicknameEditTarget: ClubNicknameEditTarget?
 
     var body: some View {
         Group {
@@ -101,6 +103,22 @@ struct ClubMembersSheet: View {
                         : "Managers can launch and moderate tables (using owner credits), approve or remove regular members, and view the club ledger. They cannot delete the club, appoint other managers, fund hosting credits, or close ledger cycles."
                 )
             }
+            .sheet(item: $nicknameEditTarget) { target in
+                EditClubNicknameSheetView(
+                    api: api,
+                    session: session,
+                    club: club,
+                    target: target.member,
+                    onSaved: { updatedNick in
+                        nicknameEditTarget = nil
+                        if target.member.userId == session.userId {
+                            onOwnNicknameChanged(updatedNick)
+                        }
+                        Task { await loadRosterAsync() }
+                    },
+                    onDismiss: { nicknameEditTarget = nil }
+                )
+            }
     }
 
     private var membersContent: some View {
@@ -132,6 +150,17 @@ struct ClubMembersSheet: View {
                                 pendingRequestRow(req)
                             }
                         }
+
+                        let selfMember = members.first(where: { $0.userId == session.userId })
+                            ?? ClubMemberView(
+                                userId: session.userId,
+                                nickname: club.nickname.isEmpty ? (session.displayName.isEmpty ? "Player" : session.displayName) : club.nickname,
+                                role: club.role,
+                                status: club.status,
+                                avatarId: session.avatarId,
+                                nicknameLocked: false
+                            )
+                        selfNicknameCard(selfMember)
 
                         Text("Active Members (\(members.count))")
                             .font(.system(size: 14, weight: .bold))
@@ -204,13 +233,77 @@ struct ClubMembersSheet: View {
         )
     }
 
+    private func selfNicknameCard(_ selfMember: ClubMemberView) -> some View {
+        let locked = selfMember.nicknameLocked && !club.isOwner && !club.isManager
+        return HStack(spacing: 10) {
+            PokerAvatarBadge(
+                avatarId: selfMember.avatarId ?? session.avatarId,
+                displayName: selfMember.nickname,
+                size: 38,
+                borderColor: PokerColors.gold,
+                borderWidth: 1.5
+            )
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Your Club Nickname")
+                    .font(.system(size: 11))
+                    .foregroundColor(PokerColors.textMuted)
+                Text(selfMember.nickname)
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundColor(PokerColors.textPrimary)
+                Text(locked ? "Locked by club admin" : "Shown at tables & leaderboards in \(club.name)")
+                    .font(.system(size: 10))
+                    .foregroundColor(locked ? PokerColors.textMuted : PokerColors.gold.opacity(0.85))
+                    .lineLimit(1)
+            }
+            Spacer()
+            if locked {
+                HStack(spacing: 4) {
+                    Image(systemName: "lock.fill")
+                        .font(.system(size: 10))
+                    Text("Locked")
+                        .font(.system(size: 11, weight: .semibold))
+                }
+                .foregroundColor(PokerColors.textMuted)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5)
+                .background(PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 8))
+            } else {
+                Button {
+                    nicknameEditTarget = ClubNicknameEditTarget(member: selfMember)
+                } label: {
+                    Text("Edit")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(PokerColors.gold)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(PokerColors.goldSoft, in: RoundedRectangle(cornerRadius: 8))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8)
+                                .strokeBorder(PokerColors.gold.opacity(0.65), lineWidth: 1)
+                        )
+                }
+                .disabled(busyUserId != nil)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(PokerColors.surfaceElevated, in: RoundedRectangle(cornerRadius: 12))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
+                .strokeBorder(PokerColors.gold.opacity(0.35), lineWidth: 1)
+        )
+    }
+
     private func activeMemberRow(_ member: ClubMemberView) -> some View {
+        let isSelf = member.userId == session.userId
         let isTargetOwner = member.role.caseInsensitiveCompare("Owner") == .orderedSame
         let isTargetManager = member.role.caseInsensitiveCompare("Manager") == .orderedSame
+        let canEditNickname = (isSelf && (!member.nicknameLocked || club.isOwner || club.isManager)) ||
+            (!isSelf && !isTargetOwner && (club.isOwner || (club.isManager && !isTargetManager)))
         let canChangeRole = club.isOwner &&
-            member.userId != session.userId &&
+            !isSelf &&
             !isTargetOwner
-        let canRemove = member.userId != session.userId &&
+        let canRemove = !isSelf &&
             !isTargetOwner &&
             (club.isOwner || (club.isManager && !isTargetManager))
 
@@ -221,10 +314,18 @@ struct ClubMembersSheet: View {
                 size: 34
             )
             VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 8) {
+                HStack(spacing: 6) {
                     Text(member.nickname)
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundColor(PokerColors.textPrimary)
+                    if isSelf {
+                        Text("You")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundColor(PokerColors.gold)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background(PokerColors.gold.opacity(0.16), in: RoundedRectangle(cornerRadius: 6))
+                    }
                     Text(member.role)
                         .font(.system(size: 11, weight: .bold))
                         .foregroundColor(
@@ -241,6 +342,18 @@ struct ClubMembersSheet: View {
                 }
             }
             Spacer()
+            if canEditNickname {
+                Button {
+                    nicknameEditTarget = ClubNicknameEditTarget(member: member)
+                } label: {
+                    Image(systemName: "pencil")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundColor(PokerColors.gold)
+                        .frame(width: 32, height: 32)
+                }
+                .disabled(busyUserId != nil)
+                .accessibilityLabel("Edit club nickname")
+            }
             if canChangeRole {
                 Button {
                     roleChangeTarget = member
@@ -378,5 +491,204 @@ struct ClubMembersSheet: View {
                 errorMessage = err.userFriendlyMessage(fallback: "Action failed")
             }
         }
+    }
+}
+
+private struct ClubNicknameEditTarget: Identifiable {
+    let member: ClubMemberView
+    var id: Int64 { member.userId }
+}
+
+private struct EditClubNicknameSheetView: View {
+    let api: PokerApiClient
+    let session: UserSession
+    let club: ClubSummary
+    let target: ClubMemberView
+    let onSaved: (String) -> Void
+    let onDismiss: () -> Void
+
+    @State private var input: String
+    @State private var saving: Bool = false
+    @State private var errorMessage: String?
+    @State private var suggestions: [String] = []
+
+    init(
+        api: PokerApiClient,
+        session: UserSession,
+        club: ClubSummary,
+        target: ClubMemberView,
+        onSaved: @escaping (String) -> Void,
+        onDismiss: @escaping () -> Void
+    ) {
+        self.api = api
+        self.session = session
+        self.club = club
+        self.target = target
+        self.onSaved = onSaved
+        self.onDismiss = onDismiss
+        _input = State(initialValue: String(target.nickname.prefix(24)))
+    }
+
+    var body: some View {
+        let isSelf = target.userId == session.userId
+        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        let isValid = trimmed.count >= 2 && trimmed.count <= 24
+
+        return VStack(spacing: 0) {
+            SheetHeaderBar(
+                title: isSelf ? "Edit Club Nickname" : "Rename \(target.nickname)",
+                doneDisabled: saving,
+                onDismiss: { if !saving { onDismiss() } }
+            )
+            .padding(.horizontal, 20)
+            .padding(.top, 18)
+            .padding(.bottom, 10)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Shown at tables & leaderboards in \(club.name).")
+                        .font(.system(size: 13))
+                        .foregroundColor(PokerColors.textMuted)
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Club Nickname")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundColor(PokerColors.textMuted)
+                        TextField("Enter club nickname", text: $input)
+                            .textInputAutocapitalization(.words)
+                            .autocorrectionDisabled(true)
+                            .disabled(saving)
+                            .onChange(of: input) { _, newValue in
+                                if newValue.count > 24 {
+                                    input = String(newValue.prefix(24))
+                                }
+                                errorMessage = nil
+                                suggestions = []
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 10)
+                            .background(PokerColors.deepBg, in: RoundedRectangle(cornerRadius: 10))
+                            .foregroundColor(PokerColors.textPrimary)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 10)
+                                    .strokeBorder(
+                                        isValid ? PokerColors.gold.opacity(0.45) : PokerColors.crimsonFold,
+                                        lineWidth: 1
+                                    )
+                            )
+                        Text(isValid ? "\(trimmed.count)/24 • Unique in \(club.name)" : "Enter 2 to 24 characters")
+                            .font(.system(size: 11))
+                            .foregroundColor(isValid ? PokerColors.textMuted : PokerColors.errorTint)
+                    }
+
+                    if isSelf,
+                       !session.displayName.isEmpty,
+                       session.displayName.caseInsensitiveCompare(trimmed) != .orderedSame {
+                        Button {
+                            input = String(session.displayName.prefix(24))
+                            errorMessage = nil
+                            suggestions = []
+                        } label: {
+                            Text("Use global name (\(session.displayName))")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundColor(PokerColors.gold)
+                        }
+                        .disabled(saving)
+                    }
+
+                    if !suggestions.isEmpty {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                Text("Try:")
+                                    .font(.system(size: 11, weight: .medium))
+                                    .foregroundColor(PokerColors.textMuted)
+                                ForEach(Array(suggestions.prefix(3)), id: \.self) { suggestion in
+                                    Button {
+                                        input = String(suggestion.prefix(24))
+                                        errorMessage = nil
+                                    } label: {
+                                        Text(suggestion)
+                                            .font(.system(size: 11.5, weight: .semibold))
+                                            .foregroundColor(PokerColors.gold)
+                                            .padding(.horizontal, 10)
+                                            .padding(.vertical, 5)
+                                            .background(PokerColors.gold.opacity(0.14), in: Capsule())
+                                            .overlay(Capsule().strokeBorder(PokerColors.gold.opacity(0.5), lineWidth: 1))
+                                    }
+                                    .buttonStyle(.plain)
+                                    .disabled(saving)
+                                }
+                            }
+                        }
+                    }
+
+                    if let errorMessage {
+                        Text(errorMessage)
+                            .font(.system(size: 12.5))
+                            .foregroundColor(PokerColors.errorTint)
+                            .padding(10)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(PokerColors.crimsonFold.opacity(0.2), in: RoundedRectangle(cornerRadius: 10))
+                    }
+
+                    HStack(spacing: 10) {
+                        Button {
+                            if !saving { onDismiss() }
+                        } label: {
+                            Text("Cancel")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundColor(PokerColors.textMuted)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 44)
+                                .background(PokerColors.surfaceElevated, in: RoundedRectangle(cornerRadius: 12))
+                        }
+                        .disabled(saving)
+
+                        Button {
+                            Task {
+                                saving = true
+                                errorMessage = nil
+                                let res = await api.updateClubNickname(
+                                    serverUrl: session.serverUrl,
+                                    token: session.accessToken,
+                                    clubId: club.clubId,
+                                    targetUserId: target.userId,
+                                    nickname: trimmed
+                                )
+                                saving = false
+                                switch res {
+                                case let .success(saved):
+                                    onSaved(saved.nickname)
+                                case let .failure(err):
+                                    errorMessage = err.userFriendlyMessage(fallback: "Failed to update club nickname")
+                                    if let apiErr = err as? PokerApiError, !apiErr.suggestions.isEmpty {
+                                        suggestions = apiErr.suggestions
+                                    }
+                                }
+                            }
+                        } label: {
+                            if saving {
+                                ProgressView()
+                                    .tint(PokerColors.onGold)
+                            } else {
+                                Text("Save")
+                                    .font(.system(size: 14, weight: .bold))
+                                    .foregroundColor(PokerColors.onGold)
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 44)
+                        .background(PokerColors.gold, in: RoundedRectangle(cornerRadius: 12))
+                        .disabled(saving || !isValid)
+                    }
+                    .padding(.top, 4)
+                }
+                .padding(.horizontal, 20)
+                .padding(.bottom, 20)
+            }
+        }
+        .background(PokerColors.surfaceDark.ignoresSafeArea())
+        .presentationDetents([.medium])
+        .interactiveDismissDisabled(saving)
     }
 }

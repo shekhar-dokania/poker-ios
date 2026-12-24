@@ -597,7 +597,7 @@ public final class PokerApiClient: @unchecked Sendable {
         if let obj = try? MiniJson.parseObject(trimmed) {
             let message = obj.optString("message")?.trimmingCharacters(in: .whitespacesAndNewlines)
             let errCode = (obj.optString("code") ?? obj.optString("error"))?.trimmingCharacters(in: .whitespacesAndNewlines)
-            let suggestions = (obj["suggestions"] as? [Any])?.compactMap { $0 as? String } ?? []
+            let suggestions = obj.optStringList("suggestions")
             if let message, !message.isEmpty {
                 let fullMsg: String
                 if let errCode, !errCode.isEmpty {
@@ -1699,13 +1699,43 @@ public final class PokerApiClient: @unchecked Sendable {
                     role: m.optString("role") ?? "Member",
                     status: m.optString("status") ?? "Active",
                     joinedAtSecs: m.optInt64("joined_at_secs") ?? 0,
-                    avatarId: m.optString("avatar_id")
+                    avatarId: m.optString("avatar_id"),
+                    nicknameLocked: m.optBool("nickname_locked", default: false)
                 )
             }
             return ClubMembersResponse(
                 clubId: obj.optInt64("club_id") ?? clubId,
                 members: try obj.optObjList("members").map(parseMember),
                 pendingRequests: try obj.optObjList("pending_requests").map(parseMember)
+            )
+        }
+    }
+
+    public func updateClubNickname(
+        serverUrl: String,
+        token: String,
+        clubId: Int64,
+        targetUserId: Int64,
+        nickname: String
+    ) async -> Result<ClubNicknameUpdateResult, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let cleanNick = nickname.trimmingCharacters(in: .whitespacesAndNewlines)
+            let payload = MiniJson.stringifyObject([
+                ("nickname", .string(cleanNick)),
+            ])
+            let data = try await performRequest(
+                urlString: "\(root)/v1/clubs/\(clubId)/members/\(targetUserId)/nickname",
+                method: "PUT",
+                token: token,
+                jsonBody: payload
+            )
+            let obj = try parseObjectResponse(data)
+            return ClubNicknameUpdateResult(
+                clubId: obj.optInt64("club_id") ?? clubId,
+                userId: obj.optInt64("user_id") ?? targetUserId,
+                nickname: formatPlayerDisplayName(obj.optString("nickname") ?? cleanNick),
+                nicknameLocked: obj.optBool("nickname_locked", default: false)
             )
         }
     }
