@@ -1390,7 +1390,7 @@ final class ApiAndWsContractTests: XCTestCase {
         XCTAssertFalse(cfg.maintenance.enabled)
         XCTAssertTrue(cfg.maintenance.allowActiveTables)
         XCTAssertEqual(1, cfg.ios.minSupportedBuild)
-        XCTAssertEqual(49, cfg.ios.recommendedBuild)
+        XCTAssertEqual(50, cfg.ios.recommendedBuild)
         XCTAssertEqual("1.0", cfg.ios.latestVersion)
         XCTAssertEqual("1.0", cfg.ios.minSupportedVersion)
         XCTAssertEqual("https://apps.apple.com/app/id6846965652", cfg.ios.storeUrl)
