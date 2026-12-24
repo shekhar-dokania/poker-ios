@@ -69,7 +69,14 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
         } ?? 0
         let allowAllIn = maxTotal >= maxStackTotal
         let minRaise = min(maxTotal, max(state.minRaiseTo, state.currentBet + state.bigBlind))
-        let canRaise = hero != nil && maxTotal > state.currentBet
+        let canRaise = hero.map { h in
+            computeCanRaise(
+                maxTotal: maxTotal,
+                currentBet: state.currentBet,
+                heroSeat: h.seat,
+                seats: state.seats
+            )
+        } ?? false
         let bbStep = max(1, state.bigBlind)
         let enabled = state.pendingActionMsgId == nil
         let clampedSelected = min(maxTotal, max(minRaise, Int64(sliderValue.rounded())))
@@ -2509,7 +2516,12 @@ struct OneHandedActionBarView: View {
             )
             let allowAllIn = maxTotal >= maxStackTotal
             let minRaise = min(maxTotal, max(state.minRaiseTo, state.currentBet + state.bigBlind))
-            let canRaise = maxTotal > state.currentBet
+            let canRaise = computeCanRaise(
+                maxTotal: maxTotal,
+                currentBet: state.currentBet,
+                heroSeat: hero.seat,
+                seats: state.seats
+            )
             let bbStep = max(1, state.bigBlind)
             let selectedRaise = min(maxTotal, max(minRaise, Int64(sliderValue.rounded())))
             let presets = computeBetSizingPresets(

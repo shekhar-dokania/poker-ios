@@ -363,6 +363,10 @@ public struct TableUiState: Sendable, Equatable {
     public var ownerId: Int64?
     public var clubId: Int64?
     public var canTerminate: Bool
+    public var serverCanManageFloor: Bool?
+    public var serverCanManageCoHosts: Bool
+    public var coHostUserIds: Set<Int64>
+    public var coHostBusyUserId: Int64?
     public var isQuickSeat: Bool
     public var isTerminating: Bool
     public var tableTerminated: Bool
@@ -484,6 +488,10 @@ public struct TableUiState: Sendable, Equatable {
         ownerId: Int64? = nil,
         clubId: Int64? = nil,
         canTerminate: Bool = false,
+        serverCanManageFloor: Bool? = nil,
+        serverCanManageCoHosts: Bool = false,
+        coHostUserIds: Set<Int64> = [],
+        coHostBusyUserId: Int64? = nil,
         isQuickSeat: Bool = false,
         isTerminating: Bool = false,
         tableTerminated: Bool = false,
@@ -604,6 +612,10 @@ public struct TableUiState: Sendable, Equatable {
         self.ownerId = ownerId
         self.clubId = clubId
         self.canTerminate = canTerminate
+        self.serverCanManageFloor = serverCanManageFloor
+        self.serverCanManageCoHosts = serverCanManageCoHosts
+        self.coHostUserIds = coHostUserIds
+        self.coHostBusyUserId = coHostBusyUserId
         self.isQuickSeat = isQuickSeat
         self.isTerminating = isTerminating
         self.tableTerminated = tableTerminated
@@ -769,7 +781,15 @@ public struct TableUiState: Sendable, Equatable {
     }
 
     public var canManageTable: Bool {
-        !isQuickSeat && (canTerminate || (ownerId != nil && ownerId == heroUserId))
+        !isQuickSeat && !isTournamentMode && (serverCanManageFloor ?? (canTerminate || isFundingOwner))
+    }
+
+    public var canEndTable: Bool {
+        !isQuickSeat && !isTournamentMode && canTerminate
+    }
+
+    public var canManageCoHosts: Bool {
+        !isQuickSeat && !isTournamentMode && serverCanManageCoHosts
     }
 
     public var showLowCreditsAlertPill: Bool {

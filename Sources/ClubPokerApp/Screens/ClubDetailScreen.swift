@@ -854,6 +854,20 @@ struct ClubDetailScreen: View {
                         .lineLimit(1)
                 }
                 Spacer(minLength: 4)
+                if let shareUrl = schedule.resolvedInviteUrl, let url = URL(string: shareUrl) {
+                    ShareLink(
+                        item: url,
+                        message: Text("Join \"\(schedule.title)\" on Ace Kicker!\n\(formattedTime) • \(formatReadableVariantName(schedule.variant)) \(schedule.smallBlind)/\(schedule.bigBlind) • \(schedule.inCount)/\(schedule.maxSeats) In")
+                    ) {
+                        Image(systemName: "square.and.arrow.up")
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .foregroundColor(PokerColors.gold)
+                            .frame(width: 28, height: 28)
+                            .background(PokerColors.gold.opacity(0.12), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("club_schedule_share_\(schedule.id)")
+                }
                 if schedule.canManage || club.isAdminOrManager {
                     Button {
                         pendingCancelSchedule = schedule

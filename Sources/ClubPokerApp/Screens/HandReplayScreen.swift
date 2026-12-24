@@ -136,6 +136,8 @@ struct HandReplayScreen: View {
 
     @State private var replay: HandReplayView?
     @State private var loading: Bool = false
+    @State private var bookmarked: Bool = false
+    @State private var bookmarkBusy: Bool = false
     @State private var errorMessage: String?
     @State private var showShareSheet: Bool = false
     @State private var storyPreview: HandStoryPreview?
@@ -151,6 +153,10 @@ struct HandReplayScreen: View {
         replay?.handId ?? handId
     }
 
+    private var isSharedReplay: Bool {
+        !((shareSlug ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+    }
+
     private var totalSteps: Int {
         replay?.timeline.count ?? 0
     }
@@ -164,8 +170,8 @@ struct HandReplayScreen: View {
                 TopMessageBannerView(
                     message: errorMessage,
                     tone: .error,
-                    actionLabel: "Retry",
-                    onAction: { Task { await loadReplayAsync() } },
+                    actionLabel: replay == nil ? "Retry" : nil,
+                    onAction: replay == nil ? { Task { await loadReplayAsync() } } : nil,
                     onDismiss: { self.errorMessage = nil }
                 )
                 .frame(maxWidth: 760)
@@ -286,7 +292,7 @@ struct HandReplayScreen: View {
     }
 
     private var topHeaderBar: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 6) {
             Button(action: onBack) {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 17, weight: .semibold))
@@ -294,20 +300,24 @@ struct HandReplayScreen: View {
                     .frame(width: 34, height: 34)
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(!((shareSlug ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) ? "Shared Hand Replay" : "Hand Replay")
+                Text(isSharedReplay ? "Shared Hand Replay" : "Hand Replay")
                     .font(.system(size: 17, weight: .bold))
                     .foregroundColor(PokerColors.textPrimary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
                 if let r = replay {
                     Text("\(r.variant.uppercased()) • \(r.smallBlind)/\(r.bigBlind) • Pot \(r.totalPot)")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundColor(PokerColors.gold)
+                        .lineLimit(1)
                 } else {
                     Text("Loading hand...")
                         .font(.system(size: 11))
                         .foregroundColor(PokerColors.gold)
+                        .lineLimit(1)
                 }
             }
-            Spacer()
+            Spacer(minLength: 4)
             if let r = replay, effectiveHandId != nil {
                 Button {
                     shareStoryCard(for: r)
@@ -327,6 +337,20 @@ struct HandReplayScreen: View {
                 }
                 .accessibilityIdentifier("replay_share_story_btn")
                 .accessibilityLabel("Share story card")
+
+                if !isSharedReplay {
+                    Button {
+                        toggleBookmark()
+                    } label: {
+                        Image(systemName: bookmarked ? "bookmark.fill" : "bookmark")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundColor(bookmarked ? PokerColors.gold : PokerColors.textMuted)
+                            .frame(width: 32, height: 32)
+                    }
+                    .disabled(bookmarkBusy)
+                    .accessibilityIdentifier("replay_bookmark_btn")
+                    .accessibilityLabel(bookmarked ? "Remove bookmark" : "Bookmark hand")
+                }
 
                 Button {
                     showShareSheet = true
@@ -488,11 +512,13 @@ struct HandReplayScreen: View {
                             .padding(.vertical, 2)
                             .background(PokerColors.emeraldAction.opacity(0.22))
                             .clipShape(RoundedRectangle(cornerRadius: 6))
-                            .lineLimit(1)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     Text("\(r.variant.uppercased()) • \(r.smallBlind)/\(r.bigBlind)")
                         .font(.system(size: 11))
                         .foregroundColor(PokerColors.textMuted)
+                        .fixedSize(horizontal: true, vertical: false)
                 }
             }
 
@@ -895,6 +921,7 @@ struct HandReplayScreen: View {
         switch res {
         case let .success(loaded):
             replay = loaded
+            bookmarked = loaded.bookmarked
             stepIndex = 0
             isPlaying = false
         case let .failure(err):
@@ -910,6 +937,35 @@ struct HandReplayScreen: View {
             }
         }
         loading = false
+    }
+
+    private func toggleBookmark() {
+        guard let targetHandId = effectiveHandId, !bookmarkBusy, !isSharedReplay else { return }
+        let prev = bookmarked
+        let next = !prev
+        bookmarked = next
+        replay?.bookmarked = next
+        bookmarkBusy = true
+        errorMessage = nil
+        Task {
+            let res = next
+                ? await api.bookmarkHand(serverUrl: session.serverUrl, token: session.accessToken, handId: targetHandId)
+                : await api.unbookmarkHand(serverUrl: session.serverUrl, token: session.accessToken, handId: targetHandId)
+            bookmarkBusy = false
+            switch res {
+            case let .success(confirmed):
+                bookmarked = confirmed
+                replay?.bookmarked = confirmed
+            case let .failure(err):
+                bookmarked = prev
+                replay?.bookmarked = prev
+                if !isBenignCancellationError(err) {
+                    errorMessage = err.userFriendlyMessage(
+                        fallback: next ? "Unable to save bookmark." : "Unable to remove bookmark."
+                    )
+                }
+            }
+        }
     }
 
     @MainActor

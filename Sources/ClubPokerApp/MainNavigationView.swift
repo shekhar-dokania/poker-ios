@@ -16,6 +16,7 @@ enum AppRoute: Hashable, Sendable {
     case billingRunway
     case grievance(initialCategory: String)
     case playerStats
+    case savedHands
 }
 
 @MainActor
@@ -36,6 +37,8 @@ final class AppCoordinator: ObservableObject {
     @Published var pendingInviteCode: String?
     @Published var pendingTableCode: String?
     @Published var pendingTournamentCode: String?
+    @Published var pendingGameScheduleCode: String?
+    @Published var activeGameInvite: ScheduleInviteDetailResponse?
     @Published var pendingNotificationTarget: NotificationDeepLinkTarget?
     @Published var tournamentLobbyFocusNonce: Int = 0
     @Published var tournamentLobbyFocusClubId: Int64 = 0
@@ -254,6 +257,9 @@ final class AppCoordinator: ObservableObject {
         if let code = pendingTournamentCode, !code.isEmpty {
             return "Sign in to join Tournament • \(code)"
         }
+        if let code = pendingGameScheduleCode, !code.isEmpty {
+            return "Sign in to RSVP to Game • \(code)"
+        }
         if let code = pendingTableCode, !code.isEmpty {
             return "Sign in to join Table • \(code)"
         }
@@ -288,6 +294,15 @@ final class AppCoordinator: ObservableObject {
                 openTournamentByInviteCode(tourneyCode)
             } else {
                 pendingTournamentCode = tourneyCode
+            }
+            return
+        }
+        if let gameCode = extractGameScheduleInviteCode(url.absoluteString), !gameCode.isEmpty {
+            if isAuthenticated {
+                pendingGameScheduleCode = nil
+                openGameScheduleByInviteCode(gameCode)
+            } else {
+                pendingGameScheduleCode = gameCode
             }
             return
         }
@@ -344,6 +359,23 @@ final class AppCoordinator: ObservableObject {
         }
     }
 
+    func openGameScheduleByInviteCode(_ code: String) {
+        Task {
+            let res = await api.getScheduleByInvite(
+                serverUrl: session.serverUrl,
+                token: session.accessToken,
+                inviteCode: code
+            )
+            switch res {
+            case let .success(detail):
+                deepLinkErrorBanner = nil
+                activeGameInvite = detail
+            case let .failure(err):
+                deepLinkErrorBanner = err.userFriendlyMessage(fallback: "Scheduled game invite link is expired or unavailable.")
+            }
+        }
+    }
+
     func consumeInviteCode() {
         pendingInviteCode = nil
     }
@@ -367,6 +399,9 @@ final class AppCoordinator: ObservableObject {
         } else if let pendingTourney = pendingTournamentCode, !pendingTourney.isEmpty {
             pendingTournamentCode = nil
             openTournamentByInviteCode(pendingTourney)
+        } else if let pendingGame = pendingGameScheduleCode, !pendingGame.isEmpty {
+            pendingGameScheduleCode = nil
+            openGameScheduleByInviteCode(pendingGame)
         } else if let pendingTable = pendingTableCode, !pendingTable.isEmpty {
             pendingTableCode = nil
             openTable(
@@ -1191,6 +1226,13 @@ struct MainNavigationView: View {
                         onSaveProfile: { nextName, chosenAvatar in
                             await coordinator.saveProfile(displayName: nextName, avatarId: chosenAvatar)
                         },
+                        onCheckDisplayName: { candidate in
+                            await coordinator.api.checkDisplayNameAvailability(
+                                serverUrl: coordinator.session.serverUrl,
+                                token: coordinator.session.accessToken,
+                                name: candidate
+                            )
+                        },
                         onOpenTable: { idOrCode, code, tableName, numericTableId in
                             coordinator.openTable(
                                 idOrCode: idOrCode,
@@ -1226,6 +1268,7 @@ struct MainNavigationView: View {
                         onOpenBilling: { coordinator.push(.billingRunway) },
                         onOpenGrievance: { coordinator.push(.grievance(initialCategory: "Gameplay")) },
                         onOpenStats: { coordinator.push(.playerStats) },
+                        onOpenSavedHands: { coordinator.push(.savedHands) },
                         remoteConfig: coordinator.remoteConfig,
                         onOpenHandHistory: { idOrCode, tableName in
                             coordinator.push(.tableHands(tableIdOrCode: idOrCode, tableName: tableName))
@@ -1251,6 +1294,29 @@ struct MainNavigationView: View {
                         destinationView(for: route)
                             .toolbar(.hidden, for: .navigationBar)
                     }
+                }
+                .sheet(item: $coordinator.activeGameInvite) { detail in
+                    GameInviteSheetView(
+                        detail: detail,
+                        api: coordinator.api,
+                        session: coordinator.session,
+                        onOpenClub: { clubId, clubName in
+                            coordinator.activeGameInvite = nil
+                            coordinator.push(
+                                .clubDetail(
+                                    clubId: clubId,
+                                    clubName: clubName,
+                                    role: "Member",
+                                    status: "Active",
+                                    nickname: coordinator.session.displayName.isEmpty ? "Player" : coordinator.session.displayName,
+                                    initialOpenMembers: false
+                                )
+                            )
+                        },
+                        onDismiss: { coordinator.activeGameInvite = nil }
+                    )
+                    .presentationDetents([.medium])
+                    .presentationDragIndicator(.visible)
                 }
                 .sheet(isPresented: $coordinator.showNotificationsSheet) {
                     NotificationsSheetView(
@@ -1494,6 +1560,13 @@ struct MainNavigationView: View {
                 onSaveProfile: { nextName, chosenAvatar in
                     await coordinator.saveProfile(displayName: nextName, avatarId: chosenAvatar)
                 },
+                onCheckDisplayName: { candidate in
+                    await coordinator.api.checkDisplayNameAvailability(
+                        serverUrl: coordinator.session.serverUrl,
+                        token: coordinator.session.accessToken,
+                        name: candidate
+                    )
+                },
                 onOpenHandHistory: { idOrCode, tName in
                     coordinator.push(.tableHands(tableIdOrCode: idOrCode, tableName: tName))
                 },
@@ -1585,6 +1658,16 @@ struct MainNavigationView: View {
                 session: coordinator.session,
                 remoteConfig: coordinator.remoteConfig,
                 onOpenBilling: { coordinator.push(.billingRunway) },
+                onBack: { coordinator.pop() }
+            )
+
+        case .savedHands:
+            SavedHandsScreen(
+                api: coordinator.api,
+                session: coordinator.session,
+                onOpenReplay: { handId in
+                    coordinator.push(.handReplay(handId: handId, shareSlug: nil))
+                },
                 onBack: { coordinator.pop() }
             )
         }
@@ -1697,6 +1780,158 @@ private struct ReturnToTableBannerView: View {
         .onChange(of: banner.isHeroTurn) { _, isTurn in
             if isTurn {
                 UINotificationFeedbackGenerator().notificationOccurred(.warning)
+            }
+        }
+    }
+}
+
+private struct GameInviteSheetView: View {
+    @State var detail: ScheduleInviteDetailResponse
+    let api: PokerApiClient
+    let session: UserSession
+    let onOpenClub: (Int64, String) -> Void
+    let onDismiss: () -> Void
+
+    @State private var busy = false
+    @State private var notice: String?
+
+    var body: some View {
+        let sched = detail.schedule
+        let startDate = Date(timeIntervalSince1970: Double(sched.scheduledStartMs) / 1000.0)
+        let formattedTime = startDate.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().hour().minute())
+        let admissionNote: String = {
+            switch detail.clubMembershipStatus {
+            case "Active":
+                return "You are an active member of this club."
+            case "Pending":
+                return "Your club join request is pending admin approval."
+            default:
+                return detail.autoApproveJoinRequests
+                    ? "RSVPing In or Maybe will automatically add you to \(detail.clubName)."
+                    : "This club requires approval. RSVPing In or Maybe queues your join request for the host."
+            }
+        }()
+
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("UPCOMING CLUB GAME")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(PokerColors.gold)
+                        .tracking(0.8)
+                    Text(sched.title)
+                        .font(.system(size: 20, weight: .bold))
+                        .foregroundColor(PokerColors.textPrimary)
+                }
+                Spacer()
+                Button(action: onDismiss) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundColor(PokerColors.textMuted)
+                        .frame(width: 30, height: 30)
+                        .background(Color.white.opacity(0.08), in: Circle())
+                }
+                .buttonStyle(.plain)
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text("\(detail.clubName) • \(sched.variant) \(sched.smallBlind)/\(sched.bigBlind) • \(sched.maxSeats)-Max")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundColor(PokerColors.textPrimary)
+                Text("\(formattedTime) • \(sched.inCount)/\(sched.maxSeats) In · \(sched.maybeCount) Maybe")
+                    .font(.system(size: 13))
+                    .foregroundColor(PokerColors.gold)
+            }
+
+            Text(admissionNote)
+                .font(.system(size: 13))
+                .foregroundColor(PokerColors.textMuted)
+
+            if let notice {
+                Text(notice)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(PokerColors.signalGood)
+            }
+
+            HStack(spacing: 10) {
+                ForEach([("in", "I'm In"), ("maybe", "Maybe"), ("out", "Out")], id: \.0) { status, label in
+                    let isSelected = sched.viewerRsvp?.lowercased() == status
+                    Button {
+                        submitRsvp(status: status, label: label)
+                    } label: {
+                        Text(label)
+                            .font(.system(size: 13.5, weight: .bold))
+                            .foregroundColor(isSelected ? PokerColors.gold : PokerColors.textPrimary)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 42)
+                            .background(isSelected ? PokerColors.gold.opacity(0.18) : PokerColors.surfaceElevated)
+                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 10)
+                                    .strokeBorder(isSelected ? PokerColors.gold : PokerColors.textMuted.opacity(0.3), lineWidth: 1)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(busy || (sched.inviteCode ?? "").isEmpty)
+                }
+            }
+
+            if detail.clubMembershipStatus == "Active" {
+                Button {
+                    onOpenClub(detail.clubId, detail.clubName)
+                } label: {
+                    Text("Open \(detail.clubName)")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundColor(PokerColors.onGold)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 46)
+                        .background(PokerColors.gold)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                }
+                .buttonStyle(.plain)
+            }
+
+            Text("18+ • Virtual Play Chips Only • No Cash Value")
+                .font(.system(size: 11))
+                .foregroundColor(PokerColors.textMuted)
+                .frame(maxWidth: .infinity, alignment: .center)
+            Spacer(minLength: 0)
+        }
+        .padding(20)
+        .background(PokerColors.surfaceDark.ignoresSafeArea())
+    }
+
+    private func submitRsvp(status: String, label: String) {
+        guard let code = detail.schedule.inviteCode, !code.isEmpty else { return }
+        busy = true
+        notice = nil
+        Task {
+            let res = await api.rsvpScheduleByInvite(
+                serverUrl: session.serverUrl,
+                token: session.accessToken,
+                inviteCode: code,
+                status: status
+            )
+            busy = false
+            switch res {
+            case let .success(resp):
+                detail = ScheduleInviteDetailResponse(
+                    schedule: resp.schedule,
+                    clubId: resp.clubId,
+                    clubName: resp.clubName,
+                    clubMembershipStatus: resp.clubMembershipStatus,
+                    autoApproveJoinRequests: detail.autoApproveJoinRequests,
+                    inviteUrl: resp.inviteUrl
+                )
+                if resp.joinedClub {
+                    notice = "RSVP saved & you joined \(resp.clubName)!"
+                } else if resp.clubJoinPending {
+                    notice = "RSVP saved — join request sent to \(resp.clubName)!"
+                } else {
+                    notice = "RSVP saved: \(label)"
+                }
+            case let .failure(err):
+                notice = err.userFriendlyMessage(fallback: "Failed to update RSVP.")
             }
         }
     }

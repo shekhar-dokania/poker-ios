@@ -14,6 +14,7 @@ struct LobbyScreen: View {
     var onOpenNotifications: () -> Void = {}
     let onProfileUpdated: (String, String?) -> Void
     let onSaveProfile: (String, String?) async -> Result<UserProfileUpdateResult, Error>
+    var onCheckDisplayName: ((String) async -> Result<DisplayNameCheckResponse, Error>)? = nil
     let onOpenTable: (_ tableIdOrCode: String, _ roomCode: String?, _ tableName: String?, _ numericTableId: Int64?) -> Void
     let onOpenClubs: () -> Void
     var onSelectClub: (ClubSummary) -> Void = { _ in }
@@ -21,6 +22,7 @@ struct LobbyScreen: View {
     let onOpenBilling: () -> Void
     let onOpenGrievance: () -> Void
     var onOpenStats: () -> Void = {}
+    var onOpenSavedHands: () -> Void = {}
     var remoteConfig: RemoteConfig = .default
     let onOpenHandHistory: (_ tableIdOrCode: String, _ tableName: String) -> Void
     let onOpenTableLedger: (_ tableIdOrCode: String, _ tableName: String) -> Void
@@ -112,6 +114,8 @@ struct LobbyScreen: View {
                     myClubsSection
                     if remoteConfig.stats.enabled {
                         myStatsSection
+                    } else {
+                        savedHandsSection
                     }
                     tablesSectionHeader
                     primaryActionRow
@@ -168,6 +172,10 @@ struct LobbyScreen: View {
                     showAccountMenu = false
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { onOpenStats() }
                 } : nil,
+                onOpenSavedHands: {
+                    showAccountMenu = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { onOpenSavedHands() }
+                },
                 onOpenProfile: {
                     showAccountMenu = false
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { showAvatarPicker = true }
@@ -186,7 +194,7 @@ struct LobbyScreen: View {
                 },
                 onDismiss: { showAccountMenu = false }
             )
-            .presentationDetents([.height(remoteConfig.stats.enabled ? 476 : 412), .medium])
+            .presentationDetents([.height(remoteConfig.stats.enabled ? 544 : 480), .medium])
             .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showFairDealGuide) {
@@ -202,6 +210,7 @@ struct LobbyScreen: View {
                 onSave: { nextName, chosenAvatar in
                     await onSaveProfile(nextName, chosenAvatar)
                 },
+                onCheckDisplayName: onCheckDisplayName,
                 onDeleteAccount: {
                     await onDeleteAccount()
                 },
@@ -467,8 +476,61 @@ struct LobbyScreen: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("lobby_stats_card")
+            savedHandsCard
         }
         .padding(.top, 4)
+    }
+
+    private var savedHandsSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Divider()
+                .overlay(PokerColors.surfaceElevated.opacity(0.75))
+            savedHandsCard
+        }
+        .padding(.top, 4)
+    }
+
+    private var savedHandsCard: some View {
+        Button(action: onOpenSavedHands) {
+            HStack(spacing: 12) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 9)
+                        .fill(PokerColors.gold.opacity(0.14))
+                        .frame(width: 30, height: 30)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 9)
+                                .strokeBorder(PokerColors.gold.opacity(0.35), lineWidth: 1)
+                        )
+                    Image(systemName: "bookmark.fill")
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundColor(PokerColors.gold)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Saved Hands")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundColor(PokerColors.textPrimary)
+                        .lineLimit(1)
+                    Text("Bookmarked replays • up to 50 hands")
+                        .font(.system(size: 11.5))
+                        .foregroundColor(PokerColors.textMuted)
+                        .lineLimit(1)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundColor(PokerColors.textMuted)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 14))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14)
+                    .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
+            )
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("lobby_saved_hands_card")
     }
 
     private var myClubsSection: some View {
@@ -2236,6 +2298,7 @@ private struct LobbyAccountMenuSheet: View {
     let walletLabel: String
     let onOpenWallet: () -> Void
     var onOpenMyStats: (() -> Void)? = nil
+    var onOpenSavedHands: (() -> Void)? = nil
     let onOpenProfile: () -> Void
     let onOpenFairDeal: () -> Void
     let onOpenSupport: () -> Void
@@ -2261,6 +2324,15 @@ private struct LobbyAccountMenuSheet: View {
                     systemImage: "chart.bar.xaxis",
                     tint: PokerColors.gold,
                     action: onOpenMyStats
+                )
+            }
+            if let onOpenSavedHands {
+                menuRow(
+                    title: "Saved Hands",
+                    subtitle: "Bookmarked replays • up to 50 hands",
+                    systemImage: "bookmark.fill",
+                    tint: PokerColors.gold,
+                    action: onOpenSavedHands
                 )
             }
             menuRow(

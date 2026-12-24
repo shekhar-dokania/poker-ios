@@ -303,6 +303,12 @@ public final class TableViewModel: ObservableObject {
             ws.disconnect()
             onTableUnavailable()
         }
+        if case let .notice(notice) = env.payload,
+           case let .moderation(message) = notice,
+           message.localizedCaseInsensitiveContains("co-host")
+        {
+            loadTableMetadata()
+        }
         if after.pendingActionMsgId == nil {
             pendingActionTimeoutTask?.cancel()
             pendingActionTimeoutTask = nil
@@ -421,6 +427,9 @@ public final class TableViewModel: ObservableObject {
                 self.uiState.ownerId = detail.ownerId
                 self.uiState.clubId = detail.clubId
                 self.uiState.canTerminate = detail.canTerminate
+                self.uiState.serverCanManageFloor = detail.canManageFloor
+                self.uiState.serverCanManageCoHosts = detail.canManageCoHosts
+                self.uiState.coHostUserIds = Set(detail.coHostUserIds)
                 self.uiState.isQuickSeat = detail.isQuickSeat
                 self.uiState.minBuyin = max(1, detail.minBuyin)
                 self.uiState.maxBuyin = max(max(1, detail.minBuyin), detail.maxBuyin)
@@ -1202,6 +1211,43 @@ public final class TableViewModel: ObservableObject {
 
     public func togglePause() {
         pauseTable(!uiState.isPaused)
+    }
+
+    public func setCoHost(targetUserId: Int64, promote: Bool) {
+        guard uiState.canManageCoHosts, targetUserId > 0, uiState.coHostBusyUserId != targetUserId else { return }
+        let idOrCode = uiState.tableIdOrCode
+        let serverUrl = session.serverUrl
+        let token = session.accessToken
+        uiState.coHostBusyUserId = targetUserId
+        Task { [weak self] in
+            guard let self else { return }
+            let res: Result<[Int64], Error>
+            if promote {
+                res = await self.api.addTableCoHost(
+                    baseUrl: serverUrl,
+                    authJwt: token,
+                    tableIdOrCode: idOrCode,
+                    userId: targetUserId
+                )
+            } else {
+                res = await self.api.removeTableCoHost(
+                    baseUrl: serverUrl,
+                    authJwt: token,
+                    tableIdOrCode: idOrCode,
+                    userId: targetUserId
+                )
+            }
+            if self.uiState.coHostBusyUserId == targetUserId {
+                self.uiState.coHostBusyUserId = nil
+            }
+            switch res {
+            case let .success(updatedIds):
+                self.uiState.coHostUserIds = Set(updatedIds)
+                self.showTransientNotice(promote ? "Added Co-Host" : "Removed Co-Host")
+            case let .failure(err):
+                self.showTransientNotice(err.userFriendlyMessage(fallback: "Failed to update Co-Host"))
+            }
+        }
     }
 
     // MARK: - Low Credits & 2-Tap Refill

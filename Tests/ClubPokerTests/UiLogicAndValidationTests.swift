@@ -1904,4 +1904,95 @@ final class UiLogicAndValidationTests: XCTestCase {
         store.setShowLiveActivityCards(false)
         XCTAssertFalse(store.loadDisplayPrefs().showLiveActivityCards)
     }
+
+    func testComputeCanRaiseGuardsAllInOpponents() {
+        let hero = SeatView(seat: 0, userId: 1, stack: 1000, streetBet: 100, status: .active, holeCardCount: 2)
+
+        // Heads-up opponent all-in -> cannot raise
+        let huAllIn = SeatView(seat: 1, userId: 2, stack: 0, streetBet: 500, status: .allIn, holeCardCount: 2)
+        XCTAssertFalse(computeCanRaise(maxTotal: 1100, currentBet: 500, heroSeat: 0, seats: [hero, huAllIn]))
+
+        // 3-way: 1 all-in + 1 active opponent with chips behind -> can raise
+        let activeOpp = SeatView(seat: 2, userId: 3, stack: 600, streetBet: 500, status: .active, holeCardCount: 2)
+        XCTAssertTrue(computeCanRaise(maxTotal: 1100, currentBet: 500, heroSeat: 0, seats: [hero, huAllIn, activeOpp]))
+
+        // 3-way: 2 opponents both all-in -> cannot raise
+        let secondAllIn = SeatView(seat: 2, userId: 3, stack: 0, streetBet: 500, status: .allIn, holeCardCount: 2)
+        XCTAssertFalse(computeCanRaise(maxTotal: 1100, currentBet: 500, heroSeat: 0, seats: [hero, huAllIn, secondAllIn]))
+
+        // Folded opponent with chips -> cannot raise
+        let foldedOpp = SeatView(seat: 2, userId: 3, stack: 900, streetBet: 0, status: .folded, holeCardCount: 0)
+        XCTAssertFalse(computeCanRaise(maxTotal: 1100, currentBet: 500, heroSeat: 0, seats: [hero, huAllIn, foldedOpp]))
+
+        // Sitting-out opponent with chips -> cannot raise
+        let sittingOutOpp = SeatView(seat: 2, userId: 3, stack: 900, streetBet: 0, status: .sittingOut, holeCardCount: 0)
+        XCTAssertFalse(computeCanRaise(maxTotal: 1100, currentBet: 500, heroSeat: 0, seats: [hero, huAllIn, sittingOutOpp]))
+
+        // Hero cannot exceed currentBet -> cannot raise even with active opponent
+        XCTAssertFalse(computeCanRaise(maxTotal: 500, currentBet: 500, heroSeat: 0, seats: [hero, activeOpp]))
+
+        // Active seat with stack but no cards and no street bet -> cannot raise
+        let waitingOpp = SeatView(seat: 2, userId: 3, stack: 900, streetBet: 0, status: .active, holeCardCount: 0)
+        XCTAssertFalse(computeCanRaise(maxTotal: 1100, currentBet: 500, heroSeat: 0, seats: [hero, huAllIn, waitingOpp]))
+    }
+
+    func testTableFloorAndCoHostPermissionMatrix() {
+        let coHost = TableUiState(
+            ownerId: 10,
+            canTerminate: false,
+            serverCanManageFloor: true,
+            serverCanManageCoHosts: false,
+            coHostUserIds: [20],
+            heroUserId: 20
+        )
+        XCTAssertTrue(coHost.canManageTable)
+        XCTAssertFalse(coHost.canEndTable)
+        XCTAssertFalse(coHost.canManageCoHosts)
+
+        let fundingOnly = TableUiState(
+            ownerId: 10,
+            canTerminate: false,
+            serverCanManageFloor: false,
+            serverCanManageCoHosts: false,
+            heroUserId: 10
+        )
+        XCTAssertTrue(fundingOnly.isFundingOwner)
+        XCTAssertFalse(fundingOnly.canManageTable)
+
+        let legacy = TableUiState(
+            ownerId: 10,
+            canTerminate: false,
+            serverCanManageFloor: nil,
+            heroUserId: 10
+        )
+        XCTAssertTrue(legacy.canManageTable)
+
+        var quickSeat = TableUiState(
+            ownerId: 10,
+            canTerminate: true,
+            serverCanManageFloor: true,
+            serverCanManageCoHosts: true,
+            isQuickSeat: true,
+            heroUserId: 10
+        )
+        XCTAssertFalse(quickSeat.canManageTable)
+        XCTAssertFalse(quickSeat.canEndTable)
+        XCTAssertFalse(quickSeat.canManageCoHosts)
+
+        quickSeat.isQuickSeat = false
+        quickSeat.isTournamentMode = true
+        XCTAssertFalse(quickSeat.canManageTable)
+        XCTAssertFalse(quickSeat.canEndTable)
+        XCTAssertFalse(quickSeat.canManageCoHosts)
+    }
+
+    func testExtractsGameScheduleInviteCodesAcrossHostsAndCustomSchemes() {
+        XCTAssertEqual(extractGameScheduleInviteCode("https://acekicker.app/game/abcd2345"), "ABCD2345")
+        XCTAssertEqual(extractGameScheduleInviteCode("https://staging.acekicker.app/game/WXYZ6789"), "WXYZ6789")
+        XCTAssertEqual(extractGameScheduleInviteCode("clubpoker://game/game2345"), "GAME2345")
+        XCTAssertEqual(extractGameScheduleInviteCode("acekicker://game/game6789"), "GAME6789")
+        XCTAssertNil(extractGameScheduleInviteCode("https://evil.example/game/ABCD2345"))
+        XCTAssertNil(extractGameScheduleInviteCode("https://acekicker.app/game/bad!"))
+        XCTAssertNil(extractGameScheduleInviteCode("https://acekicker.app/tourney/ABCD2345"))
+    }
 }

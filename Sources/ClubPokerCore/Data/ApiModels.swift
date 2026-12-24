@@ -773,6 +773,9 @@ public struct TableDetailView: Sendable, Equatable {
     public var potTotal: Int64
     public var seatedPlayers: Int
     public var canTerminate: Bool
+    public var canManageFloor: Bool?
+    public var canManageCoHosts: Bool
+    public var coHostUserIds: [Int64]
     public var isQuickSeat: Bool
     public var tournamentId: Int64?
     public var tournamentName: String?
@@ -796,6 +799,9 @@ public struct TableDetailView: Sendable, Equatable {
         potTotal: Int64,
         seatedPlayers: Int,
         canTerminate: Bool = false,
+        canManageFloor: Bool? = nil,
+        canManageCoHosts: Bool = false,
+        coHostUserIds: [Int64] = [],
         isQuickSeat: Bool = false,
         tournamentId: Int64? = nil,
         tournamentName: String? = nil,
@@ -818,6 +824,9 @@ public struct TableDetailView: Sendable, Equatable {
         self.potTotal = potTotal
         self.seatedPlayers = seatedPlayers
         self.canTerminate = canTerminate
+        self.canManageFloor = canManageFloor
+        self.canManageCoHosts = canManageCoHosts
+        self.coHostUserIds = coHostUserIds
         self.isQuickSeat = isQuickSeat
         self.tournamentId = tournamentId
         self.tournamentName = tournamentName
@@ -1208,6 +1217,10 @@ public struct HandHistorySummary: Sendable, Equatable {
     public var viewerHoleCards: [Int?]
     public var tableCreatedAtMs: Int64?
     public var tableTerminatedAtMs: Int64?
+    public var tableId: Int64
+    public var clubId: Int64?
+    public var tableName: String
+    public var clubName: String
 
     public init(
         handId: Int64,
@@ -1226,7 +1239,11 @@ public struct HandHistorySummary: Sendable, Equatable {
         boardA: [Int] = [],
         viewerHoleCards: [Int?] = [],
         tableCreatedAtMs: Int64? = nil,
-        tableTerminatedAtMs: Int64? = nil
+        tableTerminatedAtMs: Int64? = nil,
+        tableId: Int64 = 0,
+        clubId: Int64? = nil,
+        tableName: String = "",
+        clubName: String = ""
     ) {
         self.handId = handId
         self.handNumber = handNumber
@@ -1245,6 +1262,20 @@ public struct HandHistorySummary: Sendable, Equatable {
         self.viewerHoleCards = viewerHoleCards
         self.tableCreatedAtMs = tableCreatedAtMs
         self.tableTerminatedAtMs = tableTerminatedAtMs
+        self.tableId = tableId
+        self.clubId = clubId
+        self.tableName = tableName
+        self.clubName = clubName
+    }
+}
+
+public struct BookmarkedHandsResponse: Sendable, Equatable {
+    public var hands: [HandHistorySummary]
+    public var limit: Int
+
+    public init(hands: [HandHistorySummary], limit: Int = 50) {
+        self.hands = hands
+        self.limit = limit
     }
 }
 
@@ -1691,6 +1722,7 @@ public struct HandReplayView: Sendable, Equatable {
     public var textSummary: String
     public var fairness: HandFairnessProof?
     public var seedCeremony: SeedCeremonyProof?
+    public var bookmarked: Bool
 
     public init(
         handId: Int64,
@@ -1715,7 +1747,8 @@ public struct HandReplayView: Sendable, Equatable {
         anonymized: Bool,
         textSummary: String,
         fairness: HandFairnessProof? = nil,
-        seedCeremony: SeedCeremonyProof? = nil
+        seedCeremony: SeedCeremonyProof? = nil,
+        bookmarked: Bool = false
     ) {
         self.handId = handId
         self.tableId = tableId
@@ -1740,6 +1773,7 @@ public struct HandReplayView: Sendable, Equatable {
         self.textSummary = textSummary
         self.fairness = fairness
         self.seedCeremony = seedCeremony
+        self.bookmarked = bookmarked
     }
 }
 
@@ -4700,6 +4734,18 @@ public struct ClubGameSchedule: Codable, Sendable, Equatable, Identifiable {
     public var outCount: Int
     public var viewerRsvp: String?
     public var canManage: Bool
+    public var inviteCode: String?
+    public var inviteUrl: String?
+
+    public var resolvedInviteUrl: String? {
+        if let url = inviteUrl?.trimmingCharacters(in: .whitespacesAndNewlines), !url.isEmpty {
+            return url
+        }
+        if let code = inviteCode?.trimmingCharacters(in: .whitespacesAndNewlines), !code.isEmpty {
+            return "https://acekicker.app/game/\(code.uppercased())"
+        }
+        return nil
+    }
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -4716,6 +4762,8 @@ public struct ClubGameSchedule: Codable, Sendable, Equatable, Identifiable {
         case outCount = "out_count"
         case viewerRsvp = "viewer_rsvp"
         case canManage = "can_manage"
+        case inviteCode = "invite_code"
+        case inviteUrl = "invite_url"
     }
 
     public init(
@@ -4732,7 +4780,9 @@ public struct ClubGameSchedule: Codable, Sendable, Equatable, Identifiable {
         maybeCount: Int = 0,
         outCount: Int = 0,
         viewerRsvp: String? = nil,
-        canManage: Bool = false
+        canManage: Bool = false,
+        inviteCode: String? = nil,
+        inviteUrl: String? = nil
     ) {
         self.id = id
         self.clubId = clubId
@@ -4748,6 +4798,8 @@ public struct ClubGameSchedule: Codable, Sendable, Equatable, Identifiable {
         self.outCount = outCount
         self.viewerRsvp = viewerRsvp
         self.canManage = canManage
+        self.inviteCode = inviteCode
+        self.inviteUrl = inviteUrl
     }
 
     public init(from decoder: Decoder) throws {
@@ -4766,6 +4818,85 @@ public struct ClubGameSchedule: Codable, Sendable, Equatable, Identifiable {
         outCount = try c.decodeIfPresent(Int.self, forKey: .outCount) ?? 0
         viewerRsvp = try c.decodeIfPresent(String.self, forKey: .viewerRsvp)
         canManage = try c.decodeIfPresent(Bool.self, forKey: .canManage) ?? false
+        inviteCode = try c.decodeIfPresent(String.self, forKey: .inviteCode)?.uppercased()
+        inviteUrl = try c.decodeIfPresent(String.self, forKey: .inviteUrl)
+    }
+}
+
+public struct DisplayNameCheckResponse: Codable, Sendable, Equatable {
+    public let available: Bool
+    public let normalized: String
+    public let reason: String?
+    public let suggestions: [String]
+
+    public init(available: Bool, normalized: String, reason: String? = nil, suggestions: [String] = []) {
+        self.available = available
+        self.normalized = normalized
+        self.reason = reason
+        self.suggestions = suggestions
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        available = try c.decodeIfPresent(Bool.self, forKey: .available) ?? false
+        normalized = try c.decodeIfPresent(String.self, forKey: .normalized) ?? ""
+        reason = try c.decodeIfPresent(String.self, forKey: .reason)
+        suggestions = try c.decodeIfPresent([String].self, forKey: .suggestions) ?? []
+    }
+}
+
+public struct ScheduleInviteDetailResponse: Codable, Sendable, Equatable, Identifiable {
+    public var id: String { schedule.inviteCode ?? "\(schedule.id)" }
+    public let schedule: ClubGameSchedule
+    public let clubId: Int64
+    public let clubName: String
+    public var clubMembershipStatus: String
+    public let autoApproveJoinRequests: Bool
+    public let inviteUrl: String?
+
+    enum CodingKeys: String, CodingKey {
+        case schedule
+        case clubId = "club_id"
+        case clubName = "club_name"
+        case clubMembershipStatus = "club_membership_status"
+        case autoApproveJoinRequests = "auto_approve_join_requests"
+        case inviteUrl = "invite_url"
+    }
+
+    public init(
+        schedule: ClubGameSchedule,
+        clubId: Int64,
+        clubName: String,
+        clubMembershipStatus: String,
+        autoApproveJoinRequests: Bool,
+        inviteUrl: String? = nil
+    ) {
+        self.schedule = schedule
+        self.clubId = clubId
+        self.clubName = clubName
+        self.clubMembershipStatus = clubMembershipStatus
+        self.autoApproveJoinRequests = autoApproveJoinRequests
+        self.inviteUrl = inviteUrl
+    }
+}
+
+public struct ScheduleInviteRsvpResponse: Codable, Sendable, Equatable {
+    public let schedule: ClubGameSchedule
+    public let clubId: Int64
+    public let clubName: String
+    public let clubMembershipStatus: String
+    public let joinedClub: Bool
+    public let clubJoinPending: Bool
+    public let inviteUrl: String?
+
+    enum CodingKeys: String, CodingKey {
+        case schedule
+        case clubId = "club_id"
+        case clubName = "club_name"
+        case clubMembershipStatus = "club_membership_status"
+        case joinedClub = "joined_club"
+        case clubJoinPending = "club_join_pending"
+        case inviteUrl = "invite_url"
     }
 }
 

@@ -71,6 +71,26 @@ public func computeMaxLegalStreetBet(
     }
 }
 
+/// True only when Hero can legally put in a bet/raise above `currentBet` AND at least one
+/// other player still has chips behind and can act (not empty/folded/sittingOut/allIn).
+public func computeCanRaise(
+    maxTotal: Int64,
+    currentBet: Int64,
+    heroSeat: Int,
+    seats: [SeatView]
+) -> Bool {
+    guard maxTotal > currentBet else { return false }
+    return seats.contains { s in
+        s.seat != heroSeat &&
+            s.status != .empty &&
+            s.status != .folded &&
+            s.status != .sittingOut &&
+            s.status != .allIn &&
+            s.stack > 0 &&
+            (s.holeCardCount > 0 || !s.holeCards.isEmpty || s.streetBet > 0)
+    }
+}
+
 /// Context-aware bet sizing presets:
 /// - NLH Preflop unopened/limped: `2.2x`, `2.5x`, `3x`, `All-In`
 /// - NLH Preflop facing a raise: `2.5x`, `3x`, `Pot`, `All-In`

@@ -76,6 +76,7 @@ struct PokerAvatarPickerSheet: View {
     let currentAvatarId: String?
     let displayName: String
     let onSave: (String, String?) async -> Result<UserProfileUpdateResult, Error>
+    let onCheckDisplayName: ((String) async -> Result<DisplayNameCheckResponse, Error>)?
     let onDeleteAccount: (() async -> Result<Void, Error>)?
     let onDismiss: () -> Void
 
@@ -85,21 +86,26 @@ struct PokerAvatarPickerSheet: View {
     @State private var deleting: Bool = false
     @State private var showDeleteConfirm: Bool = false
     @State private var errorMessage: String?
+    @State private var nameCheck: DisplayNameCheckResponse?
+    @State private var checkingName: Bool = false
+    @State private var serverSuggestions: [String] = []
     @FocusState private var isNameFocused: Bool
 
     init(
         currentAvatarId: String?,
         displayName: String,
         onSave: @escaping (String, String?) async -> Result<UserProfileUpdateResult, Error>,
+        onCheckDisplayName: ((String) async -> Result<DisplayNameCheckResponse, Error>)? = nil,
         onDeleteAccount: (() async -> Result<Void, Error>)? = nil,
         onDismiss: @escaping () -> Void
     ) {
         self.currentAvatarId = currentAvatarId
         self.displayName = displayName
         self.onSave = onSave
+        self.onCheckDisplayName = onCheckDisplayName
         self.onDeleteAccount = onDeleteAccount
         self.onDismiss = onDismiss
-        _editedName = State(initialValue: displayName)
+        _editedName = State(initialValue: String(displayName.prefix(24)))
         _selectedId = State(initialValue: PokerAvatarCatalog.find(currentAvatarId)?.id)
     }
 
@@ -107,8 +113,10 @@ struct PokerAvatarPickerSheet: View {
 
     var body: some View {
         let trimmedName = editedName.trimmingCharacters(in: .whitespacesAndNewlines)
-        let nameValid = !trimmedName.isEmpty && trimmedName.count <= 32
+        let nameValid = trimmedName.count >= 2 && trimmedName.count <= 24
+        let nameChanged = trimmedName.caseInsensitiveCompare(displayName.trimmingCharacters(in: .whitespacesAndNewlines)) != .orderedSame
         let effectivePreviewName = trimmedName.isEmpty ? "Player" : trimmedName
+        let chipSuggestions = Array(((nameCheck?.suggestions.isEmpty == false ? nameCheck?.suggestions : nil) ?? serverSuggestions).prefix(3))
 
         return VStack(spacing: 0) {
             SheetHeaderBar(
@@ -165,10 +173,32 @@ struct PokerAvatarPickerSheet: View {
                             }
                             .disabled(saving)
                             .onChange(of: editedName) { _, newValue in
-                                if newValue.count > 32 {
-                                    editedName = String(newValue.prefix(32))
+                                if newValue.count > 24 {
+                                    editedName = String(newValue.prefix(24))
                                 }
                                 errorMessage = nil
+                                serverSuggestions = []
+                            }
+                            .task(id: trimmedName) {
+                                guard let onCheckDisplayName, nameValid, nameChanged else {
+                                    nameCheck = nil
+                                    checkingName = false
+                                    return
+                                }
+                                checkingName = true
+                                try? await Task.sleep(nanoseconds: 350_000_000)
+                                if Task.isCancelled { return }
+                                let res = await onCheckDisplayName(trimmedName)
+                                if Task.isCancelled { return }
+                                if case let .success(chk) = res {
+                                    nameCheck = chk
+                                    if !chk.suggestions.isEmpty {
+                                        serverSuggestions = chk.suggestions
+                                    }
+                                } else {
+                                    nameCheck = nil
+                                }
+                                checkingName = false
                             }
                             .padding(.horizontal, 12)
                             .padding(.vertical, 10)
@@ -178,13 +208,55 @@ struct PokerAvatarPickerSheet: View {
                             .overlay(
                                 RoundedRectangle(cornerRadius: 10)
                                     .strokeBorder(
-                                        nameValid ? PokerColors.gold.opacity(0.45) : PokerColors.crimsonFold,
+                                        (nameValid && (nameCheck?.available ?? true)) ? PokerColors.gold.opacity(0.45) : PokerColors.crimsonFold,
                                         lineWidth: 1
                                     )
                             )
-                        Text(nameValid ? "\(trimmedName.count)/32" : "Enter 1 to 32 characters")
+                        let statusText: String = {
+                            if !nameValid { return "Enter 2 to 24 characters" }
+                            if checkingName { return "Checking availability… (\(trimmedName.count)/24)" }
+                            if let chk = nameCheck {
+                                return chk.available ? "Available (\(trimmedName.count)/24)" : (chk.reason ?? "Unavailable")
+                            }
+                            return "\(trimmedName.count)/24 • Unique globally across Ace Kicker"
+                        }()
+                        let statusColor: Color = {
+                            if !nameValid { return PokerColors.errorTint }
+                            if let chk = nameCheck {
+                                return chk.available ? PokerColors.signalGood : PokerColors.errorTint
+                            }
+                            return PokerColors.textMuted
+                        }()
+                        Text(statusText)
                             .font(.system(size: 11))
-                            .foregroundColor(nameValid ? PokerColors.textMuted : PokerColors.errorTint)
+                            .foregroundColor(statusColor)
+
+                        if !chipSuggestions.isEmpty {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 8) {
+                                    Text("Try:")
+                                        .font(.system(size: 11, weight: .medium))
+                                        .foregroundColor(PokerColors.textMuted)
+                                    ForEach(chipSuggestions, id: \.self) { suggestion in
+                                        Button {
+                                            editedName = String(suggestion.prefix(24))
+                                            errorMessage = nil
+                                        } label: {
+                                            Text(suggestion)
+                                                .font(.system(size: 11.5, weight: .semibold))
+                                                .foregroundColor(PokerColors.gold)
+                                                .padding(.horizontal, 10)
+                                                .padding(.vertical, 5)
+                                                .background(PokerColors.gold.opacity(0.14), in: Capsule())
+                                                .overlay(Capsule().strokeBorder(PokerColors.gold.opacity(0.5), lineWidth: 1))
+                                        }
+                                        .buttonStyle(.plain)
+                                        .disabled(saving)
+                                    }
+                                }
+                            }
+                            .padding(.top, 2)
+                        }
                     }
 
                     if let errorMessage {
@@ -272,7 +344,7 @@ struct PokerAvatarPickerSheet: View {
                         Button {
                             isNameFocused = false
                             guard nameValid else {
-                                errorMessage = "Display name must be 1 to 32 characters."
+                                errorMessage = "Display name must be 2 to 24 characters."
                                 return
                             }
                             Task {
@@ -285,6 +357,9 @@ struct PokerAvatarPickerSheet: View {
                                     onDismiss()
                                 case let .failure(err):
                                     errorMessage = err.userFriendlyMessage(fallback: "Failed to save profile")
+                                    if let apiErr = err as? PokerApiError, !apiErr.suggestions.isEmpty {
+                                        serverSuggestions = apiErr.suggestions
+                                    }
                                 }
                             }
                         } label: {

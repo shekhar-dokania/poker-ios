@@ -180,6 +180,20 @@ public func extractClubInviteCode(_ raw: String) -> String? {
     return candidate.uppercased()
 }
 
+/// Extracts a scheduled game invite code from `clubpoker://game/<CODE>`, `acekicker://game/<CODE>`,
+/// or an allowlisted HTTPS Universal Link (`https://acekicker.app/game/<CODE>`).
+public func extractGameScheduleInviteCode(_ raw: String) -> String? {
+    guard let code = extractLinkSegment(raw, appHosts: ["game"], webPrefixes: ["game"]) else {
+        return nil
+    }
+    guard code.count >= 6, code.count <= 12,
+          code.unicodeScalars.allSatisfy(isAsciiAlphanumeric)
+    else {
+        return nil
+    }
+    return code.uppercased()
+}
+
 /// Extracts a tournament invite code from `clubpoker://tourney/<CODE>`, `acekicker://tourney/<CODE>`,
 /// or an allowlisted HTTPS Universal Link (`https://acekicker.app/tourney/<CODE>`).
 public func extractTournamentInviteCode(_ raw: String) -> String? {

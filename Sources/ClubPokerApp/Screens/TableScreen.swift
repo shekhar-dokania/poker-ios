@@ -7,6 +7,7 @@ public struct TableScreen: View {
     private let heroDisplayName: String
     private let currentAvatarId: String?
     private let onSaveProfile: (String, String?) async -> Result<UserProfileUpdateResult, Error>
+    private let onCheckDisplayName: ((String) async -> Result<DisplayNameCheckResponse, Error>)?
     private let onOpenHandHistory: (_ idOrCode: String, _ tableName: String) -> Void
     private let onOpenTableLedger: (_ idOrCode: String, _ tableName: String) -> Void
     private let onOpenGrievance: () -> Void
@@ -58,6 +59,7 @@ public struct TableScreen: View {
         heroDisplayName: String,
         currentAvatarId: String?,
         onSaveProfile: @escaping (String, String?) async -> Result<UserProfileUpdateResult, Error>,
+        onCheckDisplayName: ((String) async -> Result<DisplayNameCheckResponse, Error>)? = nil,
         onOpenHandHistory: @escaping (_ idOrCode: String, _ tableName: String) -> Void,
         onOpenTableLedger: @escaping (_ idOrCode: String, _ tableName: String) -> Void,
         onOpenGrievance: @escaping () -> Void,
@@ -71,6 +73,7 @@ public struct TableScreen: View {
         self.heroDisplayName = heroDisplayName
         self.currentAvatarId = currentAvatarId
         self.onSaveProfile = onSaveProfile
+        self.onCheckDisplayName = onCheckDisplayName
         self.onOpenHandHistory = onOpenHandHistory
         self.onOpenTableLedger = onOpenTableLedger
         self.onOpenGrievance = onOpenGrievance
@@ -823,6 +826,7 @@ public struct TableScreen: View {
                 statsEnabled: remoteConfig.stats.enabled,
                 isFundingOwner: state.isFundingOwner,
                 canManageFloor: canManage,
+                canEndTable: state.canEndTable,
                 isTournamentMode: state.isTournamentMode,
                 isPaused: state.isPaused,
                 canTogglePause: !(state.isPaused && state.pausedZeroBalance && !state.isFundingOwner),
@@ -925,6 +929,7 @@ public struct TableScreen: View {
                 currentAvatarId: currentAvatarId,
                 displayName: resolvedHeroDisplayName,
                 onSave: onSaveProfile,
+                onCheckDisplayName: onCheckDisplayName,
                 onDismiss: { avatarPickerOpen = false }
             )
         }
@@ -964,10 +969,8 @@ public struct TableScreen: View {
         .sheet(isPresented: $floorControlsOpen) {
             FloorControlsSheet(
                 state: state,
-                onTogglePause: { viewModel.togglePause() },
-                onQueueBombPot: { ante, doubleBoard in
-                    viewModel.sendFloorCommand(.bombPot(QueueBombPot(ante: ante, doubleBoard: doubleBoard)))
-                    viewModel.showNotice("Bomb Pot queued (ante \(ante)\(doubleBoard ? ", double board" : ""))")
+                onToggleCoHost: { userId, promote in
+                    viewModel.setCoHost(targetUserId: userId, promote: promote)
                 },
                 onKickPlayer: { userId, seat, ban, reason in
                     viewModel.sendFloorCommand(.kick(KickPlayer(userId: userId, seat: seat, banFromClub: ban, reason: reason)))
@@ -986,10 +989,6 @@ public struct TableScreen: View {
                 },
                 onDecideBuyinRequest: { reqId, approve in
                     viewModel.decideBuyinRequest(requestId: reqId, approve: approve)
-                },
-                onRequestTerminate: {
-                    floorControlsOpen = false
-                    showTerminateAlert = true
                 },
                 onDismiss: { floorControlsOpen = false }
             )
@@ -1051,11 +1050,18 @@ public struct TableScreen: View {
             }
         )) {
             if let seat = opponentIntelTarget {
+                let isTargetCoHost = state.coHostUserIds.contains(seat.userId)
                 OpponentIntelSheetView(
                     seat: seat,
                     viewModel: viewModel,
                     tableHud: state.tableHud,
                     canManage: state.canManageTable,
+                    canManageCoHosts: state.canManageCoHosts && seat.userId != state.heroUserId,
+                    isCoHost: isTargetCoHost,
+                    coHostBusy: state.coHostBusyUserId == seat.userId,
+                    onToggleCoHost: {
+                        viewModel.setCoHost(targetUserId: seat.userId, promote: !isTargetCoHost)
+                    },
                     trialDays: remoteConfig.stats.proTrialDays,
                     proMonthlySku: remoteConfig.stats.proMonthlySku,
                     proAnnualSku: remoteConfig.stats.proAnnualSku,
@@ -1081,8 +1087,15 @@ public struct TableScreen: View {
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
             } else if let seat = managerSeatTarget {
+                let isTargetCoHost = state.coHostUserIds.contains(seat.userId)
                 ManagerSeatActionSheet(
                     seat: seat,
+                    canManageCoHosts: state.canManageCoHosts && seat.userId != state.heroUserId,
+                    isCoHost: isTargetCoHost,
+                    coHostBusy: state.coHostBusyUserId == seat.userId,
+                    onToggleCoHost: {
+                        viewModel.setCoHost(targetUserId: seat.userId, promote: !isTargetCoHost)
+                    },
                     onKick: {
                         managerSeatTarget = nil
                         kickConfirmTarget = seat
@@ -3147,20 +3160,13 @@ private struct ShowdownResultCardView: View {
                     }
                 } label: {
                     VStack(alignment: expanded ? .leading : .center, spacing: 4) {
-                        HStack(spacing: 5) {
-                            if hasDual, let a0 = board0Awards.first, let a1 = board1Awards.first {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    showdownRow(runTag: "R1", award: a0)
-                                    showdownRow(runTag: "R2", award: a1)
-                                }
-                            } else if let top = awards.first {
-                                showdownRow(runTag: nil, award: top)
+                        if hasDual, let a0 = board0Awards.first, let a1 = board1Awards.first {
+                            VStack(alignment: .leading, spacing: 4) {
+                                showdownRow(runTag: "R1", award: a0, showInfoCue: explanation != nil)
+                                showdownRow(runTag: "R2", award: a1, showInfoCue: false)
                             }
-                            if explanation != nil {
-                                Image(systemName: "info.circle")
-                                    .font(.system(size: 11, weight: .semibold))
-                                    .foregroundStyle(PokerColors.gold.opacity(expanded ? 1.0 : 0.85))
-                            }
+                        } else if let top = awards.first {
+                            showdownRow(runTag: nil, award: top, showInfoCue: explanation != nil)
                         }
 
                         if expanded, let explanation {
@@ -3172,19 +3178,19 @@ private struct ShowdownResultCardView: View {
                                 .padding(.top, 2)
                         }
                     }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, expanded || hasDual ? 5 : 4)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 5)
                     .background(
                         Color.black.opacity(0.76),
-                        in: RoundedRectangle(cornerRadius: expanded || hasDual ? 10 : 18, style: .continuous)
+                        in: RoundedRectangle(cornerRadius: hasDual ? 12 : 14, style: .continuous)
                     )
                     .overlay(
-                        RoundedRectangle(cornerRadius: expanded || hasDual ? 10 : 18, style: .continuous)
+                        RoundedRectangle(cornerRadius: hasDual ? 12 : 14, style: .continuous)
                             .strokeBorder(expanded ? PokerColors.gold : PokerColors.goldSoft, lineWidth: 1)
                     )
                 }
                 .buttonStyle(.plain)
-                .frame(maxWidth: 240)
+                .frame(maxWidth: hasDual ? 310 : 300)
                 .accessibilityIdentifier("table_showdown_explain_card")
                 .accessibilityHint("Double tap to explain why this hand won")
                 .onChange(of: handId) { _, _ in
@@ -3203,7 +3209,7 @@ private struct ShowdownResultCardView: View {
     }
 
     @ViewBuilder
-    private func showdownRow(runTag: String?, award: BoardPotAward) -> some View {
+    private func showdownRow(runTag: String?, award: BoardPotAward, showInfoCue: Bool) -> some View {
         let names = winnerNames(for: award.winnerSeats)
         let amt = formatChipAmount(chips: award.amountEach, bigBlind: bigBlind, displayInBigBlinds: displayInBigBlinds)
         let targetBoard = award.boardIndex == 1 ? boardB : boardA
@@ -3218,22 +3224,30 @@ private struct ShowdownResultCardView: View {
             : nil
         let desc = (evaluatedDesc.flatMap { $0.isEmpty ? nil : $0 })
             ?? award.handDescription.trimmingCharacters(in: .whitespacesAndNewlines)
-        HStack(spacing: 5) {
-            if let runTag {
-                Text(runTag)
-                    .font(.system(size: 9.5, weight: .heavy))
-                    .foregroundStyle(PokerColors.gold)
-            }
-            Text("\(names) +\(amt)")
-                .font(.system(size: 10.5, weight: .bold))
-                .foregroundStyle(Color.white)
-                .lineLimit(1)
-            if !desc.isEmpty {
-                Text("· \(desc)")
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(PokerColors.signalGood)
+        VStack(alignment: runTag == nil ? .center : .leading, spacing: 1.5) {
+            HStack(spacing: 5) {
+                if let runTag {
+                    Text(runTag)
+                        .font(.system(size: 9.5, weight: .heavy))
+                        .foregroundStyle(PokerColors.gold)
+                }
+                Text("\(names) +\(amt)")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(Color.white)
                     .lineLimit(1)
-                    .truncationMode(.tail)
+                if showInfoCue {
+                    Image(systemName: "info.circle")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(PokerColors.gold.opacity(expanded ? 1.0 : 0.85))
+                }
+            }
+            if !desc.isEmpty {
+                Text(desc)
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(PokerColors.signalGood)
+                    .multilineTextAlignment(runTag == nil ? .center : .leading)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -3965,6 +3979,7 @@ private struct TableSettingsSheet: View {
     var statsEnabled: Bool = false
     let isFundingOwner: Bool
     let canManageFloor: Bool
+    var canEndTable: Bool = false
     var isTournamentMode: Bool = false
     let isPaused: Bool
     let canTogglePause: Bool
@@ -4181,7 +4196,9 @@ private struct TableSettingsSheet: View {
                                 actionLinkRow(title: "Game Settings (Floor)", icon: "slider.horizontal.3", tint: PokerColors.gold, action: onOpenGameSettings)
                                 actionLinkRow(title: "Queue Bomb Pot (Floor)", icon: "flame", tint: PokerColors.gold, action: onQueueBombPot)
                                 actionLinkRow(title: "Floor Player Controls", icon: "shield.lefthalf.filled", tint: PokerColors.gold, action: onOpenFloorControls)
-                                actionLinkRow(title: "End Table", icon: "xmark.octagon", tint: PokerColors.errorTint, action: onTerminateTable)
+                                if canEndTable {
+                                    actionLinkRow(title: "End Table", icon: "xmark.octagon", tint: PokerColors.errorTint, action: onTerminateTable)
+                                }
                             }
                         }
                     }
@@ -4295,18 +4312,14 @@ private struct TableSettingsSheet: View {
 
 private struct FloorControlsSheet: View {
     let state: TableUiState
-    let onTogglePause: () -> Void
-    let onQueueBombPot: (_ ante: Int64, _ doubleBoard: Bool) -> Void
+    let onToggleCoHost: (_ userId: Int64, _ promote: Bool) -> Void
     let onKickPlayer: (_ userId: Int64, _ seat: Int, _ ban: Bool, _ reason: String) -> Void
     let onForceSitOut: (_ userId: Int64, _ seat: Int) -> Void
     let onAdjustStack: (_ seat: Int, _ delta: Int64, _ reason: String) -> Void
     let onRefreshBuyinRequests: () -> Void
     let onDecideBuyinRequest: (_ reqId: Int64, _ approve: Bool) -> Void
-    let onRequestTerminate: () -> Void
     let onDismiss: () -> Void
 
-    @State private var bombPotAnteText = ""
-    @State private var bombPotDoubleBoard = true
     @State private var stackDeltaText = ""
     @State private var stackReason = "Floor adjustment"
     @State private var selectedSeatForAdjust: Int? = nil
@@ -4314,84 +4327,18 @@ private struct FloorControlsSheet: View {
 
     var body: some View {
         let seatedPlayers = state.seats.filter { $0.status != .empty && $0.userId > 0 }
+        let seatedUserIds = Set(seatedPlayers.map { $0.userId })
+        let unseatedCoHosts = state.coHostUserIds.filter { !seatedUserIds.contains($0) }.sorted()
 
         VStack(spacing: 0) {
-            SheetHeaderBar(title: "Floor Controls", onDismiss: onDismiss)
+            SheetHeaderBar(title: "Floor Player Controls", onDismiss: onDismiss)
                 .padding(.horizontal, 20)
                 .padding(.top, 18)
                 .padding(.bottom, 10)
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    // 1. Table Lifecycle
-                    Text("TABLE FLOOR")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(PokerColors.gold)
-
-                    HStack(spacing: 10) {
-                        let canTogglePause = !(state.isPaused && state.pausedZeroBalance && !state.isFundingOwner)
-                        if canTogglePause {
-                            Button(action: onTogglePause) {
-                                Label(
-                                    state.isPaused ? "Resume Table" : "Pause Table",
-                                    systemImage: state.isPaused ? "play.fill" : "pause.fill"
-                                )
-                                .font(.system(size: 13, weight: .bold))
-                                .foregroundStyle(PokerColors.onGold)
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 42)
-                                .background(PokerColors.gold, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                            }
-                        }
-
-                        Button(action: onRequestTerminate) {
-                            Label("Terminate", systemImage: "xmark.octagon.fill")
-                                .font(.system(size: 13, weight: .bold))
-                                .foregroundStyle(Color.white)
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 42)
-                                .background(PokerColors.crimsonFold, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        }
-                    }
-
-                    Divider().overlay(PokerColors.surfaceElevated)
-
-                    // 2. Queue Bomb Pot
-                    Text("QUEUE BOMB POT")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(PokerColors.gold)
-
-                    VStack(spacing: 8) {
-                        HStack(spacing: 8) {
-                            TextField("Ante (default \(max(20, state.bigBlind * 2)))", text: $bombPotAnteText)
-                                .keyboardType(.numberPad)
-                                .padding(10)
-                                .background(PokerColors.surfaceElevated, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                                .foregroundStyle(PokerColors.textPrimary)
-
-                            Button {
-                                let defaultAnte = max(20, state.bigBlind * 2)
-                                let ante = Int64(bombPotAnteText.trimmingCharacters(in: .whitespacesAndNewlines)) ?? defaultAnte
-                                onQueueBombPot(max(1, ante), bombPotDoubleBoard)
-                            } label: {
-                                Text("Queue")
-                                    .font(.system(size: 13, weight: .bold))
-                                    .foregroundStyle(PokerColors.onGold)
-                                    .padding(.horizontal, 16)
-                                    .frame(height: 40)
-                                    .background(PokerColors.gold, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                            }
-                        }
-
-                        Toggle("Double Board Bomb Pot", isOn: $bombPotDoubleBoard)
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(PokerColors.textPrimary)
-                            .tint(PokerColors.gold)
-                    }
-
-                    Divider().overlay(PokerColors.surfaceElevated)
-
-                    // 3. Seated Player Management (Force Sit-Out / Kick / Adjust Stack)
+                    // 1. Seated Player Management & Co-Host Delegation
                     Text("SEATED PLAYERS")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(PokerColors.gold)
@@ -4402,15 +4349,42 @@ private struct FloorControlsSheet: View {
                             .foregroundStyle(PokerColors.textMuted)
                     } else {
                         ForEach(seatedPlayers, id: \.seat) { seat in
+                            let isSeatCoHost = state.coHostUserIds.contains(seat.userId)
+                            let canToggleSeatCoHost = state.canManageCoHosts && seat.userId != state.heroUserId
+                            let coHostBusy = state.coHostBusyUserId == seat.userId
                             VStack(alignment: .leading, spacing: 8) {
-                                HStack {
+                                HStack(spacing: 6) {
                                     Text("Seat \(seat.seat + 1) • \(seat.displayName)")
                                         .font(.system(size: 13.5, weight: .semibold))
                                         .foregroundStyle(PokerColors.textPrimary)
+                                        .lineLimit(1)
+                                    if isSeatCoHost {
+                                        Text("CO-HOST")
+                                            .font(.system(size: 9, weight: .heavy))
+                                            .foregroundStyle(PokerColors.onGold)
+                                            .padding(.horizontal, 5)
+                                            .padding(.vertical, 2)
+                                            .background(PokerColors.gold, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                                    }
                                     Spacer()
                                     Text("\(seat.stack) chips")
                                         .font(.system(size: 12.5, weight: .bold))
                                         .foregroundStyle(PokerColors.gold)
+                                }
+
+                                if canToggleSeatCoHost {
+                                    Button {
+                                        onToggleCoHost(seat.userId, !isSeatCoHost)
+                                    } label: {
+                                        Text(isSeatCoHost ? "Remove Co-Host" : "Make Co-Host")
+                                            .font(.system(size: 11.5, weight: .semibold))
+                                            .foregroundStyle(PokerColors.gold)
+                                            .padding(.horizontal, 10)
+                                            .frame(height: 30)
+                                            .background(PokerColors.surfaceElevated, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(PokerColors.gold.opacity(0.4), lineWidth: 1))
+                                    }
+                                    .disabled(coHostBusy)
                                 }
 
                                 HStack(spacing: 8) {
@@ -4486,9 +4460,39 @@ private struct FloorControlsSheet: View {
                         }
                     }
 
+                    if state.canManageCoHosts && !unseatedCoHosts.isEmpty {
+                        Divider().overlay(PokerColors.surfaceElevated)
+                        Text("UNSEATED CO-HOSTS")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(PokerColors.gold)
+                        ForEach(unseatedCoHosts, id: \.self) { uid in
+                            let busy = state.coHostBusyUserId == uid
+                            HStack {
+                                Text("Player #\(uid)")
+                                    .font(.system(size: 13.5, weight: .medium))
+                                    .foregroundStyle(PokerColors.textPrimary)
+                                Spacer()
+                                Button {
+                                    onToggleCoHost(uid, false)
+                                } label: {
+                                    Text("Remove")
+                                        .font(.system(size: 11.5, weight: .bold))
+                                        .foregroundStyle(PokerColors.crimsonFold)
+                                        .padding(.horizontal, 10)
+                                        .frame(height: 28)
+                                        .background(PokerColors.surfaceElevated, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                }
+                                .disabled(busy)
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .background(Color(hex: 0x0E1B16), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        }
+                    }
+
                     Divider().overlay(PokerColors.surfaceElevated)
 
-                    // 4. Buy-In & Reload Approval Requests
+                    // 2. Buy-In & Reload Approval Requests
                     HStack {
                         Text("BUY-IN & RELOAD REQUESTS")
                             .font(.system(size: 11, weight: .semibold))
@@ -4654,6 +4658,10 @@ private struct BuyinRequestsListSection: View {
 
 private struct ManagerSeatActionSheet: View {
     let seat: SeatView
+    var canManageCoHosts: Bool = false
+    var isCoHost: Bool = false
+    var coHostBusy: Bool = false
+    var onToggleCoHost: () -> Void = {}
     let onKick: () -> Void
     let onForceSitOut: () -> Void
     let onAdjustStack: (_ delta: Int64, _ reason: String) -> Void
@@ -4678,9 +4686,19 @@ private struct ManagerSeatActionSheet: View {
                         borderColor: PokerColors.gold
                     )
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(name)
-                            .font(.system(size: 16, weight: .bold))
-                            .foregroundStyle(PokerColors.textPrimary)
+                        HStack(spacing: 6) {
+                            Text(name)
+                                .font(.system(size: 16, weight: .bold))
+                                .foregroundStyle(PokerColors.textPrimary)
+                            if isCoHost {
+                                Text("CO-HOST")
+                                    .font(.system(size: 9, weight: .heavy))
+                                    .foregroundStyle(PokerColors.onGold)
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 2)
+                                    .background(PokerColors.gold, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                            }
+                        }
                         Text("Seat \(seat.seat + 1) • Stack \(seat.stack) chips")
                             .font(.system(size: 12.5, weight: .medium))
                             .foregroundStyle(PokerColors.gold)
@@ -4689,6 +4707,20 @@ private struct ManagerSeatActionSheet: View {
                 }
                 .padding(12)
                 .background(Color(hex: 0x0E1B16), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+                if canManageCoHosts {
+                    Button(action: onToggleCoHost) {
+                        HStack {
+                            Label(isCoHost ? "Remove Co-Host" : "Make Co-Host", systemImage: "person.badge.shield.checkmark")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(PokerColors.gold)
+                            Spacer()
+                        }
+                        .padding(14)
+                        .background(PokerColors.surfaceElevated, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    }
+                    .disabled(coHostBusy)
+                }
 
                 Button(action: onKick) {
                     HStack {
@@ -4782,6 +4814,10 @@ private struct OpponentIntelSheetView: View {
     let viewModel: TableViewModel
     let tableHud: TableHudResponse?
     let canManage: Bool
+    var canManageCoHosts: Bool = false
+    var isCoHost: Bool = false
+    var coHostBusy: Bool = false
+    var onToggleCoHost: () -> Void = {}
     let trialDays: Int
     var proMonthlySku: String = ""
     var proAnnualSku: String = ""
@@ -5504,6 +5540,20 @@ private struct OpponentIntelSheetView: View {
             .buttonStyle(.plain)
 
             if showHostControls {
+                if canManageCoHosts {
+                    Button(action: onToggleCoHost) {
+                        Label(
+                            isCoHost ? "Remove Co-Host" : "Make Co-Host",
+                            systemImage: "person.badge.shield.checkmark"
+                        )
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(PokerColors.gold)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(11)
+                        .background(PokerColors.surfaceElevated, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    }
+                    .disabled(coHostBusy)
+                }
                 Button(action: onKick) {
                     Label("Kick from Seat (Allow Rejoin)", systemImage: "person.fill.xmark")
                         .font(.system(size: 13, weight: .bold))

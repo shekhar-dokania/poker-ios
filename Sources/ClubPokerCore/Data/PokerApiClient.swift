@@ -468,6 +468,9 @@ public extension Error {
             if case let .http(statusCode, message) = apiErr {
                 return formatUserFriendlyError(message, fallback: fallback, statusCode: statusCode)
             }
+            if case let .httpWithSuggestions(statusCode, message, _) = apiErr {
+                return formatUserFriendlyError(message, fallback: fallback, statusCode: statusCode)
+            }
             return formatUserFriendlyError(apiErr.localizedDescription, fallback: fallback)
         }
         if let urlErr = self as? URLError {
@@ -492,6 +495,7 @@ public extension Error {
 public enum PokerApiError: Error, LocalizedError, Equatable, Sendable {
     case invalidUrl(ServerUrlError)
     case http(statusCode: Int, message: String)
+    case httpWithSuggestions(statusCode: Int, message: String, suggestions: [String])
     case invalidResponse(String)
     case transport(String)
 
@@ -499,9 +503,15 @@ public enum PokerApiError: Error, LocalizedError, Equatable, Sendable {
         switch self {
         case let .invalidUrl(err): return err.errorDescription
         case let .http(_, message): return message
+        case let .httpWithSuggestions(_, message, _): return message
         case let .invalidResponse(msg): return msg
         case let .transport(msg): return msg
         }
+    }
+
+    public var suggestions: [String] {
+        if case let .httpWithSuggestions(_, _, suggestions) = self { return suggestions }
+        return []
     }
 }
 
@@ -586,12 +596,19 @@ public final class PokerApiClient: @unchecked Sendable {
         let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
         if let obj = try? MiniJson.parseObject(trimmed) {
             let message = obj.optString("message")?.trimmingCharacters(in: .whitespacesAndNewlines)
-            let errCode = obj.optString("error")?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let errCode = (obj.optString("code") ?? obj.optString("error"))?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let suggestions = (obj["suggestions"] as? [Any])?.compactMap { $0 as? String } ?? []
             if let message, !message.isEmpty {
+                let fullMsg: String
                 if let errCode, !errCode.isEmpty {
-                    return .http(statusCode: statusCode, message: "HTTP \(statusCode) (\(errCode)): \(message)")
+                    fullMsg = "HTTP \(statusCode) (\(errCode)): \(message)"
+                } else {
+                    fullMsg = "HTTP \(statusCode): \(message)"
                 }
-                return .http(statusCode: statusCode, message: "HTTP \(statusCode): \(message)")
+                if !suggestions.isEmpty {
+                    return .httpWithSuggestions(statusCode: statusCode, message: fullMsg, suggestions: suggestions)
+                }
+                return .http(statusCode: statusCode, message: fullMsg)
             }
             if let errCode, !errCode.isEmpty {
                 return .http(statusCode: statusCode, message: "HTTP \(statusCode): \(errCode)")
@@ -2583,11 +2600,52 @@ public final class PokerApiClient: @unchecked Sendable {
                 potTotal: obj.optInt64("pot_total") ?? 0,
                 seatedPlayers: obj.optInt("seated_players") ?? 0,
                 canTerminate: obj.optBool("can_terminate", default: false),
+                canManageFloor: obj["can_manage_floor"]?.boolValue,
+                canManageCoHosts: obj.optBool("can_manage_co_hosts", default: false),
+                coHostUserIds: obj.optIntList("co_host_user_ids").map { Int64($0) },
                 isQuickSeat: obj.optBool("is_quick_seat", default: false),
                 tournamentId: obj.optInt64("tournament_id"),
                 tournamentName: obj.optString("tournament_name"),
                 isTournamentMode: obj.optBool("is_tournament_mode", default: false)
             )
+        }
+    }
+
+    public func addTableCoHost(
+        baseUrl: String,
+        authJwt: String,
+        tableIdOrCode: String,
+        userId: Int64
+    ) async -> Result<[Int64], Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(baseUrl)
+            let payload = MiniJson.stringifyObject([("user_id", .int(userId))])
+            let data = try await performRequest(
+                urlString: "\(root)/v1/tables/\(encodeSegment(tableIdOrCode))/co-hosts",
+                method: "POST",
+                token: authJwt,
+                jsonBody: payload
+            )
+            let obj = try parseObjectResponse(data)
+            return obj.optIntList("co_host_user_ids").map { Int64($0) }
+        }
+    }
+
+    public func removeTableCoHost(
+        baseUrl: String,
+        authJwt: String,
+        tableIdOrCode: String,
+        userId: Int64
+    ) async -> Result<[Int64], Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(baseUrl)
+            let data = try await performRequest(
+                urlString: "\(root)/v1/tables/\(encodeSegment(tableIdOrCode))/co-hosts/\(userId)",
+                method: "DELETE",
+                token: authJwt
+            )
+            let obj = try parseObjectResponse(data)
+            return obj.optIntList("co_host_user_ids").map { Int64($0) }
         }
     }
 
@@ -2972,28 +3030,101 @@ public final class PokerApiClient: @unchecked Sendable {
             let obj = try parseObjectResponse(data)
             let tableCreatedAtMs = obj.optInt64("table_created_at_ms")
             let tableTerminatedAtMs = obj.optInt64("table_terminated_at_ms")
+            let fallbackTableId = obj.optInt64("table_id") ?? 0
             return try obj.optObjList("hands").map { h in
-                HandHistorySummary(
-                    handId: try h.reqInt64("hand_id"),
-                    handNumber: h.optInt64("hand_number") ?? 0,
-                    timestampMs: h.optInt64("timestamp_ms") ?? 0,
-                    totalPot: h.optInt64("total_pot") ?? 0,
-                    viewerNetDelta: h.optInt64("viewer_net_delta"),
-                    wentToShowdown: h.optBool("went_to_showdown", default: false),
-                    hasRabbitHunt: h.optBool("has_rabbit_hunt", default: false),
-                    bookmarked: h.optBool("bookmarked", default: false),
-                    variant: h.optString("variant") ?? "",
-                    smallBlind: h.optInt64("small_blind") ?? 0,
-                    bigBlind: h.optInt64("big_blind") ?? 0,
-                    winnerNames: h.optStringList("winner_names").map { formatPlayerDisplayName($0) },
-                    winningHand: h.optString("winning_hand") ?? "",
-                    boardA: h.optIntList("board_a"),
-                    viewerHoleCards: h.optNullableIntList("viewer_hole_cards"),
+                try Self.parseHandHistorySummary(
+                    h,
                     tableCreatedAtMs: tableCreatedAtMs,
-                    tableTerminatedAtMs: tableTerminatedAtMs
+                    tableTerminatedAtMs: tableTerminatedAtMs,
+                    fallbackTableId: fallbackTableId
                 )
             }
         }
+    }
+
+    public func listBookmarkedHands(
+        serverUrl: String,
+        token: String
+    ) async -> Result<BookmarkedHandsResponse, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let data = try await performRequest(
+                urlString: "\(root)/v1/hands/bookmarks",
+                method: "GET",
+                token: token
+            )
+            let obj = try parseObjectResponse(data)
+            let hands = try obj.optObjList("hands").map { h in
+                try Self.parseHandHistorySummary(h)
+            }
+            let limit = max(1, obj.optInt("limit") ?? 50)
+            return BookmarkedHandsResponse(hands: hands, limit: limit)
+        }
+    }
+
+    public func bookmarkHand(
+        serverUrl: String,
+        token: String,
+        handId: Int64
+    ) async -> Result<Bool, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let data = try await performRequest(
+                urlString: "\(root)/v1/hands/\(handId)/bookmark",
+                method: "POST",
+                token: token
+            )
+            let obj = try parseObjectResponse(data)
+            return obj.optBool("bookmarked", default: true)
+        }
+    }
+
+    public func unbookmarkHand(
+        serverUrl: String,
+        token: String,
+        handId: Int64
+    ) async -> Result<Bool, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let data = try await performRequest(
+                urlString: "\(root)/v1/hands/\(handId)/bookmark",
+                method: "DELETE",
+                token: token
+            )
+            let obj = try parseObjectResponse(data)
+            return obj.optBool("bookmarked", default: false)
+        }
+    }
+
+    private static func parseHandHistorySummary(
+        _ h: [String: MiniJsonValue],
+        tableCreatedAtMs: Int64? = nil,
+        tableTerminatedAtMs: Int64? = nil,
+        fallbackTableId: Int64 = 0
+    ) throws -> HandHistorySummary {
+        HandHistorySummary(
+            handId: try h.reqInt64("hand_id"),
+            handNumber: h.optInt64("hand_number") ?? 0,
+            timestampMs: h.optInt64("timestamp_ms") ?? 0,
+            totalPot: h.optInt64("total_pot") ?? 0,
+            viewerNetDelta: h.optInt64("viewer_net_delta"),
+            wentToShowdown: h.optBool("went_to_showdown", default: false),
+            hasRabbitHunt: h.optBool("has_rabbit_hunt", default: false),
+            bookmarked: h.optBool("bookmarked", default: false),
+            variant: h.optString("variant") ?? "",
+            smallBlind: h.optInt64("small_blind") ?? 0,
+            bigBlind: h.optInt64("big_blind") ?? 0,
+            winnerNames: h.optStringList("winner_names").map { formatPlayerDisplayName($0) },
+            winningHand: h.optString("winning_hand") ?? "",
+            boardA: h.optIntList("board_a"),
+            viewerHoleCards: h.optNullableIntList("viewer_hole_cards"),
+            tableCreatedAtMs: h.optInt64("table_created_at_ms") ?? tableCreatedAtMs,
+            tableTerminatedAtMs: h.optInt64("table_terminated_at_ms") ?? tableTerminatedAtMs,
+            tableId: h.optInt64("table_id") ?? fallbackTableId,
+            clubId: h.optInt64("club_id"),
+            tableName: h.optString("table_name") ?? "",
+            clubName: h.optString("club_name") ?? ""
+        )
     }
 
     public func getHandReplay(
@@ -3122,7 +3253,8 @@ public final class PokerApiClient: @unchecked Sendable {
                     contributions: contribs,
                     serverVerified: serverVerified
                 )
-            }
+            },
+            bookmarked: obj.optBool("bookmarked", default: false)
         )
     }
 
@@ -4324,6 +4456,63 @@ public final class PokerApiClient: @unchecked Sendable {
             } catch let PokerApiError.http(statusCode, _) where statusCode == 404 {
                 return false
             }
+        }
+    }
+
+    public func checkDisplayNameAvailability(
+        serverUrl: String,
+        token: String,
+        name: String
+    ) async -> Result<DisplayNameCheckResponse, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            var comps = URLComponents(string: "\(root)/v1/users/me/display-name/check")
+            comps?.queryItems = [URLQueryItem(name: "name", value: name)]
+            let urlString = comps?.url?.absoluteString ?? "\(root)/v1/users/me/display-name/check"
+            let data = try await performRequest(
+                urlString: urlString,
+                method: "GET",
+                token: token
+            )
+            return try JSONDecoder().decode(DisplayNameCheckResponse.self, from: data)
+        }
+    }
+
+    public func getScheduleByInvite(
+        serverUrl: String,
+        token: String,
+        inviteCode: String
+    ) async -> Result<ScheduleInviteDetailResponse, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let code = encodeSegment(inviteCode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased())
+            let data = try await performRequest(
+                urlString: "\(root)/v1/schedules/invite/\(code)",
+                method: "GET",
+                token: token
+            )
+            return try JSONDecoder().decode(ScheduleInviteDetailResponse.self, from: data)
+        }
+    }
+
+    public func rsvpScheduleByInvite(
+        serverUrl: String,
+        token: String,
+        inviteCode: String,
+        status: String
+    ) async -> Result<ScheduleInviteRsvpResponse, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let code = encodeSegment(inviteCode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased())
+            let bodyData = try JSONEncoder().encode(ClubScheduleRsvpRequest(status: status.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()))
+            let body = String(data: bodyData, encoding: .utf8) ?? "{}"
+            let data = try await performRequest(
+                urlString: "\(root)/v1/schedules/invite/\(code)/rsvp",
+                method: "POST",
+                token: token,
+                jsonBody: body
+            )
+            return try JSONDecoder().decode(ScheduleInviteRsvpResponse.self, from: data)
         }
     }
 

@@ -55,6 +55,7 @@ struct HandHistoryScreen: View {
     @State private var loadingInitial: Bool = false
     @State private var loadingOlder: Bool = false
     @State private var hasMore: Bool = false
+    @State private var bookmarkBusyIds: Set<Int64> = []
     @State private var errorMessage: String?
     @State private var shareHandId: ShareTarget?
     @State private var showFairDealGuide = false
@@ -443,8 +444,12 @@ struct HandHistoryScreen: View {
                             item: item,
                             isSelected: false,
                             fourColorDeck: fourColorDeck,
+                            bookmarkBusy: bookmarkBusyIds.contains(item.handId),
                             onSelect: {
                                 onOpenReplay(item.handId)
+                            },
+                            onToggleBookmark: {
+                                toggleBookmark(for: item)
                             },
                             onShare: {
                                 shareHandId = ShareTarget(id: item.handId)
@@ -672,13 +677,249 @@ struct HandHistoryScreen: View {
             }
         }
     }
+
+    private func toggleBookmark(for item: HandHistorySummary) {
+        let handId = item.handId
+        guard !bookmarkBusyIds.contains(handId),
+              let idx = hands.firstIndex(where: { $0.handId == handId }) else { return }
+        let prev = hands[idx].bookmarked
+        let next = !prev
+        hands[idx].bookmarked = next
+        bookmarkBusyIds.insert(handId)
+        errorMessage = nil
+        Task {
+            let res = next
+                ? await api.bookmarkHand(serverUrl: session.serverUrl, token: session.accessToken, handId: handId)
+                : await api.unbookmarkHand(serverUrl: session.serverUrl, token: session.accessToken, handId: handId)
+            bookmarkBusyIds.remove(handId)
+            switch res {
+            case let .success(confirmed):
+                if let currentIdx = hands.firstIndex(where: { $0.handId == handId }) {
+                    hands[currentIdx].bookmarked = confirmed
+                }
+            case let .failure(err):
+                if let currentIdx = hands.firstIndex(where: { $0.handId == handId }) {
+                    hands[currentIdx].bookmarked = prev
+                }
+                if !isBenignCancellationError(err) {
+                    errorMessage = err.userFriendlyMessage(
+                        fallback: next ? "Unable to bookmark hand." : "Unable to remove bookmark."
+                    )
+                }
+            }
+        }
+    }
+}
+
+struct SavedHandsScreen: View {
+    let api: PokerApiClient
+    let session: UserSession
+    let onOpenReplay: (_ handId: Int64) -> Void
+    let onBack: () -> Void
+
+    @State private var hands: [HandHistorySummary] = []
+    @State private var limit: Int = 50
+    @State private var loading: Bool = false
+    @State private var hasLoadedOnce: Bool = false
+    @State private var bookmarkBusyIds: Set<Int64> = []
+    @State private var fourColorDeck: Bool = UserPreferencesStore().loadDisplayPrefs().fourColorDeck
+    @State private var errorMessage: String?
+    @State private var shareHandId: ShareTarget?
+
+    private struct ShareTarget: Identifiable {
+        let id: Int64
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            topHeaderBar
+            Divider().overlay(PokerColors.surfaceElevated)
+
+            if let errorMessage {
+                TopMessageBannerView(
+                    message: errorMessage,
+                    tone: .error,
+                    actionLabel: hands.isEmpty ? "Retry" : nil,
+                    onAction: hands.isEmpty ? { Task { await loadBookmarksAsync() } } : nil,
+                    onDismiss: { self.errorMessage = nil }
+                )
+                .frame(maxWidth: 760)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 6)
+            }
+
+            ScrollView {
+                LazyVStack(spacing: 10) {
+                    if loading && hands.isEmpty {
+                        PokerStateCardView(
+                            kind: .loading,
+                            title: "Loading Saved Hands",
+                            message: "Fetching your bookmarked hands…"
+                        )
+                    } else if let errorMessage, hands.isEmpty {
+                        PokerStateCardView(
+                            kind: .error,
+                            title: "Couldn't Load Saved Hands",
+                            message: errorMessage,
+                            retryTitle: "Retry",
+                            onRetry: { Task { await loadBookmarksAsync() } }
+                        )
+                    } else if hands.isEmpty {
+                        PokerStateCardView(
+                            kind: .empty,
+                            title: "No Saved Hands Yet",
+                            message: "Tap the bookmark icon in any table's Hand History or Hand Replay to save up to \(limit) key hands for quick review and sharing.",
+                            systemImage: "bookmark"
+                        )
+                    } else {
+                        ForEach(hands, id: \.handId) { item in
+                            HandSummaryCardView(
+                                item: item,
+                                isSelected: false,
+                                fourColorDeck: fourColorDeck,
+                                showContextSubtitle: true,
+                                bookmarkBusy: bookmarkBusyIds.contains(item.handId),
+                                onSelect: {
+                                    onOpenReplay(item.handId)
+                                },
+                                onToggleBookmark: {
+                                    unbookmark(item)
+                                },
+                                onShare: {
+                                    shareHandId = ShareTarget(id: item.handId)
+                                },
+                                onOpenReplay: {
+                                    onOpenReplay(item.handId)
+                                }
+                            )
+                        }
+                    }
+
+                    Spacer().frame(height: 16)
+                }
+                .frame(maxWidth: 760)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 14)
+                .padding(.top, 10)
+            }
+            .refreshable {
+                await loadBookmarksAsync()
+            }
+        }
+        .background(PokerColors.deepBg.ignoresSafeArea())
+        .task(id: "\(session.userId)|\(session.serverUrl)") {
+            fourColorDeck = UserPreferencesStore().loadDisplayPrefs().fourColorDeck
+            await loadBookmarksAsync()
+        }
+        .onAppear {
+            if hasLoadedOnce && !loading {
+                fourColorDeck = UserPreferencesStore().loadDisplayPrefs().fourColorDeck
+                Task { await loadBookmarksAsync() }
+            }
+        }
+        .sheet(item: $shareHandId) { target in
+            ShareHandSheet(
+                api: api,
+                session: session,
+                handId: target.id,
+                onDismiss: { shareHandId = nil }
+            )
+            .presentationDetents([.medium, .large])
+        }
+    }
+
+    private var topHeaderBar: some View {
+        HStack(spacing: 10) {
+            Button(action: onBack) {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundColor(PokerColors.textPrimary)
+                    .frame(width: 34, height: 34)
+            }
+            HStack(spacing: 8) {
+                Text("Saved Hands")
+                    .font(PokerTypography.titleLarge)
+                    .foregroundColor(PokerColors.textPrimary)
+                    .lineLimit(1)
+                Text("\(hands.count) / \(limit)")
+                    .font(.system(size: 11.5, weight: .bold, design: .monospaced))
+                    .foregroundColor(PokerColors.gold)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(PokerColors.goldSoft, in: Capsule())
+                    .overlay(Capsule().strokeBorder(PokerColors.gold.opacity(0.45), lineWidth: 1))
+                    .accessibilityIdentifier("saved_hands_count_pill")
+            }
+            Spacer()
+            ActiveServerTag(serverUrl: session.serverUrl)
+            Button {
+                Task { await loadBookmarksAsync() }
+            } label: {
+                Image(systemName: "arrow.clockwise")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundColor(PokerColors.textMuted)
+                    .frame(width: 32, height: 32)
+            }
+            .disabled(loading)
+            .accessibilityLabel("Refresh saved hands")
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(PokerColors.surfaceDark)
+    }
+
+    private func loadBookmarksAsync() async {
+        loading = true
+        errorMessage = nil
+        let res = await api.listBookmarkedHands(serverUrl: session.serverUrl, token: session.accessToken)
+        switch res {
+        case let .success(payload):
+            hands = payload.hands
+            limit = payload.limit
+            hasLoadedOnce = true
+        case let .failure(err):
+            if !isBenignCancellationError(err) {
+                errorMessage = err.userFriendlyMessage(fallback: "Failed to load saved hands.")
+            }
+        }
+        loading = false
+    }
+
+    private func unbookmark(_ item: HandHistorySummary) {
+        let handId = item.handId
+        guard !bookmarkBusyIds.contains(handId),
+              let originalIndex = hands.firstIndex(where: { $0.handId == handId }) else { return }
+        let removed = hands.remove(at: originalIndex)
+        bookmarkBusyIds.insert(handId)
+        errorMessage = nil
+        Task {
+            let res = await api.unbookmarkHand(
+                serverUrl: session.serverUrl,
+                token: session.accessToken,
+                handId: handId
+            )
+            bookmarkBusyIds.remove(handId)
+            if case let .failure(err) = res {
+                if !hands.contains(where: { $0.handId == handId }) {
+                    let insertIndex = min(originalIndex, hands.count)
+                    hands.insert(removed, at: insertIndex)
+                }
+                if !isBenignCancellationError(err) {
+                    errorMessage = err.userFriendlyMessage(fallback: "Unable to remove bookmark.")
+                }
+            }
+        }
+    }
 }
 
 private struct HandSummaryCardView: View {
     let item: HandHistorySummary
     let isSelected: Bool
     let fourColorDeck: Bool
+    var showContextSubtitle: Bool = false
+    var bookmarkBusy: Bool = false
     let onSelect: () -> Void
+    var onToggleBookmark: () -> Void = {}
     let onShare: () -> Void
     let onOpenReplay: () -> Void
 
@@ -692,6 +933,19 @@ private struct HandSummaryCardView: View {
         let deltaColor: Color = {
             guard let delta = item.viewerNetDelta, delta != 0 else { return PokerColors.textMuted }
             return delta > 0 ? PokerColors.signalGood : PokerColors.signalPoor
+        }()
+
+        let contextSubtitle: String = {
+            guard showContextSubtitle else { return "" }
+            let club = item.clubName.trimmingCharacters(in: .whitespacesAndNewlines)
+            let table = item.tableName.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !club.isEmpty && !table.isEmpty {
+                return "\(club) • \(table)"
+            }
+            if !club.isEmpty { return club }
+            if !table.isEmpty { return table }
+            if item.tableId > 0 { return "Table #\(item.tableId)" }
+            return ""
         }()
 
         let displayNum = item.handNumber > 0 ? item.handNumber : item.handId
@@ -714,99 +968,127 @@ private struct HandSummaryCardView: View {
         let heroCards = item.viewerHoleCards.compactMap { $0 }.filter { (0...51).contains($0) }
         let boardCards = item.boardA.filter { (0...51).contains($0) }
 
-        Button(action: onSelect) {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    HStack(spacing: 6) {
-                        Text(handTitle)
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundColor(isSelected ? PokerColors.gold : PokerColors.textPrimary)
-                            .lineLimit(1)
-                        if item.bookmarked {
-                            Image(systemName: "bookmark.fill")
-                                .font(.system(size: 12))
-                                .foregroundColor(PokerColors.gold)
-                        }
-                    }
-                    Spacer()
-                    Text(deltaText)
-                        .font(.system(size: 13.5, weight: .bold, design: .monospaced))
-                        .foregroundColor(deltaColor)
-                }
-
-                Text(outcomeText)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundColor(PokerColors.gold)
-                    .lineLimit(1)
-
-                if !heroCards.isEmpty || !boardCards.isEmpty {
-                    HStack(spacing: 8) {
-                        if !heroCards.isEmpty {
-                            HStack(spacing: 2) {
-                                ForEach(Array(heroCards.enumerated()), id: \.offset) { _, c in
-                                    PlayingCardView(card: PokerCard(c), width: 19, height: 27, fourColorDeck: fourColorDeck)
-                                }
-                            }
-                        }
-                        if !heroCards.isEmpty && !boardCards.isEmpty {
-                            Rectangle()
-                                .fill(PokerColors.surfaceElevated)
-                                .frame(width: 1, height: 20)
-                        }
-                        if !boardCards.isEmpty {
-                            HStack(spacing: 2) {
-                                ForEach(Array(boardCards.enumerated()), id: \.offset) { _, c in
-                                    PlayingCardView(card: PokerCard(c), width: 19, height: 27, fourColorDeck: fourColorDeck)
-                                }
-                            }
-                        }
-                    }
-                }
-
-                HStack(spacing: 6) {
-                    if item.timestampMs > 0 {
-                        Text(formatHandTimestamp(item.timestampMs))
-                            .font(.system(size: 11))
+        HStack(spacing: 0) {
+            Button(action: onSelect) {
+                VStack(alignment: .leading, spacing: 6) {
+                    if !contextSubtitle.isEmpty {
+                        Text(contextSubtitle)
+                            .font(.system(size: 11, weight: .semibold))
                             .foregroundColor(PokerColors.textMuted)
+                            .lineLimit(1)
                     }
-                    if item.wentToShowdown {
-                        historyBadge("Showdown", bg: PokerColors.emeraldAction, fg: .white)
+
+                    HStack {
+                        HStack(spacing: 6) {
+                            Text(handTitle)
+                                .font(.system(size: 14, weight: .bold))
+                                .foregroundColor(isSelected ? PokerColors.gold : PokerColors.textPrimary)
+                                .lineLimit(1)
+                            if item.bookmarked && !showContextSubtitle {
+                                Image(systemName: "bookmark.fill")
+                                    .font(.system(size: 12))
+                                    .foregroundColor(PokerColors.gold)
+                            }
+                        }
+                        Spacer(minLength: 6)
+                        Text(deltaText)
+                            .font(.system(size: 13.5, weight: .bold, design: .monospaced))
+                            .foregroundColor(deltaColor)
                     }
-                    if item.hasRabbitHunt {
-                        historyBadge("Rabbit Hunt", bg: PokerColors.callSlate, fg: .white)
+
+                    Text(outcomeText)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(PokerColors.gold)
+                        .lineLimit(1)
+
+                    if !heroCards.isEmpty || !boardCards.isEmpty {
+                        HStack(spacing: 8) {
+                            if !heroCards.isEmpty {
+                                HStack(spacing: 2) {
+                                    ForEach(Array(heroCards.enumerated()), id: \.offset) { _, c in
+                                        PlayingCardView(card: PokerCard(c), width: 19, height: 27, fourColorDeck: fourColorDeck)
+                                    }
+                                }
+                            }
+                            if !heroCards.isEmpty && !boardCards.isEmpty {
+                                Rectangle()
+                                    .fill(PokerColors.surfaceElevated)
+                                    .frame(width: 1, height: 20)
+                            }
+                            if !boardCards.isEmpty {
+                                HStack(spacing: 2) {
+                                    ForEach(Array(boardCards.enumerated()), id: \.offset) { _, c in
+                                        PlayingCardView(card: PokerCard(c), width: 19, height: 27, fourColorDeck: fourColorDeck)
+                                    }
+                                }
+                            }
+                        }
                     }
-                    if item.bookmarked {
-                        historyBadge("Bookmarked", bg: PokerColors.goldSoft, fg: PokerColors.gold)
+
+                    HStack(spacing: 6) {
+                        if item.timestampMs > 0 {
+                            Text(formatHandTimestamp(item.timestampMs))
+                                .font(.system(size: 11))
+                                .foregroundColor(PokerColors.textMuted)
+                        }
+                        if item.wentToShowdown {
+                            historyBadge("Showdown", bg: PokerColors.emeraldAction, fg: .white)
+                        }
+                        if item.hasRabbitHunt {
+                            historyBadge("Rabbit Hunt", bg: PokerColors.callSlate, fg: .white)
+                        }
+                        if item.bookmarked && !showContextSubtitle {
+                            historyBadge("Bookmarked", bg: PokerColors.goldSoft, fg: PokerColors.gold)
+                        }
                     }
                 }
-            }
-            .padding(.leading, 12)
-            .padding(.trailing, 54)
-            .padding(.vertical, 12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(PokerColors.surfaceDark)
-            .contentShape(RoundedRectangle(cornerRadius: 14))
-            .clipShape(RoundedRectangle(cornerRadius: 14))
-            .overlay(
-                RoundedRectangle(cornerRadius: 14)
-                    .strokeBorder(isSelected ? PokerColors.gold : PokerColors.surfaceElevated, lineWidth: isSelected ? 1.5 : 1)
-            )
-        }
-        .buttonStyle(.plain)
-        .overlay(alignment: .trailing) {
-            Button(action: onShare) {
-                Image(systemName: "square.and.arrow.up")
-                    .font(.system(size: 13.5, weight: .semibold))
-                    .foregroundColor(PokerColors.gold)
-                    .frame(width: 32, height: 32)
-                    .background(PokerColors.surfaceElevated, in: RoundedRectangle(cornerRadius: 8))
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
+                .padding(.leading, 12)
+                .padding(.trailing, 6)
+                .padding(.vertical, 12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Share Hand")
-            .padding(.trailing, 6)
+
+            VStack(spacing: 2) {
+                Button(action: onToggleBookmark) {
+                    Image(systemName: item.bookmarked ? "bookmark.fill" : "bookmark")
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundColor(item.bookmarked ? PokerColors.gold : PokerColors.textMuted)
+                        .frame(width: 32, height: 32)
+                        .background(
+                            item.bookmarked ? PokerColors.goldSoft : PokerColors.surfaceElevated,
+                            in: RoundedRectangle(cornerRadius: 8)
+                        )
+                        .frame(width: 44, height: 42)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(bookmarkBusy)
+                .accessibilityIdentifier("hand_bookmark_btn_\(item.handId)")
+                .accessibilityLabel(item.bookmarked ? "Remove bookmark" : "Bookmark hand")
+
+                Button(action: onShare) {
+                    Image(systemName: "square.and.arrow.up")
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundColor(PokerColors.gold)
+                        .frame(width: 32, height: 32)
+                        .background(PokerColors.surfaceElevated, in: RoundedRectangle(cornerRadius: 8))
+                        .frame(width: 44, height: 42)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Share Hand")
+            }
+            .padding(.trailing, 4)
+            .padding(.vertical, 4)
         }
+        .background(PokerColors.surfaceDark)
+        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14)
+                .strokeBorder(isSelected ? PokerColors.gold : PokerColors.surfaceElevated, lineWidth: isSelected ? 1.5 : 1)
+        )
     }
 
     private func historyBadge(_ label: String, bg: Color, fg: Color) -> some View {
