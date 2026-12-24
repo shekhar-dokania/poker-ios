@@ -1913,3 +1913,7 @@ public func formatYourTurnAlertCopy(
     }
     return (title: title, body: body)
 }
+
+public func encodeLiveActivityCardCodes(_ cards: [PokerCard], maxCount: Int = 5) -> [String] {
+    cards.prefix(maxCount).map(\.canonicalCode)
+}

@@ -10,6 +10,11 @@ public struct PokerTurnActivityAttributes: ActivityAttributes {
         public var heroStack: Int64
         public var turnDeadline: Date?
         public var handNumber: Int64
+        public var holeCards: [String]
+        public var holeCardCount: Int
+        public var boardCards: [String]
+        public var isDoubleBoard: Bool
+        public var fourColorDeck: Bool
 
         public init(
             isHeroTurn: Bool,
@@ -17,7 +22,12 @@ public struct PokerTurnActivityAttributes: ActivityAttributes {
             potChips: Int64,
             heroStack: Int64,
             turnDeadline: Date?,
-            handNumber: Int64
+            handNumber: Int64,
+            holeCards: [String] = [],
+            holeCardCount: Int = 0,
+            boardCards: [String] = [],
+            isDoubleBoard: Bool = false,
+            fourColorDeck: Bool = true
         ) {
             self.isHeroTurn = isHeroTurn
             self.promptText = promptText
@@ -25,6 +35,11 @@ public struct PokerTurnActivityAttributes: ActivityAttributes {
             self.heroStack = heroStack
             self.turnDeadline = turnDeadline
             self.handNumber = handNumber
+            self.holeCards = holeCards
+            self.holeCardCount = holeCardCount
+            self.boardCards = boardCards
+            self.isDoubleBoard = isDoubleBoard
+            self.fourColorDeck = fourColorDeck
         }
     }
 

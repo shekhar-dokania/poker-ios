@@ -1637,4 +1637,18 @@ final class UiLogicAndValidationTests: XCTestCase {
             resolveNotificationDeepLink(kind: "CLUB_GAME_REMINDER", clubId: nil, tableId: nil)
         )
     }
+
+    func testEncodeLiveActivityCardCodesAndPrefDefault() {
+        let cards = [PokerCard(51), PokerCard(37), PokerCard(21), PokerCard(7), PokerCard(0), PokerCard(1)]
+        XCTAssertEqual(["As", "Kh", "Td", "9c", "2c"], encodeLiveActivityCardCodes(cards, maxCount: 5))
+        XCTAssertEqual(["As", "Kh", "Td", "9c"], encodeLiveActivityCardCodes(cards, maxCount: 4))
+
+        let suiteName = "clubpoker.live_activity_pref.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let store = UserPreferencesStore(defaults: defaults)
+        XCTAssertTrue(store.loadDisplayPrefs().showLiveActivityCards)
+        store.setShowLiveActivityCards(false)
+        XCTAssertFalse(store.loadDisplayPrefs().showLiveActivityCards)
+    }
 }

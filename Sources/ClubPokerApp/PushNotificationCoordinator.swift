@@ -301,6 +301,11 @@ final class PokerLiveActivityManager {
         let heroStack: Int64
         let handNumber: Int64
         let deadlineBucket: Int?
+        let holeCards: [String]
+        let holeCardCount: Int
+        let boardCards: [String]
+        let isDoubleBoard: Bool
+        let fourColorDeck: Bool
     }
 
     private var activeByTableId: [Int64: Activity<PokerTurnActivityAttributes>] = [:]
@@ -316,7 +321,12 @@ final class PokerLiveActivityManager {
         heroStack: Int64,
         remainingSeconds: Int,
         handNumber: Int64,
-        isPaused: Bool
+        isPaused: Bool,
+        holeCards: [String] = [],
+        holeCardCount: Int = 0,
+        boardCards: [String] = [],
+        isDoubleBoard: Bool = false,
+        fourColorDeck: Bool = true
     ) {
         guard tableId > 0, ActivityAuthorizationInfo().areActivitiesEnabled else { return }
 
@@ -336,13 +346,20 @@ final class PokerLiveActivityManager {
             ? Date().addingTimeInterval(TimeInterval(remainingSeconds))
             : nil
         let deadlineBucket = turnDeadline.map { Int(($0.timeIntervalSince1970 / 3.0).rounded()) }
+        let safeHole = Array(holeCards.prefix(4))
+        let safeBoard = Array(boardCards.prefix(5))
         let snapshot = LastSnapshot(
             isHeroTurn: isHeroTurn && !isPaused,
             promptText: promptText,
             potChips: max(0, potChips),
             heroStack: max(0, heroStack),
             handNumber: max(0, handNumber),
-            deadlineBucket: deadlineBucket
+            deadlineBucket: deadlineBucket,
+            holeCards: safeHole,
+            holeCardCount: max(0, min(4, holeCardCount)),
+            boardCards: safeBoard,
+            isDoubleBoard: isDoubleBoard,
+            fourColorDeck: fourColorDeck
         )
 
         if lastSnapshotByTableId[tableId] == snapshot, activeByTableId[tableId] != nil {
@@ -355,7 +372,12 @@ final class PokerLiveActivityManager {
             potChips: snapshot.potChips,
             heroStack: snapshot.heroStack,
             turnDeadline: turnDeadline,
-            handNumber: snapshot.handNumber
+            handNumber: snapshot.handNumber,
+            holeCards: snapshot.holeCards,
+            holeCardCount: snapshot.holeCardCount,
+            boardCards: snapshot.boardCards,
+            isDoubleBoard: snapshot.isDoubleBoard,
+            fourColorDeck: snapshot.fourColorDeck
         )
         let content = ActivityContent(state: state, staleDate: turnDeadline?.addingTimeInterval(10))
 

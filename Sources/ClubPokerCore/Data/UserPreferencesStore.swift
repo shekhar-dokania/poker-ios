@@ -97,6 +97,7 @@ public struct GameplayDisplayPrefs: Sendable, Equatable {
     public var showTableHud: Bool
     public var showHandStrength: Bool
     public var tableScreenPrivacy: Bool
+    public var showLiveActivityCards: Bool
 
     public init(
         fourColorDeck: Bool = true,
@@ -117,7 +118,8 @@ public struct GameplayDisplayPrefs: Sendable, Equatable {
         hasSeenRealFeltGuide: Bool = false,
         showTableHud: Bool = true,
         showHandStrength: Bool = true,
-        tableScreenPrivacy: Bool = false
+        tableScreenPrivacy: Bool = false,
+        showLiveActivityCards: Bool = true
     ) {
         self.fourColorDeck = fourColorDeck
         self.displayInBigBlinds = displayInBigBlinds
@@ -138,6 +140,7 @@ public struct GameplayDisplayPrefs: Sendable, Equatable {
         self.showTableHud = showTableHud
         self.showHandStrength = showHandStrength
         self.tableScreenPrivacy = tableScreenPrivacy
+        self.showLiveActivityCards = showLiveActivityCards
     }
 }
 
@@ -169,6 +172,7 @@ public final class UserPreferencesStore {
         static let showTableHud = "club_poker.prefs.show_table_hud"
         static let showHandStrength = "club_poker.prefs.show_hand_strength"
         static let tableScreenPrivacy = "club_poker.prefs.table_screen_privacy"
+        static let showLiveActivityCards = "club_poker.prefs.show_live_activity_cards"
         static let buyInPref = "club_poker.prefs.buyin_pref"
 
         static let tblVariant = "club_poker.prefs.tbl_variant"
@@ -229,7 +233,8 @@ public final class UserPreferencesStore {
             hasSeenRealFeltGuide: boolOrDefault(Keys.hasSeenRealFeltGuide, defaultValue: false),
             showTableHud: boolOrDefault(Keys.showTableHud, defaultValue: true),
             showHandStrength: boolOrDefault(Keys.showHandStrength, defaultValue: true),
-            tableScreenPrivacy: boolOrDefault(Keys.tableScreenPrivacy, defaultValue: false)
+            tableScreenPrivacy: boolOrDefault(Keys.tableScreenPrivacy, defaultValue: false),
+            showLiveActivityCards: boolOrDefault(Keys.showLiveActivityCards, defaultValue: true)
         )
     }
 
@@ -314,6 +319,10 @@ public final class UserPreferencesStore {
 
     public func setTableScreenPrivacy(_ enabled: Bool) {
         defaults.set(enabled, forKey: Keys.tableScreenPrivacy)
+    }
+
+    public func setShowLiveActivityCards(_ enabled: Bool) {
+        defaults.set(enabled, forKey: Keys.showLiveActivityCards)
     }
 
     public func loadBuyInPreference() -> BuyInPreference {

@@ -604,7 +604,12 @@ public struct TableScreen: View {
         let heroStack = state.heroSeat?.stack ?? 0
         let heroBet = state.heroSeat?.streetBet ?? 0
         let toCall = max(0, state.currentBet - heroBet)
-        return "\(resolvedNumericTableId)|\(seated)|\(state.tableTerminated)|\(state.isPaused)|\(state.isHeroTurn)|\(state.handId)|\(state.potTotal)|\(toCall)|\(heroStack)"
+        let holeKey = displayPrefs.showLiveActivityCards
+            ? encodeLiveActivityCardCodes(state.heroSeat?.holeCards ?? [], maxCount: 4).joined()
+            : "hidden"
+        let holeCount = state.heroSeat.map { max($0.holeCards.count, Int($0.holeCardCount)) } ?? 0
+        let boardKey = encodeLiveActivityCardCodes(state.boardA, maxCount: 5).joined()
+        return "\(resolvedNumericTableId)|\(seated)|\(state.tableTerminated)|\(state.isPaused)|\(state.isHeroTurn)|\(state.handId)|\(state.potTotal)|\(toCall)|\(heroStack)|\(holeKey)|\(holeCount)|\(boardKey)|\(state.isDoubleBoard)|\(displayPrefs.fourColorDeck)"
     }
 
     private func syncLiveActivity() {
@@ -617,6 +622,10 @@ public struct TableScreen: View {
         }
         let toCall = max(0, state.currentBet - hero.streetBet)
         let remSecs = max(0, (state.turnRemainingMs + 999) / 1000)
+        let showCards = displayPrefs.showLiveActivityCards
+        let holeCodes = showCards ? encodeLiveActivityCardCodes(hero.holeCards, maxCount: 4) : []
+        let holeCount = max(hero.holeCards.count, Int(hero.holeCardCount))
+        let boardCodes = encodeLiveActivityCardCodes(state.boardA, maxCount: 5)
         PokerLiveActivityManager.shared.upsertTableActivity(
             tableId: tid,
             tableName: state.tableName,
@@ -627,7 +636,12 @@ public struct TableScreen: View {
             heroStack: hero.stack,
             remainingSeconds: remSecs,
             handNumber: Int64(truncatingIfNeeded: state.handId),
-            isPaused: state.isPaused
+            isPaused: state.isPaused,
+            holeCards: holeCodes,
+            holeCardCount: holeCount,
+            boardCards: boardCodes,
+            isDoubleBoard: state.isDoubleBoard,
+            fourColorDeck: displayPrefs.fourColorDeck
         )
         #endif
     }
@@ -840,6 +854,10 @@ public struct TableScreen: View {
                 onToggleTableScreenPrivacy: { next in
                     prefsStore.setTableScreenPrivacy(next)
                     displayPrefs.tableScreenPrivacy = next
+                },
+                onToggleShowLiveActivityCards: { next in
+                    prefsStore.setShowLiveActivityCards(next)
+                    displayPrefs.showLiveActivityCards = next
                 },
                 onToggleShowTableHud: { next in
                     prefsStore.setShowTableHud(next)
@@ -3943,6 +3961,7 @@ private struct TableSettingsSheet: View {
     let onToggleBigBlinds: (Bool) -> Void
     var onToggleShowHandStrength: (Bool) -> Void = { _ in }
     var onToggleTableScreenPrivacy: (Bool) -> Void = { _ in }
+    var onToggleShowLiveActivityCards: (Bool) -> Void = { _ in }
     var onToggleShowTableHud: (Bool) -> Void = { _ in }
     let onToggleSound: (Bool) -> Void
     let onToggleHaptics: (Bool) -> Void
@@ -4086,6 +4105,12 @@ private struct TableSettingsSheet: View {
                         subtitle: "Mask your hole cards while screen recording or mirroring is active",
                         isOn: displayPrefs.tableScreenPrivacy,
                         onChange: onToggleTableScreenPrivacy
+                    )
+                    settingToggle(
+                        title: "Live Activity Hole Cards",
+                        subtitle: "Show your hole cards in Dynamic Island when unlocked (community cards always show)",
+                        isOn: displayPrefs.showLiveActivityCards,
+                        onChange: onToggleShowLiveActivityCards
                     )
                     if statsEnabled {
                         settingToggle(
