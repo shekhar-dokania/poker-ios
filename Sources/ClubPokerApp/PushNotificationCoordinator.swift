@@ -1,6 +1,9 @@
 import ClubPokerCore
 import UIKit
 import UserNotifications
+#if canImport(ActivityKit)
+import ActivityKit
+#endif
 
 @MainActor
 final class PushNotificationCoordinator: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate, ObservableObject {
@@ -285,3 +288,128 @@ final class PushNotificationCoordinator: NSObject, UIApplicationDelegate, UNUser
         }
     }
 }
+
+#if canImport(ActivityKit)
+@MainActor
+final class PokerLiveActivityManager {
+    static let shared = PokerLiveActivityManager()
+
+    private struct LastSnapshot: Equatable {
+        let isHeroTurn: Bool
+        let promptText: String
+        let potChips: Int64
+        let heroStack: Int64
+        let handNumber: Int64
+        let deadlineBucket: Int?
+    }
+
+    private var activeByTableId: [Int64: Activity<PokerTurnActivityAttributes>] = [:]
+    private var lastSnapshotByTableId: [Int64: LastSnapshot] = [:]
+
+    func upsertTableActivity(
+        tableId: Int64,
+        tableName: String,
+        blindsLabel: String,
+        isHeroTurn: Bool,
+        toCall: Int64,
+        potChips: Int64,
+        heroStack: Int64,
+        remainingSeconds: Int,
+        handNumber: Int64,
+        isPaused: Bool
+    ) {
+        guard tableId > 0, ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+
+        let safeTitle = tableName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? "Ace Kicker Table"
+            : tableName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let promptText: String
+        if isPaused {
+            promptText = "Table paused"
+        } else if isHeroTurn {
+            promptText = toCall > 0 ? "Call \(toCall)" : "Check or Bet"
+        } else {
+            promptText = "Waiting for action"
+        }
+
+        let turnDeadline: Date? = (isHeroTurn && !isPaused && remainingSeconds > 0)
+            ? Date().addingTimeInterval(TimeInterval(remainingSeconds))
+            : nil
+        let deadlineBucket = turnDeadline.map { Int(($0.timeIntervalSince1970 / 3.0).rounded()) }
+        let snapshot = LastSnapshot(
+            isHeroTurn: isHeroTurn && !isPaused,
+            promptText: promptText,
+            potChips: max(0, potChips),
+            heroStack: max(0, heroStack),
+            handNumber: max(0, handNumber),
+            deadlineBucket: deadlineBucket
+        )
+
+        if lastSnapshotByTableId[tableId] == snapshot, activeByTableId[tableId] != nil {
+            return
+        }
+
+        let state = PokerTurnActivityAttributes.ContentState(
+            isHeroTurn: snapshot.isHeroTurn,
+            promptText: snapshot.promptText,
+            potChips: snapshot.potChips,
+            heroStack: snapshot.heroStack,
+            turnDeadline: turnDeadline,
+            handNumber: snapshot.handNumber
+        )
+        let content = ActivityContent(state: state, staleDate: turnDeadline?.addingTimeInterval(10))
+
+        if let existing = activeByTableId[tableId]
+            ?? Activity<PokerTurnActivityAttributes>.activities.first(where: { $0.attributes.tableId == tableId })
+        {
+            activeByTableId[tableId] = existing
+            lastSnapshotByTableId[tableId] = snapshot
+            Task {
+                await existing.update(content)
+            }
+            return
+        }
+
+        let attributes = PokerTurnActivityAttributes(
+            tableId: tableId,
+            tableName: safeTitle,
+            blindsLabel: blindsLabel
+        )
+        do {
+            let activity = try Activity<PokerTurnActivityAttributes>.request(
+                attributes: attributes,
+                content: content,
+                pushType: nil
+            )
+            activeByTableId[tableId] = activity
+            lastSnapshotByTableId[tableId] = snapshot
+        } catch {
+            // Live Activity request requires foreground visibility or user-enabled permission; fail softly.
+        }
+    }
+
+    func endTableActivity(tableId: Int64) {
+        lastSnapshotByTableId.removeValue(forKey: tableId)
+        let matching = Activity<PokerTurnActivityAttributes>.activities.filter { $0.attributes.tableId == tableId }
+        activeByTableId.removeValue(forKey: tableId)
+        guard !matching.isEmpty else { return }
+        Task {
+            for activity in matching {
+                await activity.end(nil, dismissalPolicy: .immediate)
+            }
+        }
+    }
+
+    func endAllTableActivities() {
+        lastSnapshotByTableId.removeAll()
+        activeByTableId.removeAll()
+        let all = Activity<PokerTurnActivityAttributes>.activities
+        guard !all.isEmpty else { return }
+        Task {
+            for activity in all {
+                await activity.end(nil, dismissalPolicy: .immediate)
+            }
+        }
+    }
+}
+#endif

@@ -7,6 +7,10 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		E00000000000000000000001 /* PokerTurnActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = E00000000000000000000010 /* PokerTurnActivityAttributes.swift */; };
+		E00000000000000000000002 /* PokerTurnActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = E00000000000000000000010 /* PokerTurnActivityAttributes.swift */; };
+		E00000000000000000000003 /* ClubPokerLiveActivityWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = E00000000000000000000011 /* ClubPokerLiveActivityWidget.swift */; };
+		E00000000000000000000004 /* ClubPokerLiveActivityExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = E00000000000000000000013 /* ClubPokerLiveActivityExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		111111111111111111110001 /* Sentry in Frameworks */ = {isa = PBXBuildFile; productRef = 111111111111111111110003 /* Sentry */; };
 		111111111111111111110002 /* Sentry in Frameworks */ = {isa = PBXBuildFile; productRef = 111111111111111111110004 /* Sentry */; };
 		0015B822EA5E02E9A52DAE21 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F7684842F2D04282B351AD7B /* Foundation.framework */; };
@@ -90,6 +94,13 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
+		E00000000000000000000041 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 52FFAA158FAAC38A1275F7DF /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = E00000000000000000000040;
+			remoteInfo = ClubPokerLiveActivityExtension;
+		};
 		69E056258EA790C48F239EFE /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = 52FFAA158FAAC38A1275F7DF /* Project object */;
@@ -114,6 +125,17 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
+		E00000000000000000000033 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				E00000000000000000000004 /* ClubPokerLiveActivityExtension.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		5AF3D5636067B28F43A9F575 /* Embed Frameworks */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
@@ -128,6 +150,10 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		E00000000000000000000010 /* PokerTurnActivityAttributes.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PokerTurnActivityAttributes.swift; sourceTree = "<group>"; };
+		E00000000000000000000011 /* ClubPokerLiveActivityWidget.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ClubPokerLiveActivityWidget.swift; sourceTree = "<group>"; };
+		E00000000000000000000012 /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		E00000000000000000000013 /* ClubPokerLiveActivityExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ClubPokerLiveActivityExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		04191E3D2D0C573F7C6646D9 /* TableLedgerScreen.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TableLedgerScreen.swift; sourceTree = "<group>"; };
 		07D2759A897F8B2B0B7D4987 /* ProtoCodec.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ProtoCodec.swift; sourceTree = "<group>"; };
 		139816A9D3895E4D07D6F888 /* ServerEnvironmentPickerView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ServerEnvironmentPickerView.swift; sourceTree = "<group>"; };
@@ -210,6 +236,13 @@
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
+		E00000000000000000000031 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		17AB5130D8DD586D48F84C64 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
@@ -246,9 +279,21 @@
 			children = (
 				82DD9658A5C5DF2E15C83902 /* ClubPokerCore */,
 				DE19A3242364EEFFB53FBEF0 /* ClubPokerApp */,
+				E00000000000000000000020 /* ClubPokerLiveActivity */,
 			);
 			name = Sources;
 			path = Sources;
+			sourceTree = "<group>";
+		};
+		E00000000000000000000020 /* ClubPokerLiveActivity */ = {
+			isa = PBXGroup;
+			children = (
+				E00000000000000000000010 /* PokerTurnActivityAttributes.swift */,
+				E00000000000000000000011 /* ClubPokerLiveActivityWidget.swift */,
+				E00000000000000000000012 /* Info.plist */,
+			);
+			name = ClubPokerLiveActivity;
+			path = ClubPokerLiveActivity;
 			sourceTree = "<group>";
 		};
 		33AC922A07E7BAB4FD51063D /* ClubPokerTests */ = {
@@ -428,6 +473,7 @@
 				FD5B4EE0CF8F03F27E27A483 /* ClubPokerCore.framework */,
 				72894183C0926D21DB6D4C6A /* ClubPoker.app */,
 				B457294431425BAE72B0761B /* ClubPokerTests.xctest */,
+				E00000000000000000000013 /* ClubPokerLiveActivityExtension.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -511,6 +557,23 @@
 			productReference = FD5B4EE0CF8F03F27E27A483 /* ClubPokerCore.framework */;
 			productType = "com.apple.product-type.framework";
 		};
+		E00000000000000000000040 /* ClubPokerLiveActivityExtension */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = E00000000000000000000050 /* Build configuration list for PBXNativeTarget "ClubPokerLiveActivityExtension" */;
+			buildPhases = (
+				E00000000000000000000030 /* Sources */,
+				E00000000000000000000031 /* Frameworks */,
+				E00000000000000000000032 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = ClubPokerLiveActivityExtension;
+			productName = ClubPokerLiveActivityExtension;
+			productReference = E00000000000000000000013 /* ClubPokerLiveActivityExtension.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 		BC72C31283E1679696FD9E38 /* ClubPoker */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = FB0E4092EF21C395F445F6B5 /* Build configuration list for PBXNativeTarget "ClubPoker" */;
@@ -519,11 +582,13 @@
 				9AC91F988491BF0D83D14131 /* Frameworks */,
 				7B2E7946CBC50F41CF2BB275 /* Resources */,
 				5AF3D5636067B28F43A9F575 /* Embed Frameworks */,
+				E00000000000000000000033 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
 				417596091DDC668BF3250F8D /* PBXTargetDependency */,
+				E00000000000000000000042 /* PBXTargetDependency */,
 			);
 			name = ClubPoker;
 			packageProductDependencies = (
@@ -563,11 +628,19 @@
 				A256CC6ACDA4D72E923AD3AA /* ClubPokerCore */,
 				BC72C31283E1679696FD9E38 /* ClubPoker */,
 				2940E96E3A2526010C9A8129 /* ClubPokerTests */,
+				E00000000000000000000040 /* ClubPokerLiveActivityExtension */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
+		E00000000000000000000032 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		7B2E7946CBC50F41CF2BB275 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -594,10 +667,20 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		E00000000000000000000030 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				E00000000000000000000002 /* PokerTurnActivityAttributes.swift in Sources */,
+				E00000000000000000000003 /* ClubPokerLiveActivityWidget.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		1CC5CA58DD82E9D1163A4C5B /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				E00000000000000000000001 /* PokerTurnActivityAttributes.swift in Sources */,
 				187A449BC00E70CB5FA36C43 /* SocialAuthService.swift in Sources */,
 				7477F8AEB66F2907F37AB656 /* ClubPokerApp.swift in Sources */,
 				80213EEDDD7CD1247C841D70 /* FloatingChatOverlayView.swift in Sources */,
@@ -688,6 +771,12 @@
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
+		E00000000000000000000042 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = ClubPokerLiveActivityExtension;
+			target = E00000000000000000000040 /* ClubPokerLiveActivityExtension */;
+			targetProxy = E00000000000000000000041 /* PBXContainerItemProxy */;
+		};
 		417596091DDC668BF3250F8D /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			name = ClubPokerCore;
@@ -709,6 +798,61 @@
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
+		E00000000000000000000051 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 24;
+				DEVELOPMENT_TEAM = RNUYCRA6B6;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Sources/ClubPokerLiveActivity/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.shekhardokania.clubpoker.LiveActivity;
+				PRODUCT_NAME = ClubPokerLiveActivityExtension;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_STRICT_CONCURRENCY = targeted;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		E00000000000000000000052 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 24;
+				DEVELOPMENT_TEAM = RNUYCRA6B6;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Sources/ClubPokerLiveActivity/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.shekhardokania.clubpoker.LiveActivity;
+				PRODUCT_NAME = ClubPokerLiveActivityExtension;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_STRICT_CONCURRENCY = targeted;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
 		3653370DDBF13232FE0925CC /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -796,7 +940,8 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CLANG_ENABLE_OBJC_WEAK = NO;
-				CODE_SIGN_ENTITLEMENTS = Sources/ClubPokerApp/ClubPoker.entitlements;
+				CLUBPOKER_APP_ENTITLEMENTS = Sources/ClubPokerApp/ClubPoker.entitlements;
+				CODE_SIGN_ENTITLEMENTS = "$(CLUBPOKER_APP_ENTITLEMENTS)";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 24;
 				DEVELOPMENT_TEAM = RNUYCRA6B6;
@@ -821,7 +966,8 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CLANG_ENABLE_OBJC_WEAK = NO;
-				CODE_SIGN_ENTITLEMENTS = Sources/ClubPokerApp/ClubPoker.entitlements;
+				CLUBPOKER_APP_ENTITLEMENTS = Sources/ClubPokerApp/ClubPoker.entitlements;
+				CODE_SIGN_ENTITLEMENTS = "$(CLUBPOKER_APP_ENTITLEMENTS)";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 24;
 				DEVELOPMENT_TEAM = RNUYCRA6B6;
@@ -993,6 +1139,15 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
+		E00000000000000000000050 /* Build configuration list for PBXNativeTarget "ClubPokerLiveActivityExtension" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E00000000000000000000051 /* Debug */,
+				E00000000000000000000052 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 		509A92B71E4816CD7C6B8667 /* Build configuration list for PBXProject "ClubPoker" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (

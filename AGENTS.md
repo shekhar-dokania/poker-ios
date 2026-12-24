@@ -3,8 +3,7 @@
 Applies to all work under `poker-ios` (Swift / SwiftUI).
 
 ## 1. Hard Repository Constraints
-- **ZERO edits to `project.pbxproj`.**
-- **ZERO new `.swift` files.** Place new helpers and unit tests inside existing `.swift` files.
+- **Keep target membership strict:** New app/core files live inside existing `.swift` files unless explicitly adding a separate Apple extension target (e.g., `ClubPokerLiveActivityExtension`). Always validate `.pbxproj` edits with `plutil -lint` and `xcodebuild -list` (never use Ruby).
 - **macOS disk hygiene:** Always pass `-derivedDataPath /tmp/dd-ios` and `COMPILER_INDEX_STORE_ENABLE=NO` to `xcodebuild`, and immediately run `rm -rf /tmp/dd-ios` when done.
 
 ## 2. Product Quality, Visual Craft & Cross-Platform Parity

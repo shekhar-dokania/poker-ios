@@ -479,12 +479,23 @@ public struct TableScreen: View {
                 )
             }
             syncBackgroundTurnAlert()
+            syncLiveActivity()
         }
-        .onChange(of: scenePhase) { _, _ in
+        .onChange(of: scenePhase) { _, newPhase in
             syncBackgroundTurnAlert()
+            if newPhase == .active {
+                syncLiveActivity()
+            }
+        }
+        .onChange(of: liveActivityTriggerKey) { _, _ in
+            syncLiveActivity()
+        }
+        .onAppear {
+            syncLiveActivity()
         }
         .onDisappear {
             cancelLocalTurnAlertAndReset()
+            endLiveActivity()
         }
         .onChange(of: state.handId) { _, _ in
             lastBoardCount = state.boardA.count
@@ -584,6 +595,48 @@ public struct TableScreen: View {
 
     private var resolvedNumericTableId: Int64 {
         state.numericTableId ?? Int64(state.tableIdOrCode) ?? 0
+    }
+
+    private var liveActivityTriggerKey: String {
+        let seated = state.heroSeat != nil
+        let heroStack = state.heroSeat?.stack ?? 0
+        let heroBet = state.heroSeat?.streetBet ?? 0
+        let toCall = max(0, state.currentBet - heroBet)
+        return "\(resolvedNumericTableId)|\(seated)|\(state.tableTerminated)|\(state.isPaused)|\(state.isHeroTurn)|\(state.handId)|\(state.potTotal)|\(toCall)|\(heroStack)"
+    }
+
+    private func syncLiveActivity() {
+        #if canImport(ActivityKit)
+        let tid = resolvedNumericTableId
+        guard tid > 0 else { return }
+        guard let hero = state.heroSeat, !state.tableTerminated else {
+            PokerLiveActivityManager.shared.endTableActivity(tableId: tid)
+            return
+        }
+        let toCall = max(0, state.currentBet - hero.streetBet)
+        let remSecs = max(0, (state.turnRemainingMs + 999) / 1000)
+        PokerLiveActivityManager.shared.upsertTableActivity(
+            tableId: tid,
+            tableName: state.tableName,
+            blindsLabel: "\(state.smallBlind)/\(state.bigBlind)",
+            isHeroTurn: state.isHeroTurn,
+            toCall: toCall,
+            potChips: state.potTotal,
+            heroStack: hero.stack,
+            remainingSeconds: remSecs,
+            handNumber: Int64(truncatingIfNeeded: state.handId),
+            isPaused: state.isPaused
+        )
+        #endif
+    }
+
+    private func endLiveActivity() {
+        #if canImport(ActivityKit)
+        let tid = resolvedNumericTableId
+        if tid > 0 {
+            PokerLiveActivityManager.shared.endTableActivity(tableId: tid)
+        }
+        #endif
     }
 
     private func cancelLocalTurnAlertAndReset() {
@@ -3069,7 +3122,7 @@ private struct ShowdownResultCardView: View {
                         expanded.toggle()
                     }
                 } label: {
-                    VStack(alignment: .leading, spacing: 4) {
+                    VStack(alignment: expanded ? .leading : .center, spacing: 4) {
                         HStack(spacing: 5) {
                             if hasDual, let a0 = board0Awards.first, let a1 = board1Awards.first {
                                 VStack(alignment: .leading, spacing: 3) {
@@ -3095,7 +3148,6 @@ private struct ShowdownResultCardView: View {
                                 .padding(.top, 2)
                         }
                     }
-                    .frame(maxWidth: 240, alignment: .leading)
                     .padding(.horizontal, 10)
                     .padding(.vertical, expanded || hasDual ? 5 : 4)
                     .background(
@@ -3108,6 +3160,7 @@ private struct ShowdownResultCardView: View {
                     )
                 }
                 .buttonStyle(.plain)
+                .frame(maxWidth: 240)
                 .accessibilityIdentifier("table_showdown_explain_card")
                 .accessibilityHint("Double tap to explain why this hand won")
                 .onChange(of: handId) { _, _ in
