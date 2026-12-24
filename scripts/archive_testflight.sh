@@ -9,8 +9,10 @@ set -euo pipefail
 #   EXPORT_ONLY=1 ./scripts/archive_testflight.sh        # Export .ipa locally instead of uploading
 #   KEEP_ARCHIVE=1 ./scripts/archive_testflight.sh       # Retain ClubPoker.xcarchive after completion
 #   REQUIRE_SENTRY_DSYM_UPLOAD=1 ./scripts/archive_testflight.sh # Fail if sentry-cli or SENTRY_AUTH_TOKEN is missing
+#   SKIP_EXTERNAL_BETA=1 ./scripts/archive_testflight.sh # Skip auto-attaching to Dealers Beta External + Beta App Review
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+export PATH="/opt/homebrew/bin:${PATH}"
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 
 ARCHIVE_DIR="${ROOT_DIR}/build/TestFlight"
@@ -19,8 +21,15 @@ EXPORT_DIR="${ARCHIVE_DIR}/Export"
 EXPORT_OPTIONS="${ROOT_DIR}/scripts/ExportOptionsTestFlight.plist"
 SOURCE_ENTITLEMENTS="${ROOT_DIR}/Sources/ClubPokerApp/ClubPoker.entitlements"
 RELEASE_ENTITLEMENTS="${ARCHIVE_DIR}/Release.entitlements"
+SENTRY_ENV_FILE="${HOME}/.sentry/clubpoker_sentry.env"
+if [[ -f "${SENTRY_ENV_FILE}" ]]; then
+  set -a
+  # shellcheck source=/dev/null
+  source "${SENTRY_ENV_FILE}"
+  set +a
+fi
 SENTRY_ORG="${SENTRY_ORG:-ace-kicker}"
-SENTRY_PROJECT="${SENTRY_PROJECT:-ace-kicker-ios}"
+SENTRY_PROJECT="${SENTRY_PROJECT:-poker-ios}"
 
 mkdir -p "${ARCHIVE_DIR}"
 rm -rf "${ARCHIVE_PATH}" "${EXPORT_DIR}" "${RELEASE_ENTITLEMENTS}"
@@ -116,7 +125,12 @@ verify_ipa_production_entitlements() {
   echo "==> Verified aps-environment=production in ${ipa_path}"
 }
 
-if [[ -n "${SENTRY_AUTH_TOKEN:-}" ]] && command -v sentry-cli >/dev/null 2>&1; then
+HAS_SENTRY_AUTH=0
+if [[ -n "${SENTRY_AUTH_TOKEN:-}" ]] || [[ -f "${HOME}/.sentryclirc" ]]; then
+  HAS_SENTRY_AUTH=1
+fi
+
+if [[ "${HAS_SENTRY_AUTH}" == "1" ]] && command -v sentry-cli >/dev/null 2>&1; then
   echo "==> Uploading dSYMs to Sentry (${SENTRY_ORG}/${SENTRY_PROJECT})..."
   sentry-cli debug-files upload \
     --org "${SENTRY_ORG}" \
@@ -124,8 +138,8 @@ if [[ -n "${SENTRY_AUTH_TOKEN:-}" ]] && command -v sentry-cli >/dev/null 2>&1; t
     "${ARCHIVE_PATH}/dSYMs"
 else
   MISSING_REASONS=()
-  if [[ -z "${SENTRY_AUTH_TOKEN:-}" ]]; then
-    MISSING_REASONS+=("SENTRY_AUTH_TOKEN is unset")
+  if [[ "${HAS_SENTRY_AUTH}" != "1" ]]; then
+    MISSING_REASONS+=("SENTRY_AUTH_TOKEN or ~/.sentryclirc is missing")
   fi
   if ! command -v sentry-cli >/dev/null 2>&1; then
     MISSING_REASONS+=("sentry-cli is not installed")
@@ -135,7 +149,7 @@ else
     echo "ERROR: Sentry dSYM upload required (REQUIRE_SENTRY_DSYM_UPLOAD=1) but ${REASON_MSG}." >&2
     exit 1
   else
-    echo "WARNING: Skipping Sentry dSYM upload (${REASON_MSG}). Set SENTRY_AUTH_TOKEN and install sentry-cli to upload crash symbols." >&2
+    echo "WARNING: Skipping Sentry dSYM upload (${REASON_MSG}). Configure SENTRY_AUTH_TOKEN (~/.sentry/clubpoker_sentry.env) or run 'sentry-cli login'." >&2
   fi
 fi
 
@@ -181,6 +195,15 @@ else
     -allowProvisioningUpdates \
     ${AUTH_FLAGS[@]+"${AUTH_FLAGS[@]}"}
   echo "==> Upload complete! Check App Store Connect -> TestFlight for Ace Kicker: Poker with Friends (Apple ID 6846965652)."
+  if [[ "${SKIP_EXTERNAL_BETA:-0}" != "1" ]]; then
+    echo "==> Attaching build to Dealers Beta External and submitting for Beta App Review..."
+    python3 "${ROOT_DIR}/scripts/publish_testflight_external.py" \
+      --app-id "${ASC_APP_ID:-6846965652}" \
+      --group-id "${TESTFLIGHT_EXTERNAL_GROUP_ID:-ffa16ea2-748b-4bb8-a93d-99f396a22174}" \
+      ${BUILD_NUMBER:+--build-number "${BUILD_NUMBER}"}
+  else
+    echo "==> SKIP_EXTERNAL_BETA=1 set; skipping external beta group attachment."
+  fi
   if [[ "${KEEP_ARCHIVE:-0}" != "1" ]]; then
     rm -rf "${ARCHIVE_PATH}" "${EXPORT_DIR}" "${RELEASE_ENTITLEMENTS}" "${LOCAL_PLIST}"
   fi

@@ -43,4 +43,5 @@ Update impacted Markdown docs alongside code changes (Markdown files never requi
 
 ## 8. Release & Communication Discipline
 - Never commit, push, or install onto devices without explicit user request.
+- TestFlight uploads (`scripts/archive_testflight.sh`) always attach the processed `VALID` build to `Dealers Beta External` (`ffa16ea2-748b-4bb8-a93d-99f396a22174`) and submit for Beta App Review automatically via `scripts/publish_testflight_external.py` (opt out only with `SKIP_EXTERNAL_BETA=1`).
 - Before asking the user for input, briefly state current context/status and what the decision is about.
