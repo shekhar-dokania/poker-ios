@@ -792,7 +792,7 @@ final class UiLogicAndValidationTests: XCTestCase {
 
         // Critical PLO4 Trap 3: Quads on board CANNOT be played as Four of a Kind!
         XCTAssertEqual(
-            "Board Aces • 9-8",
+            "Nine-8 Kickers • Board Aces",
             PokerHandEvaluator.evaluateLabel(
                 holeCards: [card("9d"), card("8d"), card("7h"), card("6h")],
                 boardA: [card("Ac"), card("Ad"), card("Ah"), card("As"), card("2c")],
@@ -802,7 +802,7 @@ final class UiLogicAndValidationTests: XCTestCase {
 
         // PLO4 paired board shows hero's kicker edge
         XCTAssertEqual(
-            "Board Sixes • Q-J",
+            "Queen-J Kickers • Board Sixes",
             PokerHandEvaluator.evaluateLabel(
                 holeCards: [card("Qs"), card("Jh"), card("8s"), card("4c")],
                 boardA: [card("6c"), card("6d"), card("2h")],
@@ -810,7 +810,7 @@ final class UiLogicAndValidationTests: XCTestCase {
             )
         )
         XCTAssertEqual(
-            "Board Sixes • 5-4",
+            "Five-4 Kickers • Board Sixes",
             PokerHandEvaluator.evaluateLabel(
                 holeCards: [card("3s"), card("2d"), card("5h"), card("4c")],
                 boardA: [card("6c"), card("6d"), card("Kh"), card("9s"), card("8c")],
@@ -818,10 +818,83 @@ final class UiLogicAndValidationTests: XCTestCase {
             )
         )
         XCTAssertEqual(
-            "Trips • Sixes • A",
+            "Trips • Sixes • Ace Kicker",
             PokerHandEvaluator.evaluateLabel(
                 holeCards: [card("6s"), card("Ad")],
                 boardA: [card("6c"), card("6d"), card("Kh")],
+                variant: .nlh
+            )
+        )
+        // NLH Ace Kicker / Queen Kicker / Playing the Board / Board Two Pair / Board Quads / Straight tie-break
+        let akPair = PokerHandEvaluator.evaluateBestHand(
+            holeCards: [card("As"), card("3d")],
+            board: [card("7c"), card("7d"), card("Kh"), card("8s"), card("2c")],
+            variant: .nlh
+        )!
+        XCTAssertEqual("Ace Kicker • Board Sevens", akPair.label)
+        XCTAssertEqual("Ace Kicker", akPair.shortLabel)
+
+        let qkPair = PokerHandEvaluator.evaluateBestHand(
+            holeCards: [card("Qs"), card("4d")],
+            board: [card("7c"), card("7d"), card("Kh"), card("8s"), card("2c")],
+            variant: .nlh
+        )!
+        XCTAssertEqual("Queen Kicker • Board Sevens", qkPair.label)
+        XCTAssertEqual("Queen Kicker", qkPair.shortLabel)
+
+        let boardOnly = PokerHandEvaluator.evaluateBestHand(
+            holeCards: [card("3s"), card("2d")],
+            board: [card("7c"), card("7d"), card("Kh"), card("Qs"), card("9c")],
+            variant: .nlh
+        )!
+        XCTAssertEqual("Playing the Board • Sevens", boardOnly.label)
+        XCTAssertEqual("Board", boardOnly.shortLabel)
+
+        XCTAssertEqual(
+            "Ace Kicker • Board Two Pair",
+            PokerHandEvaluator.evaluateLabel(
+                holeCards: [card("As"), card("2d")],
+                boardA: [card("Kd"), card("Kc"), card("Qh"), card("Qs"), card("3c")],
+                variant: .nlh
+            )
+        )
+        XCTAssertEqual(
+            "Ace Kicker • Board Quads",
+            PokerHandEvaluator.evaluateLabel(
+                holeCards: [card("As"), card("2d")],
+                boardA: [card("7c"), card("7d"), card("7h"), card("7s"), card("3c")],
+                variant: .nlh
+            )
+        )
+        XCTAssertEqual(
+            "Playing the Board • Quads",
+            PokerHandEvaluator.evaluateLabel(
+                holeCards: [card("3s"), card("2d")],
+                boardA: [card("7c"), card("7d"), card("7h"), card("7s"), card("Kc")],
+                variant: .nlh
+            )
+        )
+        XCTAssertEqual(
+            "Pair of Kings • Ace Kicker",
+            PokerHandEvaluator.evaluateLabel(
+                holeCards: [card("Ks"), card("Ad")],
+                boardA: [card("Kh"), card("9c"), card("5d"), card("3s"), card("2c")],
+                variant: .nlh
+            )
+        )
+        XCTAssertEqual(
+            "Playing the Board • Straight",
+            PokerHandEvaluator.evaluateLabel(
+                holeCards: [card("3s"), card("2d")],
+                boardA: [card("5c"), card("6d"), card("7h"), card("8s"), card("9c")],
+                variant: .nlh
+            )
+        )
+        XCTAssertEqual(
+            "Nine-High Straight",
+            PokerHandEvaluator.evaluateLabel(
+                holeCards: [card("8d"), card("2c")],
+                boardA: [card("5c"), card("6d"), card("7h"), card("8s"), card("9c")],
                 variant: .nlh
             )
         )
@@ -1660,6 +1733,129 @@ final class UiLogicAndValidationTests: XCTestCase {
         XCTAssertNotNil(validateClubScheduleInput(title: "Valid", smallBlind: 0, bigBlind: 10, maxSeats: 6, scheduledStartMs: friMs, nowMs: nowMs))
         XCTAssertNotNil(validateClubScheduleInput(title: "Valid", smallBlind: 5, bigBlind: 10, maxSeats: 10, scheduledStartMs: friMs, nowMs: nowMs))
         XCTAssertNotNil(validateClubScheduleInput(title: "Valid", smallBlind: 5, bigBlind: 10, maxSeats: 6, scheduledStartMs: nowMs - 1000, nowMs: nowMs))
+    }
+
+    func testBroadcastStoryCardDataMatchupRitAndMuckedFallbacks() {
+        let forbidden = ["rake", "real money", "cashout", "payout", "settlement", "withdraw", "deposit", "agent", "union"]
+        let pWinner = ReplayParticipant(
+            seat: 0, userId: 1, displayName: "Shekhar", avatarId: nil,
+            startingStack: 2000, endingStack: 3420, netDelta: 1420,
+            holeCards: [51, 38], revealedMask: 3
+        )
+        let pRunner = ReplayParticipant(
+            seat: 1, userId: 2, displayName: "Vikram", avatarId: nil,
+            startingStack: 2000, endingStack: 580, netDelta: -1420,
+            holeCards: [24, 11], revealedMask: 3
+        )
+        let pThird = ReplayParticipant(
+            seat: 2, userId: 3, displayName: "Rohan", avatarId: nil,
+            startingStack: 1000, endingStack: 600, netDelta: -400,
+            holeCards: [49, 36], revealedMask: 3
+        )
+        let cooler = HandReplayView(
+            handId: 48,
+            tableId: 7,
+            variant: "NLH",
+            smallBlind: 10,
+            bigBlind: 20,
+            totalPot: 2840,
+            winnerNames: ["Shekhar"],
+            winningHand: "Full House (Aces full of Sevens)",
+            winningCards: [51, 38, 12, 18, 31],
+            boardA: [12, 18, 39, 31, 7],
+            boardB: nil,
+            rabbitHuntCards: [],
+            participants: [pWinner, pRunner, pThird],
+            timeline: [
+                ReplayTimelineEvent(street: "preflop", kind: "raise", seat: 0, amount: 60),
+                ReplayTimelineEvent(street: "preflop", kind: "raise_to", seat: 1, amount: 180),
+                ReplayTimelineEvent(street: "river", kind: "all_in", seat: 0, amount: 1200),
+            ],
+            anonymized: false,
+            textSummary: ""
+        )
+        let data = HandStoryCardData.from(replay: cooler, heroUserId: 1)
+        XCTAssertEqual("MONSTER POT \u{2022} 142 BB", data.headlineRibbon)
+        XCTAssertEqual("NLH 10/20 \u{2022} HAND #48", data.stakesLine)
+        XCTAssertEqual("2,840", data.potChipsFormatted)
+        XCTAssertEqual("142 BB", data.potBbLabel)
+        XCTAssertEqual("Shekhar", data.winnerDisplayName)
+        XCTAssertEqual("Vikram", data.runnerUpName)
+        XCTAssertEqual([24, 11], data.runnerUpHoleCards)
+        XCTAssertEqual(1, data.extraShowdownOpponents)
+        XCTAssertFalse(data.runnerUpHandLabel.isEmpty)
+        XCTAssertEqual("3-Bet Preflop \u{2192} All-In River", data.actionLine)
+        for term in forbidden {
+            XCTAssertFalse(data.headlineRibbon.lowercased().contains(term))
+            XCTAssertFalse(data.potSubtitle.lowercased().contains(term))
+        }
+
+        // Run It Twice
+        var rit = cooler
+        rit.boardB = [12, 18, 39, 31, 24]
+        rit.boardAWinnerNames = ["Shekhar"]
+        rit.boardBWinnerNames = ["Vikram"]
+        rit.winningHandB = "Full House (Kings full of Sevens)"
+        rit.participants = [
+            ReplayParticipant(seat: 0, userId: 1, displayName: "Shekhar", avatarId: nil, startingStack: 2000, endingStack: 2000, netDelta: 0, holeCards: [51, 38], revealedMask: 3),
+            ReplayParticipant(seat: 1, userId: 2, displayName: "Vikram", avatarId: nil, startingStack: 2000, endingStack: 2000, netDelta: 0, holeCards: [24, 11], revealedMask: 3),
+        ]
+        let ritData = HandStoryCardData.from(replay: rit)
+        XCTAssertTrue(ritData.hasBoardB)
+        XCTAssertEqual("RUN IT TWICE \u{2022} 142 BB", ritData.headlineRibbon)
+        XCTAssertEqual("Vikram", ritData.runnerUpName)
+        XCTAssertNil(ritData.actionLine)
+
+        // Won without showdown (mucked)
+        var mucked = cooler
+        mucked.totalPot = 300
+        mucked.winningHand = "Won without showdown"
+        mucked.participants = [
+            ReplayParticipant(seat: 0, userId: 1, displayName: "Shekhar", avatarId: nil, startingStack: 2000, endingStack: 2150, netDelta: 150, holeCards: [51, 38], revealedMask: 3),
+            ReplayParticipant(seat: 1, userId: 2, displayName: "Vikram", avatarId: nil, startingStack: 2000, endingStack: 1850, netDelta: -150, holeCards: [nil, nil], revealedMask: 0),
+        ]
+        mucked.timeline = []
+        let muckedData = HandStoryCardData.from(replay: mucked)
+        XCTAssertNil(muckedData.runnerUpName)
+        XCTAssertTrue(muckedData.runnerUpHoleCards.isEmpty)
+        XCTAssertEqual("HAND OF THE NIGHT", muckedData.headlineRibbon)
+
+        for rankIdx in 0...8 {
+            let specs = storyCardPipSpecs(rankIndex: rankIdx)
+            XCTAssertEqual(rankIdx + 2, specs.count)
+            for pip in specs {
+                XCTAssertTrue((0.30...0.70).contains(pip.x))
+                XCTAssertTrue((0.18...0.82).contains(pip.y))
+            }
+        }
+        XCTAssertTrue(storyCardPipSpecs(rankIndex: 12).isEmpty)
+
+        // Ace Kicker Easter egg ribbon + kicker-first labels
+        var aceKicker = cooler
+        aceKicker.totalPot = 400
+        aceKicker.winningHand = "One Pair"
+        aceKicker.boardA = [5, 18, 37, 45, 0] // 7c 7d Kh 8s 2c
+        aceKicker.participants = [
+            ReplayParticipant(seat: 0, userId: 1, displayName: "Shekhar", avatarId: nil, startingStack: 2000, endingStack: 2200, netDelta: 200, holeCards: [51, 14], revealedMask: 3),
+            ReplayParticipant(seat: 1, userId: 2, displayName: "Vikram", avatarId: nil, startingStack: 2000, endingStack: 1800, netDelta: -200, holeCards: [49, 15], revealedMask: 3),
+        ]
+        aceKicker.timeline = []
+        let akData = HandStoryCardData.from(replay: aceKicker)
+        XCTAssertEqual("ACE KICKER! \u{2022} 20 BB", akData.headlineRibbon)
+        XCTAssertEqual("Ace Kicker \u{2022} Board Sevens", akData.handRankLabel)
+        XCTAssertEqual("Queen Kicker \u{2022} Board Sevens", akData.runnerUpHandLabel)
+
+        var boardQuads = aceKicker
+        boardQuads.totalPot = 200
+        boardQuads.winningHand = "Four of a Kind"
+        boardQuads.boardA = [5, 18, 31, 44, 1] // 7c 7d 7h 7s 3c
+        boardQuads.participants = [
+            ReplayParticipant(seat: 0, userId: 1, displayName: "Shekhar", avatarId: nil, startingStack: 2000, endingStack: 2100, netDelta: 100, holeCards: [51, 13], revealedMask: 3),
+            ReplayParticipant(seat: 1, userId: 2, displayName: "Vikram", avatarId: nil, startingStack: 2000, endingStack: 1900, netDelta: -100, holeCards: [49, 15], revealedMask: 3),
+        ]
+        let bqData = HandStoryCardData.from(replay: boardQuads)
+        XCTAssertEqual("ACE KICKER!", bqData.headlineRibbon)
+        XCTAssertEqual("Ace Kicker \u{2022} Board Quads", bqData.handRankLabel)
     }
 
     func testFormatYourTurnAlertCopy() {

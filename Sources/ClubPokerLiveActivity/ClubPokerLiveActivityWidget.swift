@@ -301,10 +301,21 @@ struct PokerTurnLiveActivityWidget: Widget {
                         .foregroundColor(LiveActivityPalette.gold)
                         .frame(maxWidth: 46)
                 } else {
-                    Text(formatCompactChips(context.state.potChips))
-                        .font(.system(size: 12, weight: .bold, design: .rounded))
-                        .monospacedDigit()
-                        .foregroundColor(LiveActivityPalette.textPrimary)
+                    VStack(alignment: .trailing, spacing: -1.5) {
+                        Text("POT")
+                            .font(.system(size: 7.5, weight: .heavy))
+                            .tracking(0.3)
+                            .foregroundColor(LiveActivityPalette.gold)
+                            .lineLimit(1)
+                        Text(formatCompactChips(context.state.potChips))
+                            .font(.system(size: 11.5, weight: .bold, design: .rounded))
+                            .monospacedDigit()
+                            .minimumScaleFactor(0.75)
+                            .foregroundColor(LiveActivityPalette.textPrimary)
+                            .lineLimit(1)
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Pot \(formatCompactChips(context.state.potChips))")
                 }
             } minimal: {
                 Image(systemName: "suit.spade.fill")

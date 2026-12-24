@@ -2400,6 +2400,8 @@ private struct PortraitPokerFeltView: View {
                     handId: state.handId,
                     awards: state.lastAwards,
                     seats: state.seats,
+                    boardA: state.boardA,
+                    boardB: state.boardB,
                     bigBlind: max(1, state.bigBlind),
                     displayInBigBlinds: displayPrefs.displayInBigBlinds,
                     variant: state.variant,
@@ -3112,6 +3114,8 @@ private struct ShowdownResultCardView: View {
     let handId: UInt64
     let awards: [BoardPotAward]
     let seats: [SeatView]
+    let boardA: [PokerCard]
+    let boardB: [PokerCard]
     let bigBlind: Int64
     let displayInBigBlinds: Bool
     let variant: GameVariant
@@ -3202,7 +3206,18 @@ private struct ShowdownResultCardView: View {
     private func showdownRow(runTag: String?, award: BoardPotAward) -> some View {
         let names = winnerNames(for: award.winnerSeats)
         let amt = formatChipAmount(chips: award.amountEach, bigBlind: bigBlind, displayInBigBlinds: displayInBigBlinds)
-        let desc = award.handDescription.trimmingCharacters(in: .whitespacesAndNewlines)
+        let targetBoard = award.boardIndex == 1 ? boardB : boardA
+        let winnerHoleCards: [PokerCard] = {
+            guard let firstSeat = award.winnerSeats.first,
+                  let seat = seats.first(where: { $0.seat == firstSeat })
+            else { return [] }
+            return seat.holeCards.filter { (0...51).contains($0.raw) }
+        }()
+        let evaluatedDesc: String? = (winnerHoleCards.count >= 2 && targetBoard.count >= 3)
+            ? PokerHandEvaluator.evaluateLabel(holeCards: winnerHoleCards, boardA: targetBoard, variant: variant)
+            : nil
+        let desc = (evaluatedDesc.flatMap { $0.isEmpty ? nil : $0 })
+            ?? award.handDescription.trimmingCharacters(in: .whitespacesAndNewlines)
         HStack(spacing: 5) {
             if let runTag {
                 Text(runTag)

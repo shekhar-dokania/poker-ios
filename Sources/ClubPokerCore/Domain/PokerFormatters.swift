@@ -958,19 +958,22 @@ public enum PokerHandEvaluator {
         public let secondaryRank: Int
         public let score: Int
         public let detailLabel: String?
+        public let shortDetailLabel: String?
 
         public init(
             category: HandCategory,
             primaryRank: Int,
             secondaryRank: Int,
             score: Int,
-            detailLabel: String? = nil
+            detailLabel: String? = nil,
+            shortDetailLabel: String? = nil
         ) {
             self.category = category
             self.primaryRank = primaryRank
             self.secondaryRank = secondaryRank
             self.score = score
             self.detailLabel = detailLabel
+            self.shortDetailLabel = shortDetailLabel
         }
 
         public static func < (lhs: Evaluation, rhs: Evaluation) -> Bool {
@@ -996,6 +999,9 @@ public enum PokerHandEvaluator {
         }
 
         public var shortLabel: String {
+            if let shortDetailLabel, !shortDetailLabel.isEmpty {
+                return shortDetailLabel
+            }
             switch category {
             case .royalFlush: return "Royal Flush"
             case .straightFlush: return "Straight Flush"
@@ -1073,7 +1079,7 @@ public enum PokerHandEvaluator {
                                     validBoard[b2],
                                     validBoard[b3]
                                 )
-                                if best == nil || eval > best! {
+                                if best == nil || eval > best! || (eval == best! && 2 > bestHoleRanks.count) {
                                     best = eval
                                     bestHoleRanks = [validHole[h1].rankIndex, validHole[h2].rankIndex]
                                 }
@@ -1093,7 +1099,13 @@ public enum PokerHandEvaluator {
                         for l in (k + 1)..<(n - 1) {
                             for m in (l + 1)..<n {
                                 let eval = evaluateFive(pool[i], pool[j], pool[k], pool[l], pool[m])
-                                if best == nil || eval > best! {
+                                var usedCount = 0
+                                if i < hCount { usedCount += 1 }
+                                if j < hCount { usedCount += 1 }
+                                if k < hCount { usedCount += 1 }
+                                if l < hCount { usedCount += 1 }
+                                if m < hCount { usedCount += 1 }
+                                if best == nil || eval > best! || (eval == best! && usedCount > bestHoleRanks.count) {
                                     best = eval
                                     var used: [Int] = []
                                     if i < hCount { used.append(pool[i].rankIndex) }
@@ -1115,77 +1127,125 @@ public enum PokerHandEvaluator {
         for c in validBoard {
             boardCounts[c.rankIndex] += 1
         }
-        let detail = formatRelativeLabel(eval: best, boardCounts: boardCounts, holeUsedRanks: bestHoleRanks)
+        let formatted = formatRelativeLabel(eval: best, boardCounts: boardCounts, holeUsedRanks: bestHoleRanks)
         return Evaluation(
             category: best.category,
             primaryRank: best.primaryRank,
             secondaryRank: best.secondaryRank,
             score: best.score,
-            detailLabel: detail
+            detailLabel: formatted.label,
+            shortDetailLabel: formatted.shortLabel
         )
     }
 
-    private static func formatRelativeLabel(eval: Evaluation, boardCounts: [Int], holeUsedRanks: [Int]) -> String {
+    private static func formatRelativeLabel(eval: Evaluation, boardCounts: [Int], holeUsedRanks: [Int]) -> (label: String, shortLabel: String) {
         let t0 = eval.primaryRank
         let t1 = eval.secondaryRank
+        let holeUsedCount = holeUsedRanks.count
         func holeCount(_ r: Int) -> Int {
             holeUsedRanks.reduce(0) { $0 + ($1 == r ? 1 : 0) }
         }
-        func heroKickers(excluding ex0: Int, _ ex1: Int = -1) -> String {
-            let ks = holeUsedRanks.filter { $0 != ex0 && $0 != ex1 }.sorted(by: >).prefix(2)
-            return ks.map { rankShort($0) }.joined(separator: "-")
+        func kickerRanks(excluding ex0: Int, _ ex1: Int = -1) -> (Int, Int) {
+            let ks = holeUsedRanks.filter { $0 != ex0 && $0 != ex1 }.sorted(by: >)
+            let k0 = ks.count >= 1 ? ks[0] : -1
+            let k1 = ks.count >= 2 ? ks[1] : -1
+            return (k0, k1)
+        }
+        func shortKickers(_ k0: Int, _ k1: Int) -> String {
+            if k0 >= 0 && k1 >= 0 { return "\(rankShort(k0))-\(rankShort(k1))" }
+            if k0 >= 0 { return rankShort(k0) }
+            return ""
+        }
+        func kickerFirst(_ k0: Int, _ k1: Int, context: String) -> (String, String) {
+            if k0 >= 0 && k1 >= 0 {
+                return ("\(rankSingular(k0))-\(rankShort(k1)) Kickers • \(context)", "\(rankSingular(k0)) Kicker")
+            }
+            if k0 >= 0 {
+                return ("\(rankSingular(k0)) Kicker • \(context)", "\(rankSingular(k0)) Kicker")
+            }
+            return ("Playing the Board • \(context)", "Board")
         }
         switch eval.category {
         case .highCard:
-            let ks = heroKickers(excluding: t0)
+            let (k0, k1) = kickerRanks(excluding: t0)
             let base = "\(rankSingular(t0))-High"
-            return ks.isEmpty ? base : "\(base) • \(ks)"
+            if holeCount(t0) > 0 {
+                let ks = shortKickers(k0, k1)
+                return (ks.isEmpty ? base : "\(base) • \(ks)", base)
+            }
+            return kickerFirst(k0, k1, context: base)
         case .onePair:
             let hPair = holeCount(t0)
-            let ks = heroKickers(excluding: t0)
-            let kSuffix = ks.isEmpty ? "" : " • \(ks)"
+            let (k0, k1) = kickerRanks(excluding: t0)
             if boardCounts[t0] >= 2 && hPair == 0 {
-                return "Board \(rankPlural(t0))\(kSuffix)"
+                if k0 >= 0 {
+                    return kickerFirst(k0, k1, context: "Board \(rankPlural(t0))")
+                }
+                return ("Playing the Board • \(rankPlural(t0))", "Board")
             }
             if hPair == 2 {
-                return "Pocket \(rankPlural(t0))"
+                return ("Pocket \(rankPlural(t0))", "Pair")
             }
-            return "Pair of \(rankPlural(t0))\(kSuffix)"
+            if k0 == 12 && k1 < 0 {
+                return ("Pair of \(rankPlural(t0)) • Ace Kicker", "Pair")
+            }
+            let ks = shortKickers(k0, k1)
+            let kSuffix = ks.isEmpty ? "" : " • \(ks)"
+            return ("Pair of \(rankPlural(t0))\(kSuffix)", "Pair")
         case .twoPair:
             let h0 = holeCount(t0)
             let h1 = holeCount(t1)
             if boardCounts[t0] >= 2 && boardCounts[t1] >= 2 && h0 == 0 && h1 == 0 {
-                let ks = heroKickers(excluding: t0, t1)
-                let kSuffix = ks.isEmpty ? "" : " • \(ks)"
-                return "Board \(rankPlural(t0)) & \(rankPlural(t1))\(kSuffix)"
+                let (k0, _) = kickerRanks(excluding: t0, t1)
+                if k0 >= 0 {
+                    return ("\(rankSingular(k0)) Kicker • Board Two Pair", "\(rankSingular(k0)) Kicker")
+                }
+                return ("Playing the Board • Two Pair", "Board")
             }
-            return "Two Pair • \(rankPlural(t0)) & \(rankPlural(t1))"
+            return ("Two Pair • \(rankPlural(t0)) & \(rankPlural(t1))", "Two Pair")
         case .threeOfAKind:
             let hTrips = holeCount(t0)
-            let ks = heroKickers(excluding: t0)
-            let kSuffix = ks.isEmpty ? "" : " • \(ks)"
+            let (k0, k1) = kickerRanks(excluding: t0)
             if hTrips == 2 {
-                return "Set of \(rankPlural(t0))"
+                return ("Set of \(rankPlural(t0))", "Trips")
             }
             if boardCounts[t0] >= 3 && hTrips == 0 {
-                return "Board \(rankPlural(t0))\(kSuffix)"
+                if k0 >= 0 {
+                    return kickerFirst(k0, k1, context: "Board \(rankPlural(t0))")
+                }
+                return ("Playing the Board • Trips", "Board")
             }
             if boardCounts[t0] >= 2 && hTrips == 1 {
-                return "Trips • \(rankPlural(t0))\(kSuffix)"
+                if k0 == 12 && k1 < 0 {
+                    return ("Trips • \(rankPlural(t0)) • Ace Kicker", "Trips")
+                }
+                let ks = shortKickers(k0, k1)
+                let kSuffix = ks.isEmpty ? "" : " • \(ks)"
+                return ("Trips • \(rankPlural(t0))\(kSuffix)", "Trips")
             }
-            return "Three \(rankPlural(t0))"
+            return ("Three \(rankPlural(t0))", "Trips")
         case .straight:
-            return "\(rankSingular(t0))-High Straight"
+            let base = "\(rankSingular(t0))-High Straight"
+            return holeUsedCount == 0 ? ("Playing the Board • Straight", "Board") : (base, "Straight")
         case .flush:
-            return "\(rankSingular(t0))-High Flush"
+            let base = "\(rankSingular(t0))-High Flush"
+            return holeUsedCount == 0 ? ("Playing the Board • Flush", "Board") : (base, "Flush")
         case .fullHouse:
-            return "\(rankPlural(t0)) over \(rankPlural(t1))"
+            let base = "\(rankPlural(t0)) over \(rankPlural(t1))"
+            return holeUsedCount == 0 ? ("Playing the Board • Full House", "Board") : (base, "Full House")
         case .fourOfAKind:
-            return "Quad \(rankPlural(t0))"
+            if boardCounts[t0] >= 4 && holeCount(t0) == 0 {
+                let (k0, _) = kickerRanks(excluding: t0)
+                if k0 >= 0 {
+                    return ("\(rankSingular(k0)) Kicker • Board Quads", "\(rankSingular(k0)) Kicker")
+                }
+                return ("Playing the Board • Quads", "Board")
+            }
+            return ("Quad \(rankPlural(t0))", "Quads")
         case .straightFlush:
-            return "Straight Flush"
+            return holeUsedCount == 0 ? ("Playing the Board • Straight Flush", "Board") : ("Straight Flush", "Straight Flush")
         case .royalFlush:
-            return "Royal Flush"
+            return holeUsedCount == 0 ? ("Playing the Board • Royal Flush", "Board") : ("Royal Flush", "Royal Flush")
         }
     }
 

@@ -4989,3 +4989,357 @@ public struct CancelClubScheduleResponse: Codable, Sendable, Equatable {
         cancelled = try c.decodeIfPresent(Bool.self, forKey: .cancelled) ?? false
     }
 }
+
+public struct HandStoryCardData: Sendable, Equatable {
+    public let headlineRibbon: String
+    public let stakesLine: String
+    public let winnerDisplayName: String
+    public let potChipsFormatted: String
+    public let potBbLabel: String?
+    public let potSubtitle: String
+    public let handRankLabel: String
+    public let featuredName: String
+    public let featuredHoleCards: [Int]
+    public let runnerUpName: String?
+    public let runnerUpHoleCards: [Int]
+    public let runnerUpHandLabel: String
+    public let extraShowdownOpponents: Int
+    public let boardA: [Int]
+    public let boardB: [Int]
+    public let winningCardsA: Set<Int>
+    public let winningCardsB: Set<Int>
+    public let actionLine: String?
+    public let hasBoardB: Bool
+
+    public static func from(
+        replay: HandReplayView,
+        heroUserId: Int64 = 0,
+        handNumber: Int64 = 0
+    ) -> HandStoryCardData {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .decimal
+        formatter.locale = Locale(identifier: "en_US")
+
+        let boardA = replay.boardA.filter { (0...51).contains($0) }
+        let boardB = (replay.boardB ?? []).filter { (0...51).contains($0) }
+        let hasBoardB = !boardB.isEmpty
+        let winningCardsA = Set(replay.winningCards.filter { (0...51).contains($0) })
+        let winningCardsB = Set(replay.winningCardsB.filter { (0...51).contains($0) })
+
+        let winnerNames: [String]
+        if !replay.winnerNames.isEmpty {
+            winnerNames = replay.winnerNames
+        } else if let top = replay.participants.max(by: { $0.netDelta < $1.netDelta }), top.netDelta > 0 {
+            winnerNames = [top.displayName]
+        } else {
+            winnerNames = []
+        }
+
+        let winnerDisplayName: String
+        if winnerNames.count > 1 {
+            winnerDisplayName = winnerNames.joined(separator: " & ")
+        } else if let first = winnerNames.first {
+            winnerDisplayName = first
+        } else {
+            winnerDisplayName = "Showdown Winner"
+        }
+
+        let run1WinnerNames = replay.boardAWinnerNames.isEmpty ? winnerNames : replay.boardAWinnerNames
+
+        let featuredPlayer: ReplayParticipant? =
+            replay.participants.first { p in
+                run1WinnerNames.contains { $0.caseInsensitiveCompare(p.displayName) == .orderedSame } &&
+                    p.holeCards.contains { if let c = $0 { return (0...51).contains(c) } else { return false } }
+            }
+            ?? replay.participants.first { p in
+                heroUserId > 0 && p.userId == heroUserId &&
+                    p.holeCards.contains { if let c = $0 { return (0...51).contains(c) } else { return false } }
+            }
+            ?? replay.participants.first { p in
+                p.holeCards.contains { if let c = $0 { return (0...51).contains(c) } else { return false } }
+            }
+
+        let featuredHoleCards = (featuredPlayer?.holeCards ?? []).compactMap { $0 }.filter { (0...51).contains($0) }
+        let trimmedFeatured = featuredPlayer?.displayName.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let featuredName = trimmedFeatured.isEmpty ? "WINNING HAND" : trimmedFeatured
+
+        let otherRevealed = replay.participants.filter { p in
+            p.seat != featuredPlayer?.seat &&
+                p.holeCards.compactMap { $0 }.filter { (0...51).contains($0) }.count >= 2
+        }
+        let nonWinnerRevealed = otherRevealed.filter { p in
+            !run1WinnerNames.contains { $0.caseInsensitiveCompare(p.displayName) == .orderedSame }
+        }
+        let candidatePool = nonWinnerRevealed.isEmpty ? otherRevealed : nonWinnerRevealed
+        let runnerUp = candidatePool.min { a, b in
+            if a.netDelta != b.netDelta { return a.netDelta < b.netDelta }
+            return a.seat < b.seat
+        }
+        let runnerUpHoleCards = (runnerUp?.holeCards ?? []).compactMap { $0 }.filter { (0...51).contains($0) }
+        let rawRunnerName = runnerUp?.displayName.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let runnerUpName: String? = rawRunnerName.isEmpty ? nil : String(rawRunnerName.prefix(18))
+        let extraShowdownOpponents = max(otherRevealed.count - 1, 0)
+
+        let evalVariant: GameVariant = (
+            replay.variant.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare("PLO4") == .orderedSame ||
+                featuredHoleCards.count >= 4 ||
+                runnerUpHoleCards.count >= 4
+        ) ? .plo4 : .nlh
+
+        let runnerUpHandLabel: String
+        if let runnerUp, runnerUpHoleCards.count >= 2 {
+            let evaluated = PokerHandEvaluator.evaluateLabel(
+                holeCards: runnerUpHoleCards.map { PokerCard($0) },
+                boardA: boardA.map { PokerCard($0) },
+                boardB: boardB.map { PokerCard($0) },
+                variant: evalVariant,
+                isDoubleBoard: hasBoardB
+            )
+            if let evaluated, !evaluated.isEmpty {
+                runnerUpHandLabel = evaluated
+            } else if let cat = replay.timeline.first(where: {
+                $0.kind.caseInsensitiveCompare("showdown") == .orderedSame &&
+                    $0.seat == runnerUp.seat &&
+                    !($0.category?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+            })?.category {
+                runnerUpHandLabel = cat.trimmingCharacters(in: .whitespacesAndNewlines)
+            } else {
+                runnerUpHandLabel = ""
+            }
+        } else {
+            runnerUpHandLabel = ""
+        }
+
+        let potChipsFormatted = formatter.string(from: NSNumber(value: replay.totalPot)) ?? String(replay.totalPot)
+        let potBbValue: Double? = replay.bigBlind > 0 ? Double(replay.totalPot) / Double(replay.bigBlind) : nil
+        let potBbLabel: String? = potBbValue.map { bb in
+            let fmt = bb.rounded() == bb ? String(Int64(bb)) : String(format: "%.1f", bb)
+            return "\(fmt) BB"
+        }
+        let potSubtitle = potBbLabel.map { "PLAY CHIPS POT \u{2022} \($0)" } ?? "PLAY CHIPS POT"
+
+        let primaryRaw = replay.winningHand.trimmingCharacters(in: .whitespacesAndNewlines)
+        let secondaryRaw = replay.winningHandB?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let isUnshownWin = primaryRaw.caseInsensitiveCompare("Won without showdown") == .orderedSame && runnerUpName == nil
+        let featuredIsRun1Winner = featuredPlayer.map { fp in
+            run1WinnerNames.contains { $0.caseInsensitiveCompare(fp.displayName) == .orderedSame }
+        } ?? false
+        let run1WinnerEval: String? = (featuredIsRun1Winner && featuredHoleCards.count >= 2 && boardA.count >= 3 && !isUnshownWin)
+            ? PokerHandEvaluator.evaluateLabel(
+                holeCards: featuredHoleCards.map { PokerCard($0) },
+                boardA: boardA.map { PokerCard($0) },
+                variant: evalVariant
+            )
+            : nil
+        let run2WinnerEval: String? = {
+            guard hasBoardB, boardB.count >= 3, !isUnshownWin else { return nil }
+            let run2Names = replay.boardBWinnerNames.isEmpty ? winnerNames : replay.boardBWinnerNames
+            let run2Player = replay.participants.first { p in
+                run2Names.contains { $0.caseInsensitiveCompare(p.displayName) == .orderedSame } &&
+                    p.holeCards.compactMap { $0 }.filter { (0...51).contains($0) }.count >= 2
+            }
+            let run2Cards = (run2Player?.holeCards ?? []).compactMap { $0 }.filter { (0...51).contains($0) }
+            guard run2Cards.count >= 2 else { return nil }
+            return PokerHandEvaluator.evaluateLabel(
+                holeCards: run2Cards.map { PokerCard($0) },
+                boardA: boardB.map { PokerCard($0) },
+                variant: evalVariant
+            )
+        }()
+        let primaryRank = (run1WinnerEval.flatMap { $0.isEmpty ? nil : $0 }) ?? primaryRaw
+        let secondaryRank = (run2WinnerEval.flatMap { $0.isEmpty ? nil : $0 }) ?? secondaryRaw
+        var handRankLabel = primaryRank.isEmpty ? (boardA.count >= 5 ? "Showdown" : "Hand Complete") : primaryRank
+        if !secondaryRank.isEmpty {
+            handRankLabel += " / \(secondaryRank)"
+        }
+        let lowerHand = handRankLabel.lowercased()
+
+        let preflopRaises = replay.timeline.filter { ev in
+            ev.street.caseInsensitiveCompare("preflop") == .orderedSame &&
+                (ev.kind.caseInsensitiveCompare("raise") == .orderedSame || ev.kind.caseInsensitiveCompare("raise_to") == .orderedSame)
+        }.count
+        let allInEvent = replay.timeline.first { ev in
+            ev.kind.localizedCaseInsensitiveContains("all_in") ||
+                ev.kind.localizedCaseInsensitiveContains("allin") ||
+                ev.label.localizedCaseInsensitiveContains("all-in") ||
+                ev.label.localizedCaseInsensitiveContains("all in")
+        }
+        let isAllInShowdown = allInEvent != nil && runnerUpName != nil
+
+        let actionLine: String?
+        if hasBoardB {
+            actionLine = nil
+        } else {
+            let streetRaw = allInEvent?.street.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let allInStreet: String? = (!streetRaw.isEmpty && streetRaw.caseInsensitiveCompare("showdown") != .orderedSame)
+                ? streetRaw.prefix(1).uppercased() + streetRaw.dropFirst().lowercased()
+                : nil
+            if preflopRaises >= 2, let allInStreet, allInStreet.caseInsensitiveCompare("Preflop") != .orderedSame {
+                actionLine = "3-Bet Preflop \u{2192} All-In \(allInStreet)"
+            } else if preflopRaises >= 2, allInStreet != nil {
+                actionLine = "3-Bet All-In Preflop \u{2022} Showdown"
+            } else if let allInStreet, runnerUpName != nil {
+                actionLine = "All-In \(allInStreet) \u{2022} Showdown"
+            } else if preflopRaises >= 2, runnerUpName != nil {
+                actionLine = "3-Bet Pot \u{2022} Showdown"
+            } else if runnerUpName != nil {
+                actionLine = "Showdown"
+            } else {
+                actionLine = nil
+            }
+        }
+
+        let headlineRibbon: String
+        if lowerHand.contains("royal flush") {
+            headlineRibbon = (potBbValue ?? 0) >= 20 && potBbLabel != nil ? "ROYAL FLUSH! \u{2022} \(potBbLabel!)" : "ROYAL FLUSH!"
+        } else if lowerHand.contains("straight flush") {
+            headlineRibbon = (potBbValue ?? 0) >= 20 && potBbLabel != nil ? "STRAIGHT FLUSH! \u{2022} \(potBbLabel!)" : "STRAIGHT FLUSH!"
+        } else if (lowerHand.contains("four of a kind") || lowerHand.contains("quads")) && !lowerHand.contains("board quads") {
+            headlineRibbon = (potBbValue ?? 0) >= 20 && potBbLabel != nil ? "QUADS! \u{2022} \(potBbLabel!)" : "QUADS!"
+        } else if hasBoardB {
+            headlineRibbon = potBbLabel.map { "RUN IT TWICE \u{2022} \($0)" } ?? "RUN IT TWICE"
+        } else if (potBbValue ?? 0) >= 100, let potBbLabel {
+            headlineRibbon = "MONSTER POT \u{2022} \(potBbLabel)"
+        } else if lowerHand.contains("ace kicker") {
+            headlineRibbon = (potBbValue ?? 0) >= 20 && potBbLabel != nil ? "ACE KICKER! \u{2022} \(potBbLabel!)" : "ACE KICKER!"
+        } else if isAllInShowdown {
+            headlineRibbon = (potBbValue ?? 0) >= 40 && potBbLabel != nil ? "ALL-IN SHOWDOWN \u{2022} \(potBbLabel!)" : "ALL-IN SHOWDOWN"
+        } else if (potBbValue ?? 0) >= 50, let potBbLabel {
+            headlineRibbon = "BIG POT \u{2022} \(potBbLabel)"
+        } else if runnerUpName != nil {
+            headlineRibbon = "SHOWDOWN MATCHUP"
+        } else {
+            headlineRibbon = "HAND OF THE NIGHT"
+        }
+
+        let displayHandNum = handNumber > 0 ? handNumber : replay.handId
+        let trimmedVariant = replay.variant.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let variantText = trimmedVariant.isEmpty ? "NLH" : trimmedVariant
+        let blindsText = (replay.smallBlind > 0 && replay.bigBlind > 0) ? "\(replay.smallBlind)/\(replay.bigBlind)" : ""
+        var metaParts: [String] = [blindsText.isEmpty ? variantText : "\(variantText) \(blindsText)"]
+        if displayHandNum > 0 { metaParts.append("HAND #\(displayHandNum)") }
+        let stakesLine = metaParts.joined(separator: " \u{2022} ")
+
+        return HandStoryCardData(
+            headlineRibbon: headlineRibbon,
+            stakesLine: stakesLine,
+            winnerDisplayName: winnerDisplayName,
+            potChipsFormatted: potChipsFormatted,
+            potBbLabel: potBbLabel,
+            potSubtitle: potSubtitle,
+            handRankLabel: handRankLabel,
+            featuredName: featuredName,
+            featuredHoleCards: featuredHoleCards,
+            runnerUpName: runnerUpName,
+            runnerUpHoleCards: runnerUpHoleCards,
+            runnerUpHandLabel: runnerUpHandLabel,
+            extraShowdownOpponents: extraShowdownOpponents,
+            boardA: boardA,
+            boardB: boardB,
+            winningCardsA: winningCardsA,
+            winningCardsB: winningCardsB,
+            actionLine: actionLine,
+            hasBoardB: hasBoardB
+        )
+    }
+}
+
+public struct StoryCardPipSpec: Sendable, Equatable {
+    public let x: Double
+    public let y: Double
+    public let inverted: Bool
+
+    public init(x: Double, y: Double, inverted: Bool) {
+        self.x = x
+        self.y = y
+        self.inverted = inverted
+    }
+}
+
+public func storyCardPipSpecs(rankIndex: Int) -> [StoryCardPipSpec] {
+    switch rankIndex {
+    case 0: // 2
+        return [
+            StoryCardPipSpec(x: 0.50, y: 0.22, inverted: false),
+            StoryCardPipSpec(x: 0.50, y: 0.78, inverted: true),
+        ]
+    case 1: // 3
+        return [
+            StoryCardPipSpec(x: 0.50, y: 0.22, inverted: false),
+            StoryCardPipSpec(x: 0.50, y: 0.50, inverted: false),
+            StoryCardPipSpec(x: 0.50, y: 0.78, inverted: true),
+        ]
+    case 2: // 4
+        return [
+            StoryCardPipSpec(x: 0.34, y: 0.22, inverted: false),
+            StoryCardPipSpec(x: 0.66, y: 0.22, inverted: false),
+            StoryCardPipSpec(x: 0.34, y: 0.78, inverted: true),
+            StoryCardPipSpec(x: 0.66, y: 0.78, inverted: true),
+        ]
+    case 3: // 5
+        return [
+            StoryCardPipSpec(x: 0.34, y: 0.22, inverted: false),
+            StoryCardPipSpec(x: 0.66, y: 0.22, inverted: false),
+            StoryCardPipSpec(x: 0.50, y: 0.50, inverted: false),
+            StoryCardPipSpec(x: 0.34, y: 0.78, inverted: true),
+            StoryCardPipSpec(x: 0.66, y: 0.78, inverted: true),
+        ]
+    case 4: // 6
+        return [
+            StoryCardPipSpec(x: 0.34, y: 0.22, inverted: false),
+            StoryCardPipSpec(x: 0.66, y: 0.22, inverted: false),
+            StoryCardPipSpec(x: 0.34, y: 0.50, inverted: false),
+            StoryCardPipSpec(x: 0.66, y: 0.50, inverted: false),
+            StoryCardPipSpec(x: 0.34, y: 0.78, inverted: true),
+            StoryCardPipSpec(x: 0.66, y: 0.78, inverted: true),
+        ]
+    case 5: // 7
+        return [
+            StoryCardPipSpec(x: 0.34, y: 0.22, inverted: false),
+            StoryCardPipSpec(x: 0.66, y: 0.22, inverted: false),
+            StoryCardPipSpec(x: 0.50, y: 0.35, inverted: false),
+            StoryCardPipSpec(x: 0.34, y: 0.50, inverted: false),
+            StoryCardPipSpec(x: 0.66, y: 0.50, inverted: false),
+            StoryCardPipSpec(x: 0.34, y: 0.78, inverted: true),
+            StoryCardPipSpec(x: 0.66, y: 0.78, inverted: true),
+        ]
+    case 6: // 8
+        return [
+            StoryCardPipSpec(x: 0.34, y: 0.22, inverted: false),
+            StoryCardPipSpec(x: 0.66, y: 0.22, inverted: false),
+            StoryCardPipSpec(x: 0.50, y: 0.35, inverted: false),
+            StoryCardPipSpec(x: 0.34, y: 0.50, inverted: false),
+            StoryCardPipSpec(x: 0.66, y: 0.50, inverted: false),
+            StoryCardPipSpec(x: 0.50, y: 0.65, inverted: true),
+            StoryCardPipSpec(x: 0.34, y: 0.78, inverted: true),
+            StoryCardPipSpec(x: 0.66, y: 0.78, inverted: true),
+        ]
+    case 7: // 9
+        return [
+            StoryCardPipSpec(x: 0.34, y: 0.20, inverted: false),
+            StoryCardPipSpec(x: 0.66, y: 0.20, inverted: false),
+            StoryCardPipSpec(x: 0.34, y: 0.40, inverted: false),
+            StoryCardPipSpec(x: 0.66, y: 0.40, inverted: false),
+            StoryCardPipSpec(x: 0.50, y: 0.50, inverted: false),
+            StoryCardPipSpec(x: 0.34, y: 0.60, inverted: true),
+            StoryCardPipSpec(x: 0.66, y: 0.60, inverted: true),
+            StoryCardPipSpec(x: 0.34, y: 0.80, inverted: true),
+            StoryCardPipSpec(x: 0.66, y: 0.80, inverted: true),
+        ]
+    case 8: // 10
+        return [
+            StoryCardPipSpec(x: 0.34, y: 0.20, inverted: false),
+            StoryCardPipSpec(x: 0.66, y: 0.20, inverted: false),
+            StoryCardPipSpec(x: 0.50, y: 0.30, inverted: false),
+            StoryCardPipSpec(x: 0.34, y: 0.40, inverted: false),
+            StoryCardPipSpec(x: 0.66, y: 0.40, inverted: false),
+            StoryCardPipSpec(x: 0.34, y: 0.60, inverted: true),
+            StoryCardPipSpec(x: 0.66, y: 0.60, inverted: true),
+            StoryCardPipSpec(x: 0.50, y: 0.70, inverted: true),
+            StoryCardPipSpec(x: 0.34, y: 0.80, inverted: true),
+            StoryCardPipSpec(x: 0.66, y: 0.80, inverted: true),
+        ]
+    default:
+        return []
+    }
+}

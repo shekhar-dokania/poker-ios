@@ -2,9 +2,115 @@ import ClubPokerCore
 import SwiftUI
 import UIKit
 
-private struct HandStorySharePayload: Identifiable {
+private struct HandStoryPreview: Identifiable {
     let id = UUID()
-    let items: [Any]
+    let handId: Int64
+    let image: UIImage
+    let url: URL
+}
+
+private struct HandStoryCardPreviewView: View {
+    let preview: HandStoryPreview
+    let onDismiss: () -> Void
+
+    @State private var showShareSheet = false
+    @State private var copied = false
+
+    var body: some View {
+        ZStack {
+            PokerColors.deepBg.ignoresSafeArea()
+
+            VStack(spacing: 14) {
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Story Card")
+                            .font(.system(size: 18, weight: .bold))
+                            .foregroundColor(PokerColors.textPrimary)
+                        Text("Hand #\(preview.handId) • 9:16 Preview")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundColor(PokerColors.gold)
+                    }
+                    Spacer()
+                    Button(action: onDismiss) {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundColor(PokerColors.textPrimary)
+                            .frame(width: 36, height: 36)
+                            .background(PokerColors.surfaceElevated, in: Circle())
+                            .overlay(Circle().strokeBorder(Color.white.opacity(0.14), lineWidth: 1))
+                    }
+                    .accessibilityIdentifier("story_preview_close_btn")
+                    .accessibilityLabel("Close story card preview")
+                }
+                .padding(.horizontal, 18)
+                .padding(.top, 8)
+
+                Image(uiImage: preview.image)
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .strokeBorder(PokerColors.goldSoft, lineWidth: 1.2)
+                    )
+                    .shadow(color: Color.black.opacity(0.55), radius: 18, x: 0, y: 10)
+                    .padding(.horizontal, 16)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .accessibilityIdentifier("story_preview_image")
+
+                HStack(spacing: 12) {
+                    Button {
+                        UIPasteboard.general.image = preview.image
+                        withAnimation(.easeInOut(duration: 0.16)) {
+                            copied = true
+                        }
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+                            withAnimation(.easeInOut(duration: 0.16)) {
+                                copied = false
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                                .font(.system(size: 14, weight: .bold))
+                            Text(copied ? "Copied!" : "Copy")
+                                .font(.system(size: 15, weight: .bold))
+                        }
+                        .foregroundColor(copied ? PokerColors.signalGood : PokerColors.textPrimary)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 50)
+                        .background(PokerColors.surfaceElevated, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .strokeBorder(copied ? PokerColors.signalGood.opacity(0.7) : Color.white.opacity(0.14), lineWidth: 1)
+                        )
+                    }
+                    .accessibilityIdentifier("story_preview_copy_btn")
+
+                    Button {
+                        showShareSheet = true
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "square.and.arrow.up")
+                                .font(.system(size: 14, weight: .bold))
+                            Text("Share")
+                                .font(.system(size: 15, weight: .heavy))
+                        }
+                        .foregroundColor(PokerColors.deepBg)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 50)
+                        .background(PokerColors.gold, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
+                    .accessibilityIdentifier("story_preview_share_btn")
+                }
+                .padding(.horizontal, 18)
+                .padding(.bottom, 16)
+            }
+        }
+        .sheet(isPresented: $showShareSheet) {
+            ActivityShareSheet(items: [preview.url])
+        }
+    }
 }
 
 struct HandReplayScreen: View {
@@ -32,7 +138,7 @@ struct HandReplayScreen: View {
     @State private var loading: Bool = false
     @State private var errorMessage: String?
     @State private var showShareSheet: Bool = false
-    @State private var storySharePayload: HandStorySharePayload?
+    @State private var storyPreview: HandStoryPreview?
     @State private var showTextLog: Bool = false
 
     @State private var stepIndex: Int = 0
@@ -171,8 +277,11 @@ struct HandReplayScreen: View {
                 )
             }
         }
-        .sheet(item: $storySharePayload) { payload in
-            ActivityShareSheet(items: payload.items)
+        .fullScreenCover(item: $storyPreview) { preview in
+            HandStoryCardPreviewView(
+                preview: preview,
+                onDismiss: { storyPreview = nil }
+            )
         }
     }
 
@@ -259,17 +368,13 @@ struct HandReplayScreen: View {
         }()
         let revealedCount = r.participants.filter { $0.holeCards.contains(where: { $0 != nil }) }.count
         let trimmedHand = r.winningHand.trimmingCharacters(in: .whitespacesAndNewlines)
-        let winningHandLabel: String = {
-            if trimmedHand.caseInsensitiveCompare("Won without showdown") == .orderedSame,
-               r.boardA.count >= 5,
-               revealedCount >= 2,
-               !r.winningCards.isEmpty {
-                return "Showdown"
-            }
-            if !trimmedHand.isEmpty { return trimmedHand }
-            if r.boardA.count >= 5 && revealedCount >= 2 { return "Showdown" }
-            return "Hand complete"
-        }()
+        let isShowdown = trimmedHand.caseInsensitiveCompare("Won without showdown") != .orderedSame || revealedCount >= 2
+        let replayVariant: GameVariant = (
+            r.variant.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare("PLO4") == .orderedSame ||
+                r.participants.contains { p in p.holeCards.compactMap { $0 }.filter { (0...51).contains($0) }.count >= 4 }
+        ) ? .plo4 : .nlh
+        let replayBoardA = r.boardA.filter { (0...51).contains($0) }.map { PokerCard($0) }
+        let replayBoardB = (r.boardB ?? []).filter { (0...51).contains($0) }.map { PokerCard($0) }
 
         let run1WinnerNames = r.boardAWinnerNames.isEmpty ? r.winnerNames : r.boardAWinnerNames
         let run1Winner = r.participants.first { p in
@@ -307,6 +412,38 @@ struct HandReplayScreen: View {
             }
             return nil
         }()
+
+        let run1EvalLabel: String? = {
+            let validWinnerHole = (run1Winner?.holeCards ?? []).compactMap { $0 }.filter { (0...51).contains($0) }
+            guard isShowdown, validWinnerHole.count >= 2, replayBoardA.count >= 3 else { return nil }
+            return PokerHandEvaluator.evaluateLabel(
+                holeCards: validWinnerHole.map { PokerCard($0) },
+                boardA: replayBoardA,
+                variant: replayVariant
+            )
+        }()
+        let run2EvalLabel: String? = {
+            let validWinnerHole = (run2Winner?.holeCards ?? []).compactMap { $0 }.filter { (0...51).contains($0) }
+            guard isRunItTwice, isShowdown, validWinnerHole.count >= 2, replayBoardB.count >= 3 else { return nil }
+            return PokerHandEvaluator.evaluateLabel(
+                holeCards: validWinnerHole.map { PokerCard($0) },
+                boardA: replayBoardB,
+                variant: replayVariant
+            )
+        }()
+        let winningHandLabel: String = {
+            if let run1EvalLabel, !run1EvalLabel.isEmpty { return run1EvalLabel }
+            if trimmedHand.caseInsensitiveCompare("Won without showdown") == .orderedSame,
+               r.boardA.count >= 5,
+               revealedCount >= 2,
+               !r.winningCards.isEmpty {
+                return "Showdown"
+            }
+            if !trimmedHand.isEmpty { return trimmedHand }
+            if r.boardA.count >= 5 && revealedCount >= 2 { return "Showdown" }
+            return "Hand complete"
+        }()
+        let winningHandBLabel = (run2EvalLabel.flatMap { $0.isEmpty ? nil : $0 }) ?? r.winningHandB ?? "Showdown"
 
         let shownWinnerSeats = Set([run1OwnerSeat, run2OwnerSeat].compactMap { $0 })
         let otherVisibleHands = r.participants
@@ -378,7 +515,7 @@ struct HandReplayScreen: View {
                 ReplayBoardComboStrip(
                     runTag: "RUN 2",
                     runWinnerLabel: run2Title,
-                    runHandLabel: r.winningHandB ?? "Showdown",
+                    runHandLabel: winningHandBLabel,
                     handOwnerLabel: (run2Winner?.displayName ?? "HAND").uppercased(),
                     holeCards: run2HoleCards,
                     boardCards: r.boardB ?? [],
@@ -412,7 +549,15 @@ struct HandReplayScreen: View {
                         .foregroundColor(PokerColors.textMuted)
 
                     ForEach(otherVisibleHands, id: \.seat) { loser in
-                        let handCat = seatShowdownCategory[loser.seat]
+                        let loserValidHole = loser.holeCards.compactMap { $0 }.filter { (0...51).contains($0) }
+                        let loserEvalLabel: String? = (loserValidHole.count >= 2 && replayBoardA.count >= 3)
+                            ? PokerHandEvaluator.evaluateLabel(
+                                holeCards: loserValidHole.map { PokerCard($0) },
+                                boardA: replayBoardA,
+                                variant: replayVariant
+                            )
+                            : nil
+                        let handCat = (loserEvalLabel.flatMap { $0.isEmpty ? nil : $0 }) ?? seatShowdownCategory[loser.seat]
                         let isWinnerShare = loser.netDelta > 0
                         let deltaText = loser.netDelta > 0 ? "+\(loser.netDelta)" : "\(loser.netDelta)"
                         let deltaColor: Color = loser.netDelta > 0 ? PokerColors.signalGood : (loser.netDelta < 0 ? PokerColors.errorTint : PokerColors.textMuted)
@@ -785,7 +930,7 @@ struct HandReplayScreen: View {
             .appendingPathComponent("hand_\(r.handId)_story.png")
         do {
             try pngData.write(to: url, options: .atomic)
-            storySharePayload = HandStorySharePayload(items: [url])
+            storyPreview = HandStoryPreview(handId: r.handId, image: image, url: url)
         } catch {
             errorMessage = "Could not save story card image."
         }
@@ -797,242 +942,630 @@ private struct HandStoryCardView: View {
     let heroUserId: Int64
     let fourColorDeck: Bool
 
+    private let goldGradient = LinearGradient(
+        colors: [Color(hex: 0xFDE69C), Color(hex: 0xD9B25F), Color(hex: 0xA87F2E)],
+        startPoint: .topLeading,
+        endPoint: .bottomTrailing
+    )
+
     var body: some View {
-        let isDoubleBoard = !(replay.boardB?.isEmpty ?? true)
-        let winningSet = Set(replay.winningCards)
-        let hasWinningCombo = !winningSet.isEmpty
-
-        let winnerNameList = replay.boardAWinnerNames.isEmpty ? replay.winnerNames : replay.boardAWinnerNames
-        let primaryWinner = replay.participants.first { p in
-            winnerNameList.contains { $0.caseInsensitiveCompare(p.displayName) == .orderedSame }
-        } ?? replay.participants.max(by: { $0.netDelta < $1.netDelta })
-
-        let winnerDisplayName: String = {
-            if !replay.winnerNames.isEmpty {
-                return replay.winnerNames.joined(separator: " & ")
-            }
-            if let primaryWinner {
-                return primaryWinner.displayName
-            }
-            return "Winner"
-        }()
-
-        let featuredParticipant: ReplayParticipant? = {
-            if let w = primaryWinner, w.holeCards.contains(where: { $0 != nil }) {
-                return w
-            }
-            if let hero = replay.participants.first(where: { $0.userId == heroUserId }),
-               hero.holeCards.contains(where: { $0 != nil }) {
-                return hero
-            }
-            return replay.participants.first(where: { $0.holeCards.contains(where: { $0 != nil }) })
-        }()
-
-        let featuredHoleCards = featuredParticipant?.holeCards ?? []
-        let handLabel: String = {
-            let trimmed = replay.winningHand.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !trimmed.isEmpty { return trimmed }
-            return replay.boardA.count >= 5 ? "Showdown" : "Hand Complete"
-        }()
-
-        let potText: String = {
-            let base = "\(replay.totalPot) Play Chips"
-            guard replay.bigBlind > 0 else { return base }
-            let bb = Double(replay.totalPot) / Double(replay.bigBlind)
-            let formattedBb = bb.rounded() == bb ? String(Int(bb)) : String(format: "%.1f", bb)
-            return "\(base) (\(formattedBb) BB)"
-        }()
+        let data = HandStoryCardData.from(replay: replay, heroUserId: heroUserId)
+        let isRit = data.hasBoardB
+        let isPlo = data.featuredHoleCards.count >= 4
+        let winAll = data.winningCardsA.union(data.winningCardsB)
+        let hasRunnerUp = data.runnerUpName != nil && !data.runnerUpHoleCards.isEmpty
 
         ZStack {
+            // 1. Broadcast emerald-to-obsidian background
             LinearGradient(
-                colors: [PokerColors.feltCenter, PokerColors.feltEdge, PokerColors.deepBg],
+                colors: [Color(hex: 0x0F4635), Color(hex: 0x09241B), Color(hex: 0x040B09)],
                 startPoint: .top,
                 endPoint: .bottom
             )
 
-            RoundedRectangle(cornerRadius: 28, style: .continuous)
-                .strokeBorder(
-                    LinearGradient(
-                        colors: [PokerColors.gold.opacity(0.85), PokerColors.goldSoft, PokerColors.gold.opacity(0.75)],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ),
-                    lineWidth: 3
+            // Overhead spotlight cone
+            Path { path in
+                path.move(to: CGPoint(x: 150, y: 0))
+                path.addLine(to: CGPoint(x: 390, y: 0))
+                path.addLine(to: CGPoint(x: 540, y: 540))
+                path.addLine(to: CGPoint(x: 0, y: 540))
+                path.closeSubpath()
+            }
+            .fill(
+                RadialGradient(
+                    colors: [Color(hex: 0x2AD695).opacity(0.32), Color(hex: 0x0F4635).opacity(0.08), Color.clear],
+                    center: UnitPoint(x: 0.5, y: 0.28),
+                    startRadius: 10,
+                    endRadius: 340
                 )
-                .padding(20)
+            )
 
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .strokeBorder(PokerColors.gold.opacity(0.28), lineWidth: 1)
-                .padding(28)
-
-            VStack(spacing: 24) {
-                // Header
-                VStack(spacing: 10) {
-                    Text("ACE KICKER")
-                        .font(.system(size: 18, weight: .heavy))
-                        .tracking(5)
-                        .foregroundColor(PokerColors.gold)
-
-                    Text("HAND OF THE NIGHT")
-                        .font(.system(size: 30, weight: .black))
-                        .tracking(1.5)
-                        .foregroundColor(PokerColors.textPrimary)
-
-                    HStack(spacing: 10) {
-                        Text("\(replay.variant.uppercased()) • \(replay.smallBlind)/\(replay.bigBlind)")
-                            .font(.system(size: 15, weight: .bold))
-                            .foregroundColor(PokerColors.textPrimary)
-                        Text("•")
-                            .foregroundColor(PokerColors.gold)
-                        Text("Hand #\(replay.handId)")
-                            .font(.system(size: 15, weight: .semibold, design: .monospaced))
-                            .foregroundColor(PokerColors.gold)
-                    }
-                    .padding(.horizontal, 18)
-                    .padding(.vertical, 8)
-                    .background(Color.black.opacity(0.32), in: Capsule())
-                    .overlay(Capsule().strokeBorder(PokerColors.goldSoft, lineWidth: 1))
-                }
-                .padding(.top, 26)
-
-                Spacer(minLength: 8)
-
-                // Winning hand badge + Winner
-                VStack(spacing: 10) {
-                    Text(winnerDisplayName)
-                        .font(.system(size: 32, weight: .heavy))
-                        .foregroundColor(PokerColors.textPrimary)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 44)
-
-                    Text(handLabel)
-                        .font(.system(size: 20, weight: .bold))
-                        .foregroundColor(PokerColors.signalGood)
-                        .padding(.horizontal, 20)
-                        .padding(.vertical, 8)
-                        .background(PokerColors.emeraldAction.opacity(0.28), in: Capsule())
-                        .overlay(Capsule().strokeBorder(PokerColors.signalGood.opacity(0.6), lineWidth: 1.2))
-                }
-
-                // Community Board(s)
-                VStack(spacing: 18) {
-                    if !replay.boardA.isEmpty {
-                        VStack(spacing: 8) {
-                            Text(isDoubleBoard ? "BOARD A" : "BOARD")
-                                .font(.system(size: 12, weight: .heavy))
-                                .tracking(2)
-                                .foregroundColor(PokerColors.gold)
-                            HStack(spacing: 10) {
-                                ForEach(Array(replay.boardA.enumerated()), id: \.offset) { _, raw in
-                                    let card = (0...51).contains(raw) ? PokerCard(raw) : nil
-                                    let inCombo = hasWinningCombo && winningSet.contains(raw)
-                                    let dimmed = hasWinningCombo && !inCombo
-                                    PlayingCardView(
-                                        card: card,
-                                        width: 72,
-                                        height: 104,
-                                        dimmed: dimmed,
-                                        fourColorDeck: fourColorDeck,
-                                        isWinningHighlight: inCombo
-                                    )
-                                    .offset(y: inCombo ? -6 : 0)
-                                }
-                            }
-                        }
-                    }
-
-                    if let boardB = replay.boardB, !boardB.isEmpty {
-                        let winSetB = Set(replay.winningCardsB)
-                        let hasWinB = !winSetB.isEmpty
-                        VStack(spacing: 8) {
-                            Text("BOARD B")
-                                .font(.system(size: 12, weight: .heavy))
-                                .tracking(2)
-                                .foregroundColor(PokerColors.gold)
-                            HStack(spacing: 10) {
-                                ForEach(Array(boardB.enumerated()), id: \.offset) { _, raw in
-                                    let card = (0...51).contains(raw) ? PokerCard(raw) : nil
-                                    let inCombo = hasWinB && winSetB.contains(raw)
-                                    let dimmed = hasWinB && !inCombo
-                                    PlayingCardView(
-                                        card: card,
-                                        width: 72,
-                                        height: 104,
-                                        dimmed: dimmed,
-                                        fourColorDeck: fourColorDeck,
-                                        isWinningHighlight: inCombo
-                                    )
-                                    .offset(y: inCombo ? -6 : 0)
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Featured hole cards
-                if !featuredHoleCards.isEmpty {
-                    VStack(spacing: 8) {
-                        Text("\(featuredParticipant?.displayName.uppercased() ?? "HOLE CARDS")")
-                            .font(.system(size: 12, weight: .heavy))
-                            .tracking(2)
-                            .foregroundColor(PokerColors.textMuted)
-                            .lineLimit(1)
-                        HStack(spacing: 12) {
-                            ForEach(Array(featuredHoleCards.enumerated()), id: \.offset) { _, raw in
-                                let card = raw.flatMap { (0...51).contains($0) ? PokerCard($0) : nil }
-                                let inCombo = hasWinningCombo && raw != nil && winningSet.contains(raw!)
-                                let dimmed = hasWinningCombo && !inCombo
-                                PlayingCardView(
-                                    card: card,
-                                    width: featuredHoleCards.count > 2 ? 70 : 84,
-                                    height: featuredHoleCards.count > 2 ? 100 : 120,
-                                    dimmed: dimmed,
-                                    fourColorDeck: fourColorDeck,
-                                    isWinningHighlight: inCombo
-                                )
-                                .offset(y: inCombo ? -6 : 0)
-                            }
-                        }
-                    }
-                }
-
-                // Pot callout
-                VStack(spacing: 4) {
-                    Text("TOTAL POT")
-                        .font(.system(size: 12, weight: .heavy))
-                        .tracking(2.5)
-                        .foregroundColor(PokerColors.textMuted)
-                    Text(potText)
-                        .font(.system(size: 26, weight: .heavy, design: .monospaced))
-                        .foregroundColor(PokerColors.gold)
-                }
-                .padding(.horizontal, 28)
-                .padding(.vertical, 14)
-                .background(Color.black.opacity(0.36), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            // Curved poker felt rail arc
+            Ellipse()
+                .fill(Color(hex: 0x0B3326).opacity(0.55))
+                .frame(width: 680, height: 460)
                 .overlay(
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .strokeBorder(PokerColors.goldSoft, lineWidth: 1.2)
+                    Ellipse()
+                        .strokeBorder(goldGradient.opacity(0.45), lineWidth: 5)
                 )
+                .overlay(
+                    Ellipse()
+                        .strokeBorder(Color(hex: 0x34D399).opacity(0.18), lineWidth: 2)
+                        .padding(16)
+                )
+                .position(x: 270, y: 545)
 
-                Spacer(minLength: 8)
+            // Outer gold rounded border
+            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                .strokeBorder(goldGradient.opacity(0.6), lineWidth: 2)
+                .padding(16)
 
-                // Footer (strict compliance copy)
-                VStack(spacing: 8) {
-                    Rectangle()
-                        .fill(PokerColors.gold.opacity(0.35))
-                        .frame(width: 180, height: 1)
-                    Text("Verified Fair Deal • Play Chips (No Cash Value) • acekicker.app")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(PokerColors.textMuted)
-                        .multilineTextAlignment(.center)
+            // Content stack
+            VStack(spacing: isRit ? 12 : 16) {
+                // 2. Top broadcast ribbon + stakes line
+                VStack(spacing: isRit ? 7 : 10) {
+                    Text(data.headlineRibbon)
+                        .font(.system(size: isRit ? 14 : 15.5, weight: .black))
+                        .tracking(1.3)
+                        .foregroundColor(Color(hex: 0x171204))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                        .padding(.horizontal, 22)
+                        .frame(height: isRit ? 34 : 38)
+                        .background(goldGradient, in: Capsule())
+
+                    Text(data.stakesLine)
+                        .font(.system(size: 14, weight: .bold))
+                        .tracking(1.4)
+                        .foregroundColor(Color(hex: 0xB7CEC4))
+                        .lineLimit(1)
                 }
+                .padding(.top, isRit ? 28 : 42)
+
+                // 3. Winner + Monumental Gold-Gradient Pot Burst + Hand Rank Pill
+                VStack(spacing: isRit ? 4 : 6) {
+                    Text(data.winnerDisplayName.uppercased())
+                        .font(.system(size: isRit ? 28 : 36, weight: .black))
+                        .tracking(0.8)
+                        .foregroundColor(Color(hex: 0xF6F9F7))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.65)
+                        .padding(.horizontal, 36)
+
+                    Text(data.potChipsFormatted)
+                        .font(.system(size: isRit ? 42 : 50, weight: .black))
+                        .foregroundStyle(goldGradient)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+
+                    Text(data.potSubtitle)
+                        .font(.system(size: isRit ? 12.5 : 13.5, weight: .heavy))
+                        .tracking(2.0)
+                        .foregroundColor(Color(hex: 0x9FB8AE))
+
+                    Text(data.handRankLabel.uppercased())
+                        .font(.system(size: isRit ? 13 : 15, weight: .black))
+                        .tracking(0.9)
+                        .foregroundColor(Color(hex: 0x4ADE80))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                        .padding(.horizontal, 20)
+                        .frame(height: isRit ? 32 : 38)
+                        .background(Color(hex: 0x0B3B2B), in: Capsule())
+                        .overlay(
+                            Capsule()
+                                .strokeBorder(Color(hex: 0x34D399), lineWidth: 1.8)
+                        )
+                        .padding(.top, isRit ? 4 : 8)
+                }
+
+                // 4. Fanned Winner Hole Cards
+                if !data.featuredHoleCards.isEmpty {
+                    let count = data.featuredHoleCards.count
+                    let mid = Double(count - 1) / 2.0
+                    let cardW: CGFloat = isRit ? (isPlo ? 68 : 78) : (isPlo ? 80 : 96)
+                    let cardH: CGFloat = isRit ? (isPlo ? 96 : 110) : (isPlo ? 114 : 136)
+                    let gap: CGFloat = isPlo ? 10 : 14
+                    let hasWin = !winAll.isEmpty
+                    HStack(spacing: gap) {
+                        ForEach(Array(data.featuredHoleCards.enumerated()), id: \.offset) { idx, raw in
+                            let inCombo = hasWin && winAll.contains(raw)
+                            let dimmed = hasWin && !inCombo
+                            let angle = (Double(idx) - mid) * (count > 2 ? 4.5 : 6.5)
+                            let dy = abs(Double(idx) - mid) * (count > 2 ? 4 : 5)
+                            StoryPlayingCardView(
+                                card: PokerCard(raw),
+                                width: cardW,
+                                height: cardH,
+                                dimmed: dimmed,
+                                fourColorDeck: fourColorDeck,
+                                isWinningHighlight: inCombo
+                            )
+                            .shadow(color: .black.opacity(0.45), radius: 6, x: 1, y: 6)
+                            .offset(y: CGFloat(dy) + (inCombo ? -7 : 0))
+                            .rotationEffect(.degrees(angle))
+                        }
+                    }
+                    .padding(.top, isRit ? 6 : 12)
+                }
+
+                // Runner-Up VS Showdown Dock
+                if hasRunnerUp, let runnerName = data.runnerUpName {
+                    let isRunnerPlo = data.runnerUpHoleCards.count >= 4
+                    HStack(spacing: 10) {
+                        Text("VS")
+                            .font(.system(size: 12, weight: .black))
+                            .foregroundColor(Color(hex: 0x171204))
+                            .frame(width: 34, height: 26)
+                            .background(Color(hex: 0xD9B25F), in: Capsule())
+
+                        HStack(spacing: 4) {
+                            ForEach(Array(data.runnerUpHoleCards.enumerated()), id: \.offset) { _, raw in
+                                MiniStoryPlayingCardView(
+                                    card: PokerCard(raw),
+                                    width: isRunnerPlo ? 24 : 28,
+                                    height: isRunnerPlo ? 34 : 40,
+                                    fourColorDeck: fourColorDeck
+                                )
+                            }
+                        }
+
+                        VStack(alignment: .leading, spacing: 1) {
+                            let extra = data.extraShowdownOpponents > 0 ? " (+\(data.extraShowdownOpponents))" : ""
+                            Text("\(runnerName)\(extra)")
+                                .font(.system(size: 14.5, weight: .bold))
+                                .foregroundColor(Color(hex: 0xF6F9F7))
+                                .lineLimit(1)
+                            if !data.runnerUpHandLabel.isEmpty {
+                                Text(data.runnerUpHandLabel)
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundColor(Color(hex: 0x9FB8AE))
+                                    .lineLimit(1)
+                            }
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 12)
+                    .frame(width: 452, height: isRit ? 56 : 62)
+                    .background(Color(hex: 0x061410).opacity(0.86), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .strokeBorder(Color(hex: 0xD9B25F).opacity(0.42), lineWidth: 1.4)
+                    )
+                }
+
+                // 5. Community Board(s)
+                if isRit {
+                    VStack(spacing: 16) {
+                        if !data.boardA.isEmpty {
+                            storyBoardRow(
+                                label: "BOARD A \u{2022} RUN 1",
+                                cards: data.boardA,
+                                winningSet: data.winningCardsA,
+                                cardW: 64,
+                                cardH: 90,
+                                gap: 9
+                            )
+                        }
+                        if !data.boardB.isEmpty {
+                            storyBoardRow(
+                                label: "BOARD B \u{2022} RUN 2",
+                                cards: data.boardB,
+                                winningSet: data.winningCardsB,
+                                cardW: 64,
+                                cardH: 90,
+                                gap: 9
+                            )
+                        }
+                    }
+                } else {
+                    VStack(spacing: 12) {
+                        if !data.boardA.isEmpty {
+                            storyBoardRow(
+                                label: "COMMUNITY BOARD",
+                                cards: data.boardA,
+                                winningSet: data.winningCardsA,
+                                cardW: 76,
+                                cardH: 108,
+                                gap: 10
+                            )
+                        }
+                        if let actionLine = data.actionLine, !actionLine.isEmpty {
+                            Text(actionLine)
+                                .font(.system(size: 14.5, weight: .bold))
+                                .foregroundColor(Color(hex: 0xB7CEC4))
+                                .lineLimit(1)
+                                .padding(.top, 6)
+                        }
+                    }
+                }
+
+                Spacer(minLength: 4)
+
+                // 6. Promotional Ace Kicker Brand Card Footer
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("\u{2660} ACE KICKER")
+                            .font(.system(size: 22, weight: .black))
+                            .tracking(2.2)
+                            .foregroundStyle(goldGradient)
+                        Text("Private Poker Nights \u{2022} Verified Fair Deal")
+                            .font(.system(size: 11.5, weight: .bold))
+                            .foregroundColor(Color(hex: 0xC4D8D0))
+                        Text("Play Chips \u{2022} No Cash Value")
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundColor(Color(hex: 0x8FA99F))
+                    }
+                    Spacer(minLength: 4)
+                    Text("acekicker.app")
+                        .font(.system(size: 14, weight: .black))
+                        .foregroundColor(Color(hex: 0x171204))
+                        .frame(width: 138, height: 42)
+                        .background(goldGradient, in: Capsule())
+                }
+                .padding(.horizontal, 22)
+                .frame(width: 484, height: 94)
+                .background(Color(hex: 0x050F0C).opacity(0.95), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 20, style: .continuous)
+                        .strokeBorder(goldGradient.opacity(0.52), lineWidth: 1.5)
+                )
                 .padding(.bottom, 30)
             }
-            .padding(.horizontal, 36)
-            .padding(.vertical, 28)
         }
         .frame(width: 540, height: 960)
+        .clipped()
+    }
+
+    private func storyBoardRow(
+        label: String,
+        cards: [Int],
+        winningSet: Set<Int>,
+        cardW: CGFloat,
+        cardH: CGFloat,
+        gap: CGFloat
+    ) -> some View {
+        let hasWin = !winningSet.isEmpty
+        return VStack(spacing: 8) {
+            Text(label)
+                .font(.system(size: 12.5, weight: .heavy))
+                .tracking(2.0)
+                .foregroundColor(Color(hex: 0xD9B25F))
+            HStack(spacing: gap) {
+                ForEach(Array(cards.enumerated()), id: \.offset) { _, raw in
+                    let inCombo = hasWin && winningSet.contains(raw)
+                    let dimmed = hasWin && !inCombo
+                    StoryPlayingCardView(
+                        card: PokerCard(raw),
+                        width: cardW,
+                        height: cardH,
+                        dimmed: dimmed,
+                        fourColorDeck: fourColorDeck,
+                        isWinningHighlight: inCombo
+                    )
+                    .shadow(color: .black.opacity(0.45), radius: 5, x: 1, y: 5)
+                    .offset(y: inCombo ? -6 : 0)
+                }
+            }
+        }
+    }
+}
+
+private struct StoryPlayingCardView: View {
+    let card: PokerCard
+    let width: CGFloat
+    let height: CGFloat
+    var dimmed: Bool = false
+    var fourColorDeck: Bool = true
+    var isWinningHighlight: Bool = false
+
+    private var suitColor: Color {
+        if fourColorDeck {
+            switch card.suitIndex {
+            case 0: return Color(hex: 0x16803C) // Clubs emerald
+            case 1: return Color(hex: 0x1D4ED8) // Diamonds royal blue
+            case 2: return Color(hex: 0xC81E1E) // Hearts crimson
+            default: return Color(hex: 0x14171A) // Spades obsidian
+            }
+        }
+        return card.isRed ? Color(hex: 0xC81E1E) : Color(hex: 0x14171A)
+    }
+
+    var body: some View {
+        let cornerRadius = max(width * 0.11, 5)
+        let stockColors: [Color] = dimmed
+            ? [Color(hex: 0xD5D9D7), Color(hex: 0xC1C7C4)]
+            : [Color.white, Color(hex: 0xFAF8F2), Color(hex: 0xEDEAE0)]
+
+        ZStack {
+            if isWinningHighlight {
+                RoundedRectangle(cornerRadius: cornerRadius + 2.5, style: .continuous)
+                    .strokeBorder(Color(hex: 0xF5D37A).opacity(0.94), lineWidth: 3.5)
+                    .padding(-3)
+            }
+
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                .fill(LinearGradient(colors: stockColors, startPoint: .topLeading, endPoint: .bottomTrailing))
+
+            if !dimmed {
+                RoundedRectangle(cornerRadius: max(cornerRadius - 1, 3), style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.66), lineWidth: 1)
+                    .padding(1.5)
+            }
+
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                .strokeBorder(isWinningHighlight ? Color(hex: 0xD9B25F) : Color.black.opacity(0.16), lineWidth: isWinningHighlight ? 2.4 : 1.2)
+
+            // Dual corner indices (top-left + 180-degree rotated bottom-right)
+            cornerIndex
+            cornerIndex
+                .rotationEffect(.degrees(180))
+
+            // Authentic center artwork
+            switch card.rankIndex {
+            case 12:
+                aceCenter
+            case 9, 10, 11:
+                courtCardFace
+            default:
+                pipLayout
+            }
+        }
+        .frame(width: width, height: height)
+    }
+
+    private var cornerIndex: some View {
+        VStack(spacing: 1) {
+            Text(card.rankText)
+                .font(.system(size: width * 0.205, weight: .bold, design: .serif))
+                .foregroundColor(suitColor)
+                .scaleEffect(x: card.rankIndex == 8 ? 0.80 : 1.0, y: 1.0)
+                .lineLimit(1)
+                .fixedSize()
+            SuitIconView(suitIndex: card.suitIndex, color: suitColor, size: width * 0.135)
+        }
+        .position(x: width * 0.135, y: height * 0.185)
+    }
+
+    private var aceCenter: some View {
+        let size = width * 0.48
+        return ZStack {
+            SuitIconView(suitIndex: card.suitIndex, color: suitColor, size: size)
+            if card.suitIndex == 3 {
+                // Iconic gold filigree accent on the Ace of Spades
+                Rectangle()
+                    .strokeBorder(Color(hex: 0xD4A43A), lineWidth: max(width * 0.022, 1.4))
+                    .frame(width: size * 0.24, height: size * 0.24)
+                    .rotationEffect(.degrees(45))
+                Circle()
+                    .fill(Color(hex: 0xD4A43A))
+                    .frame(width: size * 0.09, height: size * 0.09)
+            }
+        }
+        .position(x: width * 0.50, y: height * 0.50)
+    }
+
+    private var pipLayout: some View {
+        let specs = storyCardPipSpecs(rankIndex: card.rankIndex)
+        let pipSize: CGFloat = {
+            if card.rankIndex <= 4 { return width * 0.205 }
+            if card.rankIndex <= 6 { return width * 0.185 }
+            return width * 0.160
+        }()
+        return ZStack {
+            ForEach(Array(specs.enumerated()), id: \.offset) { _, spec in
+                SuitIconView(suitIndex: card.suitIndex, color: suitColor, size: pipSize)
+                    .rotationEffect(.degrees(spec.inverted ? 180 : 0))
+                    .position(x: width * CGFloat(spec.x), y: height * CGFloat(spec.y))
+            }
+        }
+    }
+
+    private var courtCardFace: some View {
+        let panelW = width * 0.57
+        let panelH = height * 0.75
+        let gold = Color(hex: 0xD9A73E)
+        let goldDark = Color(hex: 0x8B6214)
+        let miniSuit = width * 0.11
+
+        return ZStack {
+            RoundedRectangle(cornerRadius: 3)
+                .fill(dimmed ? Color(hex: 0xC7CCC9) : Color(hex: 0xF6EFE0))
+
+            // Subtle diagonal royal tint band + top/bottom gold banner bars
+            Path { path in
+                path.move(to: CGPoint(x: 0, y: panelH * 0.72))
+                path.addLine(to: CGPoint(x: panelW, y: panelH * 0.18))
+                path.addLine(to: CGPoint(x: panelW, y: panelH * 0.44))
+                path.addLine(to: CGPoint(x: 0, y: panelH * 0.96))
+                path.closeSubpath()
+            }
+            .fill(suitColor.opacity(0.07))
+
+            VStack(spacing: 0) {
+                Rectangle().fill(Color(hex: 0xD4A43A).opacity(0.22)).frame(height: panelH * 0.085)
+                Spacer()
+                Rectangle().fill(Color(hex: 0xD4A43A).opacity(0.22)).frame(height: panelH * 0.085)
+            }
+
+            RoundedRectangle(cornerRadius: 3)
+                .strokeBorder(suitColor.opacity(0.45), lineWidth: 1.1)
+            RoundedRectangle(cornerRadius: 2)
+                .strokeBorder(Color(hex: 0xC99D38).opacity(0.65), lineWidth: 0.9)
+                .padding(2.5)
+
+            // Opposing inner corner mini suits
+            SuitIconView(suitIndex: card.suitIndex, color: suitColor, size: miniSuit)
+                .position(x: panelW - miniSuit * 0.72, y: panelH * 0.165)
+            SuitIconView(suitIndex: card.suitIndex, color: suitColor, size: miniSuit)
+                .rotationEffect(.degrees(180))
+                .position(x: miniSuit * 0.72, y: panelH * 0.835)
+
+            // Heraldic centerpiece
+            if card.rankIndex == 11 {
+                // King: 3-peak gold crown + center suit + diamond ornament
+                ZStack {
+                    StoryCrownShape()
+                        .fill(gold)
+                    StoryCrownShape()
+                        .stroke(goldDark, lineWidth: 1.0)
+                    Circle()
+                        .fill(Color(hex: 0xC81E1E))
+                        .frame(width: panelW * 0.10, height: panelW * 0.10)
+                        .offset(y: panelH * 0.05)
+                }
+                .frame(width: panelW * 0.62, height: panelH * 0.21)
+                .position(x: panelW * 0.50, y: panelH * 0.295)
+
+                SuitIconView(suitIndex: card.suitIndex, color: suitColor, size: width * 0.30)
+                    .position(x: panelW * 0.50, y: panelH * 0.57)
+
+                Rectangle()
+                    .fill(gold)
+                    .overlay(Rectangle().stroke(goldDark, lineWidth: 0.9))
+                    .frame(width: 9, height: 9)
+                    .rotationEffect(.degrees(45))
+                    .position(x: panelW * 0.50, y: panelH * 0.82)
+            } else if card.rankIndex == 10 {
+                // Queen: 5-peak coronet tiara + gold-ringed suit + diamond ornament
+                ZStack {
+                    StoryCoronetShape()
+                        .fill(gold)
+                    StoryCoronetShape()
+                        .stroke(goldDark, lineWidth: 1.0)
+                }
+                .frame(width: panelW * 0.64, height: panelH * 0.19)
+                .position(x: panelW * 0.50, y: panelH * 0.305)
+
+                ZStack {
+                    Circle()
+                        .strokeBorder(goldDark.opacity(0.67), lineWidth: 1.2)
+                        .frame(width: width * 0.39, height: width * 0.39)
+                    SuitIconView(suitIndex: card.suitIndex, color: suitColor, size: width * 0.28)
+                }
+                .position(x: panelW * 0.50, y: panelH * 0.56)
+
+                Rectangle()
+                    .fill(gold)
+                    .overlay(Rectangle().stroke(goldDark, lineWidth: 0.9))
+                    .frame(width: 8, height: 8)
+                    .rotationEffect(.degrees(45))
+                    .position(x: panelW * 0.50, y: panelH * 0.83)
+            } else {
+                // Jack: heraldic shield framing center suit
+                ZStack {
+                    StoryShieldShape()
+                        .fill(gold.opacity(0.20))
+                    StoryShieldShape()
+                        .stroke(gold, lineWidth: 1.6)
+                    SuitIconView(suitIndex: card.suitIndex, color: suitColor, size: width * 0.28)
+                        .offset(y: panelH * 0.02)
+                }
+                .frame(width: panelW * 0.68, height: panelH * 0.50)
+                .position(x: panelW * 0.50, y: panelH * 0.50)
+            }
+        }
+        .frame(width: panelW, height: panelH)
+        .clipShape(RoundedRectangle(cornerRadius: 3))
+        .position(x: width * 0.50, y: height * 0.50)
+    }
+}
+
+private struct StoryCrownShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let w = rect.width
+        let h = rect.height
+        var p = Path()
+        p.move(to: CGPoint(x: 0, y: h))
+        p.addLine(to: CGPoint(x: w * 0.04, y: h * 0.22))
+        p.addLine(to: CGPoint(x: w * 0.28, y: h * 0.62))
+        p.addLine(to: CGPoint(x: w * 0.50, y: 0))
+        p.addLine(to: CGPoint(x: w * 0.72, y: h * 0.62))
+        p.addLine(to: CGPoint(x: w * 0.96, y: h * 0.22))
+        p.addLine(to: CGPoint(x: w, y: h))
+        p.closeSubpath()
+        return p
+    }
+}
+
+private struct StoryCoronetShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let w = rect.width
+        let h = rect.height
+        var p = Path()
+        p.move(to: CGPoint(x: w * 0.04, y: h))
+        p.addLine(to: CGPoint(x: 0, y: h * 0.36))
+        p.addLine(to: CGPoint(x: w * 0.20, y: h * 0.66))
+        p.addLine(to: CGPoint(x: w * 0.26, y: h * 0.18))
+        p.addLine(to: CGPoint(x: w * 0.40, y: h * 0.56))
+        p.addLine(to: CGPoint(x: w * 0.50, y: h * 0.06))
+        p.addLine(to: CGPoint(x: w * 0.60, y: h * 0.56))
+        p.addLine(to: CGPoint(x: w * 0.74, y: h * 0.18))
+        p.addLine(to: CGPoint(x: w * 0.80, y: h * 0.66))
+        p.addLine(to: CGPoint(x: w, y: h * 0.36))
+        p.addLine(to: CGPoint(x: w * 0.96, y: h))
+        p.closeSubpath()
+        return p
+    }
+}
+
+private struct StoryShieldShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let w = rect.width
+        let h = rect.height
+        var p = Path()
+        p.move(to: CGPoint(x: 0, y: 0))
+        p.addLine(to: CGPoint(x: w, y: 0))
+        p.addLine(to: CGPoint(x: w, y: h * 0.55))
+        p.addQuadCurve(to: CGPoint(x: w * 0.50, y: h), control: CGPoint(x: w, y: h * 0.85))
+        p.addQuadCurve(to: CGPoint(x: 0, y: h * 0.55), control: CGPoint(x: 0, y: h * 0.85))
+        p.closeSubpath()
+        return p
+    }
+}
+
+private struct MiniStoryPlayingCardView: View {
+    let card: PokerCard
+    let width: CGFloat
+    let height: CGFloat
+    let fourColorDeck: Bool
+
+    private var suitColor: Color {
+        if fourColorDeck {
+            switch card.suitIndex {
+            case 0: return Color(hex: 0x16803C)
+            case 1: return Color(hex: 0x1D4ED8)
+            case 2: return Color(hex: 0xC81E1E)
+            default: return Color(hex: 0x14171A)
+            }
+        }
+        return card.isRed ? Color(hex: 0xC81E1E) : Color(hex: 0x14171A)
+    }
+
+    var body: some View {
+        VStack(spacing: 1) {
+            Text(card.rankText)
+                .font(.system(size: width * 0.42, weight: .bold))
+                .foregroundColor(suitColor)
+                .scaleEffect(x: card.rankIndex == 8 ? 0.80 : 1.0, y: 1.0)
+                .lineLimit(1)
+                .fixedSize()
+            SuitIconView(suitIndex: card.suitIndex, color: suitColor, size: width * 0.44)
+        }
+        .frame(width: width, height: height)
+        .background(
+            LinearGradient(
+                colors: [Color.white, Color(hex: 0xFAF8F2), Color(hex: 0xEDEAE0)],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            ),
+            in: RoundedRectangle(cornerRadius: 5, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                .strokeBorder(Color.black.opacity(0.20), lineWidth: 0.9)
+        )
+        .shadow(color: .black.opacity(0.35), radius: 2, x: 0, y: 2)
     }
 }
 
