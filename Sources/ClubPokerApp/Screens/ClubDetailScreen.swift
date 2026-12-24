@@ -21,6 +21,7 @@ struct ClubDetailScreen: View {
     @State private var showScheduleSheet: Bool = false
     @State private var rsvpBusyIds: Set<Int64> = []
     @State private var cancellingScheduleId: Int64? = nil
+    @State private var pendingCancelSchedule: ClubGameSchedule? = nil
     @State private var tournamentList: TournamentListResponse = TournamentListResponse()
     @State private var tournamentsLoading: Bool = false
     @State private var showCreateTournamentSheet: Bool = false
@@ -34,7 +35,24 @@ struct ClubDetailScreen: View {
     @State private var statusNotice: String?
     @State private var errorMessage: String?
 
-    @State private var showLaunchSheet: Bool = false
+    private enum ClubLaunchSheetItem: Identifiable {
+        case blank
+        case fromSchedule(ClubGameSchedule)
+
+        var id: String {
+            switch self {
+            case .blank: return "blank"
+            case let .fromSchedule(s): return "schedule-\(s.id)"
+            }
+        }
+
+        var schedule: ClubGameSchedule? {
+            if case let .fromSchedule(s) = self { return s }
+            return nil
+        }
+    }
+
+    @State private var launchSheetItem: ClubLaunchSheetItem? = nil
     @State private var showSettingsSheet: Bool = false
     @State private var showDeleteClubDialog: Bool = false
     @State private var showLeaveClubDialog: Bool = false
@@ -165,7 +183,7 @@ struct ClubDetailScreen: View {
                             HStack(spacing: 10) {
                                 if canHost {
                                     Button {
-                                        showLaunchSheet = true
+                                        launchSheetItem = .blank
                                     } label: {
                                         HStack(spacing: 6) {
                                             Image(systemName: "plus")
@@ -343,7 +361,7 @@ struct ClubDetailScreen: View {
                 selectedClubTab = 1
             }
         }
-        .sheet(isPresented: $showLaunchSheet) {
+        .sheet(item: $launchSheetItem) { item in
             LaunchClubTableSheet(
                 api: api,
                 session: session,
@@ -352,9 +370,10 @@ struct ClubDetailScreen: View {
                 clubSettings: clubSettings,
                 remoteConfig: remoteConfig,
                 existingTodayTableNames: todayTableNames,
-                onDismiss: { showLaunchSheet = false },
+                initialSchedule: item.schedule,
+                onDismiss: { launchSheetItem = nil },
                 onCreated: { tableId, tableName in
-                    showLaunchSheet = false
+                    launchSheetItem = nil
                     onOpenTable(tableId, tableName)
                 }
             )
@@ -363,7 +382,9 @@ struct ClubDetailScreen: View {
             CreateClubScheduleSheet(
                 api: api,
                 session: session,
+                userPrefs: userPrefs,
                 clubId: club.clubId,
+                clubName: displayedClubName,
                 onDismiss: { showScheduleSheet = false },
                 onCreated: { created in
                     showScheduleSheet = false
@@ -371,6 +392,24 @@ struct ClubDetailScreen: View {
                     statusNotice = "Scheduled \"\(created.title)\"."
                 }
             )
+        }
+        .alert(
+            "Cancel Scheduled Game?",
+            isPresented: Binding(
+                get: { pendingCancelSchedule != nil },
+                set: { if !$0 { pendingCancelSchedule = nil } }
+            ),
+            presenting: pendingCancelSchedule
+        ) { schedule in
+            Button("Cancel Game", role: .destructive) {
+                pendingCancelSchedule = nil
+                cancelSchedule(schedule)
+            }
+            Button("Keep", role: .cancel) {
+                pendingCancelSchedule = nil
+            }
+        } message: { schedule in
+            Text("Cancel \"\(schedule.title)\"? Existing RSVPs (\(schedule.inCount) In) will be removed.")
         }
         .sheet(isPresented: $showCreateTournamentSheet) {
             CreateTournamentSheet(
@@ -809,7 +848,7 @@ struct ClubDetailScreen: View {
                                 .background(PokerColors.gold.opacity(0.16), in: Capsule())
                         }
                     }
-                    Text("\(formattedTime) • \(formatReadableVariantName(schedule.variant)) \(schedule.smallBlind)/\(schedule.bigBlind)")
+                    Text("\(formattedTime) • \(formatReadableVariantName(schedule.variant)) \(schedule.smallBlind)/\(schedule.bigBlind) • \(schedule.maxSeats)-max")
                         .font(.system(size: 12))
                         .foregroundColor(PokerColors.textMuted)
                         .lineLimit(1)
@@ -817,7 +856,7 @@ struct ClubDetailScreen: View {
                 Spacer(minLength: 4)
                 if schedule.canManage || club.isAdminOrManager {
                     Button {
-                        cancelSchedule(schedule)
+                        pendingCancelSchedule = schedule
                     } label: {
                         Text(cancellingScheduleId == schedule.id ? "Cancelling…" : "Cancel")
                             .font(.system(size: 11.5, weight: .semibold))
@@ -834,9 +873,31 @@ struct ClubDetailScreen: View {
                 }
             }
 
-            Text("\(schedule.inCount)/\(schedule.maxSeats) In · \(schedule.maybeCount) Maybe")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundColor(PokerColors.signalGood)
+            HStack(spacing: 8) {
+                Text("\(schedule.inCount)/\(schedule.maxSeats) In · \(schedule.maybeCount) Maybe")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(PokerColors.signalGood)
+                Spacer(minLength: 4)
+                if schedule.canManage || club.isAdminOrManager {
+                    Button {
+                        launchSheetItem = .fromSchedule(schedule)
+                    } label: {
+                        Label("Launch Table", systemImage: "play.fill")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundColor(PokerColors.gold)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(PokerColors.gold.opacity(0.14), in: Capsule())
+                            .overlay(
+                                Capsule()
+                                    .strokeBorder(PokerColors.gold.opacity(0.55), lineWidth: 1)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isBusy)
+                    .accessibilityIdentifier("club_schedule_launch_\(schedule.id)")
+                }
+            }
 
             HStack(spacing: 8) {
                 scheduleRsvpPill(
@@ -4562,124 +4623,381 @@ struct TournamentLobbyScreen: View {
 private struct CreateClubScheduleSheet: View {
     let api: PokerApiClient
     let session: UserSession
+    let userPrefs: UserPreferencesStore
     let clubId: Int64
+    let clubName: String
     let onDismiss: () -> Void
     let onCreated: (ClubGameSchedule) -> Void
 
-    @State private var title: String = "Friday Night Game"
-    @State private var variant: String = "NLH"
-    @State private var smallBlindText: String = "10"
-    @State private var bigBlindText: String = "20"
-    @State private var maxSeats: Int = 6
-    @State private var scheduledDate: Date = Date().addingTimeInterval(2 * 3600)
+    @State private var title: String
+    @State private var hasEditedTitle: Bool = false
+    @State private var variant: TableLaunchVariant
+    @State private var smallBlind: Int64
+    @State private var bigBlind: Int64
+    @State private var customBlindsExpanded: Bool
+    @State private var smallBlindText: String
+    @State private var bigBlindText: String
+    @State private var hasEditedBigBlind: Bool
+    @State private var maxSeats: Int
+    @State private var scheduledDate: Date
     @State private var recurrence: String = "once"
     @State private var submitting: Bool = false
     @State private var errorMessage: String? = nil
 
-    private let variants = ["NLH", "PLO4", "ROE"]
-    private let seatOptions = [2, 6, 9]
+    private let quickTimes: [ScheduleQuickTimeOption]
+
+    init(
+        api: PokerApiClient,
+        session: UserSession,
+        userPrefs: UserPreferencesStore,
+        clubId: Int64,
+        clubName: String,
+        onDismiss: @escaping () -> Void,
+        onCreated: @escaping (ClubGameSchedule) -> Void
+    ) {
+        self.api = api
+        self.session = session
+        self.userPrefs = userPrefs
+        self.clubId = clubId
+        self.clubName = clubName
+        self.onDismiss = onDismiss
+        self.onCreated = onCreated
+
+        let saved = userPrefs.loadTableCreationDefaults()
+        let initialDate = defaultClubScheduleStartDate()
+        let initialSb = max(saved.smallBlind, 1)
+        let initialBb = max(saved.bigBlind, initialSb)
+        let isPreset = clubScheduleBlindPresets.contains { $0.0 == initialSb && $0.1 == initialBb }
+        let initialSeats = clubScheduleSeatOptions.contains(saved.maxSeats) ? saved.maxSeats : 9
+
+        _variant = State(initialValue: saved.variant)
+        _smallBlind = State(initialValue: initialSb)
+        _bigBlind = State(initialValue: initialBb)
+        _customBlindsExpanded = State(initialValue: !isPreset)
+        _smallBlindText = State(initialValue: String(initialSb))
+        _bigBlindText = State(initialValue: String(initialBb))
+        _hasEditedBigBlind = State(initialValue: initialBb != initialSb * 2)
+        _maxSeats = State(initialValue: initialSeats)
+        _scheduledDate = State(initialValue: initialDate)
+        _title = State(initialValue: formatAutoScheduleTitle(date: initialDate, variant: saved.variant.rawValue))
+        self.quickTimes = buildScheduleQuickTimeOptions()
+    }
 
     var body: some View {
         NavigationStack {
-            Form {
-                if let errorMessage {
-                    Section {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text("\(clubName) • Play Chips RSVPs (No Cash Value)")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(PokerColors.gold)
+
+                    // Game Title
+                    let suggestedTitle = formatAutoScheduleTitle(date: scheduledDate, variant: variant.rawValue)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Game Title")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(PokerColors.textMuted)
+                        HStack(spacing: 8) {
+                            TextField(
+                                suggestedTitle,
+                                text: Binding(
+                                    get: { title },
+                                    set: { next in
+                                        hasEditedTitle = true
+                                        title = String(next.prefix(80))
+                                        errorMessage = nil
+                                    }
+                                )
+                            )
+                            .font(.system(size: 14))
+                            .foregroundColor(PokerColors.textPrimary)
+                            if !title.isEmpty {
+                                Button {
+                                    hasEditedTitle = true
+                                    title = ""
+                                    errorMessage = nil
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .font(.system(size: 15))
+                                        .foregroundColor(PokerColors.textMuted)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("Clear game title")
+                            }
+                        }
+                        .padding(11)
+                        .background(PokerColors.deepBg)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10)
+                                .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
+                        )
+                    }
+
+                    // Variant chips
+                    HStack(spacing: 8) {
+                        ForEach(TableLaunchVariant.allCases, id: \.self) { v in
+                            chipButton(title: v.label, selected: variant == v) {
+                                variant = v
+                                if !hasEditedTitle {
+                                    title = formatAutoScheduleTitle(date: scheduledDate, variant: v.rawValue)
+                                }
+                                errorMessage = nil
+                            }
+                        }
+                    }
+
+                    // Seats chips
+                    HStack(spacing: 8) {
+                        Text("Seats:")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundColor(PokerColors.textMuted)
+                        ForEach(clubScheduleSeatOptions, id: \.self) { seats in
+                            chipButton(title: "\(seats)-Max", selected: maxSeats == seats) {
+                                maxSeats = seats
+                                errorMessage = nil
+                            }
+                        }
+                    }
+
+                    // Blinds presets + collapsible custom SB/BB
+                    VStack(alignment: .leading, spacing: 8) {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                Text("Blinds:")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundColor(PokerColors.textMuted)
+                                ForEach(clubScheduleBlindPresets, id: \.1) { sb, bb in
+                                    chipButton(
+                                        title: "\(sb)/\(bb)",
+                                        selected: !customBlindsExpanded && smallBlind == sb && bigBlind == bb
+                                    ) {
+                                        customBlindsExpanded = false
+                                        smallBlind = sb
+                                        bigBlind = bb
+                                        smallBlindText = String(sb)
+                                        bigBlindText = String(bb)
+                                        hasEditedBigBlind = false
+                                        errorMessage = nil
+                                    }
+                                }
+                                let isCustomSelected = customBlindsExpanded || !clubScheduleBlindPresets.contains { $0.0 == smallBlind && $0.1 == bigBlind }
+                                chipButton(title: "Custom", selected: isCustomSelected) {
+                                    customBlindsExpanded.toggle()
+                                    if customBlindsExpanded {
+                                        smallBlindText = String(smallBlind)
+                                        bigBlindText = String(bigBlind)
+                                        hasEditedBigBlind = bigBlind != smallBlind * 2
+                                    }
+                                    errorMessage = nil
+                                }
+                            }
+                        }
+                        if customBlindsExpanded {
+                            HStack(spacing: 10) {
+                                numericBlindField(title: "Small Blind", text: $smallBlindText) { newValue in
+                                    if let sb = Int64(newValue), sb > 0 {
+                                        smallBlind = sb
+                                        if !hasEditedBigBlind {
+                                            let autoBb = sb * 2
+                                            bigBlind = autoBb
+                                            bigBlindText = String(autoBb)
+                                        }
+                                    }
+                                }
+                                numericBlindField(title: "Big Blind", text: $bigBlindText) { newValue in
+                                    hasEditedBigBlind = true
+                                    if let bb = Int64(newValue), bb > 0 {
+                                        bigBlind = bb
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Start Time quick chips + DatePicker
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Start Time")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundColor(PokerColors.textMuted)
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                ForEach(quickTimes) { option in
+                                    let isSelected = abs(scheduledDate.timeIntervalSince(option.date)) < 60
+                                    chipButton(title: option.label, selected: isSelected) {
+                                        scheduledDate = option.date
+                                        if !hasEditedTitle {
+                                            title = formatAutoScheduleTitle(date: option.date, variant: variant.rawValue)
+                                        }
+                                        errorMessage = nil
+                                    }
+                                }
+                            }
+                        }
+                        DatePicker(
+                            "Start Time",
+                            selection: $scheduledDate,
+                            in: Date()...,
+                            displayedComponents: [.date, .hourAndMinute]
+                        )
+                        .datePickerStyle(.compact)
+                        .tint(PokerColors.gold)
+                        .padding(11)
+                        .background(PokerColors.deepBg)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10)
+                                .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
+                        )
+                        .onChange(of: scheduledDate) { _, newDate in
+                            if !hasEditedTitle {
+                                title = formatAutoScheduleTitle(date: newDate, variant: variant.rawValue)
+                            }
+                            errorMessage = nil
+                        }
+                    }
+
+                    // Repeat
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 8) {
+                            Text("Repeat:")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundColor(PokerColors.textMuted)
+                            chipButton(title: "Once", selected: recurrence == "once") {
+                                recurrence = "once"
+                            }
+                            chipButton(title: "Weekly", selected: recurrence == "weekly") {
+                                recurrence = "weekly"
+                            }
+                        }
+                        if recurrence == "weekly" {
+                            Text("Rolls forward weekly after each session")
+                                .font(.system(size: 11))
+                                .foregroundColor(PokerColors.textMuted)
+                        }
+                    }
+
+                    if let errorMessage {
                         Text(errorMessage)
-                            .font(.system(size: 13))
-                            .foregroundColor(PokerColors.crimsonFold)
+                            .font(.system(size: 12))
+                            .foregroundColor(PokerColors.errorTint)
+                            .padding(10)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(PokerColors.crimsonFold.opacity(0.2))
+                            .clipShape(RoundedRectangle(cornerRadius: 10))
                     }
-                }
 
-                Section("Game Details") {
-                    TextField("Title", text: $title)
-                    Picker("Variant", selection: $variant) {
-                        ForEach(variants, id: \.self) { v in
-                            Text(v).tag(v)
+                    Button {
+                        submit()
+                    } label: {
+                        HStack {
+                            if submitting { ProgressView().tint(PokerColors.onGold) }
+                            Text(submitting ? "Scheduling…" : "Schedule Game")
+                                .font(.system(size: 15, weight: .bold))
                         }
+                        .foregroundColor(PokerColors.onGold)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 50)
+                        .background(PokerColors.gold)
+                        .clipShape(RoundedRectangle(cornerRadius: 14))
                     }
-                    .pickerStyle(.segmented)
-
-                    HStack {
-                        Text("Small Blind")
-                        Spacer()
-                        TextField("10", text: $smallBlindText)
-                            .keyboardType(.numberPad)
-                            .multilineTextAlignment(.trailing)
-                            .frame(width: 90)
-                    }
-                    HStack {
-                        Text("Big Blind")
-                        Spacer()
-                        TextField("20", text: $bigBlindText)
-                            .keyboardType(.numberPad)
-                            .multilineTextAlignment(.trailing)
-                            .frame(width: 90)
-                    }
-                    Picker("Max Seats", selection: $maxSeats) {
-                        ForEach(seatOptions, id: \.self) { seats in
-                            Text("\(seats) seats").tag(seats)
-                        }
-                    }
-                    .pickerStyle(.segmented)
+                    .disabled(submitting)
+                    .accessibilityIdentifier("club_schedule_submit_btn")
                 }
-
-                Section("Schedule") {
-                    DatePicker("Start Time", selection: $scheduledDate, in: Date()...)
-                    Picker("Repeat", selection: $recurrence) {
-                        Text("Once").tag("once")
-                        Text("Weekly").tag("weekly")
-                    }
-                    .pickerStyle(.segmented)
-                }
-
-                Section {
-                    Text("All scheduled games use Play Chips only (No Cash Value). Club members can RSVP with one tap.")
-                        .font(.system(size: 12))
-                        .foregroundColor(PokerColors.textMuted)
-                }
+                .padding(20)
+                .dismissKeyboardOnTap()
             }
-            .scrollContentBackground(.hidden)
-            .background(PokerColors.deepBg)
+            .scrollDismissesKeyboard(.immediately)
+            .keyboardDoneToolbar()
+            .background(PokerColors.surfaceDark.ignoresSafeArea())
             .navigationTitle("Schedule Game")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel", action: onDismiss)
-                        .disabled(submitting)
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(submitting ? "Saving…" : "Schedule") {
-                        submit()
+                    Button("Cancel") {
+                        if !submitting { onDismiss() }
                     }
-                    .fontWeight(.bold)
-                    .disabled(submitting)
+                    .foregroundColor(PokerColors.textMuted)
                 }
             }
         }
         .preferredColorScheme(.dark)
+        .interactiveDismissDisabled(submitting)
+    }
+
+    private func chipButton(title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button {
+            dismissKeyboard()
+            action()
+        } label: {
+            Text(title)
+                .font(.system(size: 12, weight: selected ? .bold : .medium))
+                .foregroundColor(selected ? PokerColors.onGold : PokerColors.textPrimary)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .background(selected ? PokerColors.gold : PokerColors.surfaceElevated)
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func numericBlindField(
+        title: String,
+        text: Binding<String>,
+        onSanitizedChange: @escaping (String) -> Void
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundColor(PokerColors.textMuted)
+            TextField(title, text: text)
+                .keyboardType(.numberPad)
+                .font(.system(size: 14, design: .monospaced))
+                .foregroundColor(PokerColors.textPrimary)
+                .padding(11)
+                .background(PokerColors.deepBg)
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10)
+                        .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
+                )
+                .onChange(of: text.wrappedValue) { _, newValue in
+                    let digits = String(newValue.filter(\.isNumber).prefix(6))
+                    if digits != newValue {
+                        text.wrappedValue = digits
+                    }
+                    onSanitizedChange(digits)
+                    errorMessage = nil
+                }
+        }
+        .frame(maxWidth: .infinity)
     }
 
     private func submit() {
-        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
-            errorMessage = "Please enter a game title."
+        dismissKeyboard()
+        let resolvedSb: Int64? = customBlindsExpanded ? Int64(smallBlindText) : smallBlind
+        let resolvedBb: Int64? = customBlindsExpanded ? Int64(bigBlindText) : bigBlind
+        let startMs = Int64(scheduledDate.timeIntervalSince1970 * 1000.0)
+        if let err = validateClubScheduleInput(
+            title: title,
+            smallBlind: resolvedSb,
+            bigBlind: resolvedBb,
+            maxSeats: maxSeats,
+            scheduledStartMs: startMs
+        ) {
+            errorMessage = err
             return
         }
-        let sb = Int64(smallBlindText.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
-        let bb = Int64(bigBlindText.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
-        guard sb > 0, bb >= sb else {
-            errorMessage = "Enter valid Play Chips blinds (BB must be ≥ SB)."
-            return
-        }
+        guard let sb = resolvedSb, let bb = resolvedBb else { return }
         submitting = true
         errorMessage = nil
         let req = CreateClubScheduleRequest(
-            title: trimmed,
-            variant: variant,
+            title: title.trimmingCharacters(in: .whitespacesAndNewlines),
+            variant: variant.rawValue,
             smallBlind: sb,
             bigBlind: bb,
             maxSeats: maxSeats,
-            scheduledStartMs: Int64(scheduledDate.timeIntervalSince1970 * 1000.0),
+            scheduledStartMs: startMs,
             recurrence: recurrence
         )
         Task {

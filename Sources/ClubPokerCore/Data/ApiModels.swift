@@ -4769,6 +4769,147 @@ public struct ClubGameSchedule: Codable, Sendable, Equatable, Identifiable {
     }
 }
 
+public let clubScheduleBlindPresets: [(Int64, Int64)] = [(5, 10), (10, 20), (25, 50), (50, 100)]
+public let clubScheduleSeatOptions: [Int] = [2, 6, 9]
+
+public struct ScheduleQuickTimeOption: Sendable, Equatable, Identifiable {
+    public let id: String
+    public let label: String
+    public let date: Date
+
+    public init(id: String, label: String, date: Date) {
+        self.id = id
+        self.label = label
+        self.date = date
+    }
+}
+
+private func nextClubScheduleWeekdayDate(
+    now: Date,
+    weekday: Int,
+    hour: Int,
+    calendar: Calendar
+) -> Date {
+    var comps = calendar.dateComponents([.year, .month, .day], from: now)
+    comps.hour = hour
+    comps.minute = 0
+    comps.second = 0
+    var candidate = calendar.date(from: comps) ?? now.addingTimeInterval(3600)
+    var safety = 0
+    while (calendar.component(.weekday, from: candidate) != weekday || candidate <= now) && safety < 14 {
+        candidate = calendar.date(byAdding: .day, value: 1, to: candidate) ?? candidate.addingTimeInterval(86_400)
+        safety += 1
+    }
+    return candidate
+}
+
+public func defaultClubScheduleStartDate(
+    now: Date = Date(),
+    calendar: Calendar = .current
+) -> Date {
+    nextClubScheduleWeekdayDate(now: now, weekday: 6, hour: 21, calendar: calendar)
+}
+
+public func buildScheduleQuickTimeOptions(
+    now: Date = Date(),
+    calendar: Calendar = .current
+) -> [ScheduleQuickTimeOption] {
+    let hour = calendar.component(.hour, from: now)
+    let minute = calendar.component(.minute, from: now)
+    let firstOption: ScheduleQuickTimeOption
+    if hour < 19 || (hour == 19 && minute < 30) {
+        var comps = calendar.dateComponents([.year, .month, .day], from: now)
+        comps.hour = 20
+        comps.minute = 0
+        comps.second = 0
+        let tonight = calendar.date(from: comps) ?? now.addingTimeInterval(3600)
+        firstOption = ScheduleQuickTimeOption(id: "tonight", label: "Tonight 8 PM", date: tonight)
+    } else {
+        let base = now.addingTimeInterval(2 * 3600)
+        let mins = calendar.component(.minute, from: base)
+        let secs = calendar.component(.second, from: base)
+        let remainder = mins % 30
+        var rounded = base
+        if remainder != 0 || secs > 0 {
+            let addMins = remainder == 0 ? 0 : (30 - remainder)
+            rounded = calendar.date(byAdding: .minute, value: addMins, to: base) ?? base
+        }
+        var comps = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: rounded)
+        comps.second = 0
+        let inTwoHrs = calendar.date(from: comps) ?? base
+        firstOption = ScheduleQuickTimeOption(id: "in2hrs", label: "In 2 hrs", date: inTwoHrs)
+    }
+
+    let tomorrowBase = calendar.date(byAdding: .day, value: 1, to: now) ?? now.addingTimeInterval(86_400)
+    var tomorrowComps = calendar.dateComponents([.year, .month, .day], from: tomorrowBase)
+    tomorrowComps.hour = 20
+    tomorrowComps.minute = 0
+    tomorrowComps.second = 0
+    let tomorrow = calendar.date(from: tomorrowComps) ?? tomorrowBase
+
+    let friday = nextClubScheduleWeekdayDate(now: now, weekday: 6, hour: 21, calendar: calendar)
+    let saturday = nextClubScheduleWeekdayDate(now: now, weekday: 7, hour: 21, calendar: calendar)
+
+    return [
+        firstOption,
+        ScheduleQuickTimeOption(id: "tomorrow", label: "Tomorrow 8 PM", date: tomorrow),
+        ScheduleQuickTimeOption(id: "fri", label: "Fri 9 PM", date: friday),
+        ScheduleQuickTimeOption(id: "sat", label: "Sat 9 PM", date: saturday),
+    ]
+}
+
+public func formatAutoScheduleTitle(
+    date: Date,
+    variant: String,
+    calendar: Calendar = .current,
+    locale: Locale = .current
+) -> String {
+    let formatter = DateFormatter()
+    formatter.locale = locale
+    formatter.timeZone = calendar.timeZone
+    formatter.dateFormat = "EEEE"
+    let weekday = formatter.string(from: date)
+    let hour = calendar.component(.hour, from: date)
+    let period: String
+    if hour >= 17 {
+        period = "Night"
+    } else if hour >= 12 {
+        period = "Afternoon"
+    } else {
+        period = "Game"
+    }
+    let trimmedVariant = variant.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+    let normalizedVariant = trimmedVariant.isEmpty ? "NLH" : trimmedVariant
+    return String("\(weekday) \(period) \(normalizedVariant)".prefix(80))
+}
+
+public func validateClubScheduleInput(
+    title: String,
+    smallBlind: Int64?,
+    bigBlind: Int64?,
+    maxSeats: Int,
+    scheduledStartMs: Int64,
+    nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000.0)
+) -> String? {
+    let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+    if trimmed.count < 2 {
+        return "Game title must be at least 2 characters."
+    }
+    if trimmed.count > 80 {
+        return "Game title must be 80 characters or fewer."
+    }
+    guard let sb = smallBlind, let bb = bigBlind, sb > 0, bb >= sb else {
+        return "Enter valid Play Chips blinds (Big Blind must be \u{2265} Small Blind)."
+    }
+    if maxSeats < 2 || maxSeats > 9 {
+        return "Max seats must be between 2 and 9."
+    }
+    if scheduledStartMs <= nowMs {
+        return "Choose a start time in the future."
+    }
+    return nil
+}
+
 public struct ClubSchedulesResponse: Codable, Sendable, Equatable {
     public var schedules: [ClubGameSchedule]
 

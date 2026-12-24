@@ -1605,6 +1605,63 @@ final class UiLogicAndValidationTests: XCTestCase {
         XCTAssertTrue(cancelled.cancelled)
     }
 
+    func testClubScheduleHelpersQuickTimesAutoTitleAndValidation() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(secondsFromGMT: 0)!
+        let usLocale = Locale(identifier: "en_US_POSIX")
+        // Thursday, Dec 24, 2026 14:15:00 UTC
+        let now = cal.date(from: DateComponents(year: 2026, month: 12, day: 24, hour: 14, minute: 15))!
+        let nowMs = Int64(now.timeIntervalSince1970 * 1000.0)
+
+        let defaultFri = defaultClubScheduleStartDate(now: now, calendar: cal)
+        XCTAssertTrue(defaultFri > now)
+        XCTAssertEqual(6, cal.component(.weekday, from: defaultFri))
+        XCTAssertEqual(21, cal.component(.hour, from: defaultFri))
+
+        let quickOptions = buildScheduleQuickTimeOptions(now: now, calendar: cal)
+        XCTAssertEqual(4, quickOptions.count)
+        XCTAssertEqual("Tonight 8 PM", quickOptions[0].label)
+        XCTAssertEqual("Tomorrow 8 PM", quickOptions[1].label)
+        XCTAssertEqual("Fri 9 PM", quickOptions[2].label)
+        XCTAssertEqual("Sat 9 PM", quickOptions[3].label)
+        for option in quickOptions {
+            XCTAssertTrue(option.date > now, "\(option.label) should be in the future")
+        }
+
+        let lateNow = cal.date(from: DateComponents(year: 2026, month: 12, day: 24, hour: 20, minute: 10))!
+        let lateOptions = buildScheduleQuickTimeOptions(now: lateNow, calendar: cal)
+        XCTAssertEqual("In 2 hrs", lateOptions[0].label)
+        XCTAssertTrue(lateOptions[0].date > lateNow)
+
+        XCTAssertEqual(
+            "Friday Night PLO4",
+            formatAutoScheduleTitle(date: defaultFri, variant: "plo4", calendar: cal, locale: usLocale)
+        )
+        XCTAssertEqual(
+            "Thursday Afternoon NLH",
+            formatAutoScheduleTitle(date: now, variant: "NLH", calendar: cal, locale: usLocale)
+        )
+
+        let friMs = Int64(defaultFri.timeIntervalSince1970 * 1000.0)
+        // Non-2x custom blinds (2/5) pass
+        XCTAssertNil(
+            validateClubScheduleInput(
+                title: "Friday Night NLH",
+                smallBlind: 2,
+                bigBlind: 5,
+                maxSeats: 9,
+                scheduledStartMs: friMs,
+                nowMs: nowMs
+            )
+        )
+        XCTAssertNotNil(validateClubScheduleInput(title: "A", smallBlind: 5, bigBlind: 10, maxSeats: 6, scheduledStartMs: friMs, nowMs: nowMs))
+        XCTAssertNotNil(validateClubScheduleInput(title: String(repeating: "x", count: 81), smallBlind: 5, bigBlind: 10, maxSeats: 6, scheduledStartMs: friMs, nowMs: nowMs))
+        XCTAssertNotNil(validateClubScheduleInput(title: "Valid", smallBlind: 10, bigBlind: 5, maxSeats: 6, scheduledStartMs: friMs, nowMs: nowMs))
+        XCTAssertNotNil(validateClubScheduleInput(title: "Valid", smallBlind: 0, bigBlind: 10, maxSeats: 6, scheduledStartMs: friMs, nowMs: nowMs))
+        XCTAssertNotNil(validateClubScheduleInput(title: "Valid", smallBlind: 5, bigBlind: 10, maxSeats: 10, scheduledStartMs: friMs, nowMs: nowMs))
+        XCTAssertNotNil(validateClubScheduleInput(title: "Valid", smallBlind: 5, bigBlind: 10, maxSeats: 6, scheduledStartMs: nowMs - 1000, nowMs: nowMs))
+    }
+
     func testFormatYourTurnAlertCopy() {
         let callCopy = formatYourTurnAlertCopy(tableName: "Home Game", toCall: 250, remainingSeconds: 18)
         XCTAssertEqual("Your Turn at Home Game", callCopy.title)

@@ -943,10 +943,11 @@ struct LaunchClubTableSheet: View {
     let clubSettings: ClubSettings
     let remoteConfig: RemoteConfig
     let existingTodayTableNames: [String]
+    let initialSchedule: ClubGameSchedule?
     let onDismiss: () -> Void
     let onCreated: (_ tableId: Int64, _ tableName: String) -> Void
 
-    private let blindPresets: [(Int64, Int64)] = [(10, 20), (25, 50), (50, 100)]
+    private let blindPresets: [(Int64, Int64)] = [(5, 10), (10, 20), (25, 50), (50, 100)]
 
     @State private var customTableName: String
     @State private var hasEditedTableName: Bool = false
@@ -957,6 +958,7 @@ struct LaunchClubTableSheet: View {
     @State private var customBlindsExpanded: Bool
     @State private var smallBlindText: String
     @State private var bigBlindText: String
+    @State private var hasEditedBigBlind: Bool
     @State private var minBuyinInput: String
     @State private var maxBuyinInput: String
     @State private var actionClockMs: Int64?
@@ -983,6 +985,7 @@ struct LaunchClubTableSheet: View {
         clubSettings: ClubSettings = ClubSettings(),
         remoteConfig: RemoteConfig = .default,
         existingTodayTableNames: [String] = [],
+        initialSchedule: ClubGameSchedule? = nil,
         onDismiss: @escaping () -> Void,
         onCreated: @escaping (_ tableId: Int64, _ tableName: String) -> Void
     ) {
@@ -993,25 +996,41 @@ struct LaunchClubTableSheet: View {
         self.clubSettings = clubSettings
         self.remoteConfig = remoteConfig
         self.existingTodayTableNames = existingTodayTableNames
+        self.initialSchedule = initialSchedule
         self.onDismiss = onDismiss
         self.onCreated = onCreated
 
         let saved = userPrefs.loadTableCreationDefaults()
-        let initialName = disambiguateTableName(
-            baseName: formatAutoTableName(variant: saved.variant.rawValue, smallBlind: saved.smallBlind, bigBlind: saved.bigBlind),
-            existingNamesOnSameDay: existingTodayTableNames
-        )
+        let initialVariant = initialSchedule.map { TableLaunchVariant.fromWire($0.variant) } ?? saved.variant
+        let initialSeats = initialSchedule.map { min(max($0.maxSeats, 2), 9) } ?? saved.maxSeats
+        let initialSb = max(initialSchedule?.smallBlind ?? saved.smallBlind, 1)
+        let initialBb = max(initialSchedule?.bigBlind ?? saved.bigBlind, initialSb)
+        let prefillName = initialSchedule?.title.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let initialName = prefillName.isEmpty
+            ? disambiguateTableName(
+                baseName: formatAutoTableName(variant: initialVariant.rawValue, smallBlind: initialSb, bigBlind: initialBb),
+                existingNamesOnSameDay: existingTodayTableNames
+            )
+            : String(prefillName.prefix(48))
+        let resolvedMinBuyin: Int64 = initialSchedule == nil
+            ? saved.minBuyin
+            : min(max(initialBb * 20, clubMinBuyinFloor), clubMaxBuyinCeiling)
+        let resolvedMaxBuyin: Int64 = initialSchedule == nil
+            ? saved.maxBuyin
+            : min(max(initialBb * 100, resolvedMinBuyin), clubMaxBuyinCeiling)
         _customTableName = State(initialValue: initialName)
-        _variant = State(initialValue: saved.variant)
-        _maxSeats = State(initialValue: saved.maxSeats)
-        _smallBlind = State(initialValue: saved.smallBlind)
-        _bigBlind = State(initialValue: saved.bigBlind)
-        let isPreset = [(Int64(10), Int64(20)), (25, 50), (50, 100)].contains { $0.0 == saved.smallBlind && $0.1 == saved.bigBlind }
+        _hasEditedTableName = State(initialValue: !prefillName.isEmpty)
+        _variant = State(initialValue: initialVariant)
+        _maxSeats = State(initialValue: initialSeats)
+        _smallBlind = State(initialValue: initialSb)
+        _bigBlind = State(initialValue: initialBb)
+        let isPreset = [(Int64(5), Int64(10)), (10, 20), (25, 50), (50, 100)].contains { $0.0 == initialSb && $0.1 == initialBb }
         _customBlindsExpanded = State(initialValue: !isPreset)
-        _smallBlindText = State(initialValue: String(saved.smallBlind))
-        _bigBlindText = State(initialValue: String(saved.bigBlind))
-        _minBuyinInput = State(initialValue: String(saved.minBuyin))
-        _maxBuyinInput = State(initialValue: String(saved.maxBuyin))
+        _smallBlindText = State(initialValue: String(initialSb))
+        _bigBlindText = State(initialValue: String(initialBb))
+        _hasEditedBigBlind = State(initialValue: initialBb != initialSb * 2)
+        _minBuyinInput = State(initialValue: String(resolvedMinBuyin))
+        _maxBuyinInput = State(initialValue: String(resolvedMaxBuyin))
         _actionClockMs = State(initialValue: saved.actionClockMs)
         _timebankInitialMs = State(initialValue: saved.timebankInitialMs)
         _timebankMaxChips = State(initialValue: saved.timebankMaxChips)
@@ -1124,6 +1143,7 @@ struct LaunchClubTableSheet: View {
                                         bigBlind = bb
                                         smallBlindText = String(sb)
                                         bigBlindText = String(bb)
+                                        hasEditedBigBlind = false
                                         minBuyinInput = String(bb * 20)
                                         maxBuyinInput = String(bb * 100)
                                         errorMessage = nil
@@ -1135,39 +1155,35 @@ struct LaunchClubTableSheet: View {
                                     if customBlindsExpanded {
                                         smallBlindText = String(smallBlind)
                                         bigBlindText = String(bigBlind)
+                                        hasEditedBigBlind = bigBlind != smallBlind * 2
                                     }
                                 }
                             }
                         }
                         if customBlindsExpanded {
-                            let activeSb = Int64(smallBlindText).flatMap { $0 > 0 ? $0 : nil }
-                            let computedBbLabel = activeSb.map { String($0 * 2) } ?? "—"
                             HStack(spacing: 10) {
                                 buyinField(title: "Small Blind", text: $smallBlindText)
                                     .onChange(of: smallBlindText) { _, newValue in
-                                        if let sb = Int64(newValue), sb > 0 {
+                                        let capped = String(newValue.prefix(6))
+                                        if capped != newValue { smallBlindText = capped }
+                                        if let sb = Int64(capped), sb > 0 {
                                             smallBlind = sb
-                                            bigBlind = sb * 2
-                                            bigBlindText = String(sb * 2)
+                                            if !hasEditedBigBlind {
+                                                let autoBb = sb * 2
+                                                bigBlind = autoBb
+                                                bigBlindText = String(autoBb)
+                                            }
                                         }
                                     }
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text("Big Blind (2× SB)")
-                                        .font(.system(size: 11, weight: .semibold))
-                                        .foregroundColor(PokerColors.textMuted)
-                                    Text(computedBbLabel)
-                                        .font(.system(size: 14, design: .monospaced))
-                                        .foregroundColor(PokerColors.textMuted)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                        .padding(11)
-                                        .background(PokerColors.deepBg.opacity(0.6))
-                                        .clipShape(RoundedRectangle(cornerRadius: 10))
-                                        .overlay(
-                                            RoundedRectangle(cornerRadius: 10)
-                                                .strokeBorder(PokerColors.surfaceElevated.opacity(0.6), lineWidth: 1)
-                                        )
-                                }
-                                .frame(maxWidth: .infinity)
+                                buyinField(title: "Big Blind", text: $bigBlindText)
+                                    .onChange(of: bigBlindText) { _, newValue in
+                                        let capped = String(newValue.prefix(6))
+                                        if capped != newValue { bigBlindText = capped }
+                                        hasEditedBigBlind = true
+                                        if let bb = Int64(capped), bb > 0 {
+                                            bigBlind = bb
+                                        }
+                                    }
                             }
                         }
                     }
@@ -1302,8 +1318,8 @@ struct LaunchClubTableSheet: View {
                                     }
                                 }
                                 let effectiveBb: Int64 = {
-                                    if customBlindsExpanded, let sb = Int64(smallBlindText), sb > 0 {
-                                        return sb * 2
+                                    if customBlindsExpanded, let bb = Int64(bigBlindText), bb > 0 {
+                                        return bb
                                     }
                                     return bigBlind
                                 }()
@@ -1428,10 +1444,10 @@ struct LaunchClubTableSheet: View {
         dismissKeyboard()
         if customBlindsExpanded {
             smallBlind = Int64(smallBlindText) ?? 0
-            bigBlind = smallBlind * 2
+            bigBlind = Int64(bigBlindText) ?? 0
         }
-        if smallBlind <= 0 || smallBlind >= bigBlind {
-            errorMessage = "Small blind must be positive and less than big blind."
+        if smallBlind <= 0 || bigBlind < smallBlind {
+            errorMessage = "Enter valid Play Chips blinds (Big Blind must be \u{2265} Small Blind)."
             return
         }
         let cleanCustom = customTableName.trimmingCharacters(in: .whitespacesAndNewlines)
