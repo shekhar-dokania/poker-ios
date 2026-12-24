@@ -49,6 +49,7 @@ public struct TableScreen: View {
     @State private var showSitDownGreet: Bool = false
     @State private var didOfferSitDownGreet: Bool = false
     @State private var didAutoLeaveMissingTable: Bool = false
+    @State private var isScreenCaptured: Bool = UIScreen.main.isCaptured
 
     public init(
         viewModel: TableViewModel,
@@ -329,6 +330,10 @@ public struct TableScreen: View {
             onSetPreAction: { kind, expectedBet in
                 viewModel.setPreAction(kind, expectedBet: expectedBet)
             },
+            maskHoleCardsForScreenCapture: shouldMaskHoleCardsForScreenCapture(
+                isCaptured: isScreenCaptured,
+                privacyEnabled: displayPrefs.tableScreenPrivacy
+            ),
             tableContent: {
                 tableArenaView
             }
@@ -353,7 +358,11 @@ public struct TableScreen: View {
                     onRabbitHunt: { viewModel.requestRabbitHunt() },
                     onFoldByMuck: { viewModel.sendAction(.fold, amount: 0) },
                     onOpenTopUp: { topUpOpen = true },
-                    onSitBackIn: { viewModel.toggleSitOut(false) }
+                    onSitBackIn: { viewModel.toggleSitOut(false) },
+                    maskHoleCardsForScreenCapture: shouldMaskHoleCardsForScreenCapture(
+                        isCaptured: isScreenCaptured,
+                        privacyEnabled: displayPrefs.tableScreenPrivacy
+                    )
                 )
 
                 Group {
@@ -433,6 +442,9 @@ public struct TableScreen: View {
                 onTableEndedNotice(state.isQuickSeat ? "This Quick Seat table has ended." : "This table has ended.")
                 onLeaveTable()
             }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIScreen.capturedDidChangeNotification)) { _ in
+            isScreenCaptured = UIScreen.main.isCaptured
         }
         .onChange(of: displayPrefs.controlMode) { _, newMode in
             if newMode == .realWorld &&
@@ -717,6 +729,10 @@ public struct TableScreen: View {
                 onToggleShowHandStrength: { next in
                     prefsStore.setShowHandStrength(next)
                     displayPrefs.showHandStrength = next
+                },
+                onToggleTableScreenPrivacy: { next in
+                    prefsStore.setTableScreenPrivacy(next)
+                    displayPrefs.tableScreenPrivacy = next
                 },
                 onToggleShowTableHud: { next in
                     prefsStore.setShowTableHud(next)
@@ -1337,8 +1353,23 @@ public struct TableScreen: View {
         } ?? false
         let showDirectorAnn = state.tournamentAnnouncement != nil
 
-        if state.showLowCreditsAlertPill || showTransientNotice || showDirectorAnn {
+        if isScreenCaptured || state.showLowCreditsAlertPill || showTransientNotice || showDirectorAnn {
             VStack(spacing: 4) {
+                if isScreenCaptured {
+                    HStack(spacing: 6) {
+                        Image(systemName: "record.circle.fill")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(Color.white)
+                        Text("Screen Recording Active")
+                            .font(.system(size: 11.5, weight: .bold))
+                            .foregroundStyle(Color.white)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 5)
+                    .background(PokerColors.crimsonFold.opacity(0.92), in: Capsule())
+                    .accessibilityIdentifier("table_screen_recording_pill")
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                }
                 if let ann = state.tournamentAnnouncement {
                     HStack(spacing: 8) {
                         Image(systemName: "megaphone.fill")
@@ -3680,6 +3711,7 @@ private struct TableSettingsSheet: View {
     let onToggleFourColor: (Bool) -> Void
     let onToggleBigBlinds: (Bool) -> Void
     var onToggleShowHandStrength: (Bool) -> Void = { _ in }
+    var onToggleTableScreenPrivacy: (Bool) -> Void = { _ in }
     var onToggleShowTableHud: (Bool) -> Void = { _ in }
     let onToggleSound: (Bool) -> Void
     let onToggleHaptics: (Bool) -> Void
@@ -3817,6 +3849,12 @@ private struct TableSettingsSheet: View {
                         subtitle: "Display your current hand label near your cards",
                         isOn: displayPrefs.showHandStrength,
                         onChange: onToggleShowHandStrength
+                    )
+                    settingToggle(
+                        title: "Screen Privacy (Recording Guard)",
+                        subtitle: "Mask your hole cards while screen recording or mirroring is active",
+                        isOn: displayPrefs.tableScreenPrivacy,
+                        onChange: onToggleTableScreenPrivacy
                     )
                     if statsEnabled {
                         settingToggle(
@@ -4528,12 +4566,7 @@ private struct OpponentIntelSheetView: View {
         return tableHud?.isPro ?? false
     }
 
-    private let variantOptions: [(id: String, label: String)] = [
-        ("all", "All"),
-        ("Nlh", "NLH"),
-        ("Plo4", "PLO4"),
-        ("Roe", "ROE"),
-    ]
+    private let variantOptions: [(id: String, label: String)] = statsVariantFilterOptions
 
     var body: some View {
         Group {

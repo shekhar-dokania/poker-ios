@@ -619,6 +619,7 @@ public final class PokerApiClient: @unchecked Sendable {
         request.setValue("ios", forHTTPHeaderField: "X-App-Platform")
         request.setValue(appVersion, forHTTPHeaderField: "X-App-Version")
         request.setValue(appBuild, forHTTPHeaderField: "X-App-Build")
+        request.setValue(InstallDeviceIdentity.installDeviceId(), forHTTPHeaderField: "X-Device-Id")
         request.setValue("AceKicker-iOS/\(appVersion) (\(appBuild))", forHTTPHeaderField: "User-Agent")
         if let token {
             let cleanToken = token.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1243,6 +1244,7 @@ public final class PokerApiClient: @unchecked Sendable {
         request.setValue("ios", forHTTPHeaderField: "X-App-Platform")
         request.setValue(appVersion, forHTTPHeaderField: "X-App-Version")
         request.setValue(appBuild, forHTTPHeaderField: "X-App-Build")
+        request.setValue(InstallDeviceIdentity.installDeviceId(), forHTTPHeaderField: "X-Device-Id")
         request.setValue("AceKicker-iOS/\(appVersion) (\(appBuild))", forHTTPHeaderField: "User-Agent")
         if let etag = etag?.trimmingCharacters(in: .whitespacesAndNewlines), !etag.isEmpty {
             request.setValue(etag, forHTTPHeaderField: "If-None-Match")

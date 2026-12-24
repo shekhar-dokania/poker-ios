@@ -326,6 +326,7 @@ public final class PokerWebSocketClient: ObservableObject {
         wsRequest.setValue("ios", forHTTPHeaderField: "X-App-Platform")
         wsRequest.setValue(appVersion, forHTTPHeaderField: "X-App-Version")
         wsRequest.setValue(appBuild, forHTTPHeaderField: "X-App-Build")
+        wsRequest.setValue(InstallDeviceIdentity.installDeviceId(), forHTTPHeaderField: "X-Device-Id")
         wsRequest.setValue("AceKicker-iOS/\(appVersion) (\(appBuild))", forHTTPHeaderField: "User-Agent")
         let task = session.webSocketTask(with: wsRequest)
 
@@ -1005,6 +1006,7 @@ public final class TournamentLobbyWebSocketClient: ObservableObject {
         req.setValue("ios", forHTTPHeaderField: "X-App-Platform")
         req.setValue(appVersion, forHTTPHeaderField: "X-App-Version")
         req.setValue(appBuild, forHTTPHeaderField: "X-App-Build")
+        req.setValue(InstallDeviceIdentity.installDeviceId(), forHTTPHeaderField: "X-Device-Id")
         req.setValue("AceKicker-iOS/\(appVersion) (\(appBuild))", forHTTPHeaderField: "User-Agent")
         let trimmedJwt = targetJwt.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmedJwt.isEmpty {

@@ -55,8 +55,21 @@ This document tracks client-side security controls for the Ace Kicker iOS app (`
 - **`aps-environment = production` Enforcement:** `Sources/ClubPokerApp/ClubPoker.entitlements` keeps `aps-environment = development` for local Debug builds, while `scripts/archive_testflight.sh` generates a validated `build/TestFlight/Release.entitlements` (`aps-environment = production`), passes it via `CODE_SIGN_ENTITLEMENTS` to `xcodebuild archive`, and verifies the archived `ClubPoker.app` embedded entitlements with `codesign -d --entitlements :-` before `-exportArchive` (aborting if `production` is missing or `development` remains).
 - **Sentry dSYM Symbol Upload:** Immediately after `xcodebuild archive` and entitlement verification succeed, `scripts/archive_testflight.sh` uploads `${ARCHIVE_PATH}/dSYMs` to Sentry (`SENTRY_ORG=ace-kicker`, `SENTRY_PROJECT=ace-kicker-ios`) via `sentry-cli debug-files upload` when `SENTRY_AUTH_TOKEN` and `sentry-cli` are present (or fails fast when `REQUIRE_SENTRY_DSYM_UPLOAD=1` is set). Stale archive artifacts are cleaned up after completion unless `KEEP_ARCHIVE=1` is set (retaining `${EXPORT_DIR}` for `EXPORT_ONLY=1`).
 
+## Wave 2 Controls (Implemented — Phase 1)
+
+### 7. Screen-Capture Privacy Guard (`SEC-27`)
+- `UserPreferencesStore` persists `tableScreenPrivacy` (`club_poker.prefs.table_screen_privacy`, default `false`) via `setTableScreenPrivacy(_:)`.
+- Pure helper `shouldMaskHoleCardsForScreenCapture(isCaptured:privacyEnabled:)` (`Sources/ClubPokerCore/Data/UserPreferencesStore.swift`) returns `isCaptured && privacyEnabled`.
+- `TableScreen` initializes `isScreenCaptured` from `UIScreen.main.isCaptured` and observes `UIScreen.capturedDidChangeNotification`.
+- When screen capture/recording is active, `TableScreen` displays a compact `"Screen Recording Active"` pill (`table_screen_recording_pill`) in `noticeBannersSlot`.
+- When the player enables **"Screen Privacy (Recording Guard)"** in Table Settings and capture is active, hero hole cards are masked with an opaque privacy overlay (blocking peek gestures and clearing `forcedRevealedIndices`) and the hero hand-strength pill is suppressed across both Real-World and Quick Buttons layouts.
+
+### 8. Keychain Install Device Identifier (`X-Device-Id`, `SEC-27`)
+- `InstallDeviceIdentity` (`Sources/ClubPokerCore/Data/SessionStore.swift`) generates and persists a random lowercased UUID string in the iOS Keychain (`com.example.clubpoker.device` / `install_device_id`) with `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`.
+- Retained across normal sign-out (`SessionStore.clearAuth()`) and rotated on account deletion (`DELETE /v1/users/me` success path in `MainNavigationView.deleteMyAccount()`).
+- Sent as the `X-Device-Id` HTTP header on `PokerApiClient` requests (`/v1/*` and `/v1/config`) and on `PokerWebSocketClient` / `TournamentLobbyWebSocketClient` upgrade handshakes.
+
 ## Deferred Wave 2 Hardening (Planned)
-- `UIScreen.isCaptured` screen-capture / recording detection and privacy masking on live table views.
 - Apple App Attest device integrity attestation for sensitive endpoints.
 - TLS SPKI public-key pinning for `api.acekicker.app` (with safe backup pins and rotation runbook).
 - Backend `appAccountToken` verification against StoreKit 2 JWS payloads and App Store Server Notifications V2 subscription revocation handling (`SEC-22`).

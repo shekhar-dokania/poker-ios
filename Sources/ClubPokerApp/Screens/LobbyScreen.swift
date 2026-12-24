@@ -3441,12 +3441,7 @@ struct PlayerStatsScreen: View {
         ("tournament", "Tournament"),
     ]
 
-    private let variantOptions: [(id: String, label: String)] = [
-        ("all", "All"),
-        ("Nlh", "NLH"),
-        ("Plo4", "PLO4"),
-        ("Roe", "ROE"),
-    ]
+    private let variantOptions: [(id: String, label: String)] = statsVariantFilterOptions
 
     var body: some View {
         VStack(spacing: 0) {

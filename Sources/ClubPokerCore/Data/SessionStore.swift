@@ -770,3 +770,89 @@ public final class SessionStore: @unchecked Sendable {
         defaults.removeObject(forKey: key)
     }
 }
+
+/// Manages a stable, random lowercased UUID install identifier (`X-Device-Id`)
+/// persisted in the iOS Keychain with `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`.
+/// Retained across normal sign-outs and rotated on account deletion (`DELETE /v1/users/me`).
+public enum InstallDeviceIdentity {
+    private static let service = "com.example.clubpoker.device"
+    private static let account = "install_device_id"
+    private static let lock = NSLock()
+    private static var cachedId: String?
+
+    public static func isValidLowercasedUuid(_ value: String) -> Bool {
+        guard value == value.lowercased(), value.count == 36 else { return false }
+        return UUID(uuidString: value) != nil
+    }
+
+    public static func installDeviceId() -> String {
+        lock.lock()
+        defer { lock.unlock() }
+        if let cachedId, isValidLowercasedUuid(cachedId) {
+            return cachedId
+        }
+        if let stored = loadFromKeychainLocked(), isValidLowercasedUuid(stored) {
+            cachedId = stored
+            return stored
+        }
+        let generated = UUID().uuidString.lowercased()
+        saveToKeychainLocked(generated)
+        cachedId = generated
+        return generated
+    }
+
+    @discardableResult
+    public static func rotateInstallDeviceId() -> String {
+        lock.lock()
+        defer { lock.unlock() }
+        let rotated = UUID().uuidString.lowercased()
+        saveToKeychainLocked(rotated)
+        cachedId = rotated
+        return rotated
+    }
+
+    private static func loadFromKeychainLocked() -> String? {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne,
+        ]
+        var item: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &item)
+        guard status == errSecSuccess,
+              let data = item as? Data,
+              let text = String(data: data, encoding: .utf8)?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .lowercased(),
+              !text.isEmpty
+        else {
+            return nil
+        }
+        return text
+    }
+
+    private static func saveToKeychainLocked(_ deviceId: String) {
+        let encoded = Data(deviceId.utf8)
+        let baseQuery: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+        ]
+        let attributes: [String: Any] = [
+            kSecValueData as String: encoded,
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+        ]
+        let status = SecItemUpdate(baseQuery as CFDictionary, attributes as CFDictionary)
+        if status == errSecItemNotFound {
+            var addQuery = baseQuery
+            addQuery[kSecValueData as String] = encoded
+            addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            let addStatus = SecItemAdd(addQuery as CFDictionary, nil)
+            if addStatus == errSecDuplicateItem {
+                SecItemUpdate(baseQuery as CFDictionary, attributes as CFDictionary)
+            }
+        }
+    }
+}

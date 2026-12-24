@@ -1,0 +1,90 @@
+# Ace Kicker iOS UI Test ID Catalog
+
+Canonical UI test identifiers in **iOS** (SwiftUI `.accessibilityIdentifier(...)`), aligned with Android's `docs/UI_TEST_IDS.md` (`Modifier.testTag(...)`).
+
+## Wiring Notes
+
+- All identifiers are attached directly to SwiftUI / UIKit controls via `.accessibilityIdentifier(...)`.
+- Core table action buttons (`action_fold`, `action_check_call`, `action_bet_raise`) also provide concise `.accessibilityHint(...)` descriptions for VoiceOver users.
+
+## Summary Counts
+
+| Category | Identifiers |
+| --- | ---: |
+| Auth | 7 |
+| Lobby | 10 |
+| Table | 12 |
+| Tournament | 5 |
+| Stats & Billing | 4 |
+| Notifications | 4 |
+
+## Auth
+
+| Test ID | File & Control | Notes |
+| --- | --- | --- |
+| `auth_pending_link_banner` | `Sources/ClubPokerApp/Screens/AuthScreen.swift` | Shown when account linking requires confirmation. |
+| `auth_apple_btn` | `Sources/ClubPokerApp/Screens/AuthScreen.swift` | Sign in with Apple button. |
+| `auth_google_btn` | `Sources/ClubPokerApp/Screens/AuthScreen.swift` | Google Sign-In button. |
+| `auth_facebook_btn` | `Sources/ClubPokerApp/Screens/AuthScreen.swift` | Facebook Login button. |
+| `auth_dev_name_input` | `Sources/ClubPokerApp/Screens/AuthScreen.swift` | Sandbox quick login nickname field (`DEBUG` / dev login enabled). |
+| `auth_dev_signin_btn` | `Sources/ClubPokerApp/Screens/AuthScreen.swift` | Sandbox quick login submit button. |
+| `auth_age_confirm_btn` | `Sources/ClubPokerApp/Screens/AuthScreen.swift` | Mandatory 18+ age gate confirm button. |
+
+## Lobby
+
+| Test ID | File & Control | Notes |
+| --- | --- | --- |
+| `lobby_quick_seat_btn` | `Sources/ClubPokerApp/Screens/LobbyScreen.swift` | Quick Seat action bar button. |
+| `lobby_join_code_input` | `Sources/ClubPokerApp/Screens/LobbyScreen.swift` | Join table room code text input. |
+| `lobby_join_btn` | `Sources/ClubPokerApp/Screens/LobbyScreen.swift` | Join table confirm button. |
+| `lobby_stats_card` | `Sources/ClubPokerApp/Screens/LobbyScreen.swift` | Table Intel stats summary card. |
+| `lobby_stats_open_btn` | `Sources/ClubPokerApp/Screens/LobbyScreen.swift` | Opens full stats view. |
+| `lobby_tournaments_toggle` | `Sources/ClubPokerApp/Screens/LobbyScreen.swift` | Show all / show less tournaments toggle. |
+
+## Table
+
+| Test ID | File & Control | Notes |
+| --- | --- | --- |
+| `table_seat_0` .. `table_seat_8` | `Sources/ClubPokerApp/Screens/TableScreen.swift` | Seat container for each seat index. |
+| `table_sit_confirm_btn` | `Sources/ClubPokerApp/Screens/TableScreen.swift` | Sit down / buy-in confirmation button. |
+| `table_pot_label` | `Sources/ClubPokerApp/Screens/TableScreen.swift` | Current pot pill label. |
+| `table_conn_banner` | `Sources/ClubPokerApp/Screens/TableScreen.swift` | Reconnecting / disconnected banner. |
+| `table_screen_recording_pill` | `Sources/ClubPokerApp/Screens/TableScreen.swift` | `"Screen Recording Active"` pill shown when `UIScreen.main.isCaptured` is `true`. |
+| `table_hud_seat_0` .. `table_hud_seat_8` | `Sources/ClubPokerApp/Screens/TableScreen.swift` | Opponent stats HUD badge per seat. |
+| `table_hand_strength_pill` | `Sources/ClubPokerApp/Components/PeekableHoleCardTrayView.swift` | Hero hand strength label pill. |
+| `HoleCardTouchSurface` | `Sources/ClubPokerApp/Components/PeekableHoleCardTrayView.swift` | UIKit peek/drag touch surface for hole cards. |
+| `hole_cards_tray` | `Sources/ClubPokerApp/Components/RealWorldActionTrayView.swift` | Shared by Real-World and Quick Buttons layouts. |
+| `action_fold` | `Sources/ClubPokerApp/Components/RealWorldActionTrayView.swift` | Fold button (Quick Buttons mode; has `.accessibilityHint`). |
+| `action_check_call` | `Sources/ClubPokerApp/Components/RealWorldActionTrayView.swift` | Check / Call button (Quick Buttons mode; has `.accessibilityHint`). |
+| `action_bet_raise` | `Sources/ClubPokerApp/Components/RealWorldActionTrayView.swift` | Bet / Raise / All-In button (Quick Buttons) or radial wheel (Real-World); has `.accessibilityHint`. |
+| `action_allin_preset` | `Sources/ClubPokerApp/Components/RealWorldActionTrayView.swift` | All-In bet sizing preset button. |
+| `rit_accept_btn` | `Sources/ClubPokerApp/Components/RealWorldActionTrayView.swift` | Run It Twice accept button. |
+| `intel_tab_<tab>` | `Sources/ClubPokerApp/Screens/TableScreen.swift` | Dynamic tab IDs in opponent intel sheet. |
+
+## Tournament
+
+| Test ID | File & Control | Notes |
+| --- | --- | --- |
+| `tourney_register_btn` | `Sources/ClubPokerApp/Screens/ClubDetailScreen.swift` | Register / Late Register button. |
+| `tourney_enter_table_btn` | `Sources/ClubPokerApp/Screens/ClubDetailScreen.swift` | Enter / Take Seat button. |
+| `tourney_players_tab` | `Sources/ClubPokerApp/Screens/ClubDetailScreen.swift` | Players tab button. |
+| `tourney_pending_badge` | `Sources/ClubPokerApp/Screens/ClubDetailScreen.swift` | Pending entries count badge. |
+| `tourney_results_card` | `Sources/ClubPokerApp/Screens/ClubDetailScreen.swift` | Tournament results summary card. |
+
+## Stats & Billing
+
+| Test ID | File & Control | Notes |
+| --- | --- | --- |
+| `stats_trial_btn` | `Sources/ClubPokerApp/Screens/LobbyScreen.swift` | Start Pro free trial button. |
+| `stats_unlock_pass_btn` | `Sources/ClubPokerApp/Screens/LobbyScreen.swift` | Upgrade / unlock pass button. |
+| `stats_pro_subscriptions_section` | `Sources/ClubPokerApp/Screens/LobbyScreen.swift` | Pro subscriptions container section. |
+| Dynamic SKU IDs | `Sources/ClubPokerApp/Screens/LobbyScreen.swift` | Subscription row identifiers passed dynamically. |
+
+## Notifications
+
+| Test ID | File & Control | Notes |
+| --- | --- | --- |
+| `lobby_notif_bell` | `Sources/ClubPokerApp/Screens/NotificationsSheetView.swift` | Notification bell button. |
+| `lobby_notif_badge` | `Sources/ClubPokerApp/Screens/NotificationsSheetView.swift` | Unread count badge. |
+| `notif_mark_all_read_btn` | `Sources/ClubPokerApp/Screens/NotificationsSheetView.swift` | Mark all read button. |
+| Filter chip IDs | `Sources/ClubPokerApp/Screens/NotificationsSheetView.swift` | Dynamic notification filter chip identifiers. |

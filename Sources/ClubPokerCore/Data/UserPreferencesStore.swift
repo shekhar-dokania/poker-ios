@@ -96,6 +96,7 @@ public struct GameplayDisplayPrefs: Sendable, Equatable {
     public var hasSeenRealFeltGuide: Bool
     public var showTableHud: Bool
     public var showHandStrength: Bool
+    public var tableScreenPrivacy: Bool
 
     public init(
         fourColorDeck: Bool = true,
@@ -115,7 +116,8 @@ public struct GameplayDisplayPrefs: Sendable, Equatable {
         chatFloatingHeight: Float = 0,
         hasSeenRealFeltGuide: Bool = false,
         showTableHud: Bool = true,
-        showHandStrength: Bool = true
+        showHandStrength: Bool = true,
+        tableScreenPrivacy: Bool = false
     ) {
         self.fourColorDeck = fourColorDeck
         self.displayInBigBlinds = displayInBigBlinds
@@ -135,7 +137,14 @@ public struct GameplayDisplayPrefs: Sendable, Equatable {
         self.hasSeenRealFeltGuide = hasSeenRealFeltGuide
         self.showTableHud = showTableHud
         self.showHandStrength = showHandStrength
+        self.tableScreenPrivacy = tableScreenPrivacy
     }
+}
+
+/// Returns `true` when hero hole cards should be masked because screen capture/recording
+/// is active and the player enabled the Screen Privacy guard.
+public func shouldMaskHoleCardsForScreenCapture(isCaptured: Bool, privacyEnabled: Bool) -> Bool {
+    isCaptured && privacyEnabled
 }
 
 public final class UserPreferencesStore {
@@ -159,6 +168,7 @@ public final class UserPreferencesStore {
         static let hasSeenRealFeltGuide = "has_seen_real_felt_guide"
         static let showTableHud = "club_poker.prefs.show_table_hud"
         static let showHandStrength = "club_poker.prefs.show_hand_strength"
+        static let tableScreenPrivacy = "club_poker.prefs.table_screen_privacy"
         static let buyInPref = "club_poker.prefs.buyin_pref"
 
         static let tblVariant = "club_poker.prefs.tbl_variant"
@@ -218,7 +228,8 @@ public final class UserPreferencesStore {
             chatFloatingHeight: max(0, floatOrDefault(Keys.chatFloatingHeight, defaultValue: 0)),
             hasSeenRealFeltGuide: boolOrDefault(Keys.hasSeenRealFeltGuide, defaultValue: false),
             showTableHud: boolOrDefault(Keys.showTableHud, defaultValue: true),
-            showHandStrength: boolOrDefault(Keys.showHandStrength, defaultValue: true)
+            showHandStrength: boolOrDefault(Keys.showHandStrength, defaultValue: true),
+            tableScreenPrivacy: boolOrDefault(Keys.tableScreenPrivacy, defaultValue: false)
         )
     }
 
@@ -299,6 +310,10 @@ public final class UserPreferencesStore {
 
     public func setShowHandStrength(_ enabled: Bool) {
         defaults.set(enabled, forKey: Keys.showHandStrength)
+    }
+
+    public func setTableScreenPrivacy(_ enabled: Bool) {
+        defaults.set(enabled, forKey: Keys.tableScreenPrivacy)
     }
 
     public func loadBuyInPreference() -> BuyInPreference {
@@ -1292,3 +1307,9 @@ public final class RemoteConfigStore: ObservableObject {
         return config
     }
 }
+
+public let statsVariantFilterOptions: [(id: String, label: String)] = [
+    ("all", "All"),
+    ("Nlh", "NLH"),
+    ("Plo4", "PLO4"),
+]

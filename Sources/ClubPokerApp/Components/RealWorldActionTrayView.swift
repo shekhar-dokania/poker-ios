@@ -32,6 +32,7 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
     let onOpenTopUp: () -> Void
     let onSaveWheelPosition: (Float, Float) -> Void
     var onSetPreAction: (PreActionKind, Int64) -> Void = { _, _ in }
+    var maskHoleCardsForScreenCapture: Bool = false
     @ViewBuilder let tableContent: () -> TableContent
 
     @State private var raiseMode: Bool = false
@@ -328,7 +329,7 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                                                 isSittingOut: hero.status == .sittingOut,
                                                 isPending: !enabled
                                             ) || preActionActive
-                                            let heroHandStrength: String? = (displayPrefs.showHandStrength && !hero.holeCards.isEmpty && hero.status != .folded && !heroMucked)
+                                            let heroHandStrength: String? = (!maskHoleCardsForScreenCapture && displayPrefs.showHandStrength && !hero.holeCards.isEmpty && hero.status != .folded && !heroMucked)
                                                 ? PokerHandEvaluator.evaluateLabel(
                                                     holeCards: hero.holeCards,
                                                     boardA: state.boardA,
@@ -341,7 +342,7 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                                             PeekableHoleCardTrayView(
                                                 cards: hero.holeCards,
                                                 handId: state.handId,
-                                                hideByDefault: visibility.hideByDefault,
+                                                hideByDefault: maskHoleCardsForScreenCapture || visibility.hideByDefault,
                                                 dimmed: heroMucked,
                                                 fourColorDeck: displayPrefs.fourColorDeck,
                                                 hapticsEnabled: displayPrefs.hapticsEnabled,
@@ -362,7 +363,7 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                                                     triggerDoubleTapCheck(at: nil, canDoubleTapCheck: canDoubleTapCheck)
                                                 },
                                                 highlightedCards: heroWinningCards,
-                                                forcedRevealedIndices: visibility.shownIndices,
+                                                forcedRevealedIndices: maskHoleCardsForScreenCapture ? [] : visibility.shownIndices,
                                                 cardWidth: playCardGeo.cardWidth,
                                                 cardHeight: playCardGeo.cardHeight,
                                                 cardSpacing: playCardGeo.cardSpacing,
@@ -381,6 +382,28 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                                                     cardFoldDragging = isFolding
                                                 }
                                             )
+                                            .overlay {
+                                                if maskHoleCardsForScreenCapture {
+                                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                                        .fill(Color(hex: 0x0A1C15).opacity(0.96))
+                                                        .overlay(
+                                                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                                                .strokeBorder(PokerColors.gold.opacity(0.55), lineWidth: 1)
+                                                        )
+                                                        .overlay(
+                                                            VStack(spacing: 3) {
+                                                                Image(systemName: "eye.slash.fill")
+                                                                    .font(.system(size: 14, weight: .bold))
+                                                                    .foregroundStyle(PokerColors.gold)
+                                                                Text("Hidden")
+                                                                    .font(.system(size: 10, weight: .bold))
+                                                                    .foregroundStyle(PokerColors.textPrimary)
+                                                            }
+                                                        )
+                                                        .contentShape(Rectangle())
+                                                        .accessibilityLabel("Hole cards hidden during screen recording")
+                                                }
+                                            }
                                             .accessibilityIdentifier("hole_cards_tray")
                                             .position(x: playCardGeo.cardsCenterX, y: playH / 2)
                                             .animation(.easeInOut(duration: 0.18), value: playCardGeo)
@@ -602,6 +625,7 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                                 }
                             )
                             .accessibilityIdentifier("action_bet_raise")
+                            .accessibilityHint("Drag up to fold, tap to check or call, or rotate to size a bet or raise")
                             .transition(.opacity.combined(with: .scale(scale: 0.56)))
                         } else if isCompactPreAction {
                             PreActionCasinoChipView(
@@ -2143,6 +2167,7 @@ struct HeroZoneView: View {
     let onFoldByMuck: () -> Void
     let onOpenTopUp: () -> Void
     let onSitBackIn: () -> Void
+    var maskHoleCardsForScreenCapture: Bool = false
 
     @State private var selectedShowMask: Int = 0
 
@@ -2222,7 +2247,7 @@ struct HeroZoneView: View {
                             isSittingOut: hero.status == .sittingOut,
                             isPending: state.pendingActionMsgId != nil
                         )
-                    let heroHandStrength: String? = (displayPrefs.showHandStrength && !hero.holeCards.isEmpty && hero.status != .folded && !heroMucked)
+                    let heroHandStrength: String? = (!maskHoleCardsForScreenCapture && displayPrefs.showHandStrength && !hero.holeCards.isEmpty && hero.status != .folded && !heroMucked)
                         ? PokerHandEvaluator.evaluateLabel(
                             holeCards: hero.holeCards,
                             boardA: state.boardA,
@@ -2235,7 +2260,7 @@ struct HeroZoneView: View {
                     PeekableHoleCardTrayView(
                         cards: hero.holeCards,
                         handId: state.handId,
-                        hideByDefault: visibility.hideByDefault,
+                        hideByDefault: maskHoleCardsForScreenCapture || visibility.hideByDefault,
                         dimmed: heroMucked,
                         fourColorDeck: displayPrefs.fourColorDeck,
                         hapticsEnabled: displayPrefs.hapticsEnabled,
@@ -2244,7 +2269,7 @@ struct HeroZoneView: View {
                         canDragToFold: canDragToFold,
                         onFoldByMuck: onFoldByMuck,
                         highlightedCards: heroWinningCards,
-                        forcedRevealedIndices: visibility.shownIndices,
+                        forcedRevealedIndices: maskHoleCardsForScreenCapture ? [] : visibility.shownIndices,
                         cardWidth: isPloCards ? 44 : 62,
                         cardHeight: isPloCards ? 62 : 88,
                         cardSpacing: isPloCards ? 4 : 8,
@@ -2256,6 +2281,28 @@ struct HeroZoneView: View {
                             selectedShowMask ^= (1 << idx)
                         }
                     )
+                    .overlay {
+                        if maskHoleCardsForScreenCapture {
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .fill(Color(hex: 0x0A1C15).opacity(0.96))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        .strokeBorder(PokerColors.gold.opacity(0.55), lineWidth: 1)
+                                )
+                                .overlay(
+                                    VStack(spacing: 3) {
+                                        Image(systemName: "eye.slash.fill")
+                                            .font(.system(size: 14, weight: .bold))
+                                            .foregroundStyle(PokerColors.gold)
+                                        Text("Hidden")
+                                            .font(.system(size: 10, weight: .bold))
+                                            .foregroundStyle(PokerColors.textPrimary)
+                                    }
+                                )
+                                .contentShape(Rectangle())
+                                .accessibilityLabel("Hole cards hidden during screen recording")
+                        }
+                    }
                     .accessibilityIdentifier("hole_cards_tray")
                 }
             }
@@ -2599,6 +2646,7 @@ struct OneHandedActionBarView: View {
                     }
                     .disabled(!canFold || isPending)
                     .accessibilityIdentifier("action_fold")
+                    .accessibilityHint("Discards your hand and forfeits the current pot")
 
                     Button {
                         if toCall == 0 {
@@ -2625,6 +2673,7 @@ struct OneHandedActionBarView: View {
                     }
                     .disabled(isPending)
                     .accessibilityIdentifier("action_check_call")
+                    .accessibilityHint(toCall == 0 ? "Passes action to the next player without adding chips" : "Matches the current bet to stay in the hand")
 
                     if canRaise {
                         let isAllIn = selectedRaise >= maxStackTotal
@@ -2657,6 +2706,7 @@ struct OneHandedActionBarView: View {
                         .layoutPriority(1.2)
                         .disabled(isPending)
                         .accessibilityIdentifier("action_bet_raise")
+                        .accessibilityHint(isAllIn ? "Commits all of your remaining Play Chips" : (state.currentBet == 0 ? "Places the selected opening bet" : "Raises the current bet to the selected amount"))
                     }
                 }
             }

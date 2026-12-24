@@ -583,6 +583,7 @@ final class AppCoordinator: ObservableObject {
             resetSessionState(serverUrl: current.serverUrl)
             sessionStore.clearActiveTable(serverUrl: current.serverUrl)
             sessionStore.clearAuth()
+            InstallDeviceIdentity.rotateInstallDeviceId()
             let next = sessionStore.load()
             session = next
             recentCodes = sessionStore.recentRoomCodes(serverUrl: next.serverUrl)

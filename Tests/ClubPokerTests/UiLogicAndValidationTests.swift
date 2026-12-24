@@ -986,4 +986,45 @@ final class UiLogicAndValidationTests: XCTestCase {
             SentryScrubber.remoteConfigTags(for: config)
         )
     }
+
+    func testTableScreenPrivacyDefaultAndPersistenceRoundtrip() {
+        let suiteName = "clubpoker.tests.screenprivacy.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let store = UserPreferencesStore(defaults: defaults)
+        XCTAssertFalse(store.loadDisplayPrefs().tableScreenPrivacy)
+
+        store.setTableScreenPrivacy(true)
+        XCTAssertTrue(store.loadDisplayPrefs().tableScreenPrivacy)
+
+        store.setTableScreenPrivacy(false)
+        XCTAssertFalse(store.loadDisplayPrefs().tableScreenPrivacy)
+    }
+
+    func testShouldMaskHoleCardsForScreenCaptureTruthTable() {
+        XCTAssertFalse(shouldMaskHoleCardsForScreenCapture(isCaptured: false, privacyEnabled: false))
+        XCTAssertFalse(shouldMaskHoleCardsForScreenCapture(isCaptured: false, privacyEnabled: true))
+        XCTAssertFalse(shouldMaskHoleCardsForScreenCapture(isCaptured: true, privacyEnabled: false))
+        XCTAssertTrue(shouldMaskHoleCardsForScreenCapture(isCaptured: true, privacyEnabled: true))
+    }
+
+    func testInstallDeviceIdIsLowercasedUuidFormat() {
+        let deviceId = InstallDeviceIdentity.installDeviceId()
+        XCTAssertTrue(InstallDeviceIdentity.isValidLowercasedUuid(deviceId))
+        XCTAssertEqual(deviceId, deviceId.lowercased())
+        XCTAssertEqual(deviceId, InstallDeviceIdentity.installDeviceId())
+        XCTAssertFalse(InstallDeviceIdentity.isValidLowercasedUuid(deviceId.uppercased()))
+        XCTAssertFalse(InstallDeviceIdentity.isValidLowercasedUuid("not-a-uuid"))
+        XCTAssertFalse(InstallDeviceIdentity.isValidLowercasedUuid(""))
+    }
+
+    func testStatsVariantFilterOptionsExcludeRoe() {
+        XCTAssertEqual(["all", "Nlh", "Plo4"], statsVariantFilterOptions.map(\.id))
+        XCTAssertEqual(["All", "NLH", "PLO4"], statsVariantFilterOptions.map(\.label))
+        XCTAssertFalse(statsVariantFilterOptions.contains {
+            $0.id.caseInsensitiveCompare("roe") == .orderedSame ||
+                $0.label.caseInsensitiveCompare("roe") == .orderedSame
+        })
+    }
 }
