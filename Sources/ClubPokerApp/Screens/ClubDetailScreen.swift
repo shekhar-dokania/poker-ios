@@ -5351,8 +5351,12 @@ private struct TimezonePickerSheetView: View {
         guard !q.isEmpty else { return [] }
         return TimeZone.knownTimeZoneIdentifiers
             .filter { id in
-                id.lowercased().contains(q)
+                let tz = resolveSafeTimeZone(id)
+                return id.lowercased().contains(q)
                     || friendlyTimeZoneCityLabel(id).lowercased().contains(q)
+                    || timeZoneSearchKeywords(id).contains(q)
+                    || formatShortTzAbbrev(tz, at: referenceDate).lowercased().contains(q)
+                    || formatUtcOffset(tz, at: referenceDate).lowercased().contains(q)
             }
             .prefix(40)
             .map { id in
@@ -5381,7 +5385,7 @@ private struct TimezonePickerSheetView: View {
                 }
             }
             .listStyle(.insetGrouped)
-            .searchable(text: $searchText, prompt: "Search city or timezone")
+            .searchable(text: $searchText, prompt: "Search country, city, IST, UTC+5")
             .navigationTitle("Select Timezone")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

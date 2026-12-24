@@ -2099,6 +2099,13 @@ final class UiLogicAndValidationTests: XCTestCase {
         XCTAssertEqual(obj.optStringList("suggestions"), ["BossMan 2", "BossManPro", "BossAce"])
     }
 
+    func testTimeZoneCountrySearchKeywords() {
+        XCTAssertTrue(timeZoneSearchKeywords("Asia/Kolkata").contains("india"))
+        XCTAssertTrue(timeZoneSearchKeywords("Europe/London").contains("uk"))
+        XCTAssertTrue(timeZoneSearchKeywords("America/Los_Angeles").contains("usa"))
+        XCTAssertEqual(timeZoneSearchKeywords("Mars/Olympus"), "")
+    }
+
     func testSmartEventTimeDstNoteCalendarIcsAndLegacyScheduleDecoding() throws {
         let laTz = TimeZone(identifier: "America/Los_Angeles")!
         let nyTz = TimeZone(identifier: "America/New_York")!

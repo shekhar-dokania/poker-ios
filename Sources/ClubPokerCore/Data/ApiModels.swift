@@ -6175,6 +6175,68 @@ extension String {
     }
 }
 
+private let timeZoneCountryGroups: [(country: String, ids: [String])] = [
+    ("India", ["Asia/Kolkata", "Asia/Calcutta"]),
+    ("United States USA America US", ["America/New_York", "America/Chicago", "America/Denver", "America/Los_Angeles", "America/Phoenix", "America/Anchorage", "America/Honolulu", "America/Detroit", "America/Boise", "America/Indiana/Indianapolis"]),
+    ("Canada", ["America/Toronto", "America/Vancouver", "America/Edmonton", "America/Winnipeg", "America/Halifax", "America/St_Johns", "America/Regina"]),
+    ("Mexico", ["America/Mexico_City", "America/Cancun", "America/Monterrey", "America/Tijuana"]),
+    ("Brazil", ["America/Sao_Paulo", "America/Manaus", "America/Fortaleza"]),
+    ("Argentina", ["America/Argentina/Buenos_Aires", "America/Buenos_Aires"]),
+    ("United Kingdom UK Britain England", ["Europe/London"]),
+    ("Ireland", ["Europe/Dublin"]),
+    ("France", ["Europe/Paris"]),
+    ("Germany", ["Europe/Berlin"]),
+    ("Spain", ["Europe/Madrid"]),
+    ("Italy", ["Europe/Rome"]),
+    ("Netherlands Holland", ["Europe/Amsterdam"]),
+    ("Switzerland", ["Europe/Zurich"]),
+    ("Portugal", ["Europe/Lisbon"]),
+    ("Sweden", ["Europe/Stockholm"]),
+    ("Norway", ["Europe/Oslo"]),
+    ("Denmark", ["Europe/Copenhagen"]),
+    ("Poland", ["Europe/Warsaw"]),
+    ("Greece", ["Europe/Athens"]),
+    ("Turkey", ["Europe/Istanbul"]),
+    ("Russia", ["Europe/Moscow"]),
+    ("United Arab Emirates UAE Emirates", ["Asia/Dubai"]),
+    ("Saudi Arabia", ["Asia/Riyadh"]),
+    ("Israel", ["Asia/Jerusalem"]),
+    ("Pakistan", ["Asia/Karachi"]),
+    ("Bangladesh", ["Asia/Dhaka"]),
+    ("Sri Lanka", ["Asia/Colombo"]),
+    ("Nepal", ["Asia/Kathmandu"]),
+    ("Thailand", ["Asia/Bangkok"]),
+    ("Vietnam", ["Asia/Ho_Chi_Minh", "Asia/Saigon"]),
+    ("Indonesia", ["Asia/Jakarta"]),
+    ("Malaysia", ["Asia/Kuala_Lumpur"]),
+    ("Singapore", ["Asia/Singapore"]),
+    ("Philippines", ["Asia/Manila"]),
+    ("Hong Kong", ["Asia/Hong_Kong"]),
+    ("China", ["Asia/Shanghai"]),
+    ("Taiwan", ["Asia/Taipei"]),
+    ("Japan", ["Asia/Tokyo"]),
+    ("South Korea Korea", ["Asia/Seoul"]),
+    ("Australia", ["Australia/Sydney", "Australia/Melbourne", "Australia/Brisbane", "Australia/Perth", "Australia/Adelaide"]),
+    ("New Zealand", ["Pacific/Auckland"]),
+    ("South Africa", ["Africa/Johannesburg"]),
+    ("Nigeria", ["Africa/Lagos"]),
+    ("Kenya", ["Africa/Nairobi"]),
+    ("Egypt", ["Africa/Cairo"]),
+]
+
+private let timeZoneCountryKeywordsById: [String: String] = {
+    var out: [String: String] = [:]
+    for group in timeZoneCountryGroups {
+        for id in group.ids { out[id] = group.country.lowercased() }
+    }
+    return out
+}()
+
+/// Lowercased country/alias keywords for `tzId` so searches like "India" or "UK" find the zone.
+public func timeZoneSearchKeywords(_ tzId: String) -> String {
+    timeZoneCountryKeywordsById[tzId] ?? ""
+}
+
 // MARK: - Smart Timezone Engine & Calendar (.ics) Helper
 
 public struct PokerTimeZoneOption: Sendable, Equatable, Identifiable {
