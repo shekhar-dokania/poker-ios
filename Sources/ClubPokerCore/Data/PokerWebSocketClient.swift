@@ -16,6 +16,236 @@ public enum WsDisconnectKind: String, Sendable, Equatable {
     case serverOutage
 }
 
+public struct NetworkQualitySnapshot: Sendable, Equatable {
+    public let rttMs: Int
+    public let jitterMs: Int
+    public let missedPings: Int
+    public let recentDrops: Int
+    public let quality: SignalQuality
+
+    public init(rttMs: Int, jitterMs: Int, missedPings: Int, recentDrops: Int, quality: SignalQuality) {
+        self.rttMs = rttMs
+        self.jitterMs = jitterMs
+        self.missedPings = missedPings
+        self.recentDrops = recentDrops
+        self.quality = quality
+    }
+}
+
+public final class NetworkQualityTracker {
+    private static let windowSize = 10
+    private static let ewmaAlpha = 0.35
+    private static let dropWindowMs: Int64 = 60_000
+    private static let maxDropTimestamps = 20
+    private static let maxRttMs: Int64 = 9_999
+    private static let inFlightFairMs: Int64 = 1_500
+    private static let inFlightPoorMs: Int64 = 2_500
+
+    private var window: [Bool] = []
+    private var pendingPingTsMs: Int64? = nil
+    private var smoothedRttMs: Double? = nil
+    private var lastRawRttMs: Int? = nil
+    private var smoothedJitterMs: Double = 0
+    private var unexpectedDropTimestampsMs: [Int64] = []
+    private var displayedQuality: SignalQuality = .good
+    private var consecutiveDegradeSamples: Int = 0
+    private var consecutiveCleanPongs: Int = 0
+
+    public init() {}
+
+    @discardableResult
+    public func onPingSent(nowMs: Int64) -> NetworkQualitySnapshot {
+        if pendingPingTsMs != nil {
+            appendWindow(false)
+            consecutiveCleanPongs = 0
+        }
+        pendingPingTsMs = nowMs
+        pruneDrops(nowMs: nowMs)
+        let missed = missedCount()
+        let drops = unexpectedDropTimestampsMs.count
+        if missed >= 2 || drops >= 2 {
+            displayedQuality = .poor
+            consecutiveDegradeSamples = 0
+            consecutiveCleanPongs = 0
+        } else if missed >= 1 || drops == 1 {
+            if displayedQuality == .good {
+                displayedQuality = .fair
+            }
+            consecutiveDegradeSamples = 0
+            consecutiveCleanPongs = 0
+        }
+        return currentSnapshot()
+    }
+
+    @discardableResult
+    public func onPongReceived(clientTsMs: Int64, nowMs: Int64) -> NetworkQualitySnapshot {
+        let delta: Int64
+        if nowMs <= clientTsMs {
+            delta = 0
+        } else if clientTsMs >= 0 {
+            delta = nowMs - clientTsMs
+        } else {
+            delta = Self.maxRttMs
+        }
+        let rawRtt = Int(min(delta, Self.maxRttMs))
+        pendingPingTsMs = nil
+        appendWindow(true)
+
+        if let prevSmoothed = smoothedRttMs {
+            smoothedRttMs = prevSmoothed * (1.0 - Self.ewmaAlpha) + Double(rawRtt) * Self.ewmaAlpha
+        } else {
+            smoothedRttMs = Double(rawRtt)
+        }
+        if let lastRaw = lastRawRttMs {
+            let sampleJitter = Double(abs(rawRtt - lastRaw))
+            smoothedJitterMs = max(0, smoothedJitterMs + (sampleJitter - smoothedJitterMs) / 4.0)
+        }
+        lastRawRttMs = rawRtt
+
+        pruneDrops(nowMs: nowMs)
+        let missed = missedCount()
+        let drops = unexpectedDropTimestampsMs.count
+
+        // Hard degrade (immediate)
+        if missed >= 2 || drops >= 2 {
+            displayedQuality = .poor
+            consecutiveDegradeSamples = 0
+            consecutiveCleanPongs = 0
+            return currentSnapshot()
+        }
+        if (missed >= 1 || drops == 1) && displayedQuality == .good {
+            displayedQuality = .fair
+            consecutiveDegradeSamples = 0
+            consecutiveCleanPongs = 0
+        }
+
+        let rtt = Int((smoothedRttMs ?? 0).rounded())
+        let jitter = Int(smoothedJitterMs.rounded())
+        let softTarget: SignalQuality
+        if rtt >= 320 || jitter >= 140 {
+            softTarget = .poor
+        } else if rtt >= 150 || jitter >= 60 {
+            softTarget = .fair
+        } else {
+            softTarget = .good
+        }
+
+        // Soft degrade on RTT / Jitter alone (2 consecutive degraded pongs required)
+        if softTarget.rawValue > displayedQuality.rawValue {
+            consecutiveCleanPongs = 0
+            consecutiveDegradeSamples += 1
+            if consecutiveDegradeSamples >= 2 {
+                displayedQuality = softTarget
+                consecutiveDegradeSamples = 0
+            }
+            return currentSnapshot()
+        }
+
+        consecutiveDegradeSamples = 0
+
+        // Step-wise recovery (2 consecutive clean pongs per step)
+        switch displayedQuality {
+        case .poor:
+            if rtt < 260 && jitter < 110 && missed < 2 && drops < 2 {
+                consecutiveCleanPongs += 1
+                if consecutiveCleanPongs >= 2 {
+                    displayedQuality = .fair
+                    consecutiveCleanPongs = 0
+                }
+            } else {
+                consecutiveCleanPongs = 0
+            }
+        case .fair:
+            if rtt < 115 && jitter < 45 && missed == 0 && drops == 0 {
+                consecutiveCleanPongs += 1
+                if consecutiveCleanPongs >= 2 {
+                    displayedQuality = .good
+                    consecutiveCleanPongs = 0
+                }
+            } else {
+                consecutiveCleanPongs = 0
+            }
+        case .good:
+            consecutiveCleanPongs = 0
+        }
+
+        return currentSnapshot()
+    }
+
+    @discardableResult
+    public func onTick(nowMs: Int64) -> NetworkQualitySnapshot {
+        pruneDrops(nowMs: nowMs)
+        let age = pendingPingTsMs.map { max(0, nowMs - $0) } ?? 0
+        let missed = missedCount()
+        let drops = unexpectedDropTimestampsMs.count
+        if age >= Self.inFlightPoorMs || missed >= 2 || drops >= 2 {
+            displayedQuality = .poor
+            consecutiveDegradeSamples = 0
+            consecutiveCleanPongs = 0
+        } else if (age >= Self.inFlightFairMs || missed >= 1 || drops == 1) && displayedQuality == .good {
+            displayedQuality = .fair
+            consecutiveDegradeSamples = 0
+            consecutiveCleanPongs = 0
+        }
+        return currentSnapshot()
+    }
+
+    @discardableResult
+    public func onUnexpectedDrop(nowMs: Int64) -> NetworkQualitySnapshot {
+        pruneDrops(nowMs: nowMs)
+        unexpectedDropTimestampsMs.append(nowMs)
+        if unexpectedDropTimestampsMs.count > Self.maxDropTimestamps {
+            unexpectedDropTimestampsMs.removeFirst(unexpectedDropTimestampsMs.count - Self.maxDropTimestamps)
+        }
+        pendingPingTsMs = nil
+        displayedQuality = .poor
+        consecutiveDegradeSamples = 0
+        consecutiveCleanPongs = 0
+        return currentSnapshot()
+    }
+
+    @discardableResult
+    public func reset(preserveDrops: Bool) -> NetworkQualitySnapshot {
+        window.removeAll()
+        pendingPingTsMs = nil
+        smoothedRttMs = nil
+        lastRawRttMs = nil
+        smoothedJitterMs = 0
+        if !preserveDrops {
+            unexpectedDropTimestampsMs.removeAll()
+        }
+        displayedQuality = (preserveDrops && !unexpectedDropTimestampsMs.isEmpty) ? .fair : .good
+        consecutiveDegradeSamples = 0
+        consecutiveCleanPongs = 0
+        return currentSnapshot()
+    }
+
+    private func appendWindow(_ acked: Bool) {
+        window.append(acked)
+        if window.count > Self.windowSize {
+            window.removeFirst(window.count - Self.windowSize)
+        }
+    }
+
+    private func pruneDrops(nowMs: Int64) {
+        unexpectedDropTimestampsMs.removeAll { nowMs - $0 >= Self.dropWindowMs }
+    }
+
+    private func missedCount() -> Int {
+        window.reduce(0) { $0 + ($1 ? 0 : 1) }
+    }
+
+    private func currentSnapshot() -> NetworkQualitySnapshot {
+        NetworkQualitySnapshot(
+            rttMs: Int((smoothedRttMs ?? 0).rounded()),
+            jitterMs: Int(smoothedJitterMs.rounded()),
+            missedPings: missedCount(),
+            recentDrops: unexpectedDropTimestampsMs.count,
+            quality: displayedQuality
+        )
+    }
+}
+
 private final class WsDelegateProxy: NSObject, URLSessionWebSocketDelegate, @unchecked Sendable {
     private let onOpen: @Sendable (URLSessionWebSocketTask) -> Void
     private let onClose: @Sendable (URLSessionWebSocketTask, URLSessionWebSocketTask.CloseCode, Data?) -> Void
@@ -92,8 +322,12 @@ public final class PokerWebSocketClient: ObservableObject {
         }
     }
     @Published public private(set) var rttMs: Int = 0
+    @Published public private(set) var networkQuality: SignalQuality? = nil
     @Published public private(set) var disconnectReason: String?
     @Published public private(set) var tableNotFound: Bool = false
+
+    private let qualityTracker = NetworkQualityTracker()
+    private var isForegroundReconnect = false
 
     public let envelopesPublisher = PassthroughSubject<ServerEnvelope, Never>()
     public let tournamentEventsPublisher = PassthroughSubject<TournamentWsEnvelope, Never>()
@@ -182,6 +416,7 @@ public final class PokerWebSocketClient: ObservableObject {
 
     public func disconnect() {
         closedByUser = true
+        isForegroundReconnect = false
         teardownSocket(reason: "User left table")
         connectionState = .disconnected
     }
@@ -191,19 +426,25 @@ public final class PokerWebSocketClient: ObservableObject {
 
         if connectionState == .disconnected || connectionState == .reconnecting || !isSocketOpen || activeTask == nil {
             reconnectAttempts = 0
+            isForegroundReconnect = true
             openSocket(isReconnect: true)
+            isForegroundReconnect = false
             return
         }
 
         guard let task = activeTask else {
             reconnectAttempts = 0
+            isForegroundReconnect = true
             openSocket(isReconnect: true)
+            isForegroundReconnect = false
             return
         }
 
         if Date().timeIntervalSince(lastReceivedFrameAt) >= activeForegroundStaleSec {
             reconnectAttempts = 0
+            isForegroundReconnect = true
             openSocket(isReconnect: true)
+            isForegroundReconnect = false
             return
         }
 
@@ -250,6 +491,7 @@ public final class PokerWebSocketClient: ObservableObject {
         teardownSocket(reason: "Reopening")
         guard !closedByUser else { return }
 
+        publishQuality(qualityTracker.reset(preserveDrops: isReconnect))
         connectionState = isReconnect ? .reconnecting : .connecting
 
         let shouldResolveToken = (isReconnect || JwtExpirationHelper.isExpiringOrExpired(jwt: targetJwt)) && tokenProvider != nil
@@ -427,6 +669,9 @@ public final class PokerWebSocketClient: ObservableObject {
             healthProbeTask = nil
             connectionState = .disconnected
         } else {
+            if !isForegroundReconnect {
+                publishQuality(qualityTracker.onUnexpectedDrop(nowMs: Int64(Self.currentTimeMs())))
+            }
             probeHealthzForDisconnectKind()
             scheduleReconnect()
         }
@@ -555,12 +800,17 @@ public final class PokerWebSocketClient: ObservableObject {
         }
 
         if case let .pong(pong) = env.payload {
-            let nowMs = Self.currentTimeMs()
-            let rtt = nowMs >= pong.clientTsMs ? min(9999, Int(nowMs - pong.clientTsMs)) : 0
-            rttMs = rtt
+            let nowMs = Int64(Self.currentTimeMs())
+            let clientTsMs = Int64(clamping: pong.clientTsMs)
+            publishQuality(qualityTracker.onPongReceived(clientTsMs: clientTsMs, nowMs: nowMs))
         }
 
         emit(env)
+    }
+
+    private func publishQuality(_ snap: NetworkQualitySnapshot) {
+        rttMs = snap.rttMs
+        networkQuality = snap.quality
     }
 
     private func emit(_ env: ServerEnvelope) {
@@ -572,17 +822,28 @@ public final class PokerWebSocketClient: ObservableObject {
 
     private func startHeartbeat(on task: URLSessionWebSocketTask) {
         heartbeatTask?.cancel()
-        let intervalNanos = UInt64(max(2.0, min(30.0, activeHeartbeatIntervalSec)) * 1_000_000_000)
+        let intervalSec = max(2.0, min(30.0, activeHeartbeatIntervalSec))
+        let intervalMs = Int64((intervalSec * 1000.0).rounded())
+        let subTickNanos: UInt64 = 1_000_000_000
         heartbeatTask = Task { [weak self] in
+            var elapsedSinceLastPingMs: Int64 = intervalMs
             while !Task.isCancelled {
                 guard let self, self.isCurrentTask(task), self.isSocketOpen, !self.closedByUser else { break }
                 if Date().timeIntervalSince(self.lastReceivedFrameAt) > self.activeStaleTimeoutSec {
                     self.cleanupAfterDrop()
                     break
                 }
-                let ping = ProtoCodec.encodePing(clientMsgId: self.nextMsgId(), clientTsMs: Self.currentTimeMs())
-                self.sendBinary(ping, on: task)
-                try? await Task.sleep(nanoseconds: intervalNanos)
+                let nowMs = Int64(Self.currentTimeMs())
+                if elapsedSinceLastPingMs >= intervalMs {
+                    let ping = ProtoCodec.encodePing(clientMsgId: self.nextMsgId(), clientTsMs: UInt64(max(0, nowMs)))
+                    self.sendBinary(ping, on: task)
+                    self.publishQuality(self.qualityTracker.onPingSent(nowMs: nowMs))
+                    elapsedSinceLastPingMs = 0
+                } else {
+                    self.publishQuality(self.qualityTracker.onTick(nowMs: nowMs))
+                }
+                try? await Task.sleep(nanoseconds: subTickNanos)
+                elapsedSinceLastPingMs += 1_000
             }
         }
     }

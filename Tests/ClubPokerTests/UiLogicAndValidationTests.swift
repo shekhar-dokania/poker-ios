@@ -1069,4 +1069,277 @@ final class UiLogicAndValidationTests: XCTestCase {
         )
         XCTAssertEqual(ids.count, Set(ids).count)
     }
+
+    func testOfflineQueuedActionLabelsEvaluationAndReducerPreservation() {
+        let hero = SeatView(
+            seat: 0,
+            userId: 7,
+            displayName: "Hero",
+            stack: 1000,
+            streetBet: 20,
+            status: .active
+        )
+        let villain = SeatView(
+            seat: 1,
+            userId: 8,
+            displayName: "Villain",
+            stack: 1000,
+            streetBet: 60,
+            status: .active
+        )
+        let facingBetState = TableUiState(
+            smallBlind: 10,
+            bigBlind: 20,
+            handId: 42,
+            street: .flop,
+            actingSeat: 0,
+            turnToken: 9,
+            seats: [hero, villain],
+            currentBet: 60,
+            minRaiseTo: 100,
+            heroUserId: 7
+        )
+        var noBetState = facingBetState
+        noBetState.currentBet = 20
+        noBetState.minRaiseTo = 40
+        noBetState.seats = [
+            hero,
+            SeatView(seat: 1, userId: 8, displayName: "Villain", stack: 1000, streetBet: 20, status: .active),
+        ]
+
+        // isQueueableTurnAction
+        XCTAssertTrue(isQueueableTurnAction(.fold))
+        XCTAssertTrue(isQueueableTurnAction(.check))
+        XCTAssertTrue(isQueueableTurnAction(.call))
+        XCTAssertTrue(isQueueableTurnAction(.bet))
+        XCTAssertTrue(isQueueableTurnAction(.raiseTo))
+        XCTAssertTrue(isQueueableTurnAction(.allIn))
+        XCTAssertFalse(isQueueableTurnAction(.postStraddle))
+
+        // formatQueuedActionLabel
+        XCTAssertEqual("Fold", formatQueuedActionLabel(kind: .fold, amount: 0, state: facingBetState))
+        XCTAssertEqual("Check", formatQueuedActionLabel(kind: .check, amount: 0, state: noBetState))
+        XCTAssertEqual("Call 40", formatQueuedActionLabel(kind: .call, amount: 0, state: facingBetState))
+        XCTAssertEqual("Call", formatQueuedActionLabel(kind: .call, amount: 0, state: noBetState))
+        XCTAssertEqual("Bet 50", formatQueuedActionLabel(kind: .bet, amount: 50, state: noBetState))
+        XCTAssertEqual("Raise to 120", formatQueuedActionLabel(kind: .raiseTo, amount: 120, state: facingBetState))
+        XCTAssertEqual("All-In", formatQueuedActionLabel(kind: .allIn, amount: 1020, state: facingBetState))
+
+        func q(_ kind: ActionKind, _ amount: Int64 = 0, handId: UInt64 = 42, turnToken: UInt64 = 9, label: String = "Act") -> QueuedOfflineAction {
+            QueuedOfflineAction(handId: handId, turnToken: turnToken, kind: kind, amount: amount, label: label)
+        }
+
+        // Valid .send for every queueable action kind
+        XCTAssertEqual(.send, evaluateQueuedOfflineAction(q(.fold, label: "Fold"), state: facingBetState))
+        XCTAssertEqual(.send, evaluateQueuedOfflineAction(q(.allIn, 1020, label: "All-In"), state: facingBetState))
+        XCTAssertEqual(.send, evaluateQueuedOfflineAction(q(.check, label: "Check"), state: noBetState))
+        XCTAssertEqual(.send, evaluateQueuedOfflineAction(q(.call, label: "Call 40"), state: facingBetState))
+        XCTAssertEqual(.send, evaluateQueuedOfflineAction(q(.bet, 40, label: "Bet 40"), state: noBetState))
+        XCTAssertEqual(.send, evaluateQueuedOfflineAction(q(.raiseTo, 120, label: "Raise to 120"), state: facingBetState))
+
+        // Discards for table lifecycle / hand / turn state changes
+        var terminated = facingBetState
+        terminated.tableTerminated = true
+        XCTAssertEqual(
+            .discard(reasonMessage: "Table ended — queued Fold discarded"),
+            evaluateQueuedOfflineAction(q(.fold, label: "Fold"), state: terminated)
+        )
+
+        var paused = facingBetState
+        paused.isPaused = true
+        XCTAssertEqual(
+            .discard(reasonMessage: "Table paused — queued Fold discarded"),
+            evaluateQueuedOfflineAction(q(.fold, label: "Fold"), state: paused)
+        )
+
+        XCTAssertEqual(
+            .discard(reasonMessage: "Hand moved on — queued Fold discarded"),
+            evaluateQueuedOfflineAction(q(.fold, handId: 41, label: "Fold"), state: facingBetState)
+        )
+
+        XCTAssertEqual(
+            .discard(reasonMessage: "Turn expired — queued Fold discarded"),
+            evaluateQueuedOfflineAction(q(.fold, turnToken: 8, label: "Fold"), state: facingBetState)
+        )
+
+        var notHeroTurn = facingBetState
+        notHeroTurn.actingSeat = 1
+        XCTAssertEqual(
+            .discard(reasonMessage: "Turn expired — queued Fold discarded"),
+            evaluateQueuedOfflineAction(q(.fold, label: "Fold"), state: notHeroTurn)
+        )
+
+        // Check when facing bet, call when no bet
+        if case .discard = evaluateQueuedOfflineAction(q(.check, label: "Check"), state: facingBetState) {
+        } else {
+            XCTFail("Expected check when facing bet to discard")
+        }
+        if case .discard = evaluateQueuedOfflineAction(q(.call, label: "Call"), state: noBetState) {
+        } else {
+            XCTFail("Expected call when no bet to discard")
+        }
+
+        // Invalid bet / raise sizing
+        if case .discard = evaluateQueuedOfflineAction(q(.bet, 0, label: "Bet 0"), state: noBetState) {
+        } else {
+            XCTFail("Expected zero bet to discard")
+        }
+        if case .discard = evaluateQueuedOfflineAction(q(.bet, 10, label: "Bet 10"), state: noBetState) {
+        } else {
+            XCTFail("Expected sub-BB non-all-in bet to discard")
+        }
+        if case .discard = evaluateQueuedOfflineAction(q(.bet, 2000, label: "Bet 2000"), state: noBetState) {
+        } else {
+            XCTFail("Expected over-stack bet to discard")
+        }
+        if case .discard = evaluateQueuedOfflineAction(q(.bet, 40, label: "Bet 40"), state: facingBetState) {
+        } else {
+            XCTFail("Expected bet when facing a bet to discard")
+        }
+        if case .discard = evaluateQueuedOfflineAction(q(.raiseTo, 60, label: "Raise to 60"), state: facingBetState) {
+        } else {
+            XCTFail("Expected raise equal to currentBet to discard")
+        }
+        if case .discard = evaluateQueuedOfflineAction(q(.raiseTo, 80, label: "Raise to 80"), state: facingBetState) {
+        } else {
+            XCTFail("Expected sub-minRaise non-all-in raise to discard")
+        }
+        if case .discard = evaluateQueuedOfflineAction(q(.raiseTo, 2000, label: "Raise to 2000"), state: facingBetState) {
+        } else {
+            XCTFail("Expected over-stack raise to discard")
+        }
+        if case .discard = evaluateQueuedOfflineAction(q(.raiseTo, 120, label: "Raise to 120"), state: noBetState) {
+        } else {
+            XCTFail("Expected raise when no bet to call to discard")
+        }
+        if case .discard = evaluateQueuedOfflineAction(q(.postStraddle, 40, label: "Straddle"), state: facingBetState) {
+        } else {
+            XCTFail("Expected postStraddle to discard")
+        }
+
+        // Short-stack all-in exceptions for bet (< bigBlind) and raiseTo (< minRaiseTo)
+        var shortStackNoBet = noBetState
+        shortStackNoBet.seats[0].stack = 10
+        shortStackNoBet.seats[0].streetBet = 0
+        shortStackNoBet.currentBet = 0
+        XCTAssertEqual(.send, evaluateQueuedOfflineAction(q(.bet, 10, label: "Bet 10"), state: shortStackNoBet))
+
+        var shortStackFacingBet = facingBetState
+        shortStackFacingBet.seats[0].stack = 60
+        shortStackFacingBet.seats[0].streetBet = 20
+        // maxTotalBet = 80 > currentBet (60) and < minRaiseTo (100)
+        XCTAssertEqual(.send, evaluateQueuedOfflineAction(q(.raiseTo, 80, label: "Raise to 80"), state: shortStackFacingBet))
+
+        // TableStateReducer preserves queuedOfflineAction across Snapshot and Delta
+        let queued = q(.call, label: "Call 40")
+        var stateWithQueued = facingBetState
+        stateWithQueued.queuedOfflineAction = queued
+
+        let afterSnapshot = TableStateReducer.reduce(
+            stateWithQueued,
+            ServerEnvelope(
+                serverSeq: 10,
+                payload: .snapshot(TableSnapshot(tableId: "1", tableName: "T", handId: 42, street: .flop, actingSeat: 0, turnToken: 9, seats: [hero, villain], currentBet: 60, minRaiseTo: 100))
+            )
+        )
+        XCTAssertEqual(queued, afterSnapshot.queuedOfflineAction)
+
+        let afterDelta = TableStateReducer.reduce(
+            afterSnapshot,
+            ServerEnvelope(
+                serverSeq: 11,
+                payload: .delta(TableDelta(handId: 42, kind: .chat(ChatEvent(senderSeat: 1, senderName: "Villain", content: .text("gl")))))
+            )
+        )
+        XCTAssertEqual(queued, afterDelta.queuedOfflineAction)
+    }
+
+    func testNetworkQualityTrackerHysteresisAndOverride() {
+        let tracker = NetworkQualityTracker()
+
+        // 1. Single RTT spike stays .good
+        let spike = tracker.onPongReceived(clientTsMs: 0, nowMs: 420)
+        XCTAssertEqual(.good, spike.quality)
+        XCTAssertEqual(420, spike.rttMs)
+
+        // 2. Sustained high RTT degrades after 2 consecutive degraded pongs
+        let sustainedPoor = tracker.onPongReceived(clientTsMs: 5_000, nowMs: 5_420)
+        XCTAssertEqual(.poor, sustainedPoor.quality)
+
+        // Soft degrade .good -> .fair requires 2 consecutive degraded pongs
+        let fairTracker = NetworkQualityTracker()
+        XCTAssertEqual(.good, fairTracker.onPongReceived(clientTsMs: 0, nowMs: 200).quality)
+        XCTAssertEqual(.fair, fairTracker.onPongReceived(clientTsMs: 5_000, nowMs: 5_200).quality)
+
+        // 3. Stalled in-flight ping degrades via onTick (>= 1500ms -> .fair, >= 2500ms -> .poor)
+        let stallTracker = NetworkQualityTracker()
+        XCTAssertEqual(.good, stallTracker.onPingSent(nowMs: 1_000).quality)
+        XCTAssertEqual(.good, stallTracker.onTick(nowMs: 2_499).quality)
+        XCTAssertEqual(.fair, stallTracker.onTick(nowMs: 2_500).quality)
+        XCTAssertEqual(.fair, stallTracker.onTick(nowMs: 3_499).quality)
+        XCTAssertEqual(.poor, stallTracker.onTick(nowMs: 3_500).quality)
+
+        // 4. Missed pings degrade immediately even with a fast next pong
+        let missTracker = NetworkQualityTracker()
+        XCTAssertEqual(.good, missTracker.onPingSent(nowMs: 0).quality)
+        let missed1 = missTracker.onPingSent(nowMs: 5_000)
+        XCTAssertEqual(1, missed1.missedPings)
+        XCTAssertEqual(.fair, missed1.quality)
+        let fastAfter1 = missTracker.onPongReceived(clientTsMs: 5_000, nowMs: 5_025)
+        XCTAssertEqual(1, fastAfter1.missedPings)
+        XCTAssertEqual(.fair, fastAfter1.quality)
+
+        XCTAssertEqual(.fair, missTracker.onPingSent(nowMs: 10_000).quality)
+        let missed2 = missTracker.onPingSent(nowMs: 15_000)
+        XCTAssertEqual(2, missed2.missedPings)
+        XCTAssertEqual(.poor, missed2.quality)
+        let fastAfter2 = missTracker.onPongReceived(clientTsMs: 15_000, nowMs: 15_020)
+        XCTAssertEqual(2, fastAfter2.missedPings)
+        XCTAssertEqual(.poor, fastAfter2.quality)
+
+        // 5. Step-wise recovery .poor -> .fair -> .good requiring 2 consecutive clean pongs per tier
+        let recoveryTracker = NetworkQualityTracker()
+        XCTAssertEqual(.poor, recoveryTracker.onUnexpectedDrop(nowMs: 0).quality)
+        // Simulate reconnect where drop is preserved -> starts at .fair, wait for decay first to reach .good
+        // First verify direct recovery from .poor with 2 drops aged out at 60_000ms
+        XCTAssertEqual(.poor, recoveryTracker.onTick(nowMs: 60_000).quality)
+        XCTAssertEqual(0, recoveryTracker.onTick(nowMs: 60_000).recentDrops)
+        XCTAssertEqual(.poor, recoveryTracker.onPongReceived(clientTsMs: 60_100, nowMs: 60_140).quality)
+        XCTAssertEqual(.fair, recoveryTracker.onPongReceived(clientTsMs: 65_000, nowMs: 65_040).quality)
+        XCTAssertEqual(.fair, recoveryTracker.onPongReceived(clientTsMs: 70_000, nowMs: 70_040).quality)
+        XCTAssertEqual(.good, recoveryTracker.onPongReceived(clientTsMs: 75_000, nowMs: 75_040).quality)
+
+        // 6. Unexpected drops decay after 60s
+        let dropTracker = NetworkQualityTracker()
+        let dropped = dropTracker.onUnexpectedDrop(nowMs: 1_000)
+        XCTAssertEqual(1, dropped.recentDrops)
+        XCTAssertEqual(.poor, dropped.quality)
+        let reconnected = dropTracker.reset(preserveDrops: true)
+        XCTAssertEqual(1, reconnected.recentDrops)
+        XCTAssertEqual(.fair, reconnected.quality)
+        XCTAssertEqual(1, dropTracker.onTick(nowMs: 60_999).recentDrops)
+        XCTAssertEqual(0, dropTracker.onTick(nowMs: 61_000).recentDrops)
+        // Once decayed, 2 clean pongs recover .fair -> .good
+        XCTAssertEqual(.fair, dropTracker.onPongReceived(clientTsMs: 62_000, nowMs: 62_030).quality)
+        XCTAssertEqual(.good, dropTracker.onPongReceived(clientTsMs: 67_000, nowMs: 67_030).quality)
+
+        // Fresh reset without preserveDrops clears drop history
+        _ = dropTracker.onUnexpectedDrop(nowMs: 70_000)
+        let hardReset = dropTracker.reset(preserveDrops: false)
+        XCTAssertEqual(0, hardReset.recentDrops)
+        XCTAssertEqual(.good, hardReset.quality)
+
+        // 7. TableUiState.signalQuality honors networkQualityOverride when connected
+        let overrideGood = TableUiState(connectionState: .connected, rttMs: 500, networkQualityOverride: .good)
+        XCTAssertEqual(.good, overrideGood.signalQuality)
+
+        let overridePoor = TableUiState(connectionState: .connected, rttMs: 20, networkQualityOverride: .poor)
+        XCTAssertEqual(.poor, overridePoor.signalQuality)
+
+        let fallbackFair = TableUiState(connectionState: .connected, rttMs: 180, networkQualityOverride: nil)
+        XCTAssertEqual(.fair, fallbackFair.signalQuality)
+
+        let disconnectedOverride = TableUiState(connectionState: .disconnected, rttMs: 20, networkQualityOverride: .good)
+        XCTAssertEqual(.poor, disconnectedOverride.signalQuality)
+    }
 }

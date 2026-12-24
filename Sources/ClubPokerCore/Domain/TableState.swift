@@ -333,6 +333,27 @@ public struct TournamentBreakState: Sendable, Equatable {
     }
 }
 
+public struct QueuedOfflineAction: Sendable, Equatable {
+    public let handId: UInt64
+    public let turnToken: UInt64
+    public let kind: ActionKind
+    public let amount: Int64
+    public let label: String
+
+    public init(handId: UInt64, turnToken: UInt64, kind: ActionKind, amount: Int64, label: String) {
+        self.handId = handId
+        self.turnToken = turnToken
+        self.kind = kind
+        self.amount = amount
+        self.label = label
+    }
+}
+
+public enum QueuedActionResolution: Sendable, Equatable {
+    case send
+    case discard(reasonMessage: String)
+}
+
 public struct TableUiState: Sendable, Equatable {
     public var serverUrl: String
     public var tableIdOrCode: String
@@ -415,9 +436,11 @@ public struct TableUiState: Sendable, Equatable {
     public var tableNotFound: Bool
     public var takenOverByOtherDevice: Bool
     public var pendingActionMsgId: UInt64?
+    public var queuedOfflineAction: QueuedOfflineAction?
     public var connectionState: WsConnectionState
     public var disconnectKind: WsDisconnectKind
     public var rttMs: Int
+    public var networkQualityOverride: SignalQuality?
     public var lastServerSeq: UInt64
     public var heroUserId: Int64
     public var chatMessages: [ChatMessageUi]
@@ -534,9 +557,11 @@ public struct TableUiState: Sendable, Equatable {
         tableNotFound: Bool = false,
         takenOverByOtherDevice: Bool = false,
         pendingActionMsgId: UInt64? = nil,
+        queuedOfflineAction: QueuedOfflineAction? = nil,
         connectionState: WsConnectionState = .disconnected,
         disconnectKind: WsDisconnectKind = .none,
         rttMs: Int = 0,
+        networkQualityOverride: SignalQuality? = nil,
         lastServerSeq: UInt64 = 0,
         heroUserId: Int64 = 0,
         chatMessages: [ChatMessageUi] = [],
@@ -652,9 +677,11 @@ public struct TableUiState: Sendable, Equatable {
         self.tableNotFound = tableNotFound
         self.takenOverByOtherDevice = takenOverByOtherDevice
         self.pendingActionMsgId = pendingActionMsgId
+        self.queuedOfflineAction = queuedOfflineAction
         self.connectionState = connectionState
         self.disconnectKind = disconnectKind
         self.rttMs = rttMs
+        self.networkQualityOverride = networkQualityOverride
         self.lastServerSeq = lastServerSeq
         self.heroUserId = heroUserId
         self.chatMessages = chatMessages
@@ -844,6 +871,7 @@ public struct TableUiState: Sendable, Equatable {
 
     public var signalQuality: SignalQuality {
         if connectionState != .connected { return .poor }
+        if let override = networkQualityOverride { return override }
         if rttMs > 300 { return .poor }
         if rttMs >= 120 { return .fair }
         return .good
@@ -1007,6 +1035,88 @@ public func canHeroDragToFold(
 ) -> Bool {
     _ = isSittingOut
     return isHeroTurn && !isFolded && !isAllIn && !isPending
+}
+
+public func isQueueableTurnAction(_ kind: ActionKind) -> Bool {
+    switch kind {
+    case .fold, .check, .call, .bet, .raiseTo, .allIn:
+        return true
+    case .postStraddle:
+        return false
+    }
+}
+
+public func formatQueuedActionLabel(kind: ActionKind, amount: Int64, state: TableUiState) -> String {
+    switch kind {
+    case .fold:
+        return "Fold"
+    case .check:
+        return "Check"
+    case .call:
+        let toCall = state.heroSeat.map { max(0, state.currentBet - $0.streetBet) } ?? 0
+        return toCall > 0 ? "Call \(toCall)" : "Call"
+    case .bet:
+        return "Bet \(amount)"
+    case .raiseTo:
+        return "Raise to \(amount)"
+    case .allIn:
+        return "All-In"
+    case .postStraddle:
+        return "Straddle"
+    }
+}
+
+public func evaluateQueuedOfflineAction(
+    _ queued: QueuedOfflineAction,
+    state: TableUiState
+) -> QueuedActionResolution {
+    if state.tableTerminated {
+        return .discard(reasonMessage: "Table ended — queued \(queued.label) discarded")
+    }
+    if state.isPaused {
+        return .discard(reasonMessage: "Table paused — queued \(queued.label) discarded")
+    }
+    if state.handId != queued.handId {
+        return .discard(reasonMessage: "Hand moved on — queued \(queued.label) discarded")
+    }
+    if !state.isHeroTurn || state.turnToken != queued.turnToken {
+        return .discard(reasonMessage: "Turn expired — queued \(queued.label) discarded")
+    }
+    guard let hero = state.heroSeat else {
+        return .discard(reasonMessage: "Turn expired — queued \(queued.label) discarded")
+    }
+    let toCall = max(0, state.currentBet - hero.streetBet)
+    let maxTotalBet = hero.stack + hero.streetBet
+    switch queued.kind {
+    case .fold, .allIn:
+        return .send
+    case .check:
+        return toCall == 0
+            ? .send
+            : .discard(reasonMessage: "Facing a bet — queued \(queued.label) discarded")
+    case .call:
+        return toCall > 0
+            ? .send
+            : .discard(reasonMessage: "No bet to call — queued \(queued.label) discarded")
+    case .bet:
+        let valid = toCall == 0 &&
+            queued.amount > 0 &&
+            queued.amount <= maxTotalBet &&
+            (queued.amount >= state.bigBlind || queued.amount == maxTotalBet)
+        return valid
+            ? .send
+            : .discard(reasonMessage: "Bet no longer valid — queued \(queued.label) discarded")
+    case .raiseTo:
+        let valid = toCall > 0 &&
+            queued.amount > state.currentBet &&
+            queued.amount <= maxTotalBet &&
+            (queued.amount >= state.minRaiseTo || queued.amount == maxTotalBet)
+        return valid
+            ? .send
+            : .discard(reasonMessage: "Raise no longer valid — queued \(queued.label) discarded")
+    case .postStraddle:
+        return .discard(reasonMessage: "Action no longer valid — queued \(queued.label) discarded")
+    }
 }
 
 public enum TableStateReducer {

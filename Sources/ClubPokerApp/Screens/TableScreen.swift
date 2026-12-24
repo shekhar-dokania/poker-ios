@@ -1481,6 +1481,9 @@ public struct TableScreen: View {
                 },
                 onOpenRefill: {
                     viewModel.openRefillSheet()
+                },
+                onCancelQueuedAction: {
+                    viewModel.cancelQueuedOfflineAction()
                 }
             )
             if state.isQuickSeat, let hero = state.heroSeat, hero.stack == 0, hero.status != .active, hero.status != .allIn {
@@ -1678,6 +1681,7 @@ private struct PortraitPokerFeltView: View {
     let onDealNextHand: () -> Void
     let onResumeTable: () -> Void
     let onOpenRefill: () -> Void
+    let onCancelQueuedAction: () -> Void
 
     @State private var potPulse = false
     @State private var sweatGlow = false
@@ -2228,26 +2232,50 @@ private struct PortraitPokerFeltView: View {
             }
 
             // Connection Lost / Server Unavailable Banner (grace period avoids flashing on routine background resume)
-            if showDisconnectCard
+            if (showDisconnectCard || state.queuedOfflineAction != nil)
                 && (state.connectionState == .reconnecting || state.connectionState == .disconnected)
                 && !state.tableTerminated {
                 let isServerOutage = state.disconnectKind == .serverOutage
                 VStack(spacing: 4) {
-                    Text(isServerOutage ? "Server Temporarily Unavailable" : "Poor or Lost Connection")
+                    Text(isServerOutage ? "Server Unavailable" : "Connection Lost")
                         .font(.system(size: 13, weight: .heavy))
                         .foregroundStyle(isServerOutage ? PokerColors.gold : Color(hex: 0xFCA5A5))
+                        .multilineTextAlignment(.center)
                     Text(
                         isServerOutage
-                            ? "Your seat and hand are safe. We'll notify you as soon as the table is back."
-                            : "Check your Wi-Fi or cellular connection. Reconnecting automatically — your seat is protected."
+                            ? "Seat protected. Reconnecting soon."
+                            : "Reconnecting — seat protected."
                     )
                     .font(PokerTypography.labelSmall)
                     .foregroundStyle(PokerColors.textMuted)
                     .multilineTextAlignment(.center)
                     .lineLimit(3)
+                    if let queued = state.queuedOfflineAction {
+                        HStack(spacing: 6) {
+                            Text("Queued: \(queued.label)")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundStyle(PokerColors.gold)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                            Spacer(minLength: 2)
+                            Button {
+                                onCancelQueuedAction()
+                            } label: {
+                                Text("Cancel")
+                                    .font(.system(size: 11, weight: .bold))
+                                    .foregroundStyle(PokerColors.textPrimary)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 3)
+                                    .background(Color.white.opacity(0.14), in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("table_conn_cancel_queued_btn")
+                        }
+                        .padding(.top, 2)
+                    }
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
                 .background(
                     Color(hex: 0x0B1C16).opacity(0.92),
                     in: RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -2259,7 +2287,7 @@ private struct PortraitPokerFeltView: View {
                             lineWidth: 1
                         )
                 )
-                .padding(.horizontal, 20)
+                .frame(maxWidth: 216)
                 .transition(.opacity)
                 .accessibilityIdentifier("table_conn_banner")
             }

@@ -42,6 +42,7 @@ Update impacted Markdown docs alongside code changes (Markdown files never requi
 - **Supply chain & privacy:** Audit SPM dependencies for CVEs, keep Distribution certs/profiles strictly in secret vaults, request minimal permissions, and update Apple Privacy Nutrition Labels when adding SDKs or data fields.
 
 ## 8. Release & Communication Discipline
-- Never commit, push, or install onto devices without explicit user request.
+- Never commit, push, or cut store releases without explicit user request.
+- After completing verified mobile changes, always build, install, and launch the latest debug build on the user's connected phone(s) automatically (if locked, note that launch was skipped).
 - TestFlight uploads (`scripts/archive_testflight.sh`) always attach the processed `VALID` build to `Dealers Beta External` (`ffa16ea2-748b-4bb8-a93d-99f396a22174`) and submit for Beta App Review automatically via `scripts/publish_testflight_external.py` (opt out only with `SKIP_EXTERNAL_BETA=1`).
 - Before asking the user for input, briefly state current context/status and what the decision is about.

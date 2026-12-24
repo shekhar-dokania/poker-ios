@@ -32,6 +32,7 @@ public final class TableViewModel: ObservableObject {
     private var lastHudHandId: UInt64 = 0
     private var lastHudTableId: Int64? = nil
     private var lastHudSeatSignature: String = ""
+    private var awaitingReconnectSync = false
 
     public init(
         api: PokerApiClient,
@@ -130,6 +131,7 @@ public final class TableViewModel: ObservableObject {
             .sink { [weak self] conn in
                 guard let self else { return }
                 if conn != .connected {
+                    self.awaitingReconnectSync = true
                     self.pendingActionTimeoutTask?.cancel()
                     self.pendingActionTimeoutTask = nil
                     self.uiState.pendingActionMsgId = nil
@@ -151,6 +153,12 @@ public final class TableViewModel: ObservableObject {
         ws.$rttMs
             .sink { [weak self] rtt in
                 self?.uiState.rttMs = rtt
+            }
+            .store(in: &cancellables)
+
+        ws.$networkQuality
+            .sink { [weak self] quality in
+                self?.uiState.networkQualityOverride = quality
             }
             .store(in: &cancellables)
 
@@ -308,6 +316,49 @@ public final class TableViewModel: ObservableObject {
                 if self.uiState.noticeBanner == nextBanner {
                     self.uiState.noticeBanner = nil
                 }
+            }
+        }
+
+        let isSnapshot: Bool
+        let isSnapshotOrDelta: Bool
+        switch env.payload {
+        case .snapshot:
+            isSnapshot = true
+            isSnapshotOrDelta = true
+        case .delta:
+            isSnapshot = false
+            isSnapshotOrDelta = true
+        default:
+            isSnapshot = false
+            isSnapshotOrDelta = false
+        }
+        if after.tableTerminated || after.takenOverByOtherDevice {
+            uiState.queuedOfflineAction = nil
+            awaitingReconnectSync = false
+        } else if isSnapshotOrDelta,
+                  after.connectionState == .connected,
+                  let queued = uiState.queuedOfflineAction,
+                  awaitingReconnectSync || isSnapshot
+        {
+            awaitingReconnectSync = false
+            uiState.queuedOfflineAction = nil
+            switch evaluateQueuedOfflineAction(queued, state: after) {
+            case .send:
+                if let msgId = ws.sendPlayerAction(
+                    handId: queued.handId,
+                    turnToken: queued.turnToken,
+                    kind: queued.kind,
+                    amount: queued.amount
+                ) {
+                    uiState.pendingActionMsgId = msgId
+                    startPendingActionTimeout(msgId: msgId)
+                    showTransientNotice("Reconnected — sent \(queued.label)")
+                } else {
+                    uiState.queuedOfflineAction = queued
+                    awaitingReconnectSync = true
+                }
+            case let .discard(reason):
+                showTransientNotice(reason)
             }
         }
 
@@ -837,10 +888,39 @@ public final class TableViewModel: ObservableObject {
             kind: kind,
             amount: amount
         ) else {
-            showTransientNotice("Not connected — action not sent")
+            if isQueueableTurnAction(kind) &&
+                uiState.isHeroTurn &&
+                uiState.handId > 0 &&
+                uiState.turnToken > 0 &&
+                !uiState.tableTerminated &&
+                !uiState.isPaused
+            {
+                let label = formatQueuedActionLabel(kind: kind, amount: amount, state: uiState)
+                let queued = QueuedOfflineAction(
+                    handId: uiState.handId,
+                    turnToken: uiState.turnToken,
+                    kind: kind,
+                    amount: amount,
+                    label: label
+                )
+                uiState.queuedOfflineAction = queued
+                awaitingReconnectSync = true
+                showTransientNotice("Offline — queued \(queued.label)")
+            } else {
+                showTransientNotice("Not connected — action not sent")
+            }
             return
         }
         uiState.pendingActionMsgId = msgId
+        startPendingActionTimeout(msgId: msgId)
+    }
+
+    public func cancelQueuedOfflineAction() {
+        uiState.queuedOfflineAction = nil
+        showTransientNotice("Queued action cancelled")
+    }
+
+    private func startPendingActionTimeout(msgId: UInt64) {
         pendingActionTimeoutTask?.cancel()
         pendingActionTimeoutTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 5_000_000_000)
