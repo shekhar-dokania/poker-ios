@@ -999,6 +999,9 @@ public struct TableLedgerResponse: Sendable, Equatable {
     public var netCheck: Int64
     public var totalClubPoolChips: Int64?
     public var showSummaryTotals: Bool
+    public var ownerId: Int64?
+    public var isTournamentMode: Bool
+    public var isQuickSeat: Bool
     public var rows: [TableLedgerPlayerRow]
 
     public init(
@@ -1018,6 +1021,9 @@ public struct TableLedgerResponse: Sendable, Equatable {
         netCheck: Int64,
         totalClubPoolChips: Int64? = nil,
         showSummaryTotals: Bool = true,
+        ownerId: Int64? = nil,
+        isTournamentMode: Bool = false,
+        isQuickSeat: Bool = false,
         rows: [TableLedgerPlayerRow]
     ) {
         self.tableId = tableId
@@ -1036,7 +1042,129 @@ public struct TableLedgerResponse: Sendable, Equatable {
         self.netCheck = netCheck
         self.totalClubPoolChips = totalClubPoolChips
         self.showSummaryTotals = showSummaryTotals
+        self.ownerId = ownerId
+        self.isTournamentMode = isTournamentMode
+        self.isQuickSeat = isQuickSeat
         self.rows = rows
+    }
+}
+
+public struct TableAwardItem: Codable, Sendable, Equatable, Identifiable {
+    public var key: String
+    public var title: String
+    public var subtitle: String
+    public var winnerUserId: Int64
+    public var winnerName: String
+    public var statLabel: String
+
+    public var id: String { "\(key)_\(winnerUserId)" }
+
+    enum CodingKeys: String, CodingKey {
+        case key
+        case title
+        case subtitle
+        case winnerUserId = "winner_user_id"
+        case winnerName = "winner_name"
+        case statLabel = "stat_label"
+    }
+
+    public init(
+        key: String = "",
+        title: String = "",
+        subtitle: String = "",
+        winnerUserId: Int64 = 0,
+        winnerName: String = "Player",
+        statLabel: String = ""
+    ) {
+        self.key = key
+        self.title = title
+        self.subtitle = subtitle
+        self.winnerUserId = winnerUserId
+        self.winnerName = winnerName
+        self.statLabel = statLabel
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        key = try c.decodeIfPresent(String.self, forKey: .key) ?? ""
+        title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
+        subtitle = try c.decodeIfPresent(String.self, forKey: .subtitle) ?? ""
+        winnerUserId = try c.decodeIfPresent(Int64.self, forKey: .winnerUserId) ?? 0
+        winnerName = try c.decodeIfPresent(String.self, forKey: .winnerName) ?? "Player"
+        statLabel = try c.decodeIfPresent(String.self, forKey: .statLabel) ?? ""
+    }
+}
+
+public struct TableAwardsResponse: Codable, Sendable, Equatable {
+    public var tableId: Int64
+    public var tableName: String
+    public var totalHands: Int64
+    public var awards: [TableAwardItem]
+    public var shareUrl: String
+
+    enum CodingKeys: String, CodingKey {
+        case tableId = "table_id"
+        case tableName = "table_name"
+        case totalHands = "total_hands"
+        case awards
+        case shareUrl = "share_url"
+    }
+
+    public init(
+        tableId: Int64 = 0,
+        tableName: String = "Poker Table",
+        totalHands: Int64 = 0,
+        awards: [TableAwardItem] = [],
+        shareUrl: String = "https://acekicker.app"
+    ) {
+        self.tableId = tableId
+        self.tableName = tableName
+        self.totalHands = totalHands
+        self.awards = awards
+        self.shareUrl = shareUrl
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        tableId = try c.decodeIfPresent(Int64.self, forKey: .tableId) ?? 0
+        tableName = try c.decodeIfPresent(String.self, forKey: .tableName) ?? "Poker Table"
+        totalHands = try c.decodeIfPresent(Int64.self, forKey: .totalHands) ?? 0
+        awards = try c.decodeIfPresent([TableAwardItem].self, forKey: .awards) ?? []
+        shareUrl = try c.decodeIfPresent(String.self, forKey: .shareUrl) ?? "https://acekicker.app"
+    }
+}
+
+public struct RematchTableResponse: Codable, Sendable, Equatable {
+    public var tableId: Int64
+    public var roomCode: String?
+    public var tableName: String
+    public var invitedCount: Int
+
+    enum CodingKeys: String, CodingKey {
+        case tableId = "table_id"
+        case roomCode = "room_code"
+        case tableName = "table_name"
+        case invitedCount = "invited_count"
+    }
+
+    public init(
+        tableId: Int64 = 0,
+        roomCode: String? = nil,
+        tableName: String = "Poker Table",
+        invitedCount: Int = 0
+    ) {
+        self.tableId = tableId
+        self.roomCode = roomCode
+        self.tableName = tableName
+        self.invitedCount = invitedCount
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        tableId = try c.decodeIfPresent(Int64.self, forKey: .tableId) ?? 0
+        roomCode = try c.decodeIfPresent(String.self, forKey: .roomCode)
+        tableName = try c.decodeIfPresent(String.self, forKey: .tableName) ?? "Poker Table"
+        invitedCount = try c.decodeIfPresent(Int.self, forKey: .invitedCount) ?? 0
     }
 }
 

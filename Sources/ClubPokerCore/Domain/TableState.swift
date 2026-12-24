@@ -1851,3 +1851,42 @@ public func explainShowdownWin(
     }
     return "Best 5-card hand (highlighted in gold) takes the pot."
 }
+
+public struct RailModeSummary: Sendable, Equatable {
+    public let leaderName: String
+    public let leaderStack: Int64
+    public let activePlayerCount: Int
+    public let isFinalTable: Bool
+
+    public init(
+        leaderName: String,
+        leaderStack: Int64,
+        activePlayerCount: Int,
+        isFinalTable: Bool
+    ) {
+        self.leaderName = leaderName
+        self.leaderStack = leaderStack
+        self.activePlayerCount = activePlayerCount
+        self.isFinalTable = isFinalTable
+    }
+}
+
+public func computeRailModeSummary(state: TableUiState) -> RailModeSummary? {
+    guard state.isTournamentMode,
+          state.heroSeat == nil,
+          !state.tableTerminated
+    else { return nil }
+    let seated = state.seats.filter { $0.status != .empty && $0.userId > 0 }
+    guard let leader = seated.max(by: { lhs, rhs in
+        if lhs.stack != rhs.stack { return lhs.stack < rhs.stack }
+        return lhs.seat > rhs.seat
+    }) else { return nil }
+    let count = seated.count
+    let rawName = leader.displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+    return RailModeSummary(
+        leaderName: rawName.isEmpty ? "Leader" : rawName,
+        leaderStack: leader.stack,
+        activePlayerCount: count,
+        isFinalTable: (2...9).contains(count)
+    )
+}

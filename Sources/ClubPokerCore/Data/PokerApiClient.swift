@@ -2721,7 +2721,66 @@ public final class PokerApiClient: @unchecked Sendable {
                 netCheck: obj.optInt64("net_check") ?? 0,
                 totalClubPoolChips: obj.optInt64("total_club_pool_chips"),
                 showSummaryTotals: obj.optBool("show_summary_totals", default: true),
+                ownerId: obj.optInt64("owner_id"),
+                isTournamentMode: obj.optBool("is_tournament_mode", default: false) || obj.optInt64("tournament_id") != nil,
+                isQuickSeat: obj.optBool("is_quick_seat", default: false),
                 rows: rows
+            )
+        }
+    }
+
+    public func getTableAwards(
+        serverUrl: String,
+        token: String,
+        tableIdOrCode: String
+    ) async -> Result<TableAwardsResponse, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let data = try await performRequest(
+                urlString: "\(root)/v1/tables/\(encodeSegment(tableIdOrCode))/awards",
+                method: "GET",
+                token: token
+            )
+            let obj = try parseObjectResponse(data)
+            let awards = obj.optObjList("awards").map { item in
+                TableAwardItem(
+                    key: item.optString("key") ?? "",
+                    title: item.optString("title") ?? "",
+                    subtitle: item.optString("subtitle") ?? "",
+                    winnerUserId: item.optInt64("winner_user_id") ?? 0,
+                    winnerName: formatPlayerDisplayName(item.optString("winner_name") ?? "Player"),
+                    statLabel: item.optString("stat_label") ?? ""
+                )
+            }
+            return TableAwardsResponse(
+                tableId: obj.optInt64("table_id") ?? 0,
+                tableName: obj.optString("table_name") ?? "Poker Table",
+                totalHands: obj.optInt64("total_hands") ?? 0,
+                awards: awards,
+                shareUrl: obj.optString("share_url") ?? "https://acekicker.app"
+            )
+        }
+    }
+
+    public func rematchTable(
+        serverUrl: String,
+        token: String,
+        tableIdOrCode: String
+    ) async -> Result<RematchTableResponse, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let data = try await performRequest(
+                urlString: "\(root)/v1/tables/\(encodeSegment(tableIdOrCode))/rematch",
+                method: "POST",
+                token: token,
+                jsonBody: "{}"
+            )
+            let obj = try parseObjectResponse(data)
+            return RematchTableResponse(
+                tableId: try obj.reqInt64("table_id"),
+                roomCode: obj.optString("room_code"),
+                tableName: obj.optString("table_name") ?? "Poker Table",
+                invitedCount: obj.optInt("invited_count") ?? 0
             )
         }
     }

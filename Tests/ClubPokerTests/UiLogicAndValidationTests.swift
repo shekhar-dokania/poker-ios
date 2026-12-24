@@ -1464,4 +1464,92 @@ final class UiLogicAndValidationTests: XCTestCase {
         XCTAssertEqual("Biggest Pot", neutralSwings[0].tag)
         XCTAssertEqual(21, neutralSwings[0].hand.handId)
     }
+
+    func testTableAwardsAndRematchDecoding() throws {
+        let validJson = """
+        {
+          "table_id": 123,
+          "table_name": "Friday Awards Game",
+          "total_hands": 42,
+          "awards": [
+            {
+              "key": "table_boss",
+              "title": "Table Boss",
+              "subtitle": "Biggest Play Chips gain",
+              "winner_user_id": 7,
+              "winner_name": "Alex",
+              "stat_label": "+1,420 Play Chips"
+            }
+          ],
+          "share_url": "https://acekicker.app"
+        }
+        """.data(using: .utf8)!
+        let decoded = try JSONDecoder().decode(TableAwardsResponse.self, from: validJson)
+        XCTAssertEqual(123, decoded.tableId)
+        XCTAssertEqual("Friday Awards Game", decoded.tableName)
+        XCTAssertEqual(42, decoded.totalHands)
+        XCTAssertEqual(1, decoded.awards.count)
+        XCTAssertEqual("table_boss", decoded.awards[0].key)
+        XCTAssertEqual("Table Boss", decoded.awards[0].title)
+        XCTAssertEqual(7, decoded.awards[0].winnerUserId)
+        XCTAssertEqual("Alex", decoded.awards[0].winnerName)
+        XCTAssertEqual("+1,420 Play Chips", decoded.awards[0].statLabel)
+        XCTAssertEqual("https://acekicker.app", decoded.shareUrl)
+
+        let minimalJson = "{}".data(using: .utf8)!
+        let emptyDecoded = try JSONDecoder().decode(TableAwardsResponse.self, from: minimalJson)
+        XCTAssertEqual(0, emptyDecoded.tableId)
+        XCTAssertTrue(emptyDecoded.awards.isEmpty)
+        XCTAssertEqual("https://acekicker.app", emptyDecoded.shareUrl)
+
+        let rematchJson = """
+        {
+          "table_id": 456,
+          "room_code": "ABC123",
+          "table_name": "Friday Awards Game",
+          "invited_count": 1
+        }
+        """.data(using: .utf8)!
+        let rematch = try JSONDecoder().decode(RematchTableResponse.self, from: rematchJson)
+        XCTAssertEqual(456, rematch.tableId)
+        XCTAssertEqual("ABC123", rematch.roomCode)
+        XCTAssertEqual("Friday Awards Game", rematch.tableName)
+        XCTAssertEqual(1, rematch.invitedCount)
+    }
+
+    func testComputeRailModeSummary() {
+        let p1 = SeatView(seat: 0, userId: 10, displayName: "Alex", stack: 5_000, status: .active)
+        let p2 = SeatView(seat: 1, userId: 20, displayName: "Sam", stack: 12_400, status: .active)
+        let p3 = SeatView(seat: 2, userId: 30, displayName: "Mia", stack: 3_200, status: .active)
+
+        // Non-tournament -> nil
+        let cashState = TableUiState(seats: [p1, p2], heroUserId: 99, isTournamentMode: false)
+        XCTAssertNil(computeRailModeSummary(state: cashState))
+
+        // Seated hero -> nil
+        let seatedHeroState = TableUiState(seats: [p1, p2], heroUserId: 10, isTournamentMode: true)
+        XCTAssertNil(computeRailModeSummary(state: seatedHeroState))
+
+        // Terminated tournament -> nil
+        let endedState = TableUiState(tableTerminated: true, seats: [p1, p2], heroUserId: 99, isTournamentMode: true)
+        XCTAssertNil(computeRailModeSummary(state: endedState))
+
+        // Busted tournament spectator -> returns chip leader & isFinalTable
+        let railState = TableUiState(seats: [p1, p2, p3], heroUserId: 99, isTournamentMode: true)
+        let summary = computeRailModeSummary(state: railState)
+        XCTAssertEqual(
+            RailModeSummary(leaderName: "Sam", leaderStack: 12_400, activePlayerCount: 3, isFinalTable: true),
+            summary
+        )
+
+        // 10 seated players -> isFinalTable is false
+        let tenSeats = (0..<10).map { idx in
+            SeatView(seat: idx, userId: Int64(idx + 1), displayName: "P\(idx)", stack: Int64((idx + 1) * 100), status: .active)
+        }
+        let tenState = TableUiState(seats: tenSeats, heroUserId: 99, isTournamentMode: true)
+        let tenSummary = computeRailModeSummary(state: tenState)
+        XCTAssertEqual(false, tenSummary?.isFinalTable)
+        XCTAssertEqual("P9", tenSummary?.leaderName)
+        XCTAssertEqual(1_000, tenSummary?.leaderStack)
+    }
 }

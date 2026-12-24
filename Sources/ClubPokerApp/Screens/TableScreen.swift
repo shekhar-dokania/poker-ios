@@ -121,6 +121,10 @@ public struct TableScreen: View {
                     tournamentHudStrip
                 }
 
+                if let rail = computeRailModeSummary(state: state) {
+                    finalTableRailBar(rail)
+                }
+
                 HStack(spacing: 0) {
                     Group {
                         if displayPrefs.controlMode == .realWorld {
@@ -1266,6 +1270,56 @@ public struct TableScreen: View {
         .padding(.horizontal, 4)
         .padding(.vertical, 2)
         .background(PokerColors.surfaceDark)
+    }
+
+    // MARK: - Final-Table Rail Mode Bar
+
+    private func finalTableRailBar(_ rail: RailModeSummary) -> some View {
+        let reactions = ["🔥", "👏", "😱", "🏆", "💀"]
+        return HStack(spacing: 8) {
+            Text(rail.isFinalTable ? "FINAL TABLE" : "RAIL MODE")
+                .font(.system(size: 9.5, weight: .black))
+                .tracking(0.5)
+                .foregroundStyle(PokerColors.deepBg)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 3)
+                .background(PokerColors.gold, in: Capsule())
+
+            Text("👑 \(rail.leaderName) · \(rail.leaderStack)")
+                .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                .foregroundStyle(PokerColors.textPrimary)
+                .lineLimit(1)
+
+            Spacer(minLength: 4)
+
+            HStack(spacing: 4) {
+                ForEach(reactions, id: \.self) { emoji in
+                    Button {
+                        if let preset = PresetReaction.fromLabel(emoji) {
+                            viewModel.sendChatReaction(preset)
+                        } else {
+                            viewModel.sendChatText(emoji)
+                        }
+                    } label: {
+                        Text(emoji)
+                            .font(.system(size: 13))
+                            .frame(width: 26, height: 24)
+                            .background(Color.white.opacity(0.08), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("React \(emoji)")
+                }
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .background(PokerColors.surfaceElevated)
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(PokerColors.gold.opacity(0.35))
+                .frame(height: 1)
+        }
+        .accessibilityIdentifier("table_rail_mode_bar")
     }
 
     // MARK: - Tournament HUD Strip

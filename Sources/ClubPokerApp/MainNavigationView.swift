@@ -1546,6 +1546,9 @@ struct MainNavigationView: View {
                 onOpenHandHistory: { idOrCode, tName in
                     coordinator.push(.tableHands(tableIdOrCode: idOrCode, tableName: tName))
                 },
+                onOpenTable: { idOrCode, tName in
+                    coordinator.openTable(idOrCode: idOrCode, roomCode: nil, tableName: tName)
+                },
                 onBack: { coordinator.pop() }
             )
 
