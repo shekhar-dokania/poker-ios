@@ -4465,6 +4465,28 @@ public final class PokerApiClient: @unchecked Sendable {
         }
     }
 
+    public func updateClubSchedule(
+        serverUrl: String,
+        token: String,
+        clubId: Int64,
+        scheduleId: Int64,
+        request: CreateClubScheduleRequest
+    ) async -> Result<ClubGameSchedule, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let bodyData = try JSONEncoder().encode(request)
+            let body = String(data: bodyData, encoding: .utf8) ?? "{}"
+            let data = try await performRequest(
+                urlString: "\(root)/v1/clubs/\(clubId)/schedules/\(scheduleId)",
+                method: "PUT",
+                token: token,
+                jsonBody: body
+            )
+            let decoded = try JSONDecoder().decode(CreateClubScheduleResponse.self, from: data)
+            return decoded.schedule
+        }
+    }
+
     public func rsvpClubSchedule(
         serverUrl: String,
         token: String,

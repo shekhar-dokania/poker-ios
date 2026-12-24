@@ -20,6 +20,7 @@ struct ClubDetailScreen: View {
     @State private var clubTables: [ClubTableSummary] = []
     @State private var clubSchedules: [ClubGameSchedule] = []
     @State private var showScheduleSheet: Bool = false
+    @State private var editingSchedule: ClubGameSchedule? = nil
     @State private var rsvpBusyIds: Set<Int64> = []
     @State private var cancellingScheduleId: Int64? = nil
     @State private var pendingCancelSchedule: ClubGameSchedule? = nil
@@ -379,18 +380,27 @@ struct ClubDetailScreen: View {
                 }
             )
         }
-        .sheet(isPresented: $showScheduleSheet) {
+        .sheet(isPresented: $showScheduleSheet, onDismiss: {
+            editingSchedule = nil
+        }) {
             CreateClubScheduleSheet(
                 api: api,
                 session: session,
                 userPrefs: userPrefs,
                 clubId: club.clubId,
                 clubName: displayedClubName,
-                onDismiss: { showScheduleSheet = false },
-                onCreated: { created in
+                initialSchedule: editingSchedule,
+                onDismiss: {
                     showScheduleSheet = false
-                    clubSchedules = (clubSchedules + [created]).sorted { $0.scheduledStartMs < $1.scheduledStartMs }
-                    statusNotice = "Scheduled \"\(created.title)\"."
+                    editingSchedule = nil
+                },
+                onCreated: { saved in
+                    let wasEdit = editingSchedule != nil
+                    showScheduleSheet = false
+                    editingSchedule = nil
+                    clubSchedules = (clubSchedules.filter { $0.id != saved.id } + [saved])
+                        .sorted { $0.scheduledStartMs < $1.scheduledStartMs }
+                    statusNotice = wasEdit ? "Updated \"\(saved.title)\"." : "Scheduled \"\(saved.title)\"."
                 }
             )
         }
@@ -797,6 +807,7 @@ struct ClubDetailScreen: View {
                 Spacer()
                 if club.isAdminOrManager {
                     Button {
+                        editingSchedule = nil
                         showScheduleSheet = true
                     } label: {
                         Text("+ Schedule Game")
@@ -907,6 +918,21 @@ struct ClubDetailScreen: View {
                     .accessibilityIdentifier("club_schedule_share_\(schedule.id)")
                 }
                 if schedule.canManage || club.isAdminOrManager {
+                    Button {
+                        editingSchedule = schedule
+                        showScheduleSheet = true
+                    } label: {
+                        Image(systemName: "pencil")
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .foregroundColor(PokerColors.gold)
+                            .frame(width: 28, height: 28)
+                            .background(PokerColors.gold.opacity(0.12), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isBusy)
+                    .accessibilityLabel("Edit scheduled game")
+                    .accessibilityIdentifier("club_schedule_edit_\(schedule.id)")
+
                     Button {
                         pendingCancelSchedule = schedule
                     } label: {
@@ -4798,11 +4824,14 @@ private struct CreateClubScheduleSheet: View {
     let userPrefs: UserPreferencesStore
     let clubId: Int64
     let clubName: String
+    let initialSchedule: ClubGameSchedule?
     let onDismiss: () -> Void
     let onCreated: (ClubGameSchedule) -> Void
 
+    private var isEditing: Bool { initialSchedule != nil }
+
     @State private var title: String
-    @State private var hasEditedTitle: Bool = false
+    @State private var hasEditedTitle: Bool
     @State private var variant: TableLaunchVariant
     @State private var smallBlind: Int64
     @State private var bigBlind: Int64
@@ -4814,7 +4843,7 @@ private struct CreateClubScheduleSheet: View {
     @State private var scheduledDate: Date
     @State private var selectedTimezoneId: String
     @State private var showTimezonePicker: Bool = false
-    @State private var recurrence: String = "once"
+    @State private var recurrence: String
     @State private var submitting: Bool = false
     @State private var errorMessage: String? = nil
 
@@ -4826,6 +4855,7 @@ private struct CreateClubScheduleSheet: View {
         userPrefs: UserPreferencesStore,
         clubId: Int64,
         clubName: String,
+        initialSchedule: ClubGameSchedule? = nil,
         onDismiss: @escaping () -> Void,
         onCreated: @escaping (ClubGameSchedule) -> Void
     ) {
@@ -4834,22 +4864,41 @@ private struct CreateClubScheduleSheet: View {
         self.userPrefs = userPrefs
         self.clubId = clubId
         self.clubName = clubName
+        self.initialSchedule = initialSchedule
         self.onDismiss = onDismiss
         self.onCreated = onCreated
 
         let saved = userPrefs.loadTableCreationDefaults()
         let savedTzId = userPrefs.clubScheduleTimezone(clubId: clubId)
         self.lastUsedClubTz = savedTzId
-        let initialTzId = savedTzId ?? TimeZone.current.identifier
+        let initialTzId = initialSchedule?.timezone ?? savedTzId ?? TimeZone.current.identifier
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = resolveSafeTimeZone(initialTzId)
-        let initialDate = defaultClubScheduleStartDate(calendar: cal)
-        let initialSb = max(saved.smallBlind, 1)
-        let initialBb = max(saved.bigBlind, initialSb)
+        let initialDate: Date
+        if let existing = initialSchedule, existing.scheduledStartMs > 0 {
+            initialDate = Date(timeIntervalSince1970: Double(existing.scheduledStartMs) / 1000.0)
+        } else {
+            initialDate = defaultClubScheduleStartDate(calendar: cal)
+        }
+        let resolvedVariant: TableLaunchVariant
+        if let existingVariant = initialSchedule?.variant {
+            resolvedVariant = TableLaunchVariant.allCases.first {
+                $0.rawValue.caseInsensitiveCompare(existingVariant) == .orderedSame
+            } ?? saved.variant
+        } else {
+            resolvedVariant = saved.variant
+        }
+        let initialSb = max(initialSchedule?.smallBlind ?? saved.smallBlind, 1)
+        let initialBb = max(initialSchedule?.bigBlind ?? saved.bigBlind, initialSb)
         let isPreset = clubScheduleBlindPresets.contains { $0.0 == initialSb && $0.1 == initialBb }
-        let initialSeats = clubScheduleSeatOptions.contains(saved.maxSeats) ? saved.maxSeats : 9
+        let initialSeats: Int
+        if let existingSeats = initialSchedule?.maxSeats, existingSeats >= 2 && existingSeats <= 9 {
+            initialSeats = existingSeats
+        } else {
+            initialSeats = clubScheduleSeatOptions.contains(saved.maxSeats) ? saved.maxSeats : 9
+        }
 
-        _variant = State(initialValue: saved.variant)
+        _variant = State(initialValue: resolvedVariant)
         _smallBlind = State(initialValue: initialSb)
         _bigBlind = State(initialValue: initialBb)
         _customBlindsExpanded = State(initialValue: !isPreset)
@@ -4859,7 +4908,9 @@ private struct CreateClubScheduleSheet: View {
         _maxSeats = State(initialValue: initialSeats)
         _scheduledDate = State(initialValue: initialDate)
         _selectedTimezoneId = State(initialValue: initialTzId)
-        _title = State(initialValue: formatAutoScheduleTitle(date: initialDate, variant: saved.variant.rawValue, calendar: cal))
+        _recurrence = State(initialValue: initialSchedule?.recurrence.lowercased() == "weekly" ? "weekly" : "once")
+        _hasEditedTitle = State(initialValue: initialSchedule != nil)
+        _title = State(initialValue: initialSchedule?.title ?? formatAutoScheduleTitle(date: initialDate, variant: resolvedVariant.rawValue, calendar: cal))
     }
 
     var body: some View {
@@ -5113,7 +5164,7 @@ private struct CreateClubScheduleSheet: View {
                     } label: {
                         HStack {
                             if submitting { ProgressView().tint(PokerColors.onGold) }
-                            Text(submitting ? "Scheduling…" : "Schedule Game")
+                            Text(submitting ? (isEditing ? "Saving…" : "Scheduling…") : (isEditing ? "Save Changes" : "Schedule Game"))
                                 .font(.system(size: 15, weight: .bold))
                         }
                         .foregroundColor(PokerColors.onGold)
@@ -5131,7 +5182,7 @@ private struct CreateClubScheduleSheet: View {
             .scrollDismissesKeyboard(.immediately)
             .keyboardDoneToolbar()
             .background(PokerColors.surfaceDark.ignoresSafeArea())
-            .navigationTitle("Schedule Game")
+            .navigationTitle(isEditing ? "Edit Scheduled Game" : "Schedule Game")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -5240,19 +5291,30 @@ private struct CreateClubScheduleSheet: View {
             timezone: selectedTimezoneId
         )
         Task {
-            let res = await api.createClubSchedule(
-                serverUrl: session.serverUrl,
-                token: session.accessToken,
-                clubId: clubId,
-                request: req
-            )
+            let res: Result<ClubGameSchedule, Error>
+            if let existing = initialSchedule {
+                res = await api.updateClubSchedule(
+                    serverUrl: session.serverUrl,
+                    token: session.accessToken,
+                    clubId: clubId,
+                    scheduleId: existing.id,
+                    request: req
+                )
+            } else {
+                res = await api.createClubSchedule(
+                    serverUrl: session.serverUrl,
+                    token: session.accessToken,
+                    clubId: clubId,
+                    request: req
+                )
+            }
             submitting = false
             switch res {
-            case let .success(created):
+            case let .success(saved):
                 userPrefs.setClubScheduleTimezone(clubId: clubId, timezoneId: selectedTimezoneId)
-                onCreated(created)
+                onCreated(saved)
             case let .failure(err):
-                errorMessage = err.userFriendlyMessage(fallback: "Failed to schedule game.")
+                errorMessage = err.userFriendlyMessage(fallback: isEditing ? "Failed to update scheduled game." : "Failed to schedule game.")
             }
         }
     }
