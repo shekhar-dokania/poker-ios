@@ -301,22 +301,55 @@ public struct TableScreen: View {
         .onAppear {
             recentChatEmojis = prefsStore.loadRecentChatEmojis()
             viewModel.applyRemoteConfig(remoteConfig)
+            if state.lastBuyInAmount == nil {
+                let tableKey = state.numericTableId.map(String.init) ?? state.tableIdOrCode
+                if let saved = prefsStore.loadTableLastBuyIn(tableKey: tableKey)
+                    ?? prefsStore.loadTableLastBuyIn(tableKey: state.tableIdOrCode)
+                {
+                    viewModel.recordLastBuyInAmount(saved)
+                }
+            }
+        }
+        .onChange(of: state.numericTableId) { _, newId in
+            guard state.lastBuyInAmount == nil, let newId else { return }
+            if let saved = prefsStore.loadTableLastBuyIn(tableKey: String(newId))
+                ?? prefsStore.loadTableLastBuyIn(tableKey: state.tableIdOrCode)
+            {
+                viewModel.recordLastBuyInAmount(saved)
+            }
+        }
+        .onChange(of: state.lastBuyInAmount) { _, newAmt in
+            guard let newAmt, newAmt > 0 else { return }
+            let tableKey = state.numericTableId.map(String.init) ?? state.tableIdOrCode
+            prefsStore.saveTableLastBuyIn(tableKey: tableKey, amount: newAmt)
+            if state.tableIdOrCode != tableKey {
+                prefsStore.saveTableLastBuyIn(tableKey: state.tableIdOrCode, amount: newAmt)
+            }
         }
         .task(id: remoteConfig) {
             viewModel.applyRemoteConfig(remoteConfig)
         }
     }
 
+    private var quickSeatReloadAmount: Int64 {
+        resolveQuickReloadAmount(
+            lastBuyInAmount: state.lastBuyInAmount,
+            minBuyin: state.minBuyin,
+            maxBuyin: state.maxBuyin,
+            fallbackAmount: remoteConfig.quickSeat.reloadAmount
+        )
+    }
+
     private var cashRebuyLabel: String {
         if state.isQuickSeat {
-            return "Reload \(remoteConfig.quickSeat.reloadAmount.formatted())"
+            return "Reload \(quickSeatReloadAmount.formatted())"
         }
         return "Rebuy Chips"
     }
 
     private func performCashRebuy() {
         if state.isQuickSeat {
-            viewModel.reloadQuickSeatChips(amount: remoteConfig.quickSeat.reloadAmount)
+            viewModel.reloadQuickSeatChips(amount: quickSeatReloadAmount)
         } else {
             topUpOpen = true
         }
@@ -446,7 +479,8 @@ public struct TableScreen: View {
                             isHeroTurn: state.isHeroTurn,
                             isPaused: state.isPaused,
                             tableTerminated: state.tableTerminated,
-                            street: state.street
+                            street: state.street,
+                            heroHasHoleCards: state.heroSeat.map { !$0.holeCards.isEmpty || $0.holeCardCount > 0 } ?? false
                         )
                         VStack(spacing: 4) {
                             if showDockCashRebuy {
@@ -905,6 +939,7 @@ public struct TableScreen: View {
                     bigBlind: max(1, state.bigBlind),
                     isMidHand: isMidHand,
                     requireApproval: state.requireBuyinApproval && !state.canManageTable,
+                    preferredBuyInAmount: state.lastBuyInAmount,
                     onConfirm: { addAmt in
                         topUpOpen = false
                         viewModel.topUp(amount: addAmt)
@@ -4022,6 +4057,7 @@ private struct TopUpSheet: View {
     let bigBlind: Int64
     let isMidHand: Bool
     var requireApproval: Bool = false
+    var preferredBuyInAmount: Int64? = nil
     let onConfirm: (Int64) -> Void
     let onDismiss: () -> Void
 
@@ -4119,7 +4155,15 @@ private struct TopUpSheet: View {
             .keyboardDoneToolbar()
             .onAppear {
                 if let range {
-                    sliderVal = Double(range.maxAdd)
+                    let defaultAdd: Int64
+                    if currentStack <= 0, let preferredBuyInAmount, preferredBuyInAmount > 0 {
+                        defaultAdd = min(range.maxAdd, max(range.minAdd, preferredBuyInAmount))
+                    } else if currentStack > 0, let preferredBuyInAmount, preferredBuyInAmount > currentStack {
+                        defaultAdd = min(range.maxAdd, max(range.minAdd, preferredBuyInAmount - currentStack))
+                    } else {
+                        defaultAdd = range.maxAdd
+                    }
+                    sliderVal = Double(defaultAdd)
                 }
             }
     }

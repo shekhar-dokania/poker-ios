@@ -995,4 +995,23 @@ final class RealWorldActionTrayTests: XCTestCase {
         XCTAssertEqual(oppAllIn.style, .chipSplash)
         XCTAssertEqual(oppAllIn.feltDurationMs, 720)
     }
+
+    func testPreActionCasinoChipPaletteMatchesCanonicalDenominationTiers() {
+        let tiers: [Color] = [
+            Color(hex: 0x1E6BB8),
+            Color(hex: 0xC62828),
+            Color(hex: 0xD99B26),
+        ]
+        for tierColor in tiers {
+            let unarmed = preActionCasinoChipPalette(chipColor: tierColor, isArmed: false)
+            let armed = preActionCasinoChipPalette(chipColor: tierColor, isArmed: true)
+            XCTAssertEqual(unarmed.bodyColors.count, 3)
+            XCTAssertEqual(armed.bodyColors.count, 3)
+            XCTAssertEqual(unarmed.bodyColors[1], tierColor)
+            XCTAssertEqual(armed.bodyColors[1], tierColor)
+            XCTAssertEqual(unarmed.medallionColors.count, 3)
+            XCTAssertEqual(armed.medallionColors.count, 3)
+            XCTAssertNotEqual(unarmed.medallionColors, armed.medallionColors)
+        }
+    }
 }

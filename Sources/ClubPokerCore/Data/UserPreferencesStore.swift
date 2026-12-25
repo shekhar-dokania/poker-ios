@@ -333,6 +333,19 @@ public final class UserPreferencesStore {
         defaults.set(pref.key, forKey: Keys.buyInPref)
     }
 
+    public func saveTableLastBuyIn(tableKey: String, amount: Int64) {
+        let clean = tableKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty, amount > 0 else { return }
+        defaults.set(amount, forKey: "last_buyin_\(clean)")
+    }
+
+    public func loadTableLastBuyIn(tableKey: String) -> Int64? {
+        let clean = tableKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty, defaults.object(forKey: "last_buyin_\(clean)") != nil else { return nil }
+        let value = Int64(defaults.integer(forKey: "last_buyin_\(clean)"))
+        return value > 0 ? value : nil
+    }
+
     public func getBuyInPreference() -> BuyInPreference {
         loadBuyInPreference()
     }

@@ -154,6 +154,7 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
             canRaise: canRaise
         )
 
+        let hasHoleCards = hero.map { !$0.holeCards.isEmpty || $0.holeCardCount > 0 } ?? false
         let showRebuyCta = computeShowCashRebuyCta(
             inTournamentMode: state.isTournamentMode,
             isQuickSeat: state.isQuickSeat,
@@ -162,7 +163,8 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
             isHeroTurn: state.isHeroTurn,
             isPaused: state.isPaused,
             tableTerminated: state.tableTerminated,
-            street: state.street
+            street: state.street,
+            heroHasHoleCards: hasHoleCards
         )
         let isRitEligible = hero.map { state.ritEligibleSeats.isEmpty || state.ritEligibleSeats.contains($0.seat) } ?? false
         let heroAlreadyShown = hero.map { state.showdownRevealedSeats.contains($0.seat) } ?? false
@@ -172,7 +174,6 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
             state.street == .showdown &&
             state.showMuckDecidedHandId == state.handId &&
             state.showMuckChoice == .muck
-        let hasHoleCards = !(hero?.holeCards.isEmpty ?? true)
         let canDoubleTapCheck = hero != nil && (state.isHeroTurn || preActionActive) && toCall == 0 && enabled
         let hasPrompt = (state.ritOffered && isRitEligible) || state.rabbitHuntAvailable || showMuckPending
         let showSittingOutCta = hero?.status == .sittingOut && !showRebuyCta && !state.isHeroTurn
@@ -339,7 +340,9 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                                                 showMuckChoice: state.showMuckChoice,
                                                 decidedThisHand: state.street == .showdown && state.showMuckDecidedHandId == state.handId,
                                                 hasWinningCombo: !heroWinningCards.isEmpty,
-                                                showMuckCustomMask: state.showMuckCustomMask
+                                                showMuckCustomMask: state.showMuckCustomMask,
+                                                userHideHoleCardsPref: displayPrefs.hideHoleCardsByDefault,
+                                                isRabbitHuntRevealed: !state.rabbitHuntCards.isEmpty
                                             )
                                             let canDragToFold = canHeroDragToFold(
                                                 isHeroTurn: state.isHeroTurn,
@@ -2060,20 +2063,12 @@ private struct PreActionCasinoChipView: View {
                 let r = min(size.width, size.height) / 2
                 let bgRect = CGRect(x: cx - r, y: cy - r, width: r * 2, height: r * 2)
 
-                // Base clay/metallic radial gradient fill (off-center overhead casino light)
-                let bodyColors: [Color] = {
-                    if isAllIn {
-                        return [Color(hex: 0x9E1F27), Color(hex: 0x641016), Color(hex: 0x33070A)]
-                    }
-                    if isArmed {
-                        return [Color(hex: 0x34280F), Color(hex: 0x1D1608), Color(hex: 0x0E0B04)]
-                    }
-                    return [Color(hex: 0x1B332A), Color(hex: 0x10201A), Color(hex: 0x07110D)]
-                }()
+                // Base clay/metallic radial gradient fill aligned with canonical denomination tier
+                let palette = preActionCasinoChipPalette(chipColor: spec.chipColor, isArmed: isArmed)
                 context.fill(
                     Path(ellipseIn: bgRect),
                     with: .radialGradient(
-                        Gradient(colors: bodyColors),
+                        Gradient(colors: palette.bodyColors),
                         center: CGPoint(x: cx - r * 0.18, y: cy - r * 0.22),
                         startRadius: 0,
                         endRadius: r * 1.15
@@ -2081,11 +2076,7 @@ private struct PreActionCasinoChipView: View {
                 )
 
                 // 8 bold casino clay edge inlays (warm ivory + champagne-gold center accent)
-                let inlayColor: Color = {
-                    if isArmed { return Color(hex: 0xF6DCA0).opacity(0.92) }
-                    if isAllIn { return Color(hex: 0xF2E6CE).opacity(0.85) }
-                    return Color(hex: 0xF2E6CE).opacity(0.82)
-                }()
+                let inlayColor = Color(hex: 0xFAF0D4).opacity(isArmed ? 0.95 : 0.90)
                 let inlayR = r - 6
                 for i in 0..<8 {
                     let startDeg = Double(i) * 45.0 - 9.0
@@ -2121,18 +2112,14 @@ private struct PreActionCasinoChipView: View {
                 if isArmed {
                     context.stroke(
                         Path(ellipseIn: bgRect.insetBy(dx: 2.5, dy: 2.5)),
-                        with: .color(PokerColors.gold.opacity(0.34)),
-                        lineWidth: 5
+                        with: .color(PokerColors.gold.opacity(0.42)),
+                        lineWidth: 5.5
                     )
                 }
 
                 // Crisp outer metallic champagne-gold rim stroke
-                let rimColor: Color = {
-                    if isArmed { return Color(hex: 0xFFE599) }
-                    if isAllIn { return PokerColors.gold.opacity(0.85) }
-                    return PokerColors.gold
-                }()
-                let rimWidth: CGFloat = isArmed ? 2.6 : 2.2
+                let rimColor = isArmed ? Color(hex: 0xFFE599) : PokerColors.gold
+                let rimWidth: CGFloat = isArmed ? 2.8 : 2.2
                 context.stroke(
                     Path(ellipseIn: bgRect.insetBy(dx: 1.5, dy: 1.5)),
                     with: .color(rimColor),
@@ -2158,15 +2145,10 @@ private struct PreActionCasinoChipView: View {
                 // Inner recessed obsidian medallion + champagne-gold border + micro-ring
                 let innerR = r * 0.69
                 let innerRect = CGRect(x: cx - innerR, y: cy - innerR, width: innerR * 2, height: innerR * 2)
-                let medColors: [Color] = {
-                    if isAllIn { return [Color(hex: 0x3E0A0D), Color(hex: 0x1C0406)] }
-                    if isArmed { return [Color(hex: 0x211A09), Color(hex: 0x0E0B04)] }
-                    return [Color(hex: 0x0E2019), Color(hex: 0x06110D), Color(hex: 0x030907)]
-                }()
                 context.fill(
                     Path(ellipseIn: innerRect),
                     with: .radialGradient(
-                        Gradient(colors: medColors),
+                        Gradient(colors: palette.medallionColors),
                         center: CGPoint(x: cx, y: cy - innerR * 0.14),
                         startRadius: 0,
                         endRadius: innerR * 1.1
@@ -2174,8 +2156,8 @@ private struct PreActionCasinoChipView: View {
                 )
                 context.stroke(
                     Path(ellipseIn: innerRect),
-                    with: .color(isArmed ? Color(hex: 0xFFE599) : PokerColors.gold.opacity(0.78)),
-                    lineWidth: 1.5
+                    with: .color(isArmed ? Color(hex: 0xFFE599) : PokerColors.gold.opacity(0.80)),
+                    lineWidth: isArmed ? 1.8 : 1.5
                 )
                 let microR = innerR * 0.89
                 context.stroke(
@@ -2281,7 +2263,8 @@ struct HeroZoneView: View {
                 isHeroTurn: state.isHeroTurn,
                 isPaused: state.isPaused,
                 tableTerminated: state.tableTerminated,
-                street: state.street
+                street: state.street,
+                heroHasHoleCards: !hero.holeCards.isEmpty || hero.holeCardCount > 0
             )
             let showSittingOut = hero.status == .sittingOut && !showRebuy && !state.isHeroTurn
             let isPloCards = hero.holeCards.count > 2
@@ -2323,7 +2306,9 @@ struct HeroZoneView: View {
                         showMuckChoice: state.showMuckChoice,
                         decidedThisHand: state.street == .showdown && state.showMuckDecidedHandId == state.handId,
                         hasWinningCombo: !heroWinningCards.isEmpty,
-                        showMuckCustomMask: state.showMuckCustomMask
+                        showMuckCustomMask: state.showMuckCustomMask,
+                        userHideHoleCardsPref: displayPrefs.hideHoleCardsByDefault,
+                        isRabbitHuntRevealed: !state.rabbitHuntCards.isEmpty
                     )
                     let canDragToFold = displayPrefs.controlMode == .realWorld &&
                         canHeroDragToFold(

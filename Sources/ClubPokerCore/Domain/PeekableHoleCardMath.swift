@@ -286,13 +286,27 @@ public func computeShowCashRebuyCta(
     isHeroTurn: Bool,
     isPaused: Bool,
     tableTerminated: Bool,
-    street: Street
+    street: Street,
+    heroHasHoleCards: Bool = true
 ) -> Bool {
     guard !inTournamentMode, let heroStack, let heroStatus else { return false }
     guard heroStack == 0, !isHeroTurn, !isPaused, !tableTerminated else { return false }
     return street == .waiting ||
         street == .showdown ||
+        !heroHasHoleCards ||
         (heroStatus != .active && heroStatus != .allIn)
+}
+
+public func resolveQuickReloadAmount(
+    lastBuyInAmount: Int64?,
+    minBuyin: Int64,
+    maxBuyin: Int64,
+    fallbackAmount: Int64
+) -> Int64 {
+    let safeMin = max(1, minBuyin)
+    let safeMax = max(safeMin, maxBuyin)
+    let preferred: Int64 = (lastBuyInAmount ?? 0) > 0 ? (lastBuyInAmount ?? fallbackAmount) : max(1, fallbackAmount)
+    return min(safeMax, max(safeMin, preferred))
 }
 
 public func resolveHeroShowdownCardVisibility(
@@ -301,11 +315,13 @@ public func resolveHeroShowdownCardVisibility(
     showMuckChoice: ShowMask?,
     decidedThisHand: Bool,
     hasWinningCombo: Bool,
-    showMuckCustomMask: Int = 0
+    showMuckCustomMask: Int = 0,
+    userHideHoleCardsPref: Bool? = nil,
+    isRabbitHuntRevealed: Bool = false
 ) -> (hideByDefault: Bool, shownIndices: Set<Int>) {
     let choice = decidedThisHand ? showMuckChoice : nil
     if choice == .muck {
-        return (true, [])
+        return ((userHideHoleCardsPref ?? hideByDefaultPref) && !isRabbitHuntRevealed, [])
     }
     if heroAlreadyShown || choice == .both || hasWinningCombo {
         return (false, [])

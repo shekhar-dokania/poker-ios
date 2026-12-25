@@ -467,6 +467,7 @@ public struct TableUiState: Sendable, Equatable {
     public var heroClientCommitHex: String
     public var viewerRatholeMinBuyin: Int64
     public var viewerRatholeExpiresAtMs: Int64
+    public var lastBuyInAmount: Int64?
     public var tableCreatedAtMs: Int64
     public var tournamentId: Int64?
     public var tournamentName: String?
@@ -595,6 +596,7 @@ public struct TableUiState: Sendable, Equatable {
         heroClientCommitHex: String = "",
         viewerRatholeMinBuyin: Int64 = 0,
         viewerRatholeExpiresAtMs: Int64 = 0,
+        lastBuyInAmount: Int64? = nil,
         tableCreatedAtMs: Int64 = 0,
         tournamentId: Int64? = nil,
         tournamentName: String? = nil,
@@ -722,6 +724,7 @@ public struct TableUiState: Sendable, Equatable {
         self.heroClientCommitHex = heroClientCommitHex
         self.viewerRatholeMinBuyin = viewerRatholeMinBuyin
         self.viewerRatholeExpiresAtMs = viewerRatholeExpiresAtMs
+        self.lastBuyInAmount = lastBuyInAmount
         self.tableCreatedAtMs = tableCreatedAtMs
         self.tournamentId = tournamentId
         self.tournamentName = tournamentName

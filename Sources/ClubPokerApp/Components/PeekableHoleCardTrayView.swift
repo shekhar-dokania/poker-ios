@@ -45,6 +45,7 @@ struct PeekableHoleCardTrayView: View {
     @State private var hasPeekedThisHand: Bool = false
     @State private var muckDragging: Bool = false
     @State private var muckCommitted: Bool = false
+    @State private var isFoldExiting: Bool = false
     @State private var lastQuickTapReleaseMs: Int64 = 0
 
     // Gesture tracking state
@@ -104,7 +105,7 @@ struct PeekableHoleCardTrayView: View {
                                 let isForcedRevealed = forcedRevealedIndices.contains(idx)
                                 let isSelectedToShow = selectableForShow && ((selectedShowMask & (1 << idx)) != 0)
                                 let isAlreadyShown = (alreadyShownMask & (1 << idx)) != 0
-                                let cardProgress: CGFloat = (isForcedRevealed || isSelectedToShow || isAlreadyShown) ? 1.0 : peekProgress
+                                let cardProgress: CGFloat = ((!hideByDefault && !muckDragging && !isFoldExiting) || isForcedRevealed || isSelectedToShow || isAlreadyShown) ? 1.0 : peekProgress
                                 let cardNorm: CGFloat = {
                                     guard cards.count > 1 else { return 0 }
                                     return CGFloat((Double(displayIdx) - midIdx) / max(1.0, midIdx))
@@ -320,6 +321,7 @@ struct PeekableHoleCardTrayView: View {
         hasPeekedThisHand = false
         muckDragging = false
         muckCommitted = false
+        isFoldExiting = false
         lastQuickTapReleaseMs = 0
         muckOffsetX = 0
         muckOffsetY = 0
@@ -431,6 +433,7 @@ struct PeekableHoleCardTrayView: View {
             muckOffsetY = 0
             muckRotDeg = 0
             muckSplay = 0
+            syncRestingPeek(animated: true)
         }
     }
 
@@ -486,9 +489,11 @@ struct PeekableHoleCardTrayView: View {
 
         muckDragging = false
         muckCommitted = false
+        isFoldExiting = false
 
         if shouldFold {
             lastQuickTapReleaseMs = 0
+            isFoldExiting = true
             let kin = classifyFoldGesture(
                 dxDp: Float(dx),
                 dyDp: Float(dy),
@@ -528,6 +533,7 @@ struct PeekableHoleCardTrayView: View {
                 muckRotDeg = 0
                 muckSplay = 0
                 muckAlpha = 1
+                isFoldExiting = false
                 syncRestingPeek(animated: false)
             }
         } else if wasQuickTapForCheck && canDoubleTapCheck {

@@ -802,6 +802,11 @@ public final class TableViewModel: ObservableObject {
 
     // MARK: - Table Seat & Gameplay Actions
 
+    public func recordLastBuyInAmount(_ amount: Int64) {
+        guard amount > 0 else { return }
+        uiState.lastBuyInAmount = amount
+    }
+
     public func seatAt(seatIndex: Int, buyin: Int64) {
         guard uiState.heroSeat == nil else { return }
         let idOrCode = uiState.tableIdOrCode
@@ -817,6 +822,9 @@ public final class TableViewModel: ObservableObject {
             )
             switch res {
             case let .success(seatRes):
+                if buyin > 0 {
+                    self.uiState.lastBuyInAmount = buyin
+                }
                 if seatRes.pendingApproval {
                     self.showTransientNotice("Buy-in request sent to host for approval")
                 }
@@ -843,6 +851,7 @@ public final class TableViewModel: ObservableObject {
 
     public func topUp(amount: Int64) {
         let idOrCode = uiState.tableIdOrCode
+        let priorStack = uiState.heroSeat?.stack ?? 0
         Task { [weak self] in
             guard let self else { return }
             let res = await self.api.topUpAtTable(
@@ -853,6 +862,12 @@ public final class TableViewModel: ObservableObject {
             )
             switch res {
             case let .success(topUpRes):
+                let targetBuyIn = priorStack <= 0
+                    ? amount
+                    : min(max(self.uiState.maxBuyin, priorStack + amount), priorStack + amount)
+                if targetBuyIn > 0 {
+                    self.uiState.lastBuyInAmount = targetBuyIn
+                }
                 if topUpRes.pendingApproval {
                     self.showTransientNotice("Reload request sent to host for approval")
                 } else {

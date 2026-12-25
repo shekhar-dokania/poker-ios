@@ -69,15 +69,41 @@ final class PeekableHoleCardTrayTests: XCTestCase {
     }
 
     func testResolveHeroShowdownCardVisibilityHidesOnMuckAndRevealsOnShow() {
-        let muck = resolveHeroShowdownCardVisibility(
+        let muckPrefOff = resolveHeroShowdownCardVisibility(
             hideByDefaultPref: false,
             heroAlreadyShown: false,
             showMuckChoice: .muck,
             decidedThisHand: true,
-            hasWinningCombo: false
+            hasWinningCombo: false,
+            userHideHoleCardsPref: false,
+            isRabbitHuntRevealed: false
         )
-        XCTAssertTrue(muck.hideByDefault)
-        XCTAssertTrue(muck.shownIndices.isEmpty)
+        XCTAssertFalse(muckPrefOff.hideByDefault)
+        XCTAssertTrue(muckPrefOff.shownIndices.isEmpty)
+
+        let muckPrefOn = resolveHeroShowdownCardVisibility(
+            hideByDefaultPref: false,
+            heroAlreadyShown: false,
+            showMuckChoice: .muck,
+            decidedThisHand: true,
+            hasWinningCombo: false,
+            userHideHoleCardsPref: true,
+            isRabbitHuntRevealed: false
+        )
+        XCTAssertTrue(muckPrefOn.hideByDefault)
+        XCTAssertTrue(muckPrefOn.shownIndices.isEmpty)
+
+        let muckRabbitHunt = resolveHeroShowdownCardVisibility(
+            hideByDefaultPref: false,
+            heroAlreadyShown: false,
+            showMuckChoice: .muck,
+            decidedThisHand: true,
+            hasWinningCombo: false,
+            userHideHoleCardsPref: true,
+            isRabbitHuntRevealed: true
+        )
+        XCTAssertFalse(muckRabbitHunt.hideByDefault)
+        XCTAssertTrue(muckRabbitHunt.shownIndices.isEmpty)
 
         let showBoth = resolveHeroShowdownCardVisibility(
             hideByDefaultPref: true,
@@ -275,5 +301,41 @@ final class PeekableHoleCardTrayTests: XCTestCase {
                 street: .waiting
             )
         )
+        // Busted out and next hand dealt (backend reports ACTIVE with no hole cards)
+        XCTAssertTrue(
+            computeShowCashRebuyCta(
+                inTournamentMode: false,
+                isQuickSeat: true,
+                heroStack: 0,
+                heroStatus: .active,
+                isHeroTurn: false,
+                isPaused: false,
+                tableTerminated: false,
+                street: .preflop,
+                heroHasHoleCards: false
+            )
+        )
+        // Live all-in runout still has hole cards -> must NOT show rebuy CTA
+        XCTAssertFalse(
+            computeShowCashRebuyCta(
+                inTournamentMode: false,
+                isQuickSeat: false,
+                heroStack: 0,
+                heroStatus: .allIn,
+                isHeroTurn: false,
+                isPaused: false,
+                tableTerminated: false,
+                street: .flop,
+                heroHasHoleCards: true
+            )
+        )
+    }
+
+    func testResolveQuickReloadAmountUsesLastBuyInClampedToTableLimits() {
+        XCTAssertEqual(1200, resolveQuickReloadAmount(lastBuyInAmount: 1200, minBuyin: 400, maxBuyin: 4000, fallbackAmount: 2000))
+        XCTAssertEqual(400, resolveQuickReloadAmount(lastBuyInAmount: 200, minBuyin: 400, maxBuyin: 4000, fallbackAmount: 2000))
+        XCTAssertEqual(4000, resolveQuickReloadAmount(lastBuyInAmount: 5000, minBuyin: 400, maxBuyin: 4000, fallbackAmount: 2000))
+        XCTAssertEqual(2000, resolveQuickReloadAmount(lastBuyInAmount: nil, minBuyin: 400, maxBuyin: 4000, fallbackAmount: 2000))
+        XCTAssertEqual(2000, resolveQuickReloadAmount(lastBuyInAmount: 0, minBuyin: 400, maxBuyin: 4000, fallbackAmount: 2000))
     }
 }

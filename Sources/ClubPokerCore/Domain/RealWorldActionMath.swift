@@ -107,6 +107,41 @@ public func pokerBetChipColor(amount: Int64, bigBlind: Int64) -> Color {
     return Color(hex: 0x1E6BB8)
 }
 
+public struct PreActionCasinoChipPalette: Sendable, Equatable {
+    public let bodyColors: [Color]
+    public let medallionColors: [Color]
+
+    public init(bodyColors: [Color], medallionColors: [Color]) {
+        self.bodyColors = bodyColors
+        self.medallionColors = medallionColors
+    }
+}
+
+public func preActionCasinoChipPalette(chipColor: Color, isArmed: Bool) -> PreActionCasinoChipPalette {
+    if chipColor == Color(hex: 0xD99B26) {
+        return PreActionCasinoChipPalette(
+            bodyColors: [Color(hex: 0xF0BA4B), Color(hex: 0xD99B26), Color(hex: 0x80560D)],
+            medallionColors: isArmed
+                ? [Color(hex: 0x38290C), Color(hex: 0x1E1606), Color(hex: 0x0F0B03)]
+                : [Color(hex: 0x2B1F09), Color(hex: 0x161004), Color(hex: 0x0B0802)]
+        )
+    }
+    if chipColor == Color(hex: 0xC62828) {
+        return PreActionCasinoChipPalette(
+            bodyColors: [Color(hex: 0xE03A3A), Color(hex: 0xC62828), Color(hex: 0x6E1212)],
+            medallionColors: isArmed
+                ? [Color(hex: 0x451214), Color(hex: 0x24080A), Color(hex: 0x130405)]
+                : [Color(hex: 0x360C0E), Color(hex: 0x1C0607), Color(hex: 0x0F0304)]
+        )
+    }
+    return PreActionCasinoChipPalette(
+        bodyColors: [Color(hex: 0x2D84DB), Color(hex: 0x1E6BB8), Color(hex: 0x0E3A6B)],
+        medallionColors: isArmed
+            ? [Color(hex: 0x192E47), Color(hex: 0x0D1A2B), Color(hex: 0x060D17)]
+            : [Color(hex: 0x0F2640), Color(hex: 0x081626), Color(hex: 0x040B14)]
+    )
+}
+
 public struct RealWorldChipActionSpec: Sendable, Equatable {
     public let title: String
     public let amountLabel: String
