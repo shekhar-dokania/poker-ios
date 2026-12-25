@@ -544,11 +544,7 @@ struct ReplayPokerTableView: View {
     }
 
     private func betChipPill(amount: Int64, bigBlind: Int64, compact: Bool) -> some View {
-        let chipColor: Color = {
-            if amount >= bigBlind * 10 { return Color(hex: 0xD99B26) }
-            if amount >= bigBlind * 3 { return Color(hex: 0xC62828) }
-            return Color(hex: 0x1E6BB8)
-        }()
+        let chipColor = pokerBetChipColor(amount: amount, bigBlind: bigBlind)
         let stacked = amount >= bigBlind * 4
         let chipHeight: CGFloat = compact ? 12 : 15
         let chipWidth: CGFloat = stacked ? (compact ? 15 : 18) : chipHeight
@@ -556,34 +552,12 @@ struct ReplayPokerTableView: View {
         return HStack(spacing: 4) {
             Canvas { context, size in
                 let r = size.height / 2
-                func drawChip(center: CGPoint) {
-                    context.fill(
-                        Path(ellipseIn: CGRect(x: center.x - r, y: center.y - r, width: r * 2, height: r * 2)),
-                        with: .color(chipColor)
-                    )
-                    for i in 0..<6 {
-                        let a = Double(i) * .pi / 3.0
-                        let sx = center.x + CGFloat(cos(a)) * r * 0.76
-                        let sy = center.y + CGFloat(sin(a)) * r * 0.76
-                        let ex = center.x + CGFloat(cos(a)) * r * 0.98
-                        let ey = center.y + CGFloat(sin(a)) * r * 0.98
-                        var notch = Path()
-                        notch.move(to: CGPoint(x: sx, y: sy))
-                        notch.addLine(to: CGPoint(x: ex, y: ey))
-                        context.stroke(notch, with: .color(.white), lineWidth: 1.6)
-                    }
-                    let innerR = r * 0.52
-                    context.stroke(
-                        Path(ellipseIn: CGRect(x: center.x - innerR, y: center.y - innerR, width: innerR * 2, height: innerR * 2)),
-                        with: .color(Color.white.opacity(0.85)),
-                        lineWidth: 1.2
-                    )
-                }
+                let chipRadius = max(1, r - 0.5)
                 if stacked {
-                    drawChip(center: CGPoint(x: r, y: r))
-                    drawChip(center: CGPoint(x: r + 3, y: r))
+                    drawCasinoChipDisc(in: &context, center: CGPoint(x: r, y: r), radius: chipRadius, chipColor: chipColor)
+                    drawCasinoChipDisc(in: &context, center: CGPoint(x: r + 3, y: r), radius: chipRadius, chipColor: chipColor)
                 } else {
-                    drawChip(center: CGPoint(x: r, y: r))
+                    drawCasinoChipDisc(in: &context, center: CGPoint(x: r, y: r), radius: chipRadius, chipColor: chipColor)
                 }
             }
             .frame(width: chipWidth, height: chipHeight)

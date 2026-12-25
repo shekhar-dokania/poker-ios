@@ -100,6 +100,13 @@ public func computeBlindSeats(
     }
 }
 
+public func pokerBetChipColor(amount: Int64, bigBlind: Int64) -> Color {
+    let bb = max(1, bigBlind)
+    if amount >= bb * 10 { return Color(hex: 0xD99B26) }
+    if amount >= bb * 3 { return Color(hex: 0xC62828) }
+    return Color(hex: 0x1E6BB8)
+}
+
 public struct RealWorldChipActionSpec: Sendable, Equatable {
     public let title: String
     public let amountLabel: String
@@ -175,14 +182,7 @@ public func computeRealWorldChipSpec(
             title = "Bet"
         }
         let amountLabel = formatChipAmount(chips: selectedRaise, bigBlind: bbStep, displayInBigBlinds: displayInBigBlinds)
-        let chipColor: Color
-        if isAllIn {
-            chipColor = PokerColors.crimsonFold
-        } else if selectedRaise >= bbStep * 10 {
-            chipColor = PokerColors.gold
-        } else {
-            chipColor = PokerColors.emeraldAction
-        }
+        let chipColor = pokerBetChipColor(amount: selectedRaise, bigBlind: bbStep)
         let accentColor = isAllIn ? PokerColors.gold : Color(hex: 0x4ADE80)
         let layers: Int
         if isAllIn {
@@ -223,16 +223,7 @@ public func computeRealWorldChipSpec(
     }
     let commitAmt = isRaising ? selectedRaise : callAmt
     let amountLabel = formatChipAmount(chips: commitAmt, bigBlind: bbStep, displayInBigBlinds: displayInBigBlinds)
-    let chipColor: Color
-    if isAllIn {
-        chipColor = PokerColors.crimsonFold
-    } else if !isRaising {
-        chipColor = PokerColors.emeraldAction
-    } else if selectedRaise >= bbStep * 10 {
-        chipColor = PokerColors.gold
-    } else {
-        chipColor = PokerColors.emeraldAction
-    }
+    let chipColor = pokerBetChipColor(amount: isRaising ? selectedRaise : max(currentBet, callAmt), bigBlind: bbStep)
     let accentColor: Color
     if isAllIn {
         accentColor = PokerColors.gold

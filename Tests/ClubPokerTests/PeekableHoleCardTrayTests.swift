@@ -251,7 +251,7 @@ final class PeekableHoleCardTrayTests: XCTestCase {
                 street: .waiting
             )
         )
-        XCTAssertFalse(
+        XCTAssertTrue(
             computeShowCashRebuyCta(
                 inTournamentMode: false,
                 isQuickSeat: true,

@@ -3,14 +3,14 @@ import SwiftUI
 
 enum FeltEffectKind: Equatable, Sendable {
     case checkKnock(seatIdx: Int)
-    case chipFlight(seatIdx: Int, isAllIn: Bool, kinematics: ChipGestureKinematics = .defaultSubtle())
+    case chipFlight(seatIdx: Int, isAllIn: Bool, chipColor: Color = Color(hex: 0x1E6BB8), kinematics: ChipGestureKinematics = .defaultSubtle())
     case cardMuck(seatIdx: Int, kinematics: FoldGestureKinematics = .defaultSubtle)
     case potSweep(toSeatIdx: Int)
 
     var targetSeatIdx: Int {
         switch self {
         case let .checkKnock(seatIdx): return seatIdx
-        case let .chipFlight(seatIdx, _, _): return seatIdx
+        case let .chipFlight(seatIdx, _, _, _): return seatIdx
         case let .cardMuck(seatIdx, _): return seatIdx
         case let .potSweep(toSeatIdx): return toSeatIdx
         }
@@ -19,7 +19,7 @@ enum FeltEffectKind: Equatable, Sendable {
     var durationSeconds: Double {
         switch self {
         case .checkKnock: return 0.44
-        case let .chipFlight(_, _, kinematics): return Double(kinematics.feltDurationMs) / 1000.0
+        case let .chipFlight(_, _, _, kinematics): return Double(kinematics.feltDurationMs) / 1000.0
         case let .cardMuck(_, kinematics): return Double(kinematics.feltDurationMs) / 1000.0
         case .potSweep: return 0.50
         }
@@ -62,6 +62,45 @@ private func drawChipTrailRibbon(
     }
 }
 
+func drawCasinoChipDisc(
+    in context: inout GraphicsContext,
+    center: CGPoint,
+    radius: CGFloat,
+    chipColor: Color,
+    alpha: CGFloat = 1.0,
+    inlayAngleRad: CGFloat = 0.0,
+    scaleY: CGFloat = 1.0
+) {
+    guard alpha > 0.005 else { return }
+    let r = radius
+    let ry = r * scaleY
+    let chipRect = CGRect(x: center.x - r, y: center.y - ry, width: r * 2.0, height: ry * 2.0)
+    context.fill(Path(ellipseIn: chipRect), with: .color(chipColor.opacity(Double(alpha))))
+    let tickInner = r * 0.64
+    let tickOuter = r * 0.96
+    let tickStroke = max(1.2, r * 0.22)
+    let tickColor = Color(hex: 0xFAF0D4).opacity(Double(alpha) * 0.90)
+    for k in 0..<6 {
+        let a = inlayAngleRad + CGFloat(k) * (.pi / 3.0)
+        let ca = cos(a)
+        let sa = sin(a)
+        var tick = Path()
+        tick.move(to: CGPoint(x: center.x + ca * tickInner, y: center.y + sa * tickInner * scaleY))
+        tick.addLine(to: CGPoint(x: center.x + ca * tickOuter, y: center.y + sa * tickOuter * scaleY))
+        context.stroke(tick, with: .color(tickColor), lineWidth: tickStroke)
+    }
+    let innerR = r * 0.54
+    let innerRy = ry * 0.54
+    let innerRect = CGRect(x: center.x - innerR, y: center.y - innerRy, width: innerR * 2.0, height: innerRy * 2.0)
+    context.fill(Path(ellipseIn: innerRect), with: .color(Color.black.opacity(Double(alpha) * 0.25)))
+    context.stroke(Path(ellipseIn: innerRect), with: .color(PokerColors.gold.opacity(Double(alpha) * 0.78)), lineWidth: max(0.8, r * 0.11))
+    context.stroke(
+        Path(ellipseIn: chipRect),
+        with: .color(PokerColors.gold.opacity(Double(alpha) * 0.95)),
+        lineWidth: max(1.0, r * 0.14)
+    )
+}
+
 private func drawCasinoChip(
     in context: inout GraphicsContext,
     center: CGPoint,
@@ -89,29 +128,14 @@ private func drawCasinoChip(
     )
     let sideRect = CGRect(x: center.x - r, y: center.y - ry + depthPx, width: r * 2.0, height: ry * 2.0)
     context.fill(Path(ellipseIn: sideRect), with: .color(Color(hex: 0x07130E).opacity(Double(alpha) * 0.92)))
-    let chipRect = CGRect(x: center.x - r, y: center.y - ry, width: r * 2.0, height: ry * 2.0)
-    context.fill(Path(ellipseIn: chipRect), with: .color(chipColor.opacity(Double(alpha))))
-    let tickInner = r * 0.64
-    let tickOuter = r * 0.96
-    let tickColor = Color(hex: 0xFAF0D4).opacity(Double(alpha) * 0.90)
-    for k in 0..<6 {
-        let a = inlayAngleRad + CGFloat(k) * (.pi / 3.0)
-        let ca = cos(a)
-        let sa = sin(a)
-        var tick = Path()
-        tick.move(to: CGPoint(x: center.x + ca * tickInner, y: center.y + sa * tickInner * scaleY))
-        tick.addLine(to: CGPoint(x: center.x + ca * tickOuter, y: center.y + sa * tickOuter * scaleY))
-        context.stroke(tick, with: .color(tickColor), lineWidth: 2.0)
-    }
-    let innerR = r * 0.56
-    let innerRy = ry * 0.56
-    let innerRect = CGRect(x: center.x - innerR, y: center.y - innerRy, width: innerR * 2.0, height: innerRy * 2.0)
-    context.fill(Path(ellipseIn: innerRect), with: .color(Color.black.opacity(Double(alpha) * 0.25)))
-    context.stroke(Path(ellipseIn: innerRect), with: .color(PokerColors.gold.opacity(Double(alpha) * 0.68)), lineWidth: 1.0)
-    context.stroke(
-        Path(ellipseIn: chipRect),
-        with: .color(PokerColors.gold.opacity(Double(alpha))),
-        lineWidth: 1.6
+    drawCasinoChipDisc(
+        in: &context,
+        center: center,
+        radius: r,
+        chipColor: chipColor,
+        alpha: alpha,
+        inlayAngleRad: inlayAngleRad,
+        scaleY: scaleY
     )
 }
 
@@ -242,11 +266,10 @@ private struct SingleFeltEffectView: View {
                         )
                     }
 
-                case let .chipFlight(_, isAllIn, kinematics):
+                case let .chipFlight(_, isAllIn, chipColor, kinematics):
                     let effKin = reduceMotion ? ChipGestureKinematics.smoothSlide(isAllIn: isAllIn) : kinematics
                     let targetX = cx + (seatX - cx) * 0.42
                     let targetY = cy + (seatY - cy) * 0.46
-                    let chipColor = isAllIn ? PokerColors.crimsonFold : PokerColors.emeraldAction
                     let chipR: CGFloat = isAllIn ? 12.5 : 10.5
                     let rawF = CGFloat(rawP)
                     let intensity = CGFloat(effKin.intensity)
@@ -603,13 +626,14 @@ private struct SingleFeltEffectView: View {
                         let x = potX + (seatX - potX) * cp + (Double(i) - 1.5) * 4.0 * (1.0 - cp)
                         let y = potY + (seatY - potY) * cp - arc
                         let a = 1.0 - max(0.0, min(1.0, (cp - 0.82) / 0.18))
-                        let r: CGFloat = 7.0
-                        let rect = CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)
-                        context.fill(Path(ellipseIn: rect), with: .color(PokerColors.gold.opacity(a)))
-                        context.stroke(
-                            Path(ellipseIn: rect),
-                            with: .color(Color.white.opacity(a * 0.9)),
-                            lineWidth: 1.3
+                        drawCasinoChip(
+                            in: &context,
+                            center: CGPoint(x: x, y: y),
+                            radius: 7.5,
+                            chipColor: Color(hex: 0xD99B26),
+                            alpha: CGFloat(a),
+                            shadowOffsetY: CGFloat(arc * 0.35 + 2.0),
+                            inlayAngleRad: CGFloat(cp * 4.0 + Double(i) * 0.8)
                         )
                     }
                 }

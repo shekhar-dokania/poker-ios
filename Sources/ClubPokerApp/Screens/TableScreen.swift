@@ -12,6 +12,7 @@ public struct TableScreen: View {
     private let onOpenTableLedger: (_ idOrCode: String, _ tableName: String) -> Void
     private let onOpenGrievance: () -> Void
     private let onOpenBilling: (() -> Void)?
+    private let onOpenStats: (() -> Void)?
     private let onTableEndedNotice: (String) -> Void
     private let onOpenTournamentLobby: (_ clubId: Int64, _ clubName: String, _ tournamentId: Int64, _ isAdminOrManager: Bool) -> Void
     private let onLeaveTable: () -> Void
@@ -66,6 +67,7 @@ public struct TableScreen: View {
         onOpenTableLedger: @escaping (_ idOrCode: String, _ tableName: String) -> Void,
         onOpenGrievance: @escaping () -> Void,
         onOpenBilling: (() -> Void)? = nil,
+        onOpenStats: (() -> Void)? = nil,
         onTableEndedNotice: @escaping (String) -> Void = { _ in },
         remoteConfig: RemoteConfig = .default,
         onOpenTournamentLobby: @escaping (_ clubId: Int64, _ clubName: String, _ tournamentId: Int64, _ isAdminOrManager: Bool) -> Void = { _, _, _, _ in },
@@ -80,6 +82,7 @@ public struct TableScreen: View {
         self.onOpenTableLedger = onOpenTableLedger
         self.onOpenGrievance = onOpenGrievance
         self.onOpenBilling = onOpenBilling
+        self.onOpenStats = onOpenStats
         self.onTableEndedNotice = onTableEndedNotice
         self.remoteConfig = remoteConfig
         self.onOpenTournamentLobby = onOpenTournamentLobby
@@ -304,6 +307,21 @@ public struct TableScreen: View {
         }
     }
 
+    private var cashRebuyLabel: String {
+        if state.isQuickSeat {
+            return "Reload \(remoteConfig.quickSeat.reloadAmount.formatted())"
+        }
+        return "Rebuy Chips"
+    }
+
+    private func performCashRebuy() {
+        if state.isQuickSeat {
+            viewModel.reloadQuickSeatChips(amount: remoteConfig.quickSeat.reloadAmount)
+        } else {
+            topUpOpen = true
+        }
+    }
+
     @ViewBuilder
     private var realWorldLayout: some View {
         RealWorldSplitTableLayout(
@@ -333,8 +351,9 @@ public struct TableScreen: View {
                 viewModel.requestRabbitHunt()
             },
             onOpenTopUp: {
-                topUpOpen = true
+                performCashRebuy()
             },
+            rebuyCtaLabel: cashRebuyLabel,
             onSaveWheelPosition: { nx, ny in
                 prefsStore.setRadialWheelPosition(normX: nx, normY: ny)
                 displayPrefs.radialWheelPosX = nx
@@ -419,8 +438,29 @@ public struct TableScreen: View {
                             state: state,
                             displayInBigBlinds: displayPrefs.displayInBigBlinds
                         )
+                        let showDockCashRebuy = computeShowCashRebuyCta(
+                            inTournamentMode: state.isTournamentMode,
+                            isQuickSeat: state.isQuickSeat,
+                            heroStack: state.heroSeat?.stack,
+                            heroStatus: state.heroSeat?.status,
+                            isHeroTurn: state.isHeroTurn,
+                            isPaused: state.isPaused,
+                            tableTerminated: state.tableTerminated,
+                            street: state.street
+                        )
                         VStack(spacing: 4) {
-                            if !preActionOptions.isEmpty {
+                            if showDockCashRebuy {
+                                Button(action: performCashRebuy) {
+                                    Text(cashRebuyLabel)
+                                        .font(.system(size: 14, weight: .bold))
+                                        .foregroundStyle(PokerColors.onGold)
+                                        .padding(.horizontal, 24)
+                                        .padding(.vertical, 10)
+                                        .background(PokerColors.gold, in: Capsule())
+                                }
+                                .accessibilityIdentifier("cash_rebuy_cta")
+                                .padding(.vertical, 4)
+                            } else if !preActionOptions.isEmpty {
                                 PreActionToggleBarView(
                                     options: preActionOptions,
                                     viewerPreAction: state.viewerPreAction,
@@ -586,7 +626,27 @@ public struct TableScreen: View {
                 if isOpponent {
                     feedback.play(.foldMuck, playSound: displayPrefs.soundEffectsEnabled, playHaptic: false)
                 }
-            case .allIn:
+            case .allIn, .call, .bet, .raiseTo:
+                let bb = max(1, state.bigBlind)
+                let seatBet = state.seats.first(where: { $0.seat == seatIdx })?.streetBet ?? 0
+                let isAllIn = event.kind == .allIn
+                let resolvedAmount: Int64
+                if seatBet > 0 {
+                    resolvedAmount = seatBet
+                } else if state.currentBet > 0 {
+                    resolvedAmount = state.currentBet
+                } else if isAllIn {
+                    resolvedAmount = bb * 10
+                } else {
+                    resolvedAmount = bb
+                }
+                let chipColor = pokerBetChipColor(amount: resolvedAmount, bigBlind: bb)
+                let defaultKin: ChipGestureKinematics
+                switch event.kind {
+                case .allIn: defaultKin = .opponentAllIn()
+                case .call: defaultKin = .defaultSubtle(isAllIn: false)
+                default: defaultKin = .opponentBet()
+                }
                 let kin: ChipGestureKinematics
                 if !isOpponent {
                     let pending = pendingHeroChipKinematics
@@ -594,48 +654,20 @@ public struct TableScreen: View {
                     if let pending, nowUptime - pending.uptime <= 2.5 {
                         kin = pending.kinematics
                     } else {
-                        kin = .opponentAllIn()
+                        kin = defaultKin
                     }
                 } else {
-                    kin = .opponentAllIn()
+                    kin = defaultKin
                 }
-                pushFeltEffect(.chipFlight(seatIdx: seatIdx, isAllIn: true, kinematics: kin))
+                pushFeltEffect(.chipFlight(seatIdx: seatIdx, isAllIn: isAllIn, chipColor: chipColor, kinematics: kin))
                 if isOpponent {
-                    feedback.play(.allIn, playSound: displayPrefs.soundEffectsEnabled, playHaptic: false)
-                }
-            case .call:
-                let kin: ChipGestureKinematics
-                if !isOpponent {
-                    let pending = pendingHeroChipKinematics
-                    pendingHeroChipKinematics = nil
-                    if let pending, nowUptime - pending.uptime <= 2.5 {
-                        kin = pending.kinematics
-                    } else {
-                        kin = .defaultSubtle(isAllIn: false)
+                    let cue: PokerCue
+                    switch event.kind {
+                    case .allIn: cue = .allIn
+                    case .call: cue = .chipCall
+                    default: cue = .chipBet
                     }
-                } else {
-                    kin = .defaultSubtle(isAllIn: false)
-                }
-                pushFeltEffect(.chipFlight(seatIdx: seatIdx, isAllIn: false, kinematics: kin))
-                if isOpponent {
-                    feedback.play(.chipCall, playSound: displayPrefs.soundEffectsEnabled, playHaptic: false)
-                }
-            case .bet, .raiseTo:
-                let kin: ChipGestureKinematics
-                if !isOpponent {
-                    let pending = pendingHeroChipKinematics
-                    pendingHeroChipKinematics = nil
-                    if let pending, nowUptime - pending.uptime <= 2.5 {
-                        kin = pending.kinematics
-                    } else {
-                        kin = .opponentBet()
-                    }
-                } else {
-                    kin = .opponentBet()
-                }
-                pushFeltEffect(.chipFlight(seatIdx: seatIdx, isAllIn: false, kinematics: kin))
-                if isOpponent {
-                    feedback.play(.chipBet, playSound: displayPrefs.soundEffectsEnabled, playHaptic: false)
+                    feedback.play(cue, playSound: displayPrefs.soundEffectsEnabled, playHaptic: false)
                 }
             case .postStraddle:
                 break
@@ -798,10 +830,22 @@ public struct TableScreen: View {
         }
         .sheet(isPresented: $heroSeatActionsOpen) {
             if let hero = state.heroSeat {
+                let heroHudPlayer = state.tableHud?.players.first(where: {
+                    $0.isSelf || (state.heroUserId > 0 && $0.userId == state.heroUserId)
+                })
+                let heroSheetHeight: CGFloat = (state.straddleEnabled ? 410 : 340)
+                    + (remoteConfig.stats.enabled ? ((state.tableHud?.isPro ?? false) ? 180 : 135) : 0)
                 HeroSeatActionSheet(
                     seat: hero,
                     displayName: resolvedHeroDisplayName,
                     avatarId: currentAvatarId,
+                    statsEnabled: remoteConfig.stats.enabled,
+                    heroHudPlayer: heroHudPlayer,
+                    isProHud: state.tableHud?.isPro ?? false,
+                    onOpenStats: (remoteConfig.stats.enabled && onOpenStats != nil) ? {
+                        heroSeatActionsOpen = false
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { onOpenStats?() }
+                    } : nil,
                     straddleEnabled: state.straddleEnabled,
                     straddleSubtitle: straddleSubtitleText,
                     heroStraddleOptIn: state.heroStraddleOptIn,
@@ -843,7 +887,7 @@ public struct TableScreen: View {
                     },
                     onDismiss: { heroSeatActionsOpen = false }
                 )
-                .presentationDetents(state.straddleEnabled ? [.height(390), .medium] : [.height(320), .medium])
+                .presentationDetents([.height(heroSheetHeight), .large])
                 .pokerSheetChrome()
             }
         }
@@ -992,6 +1036,10 @@ public struct TableScreen: View {
                     settingsOpen = false
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { showFairnessSheet = true }
                 },
+                onOpenStats: (remoteConfig.stats.enabled && onOpenStats != nil) ? {
+                    settingsOpen = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { onOpenStats?() }
+                } : nil,
                 onLeaveTable: {
                     settingsOpen = false
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
@@ -1747,6 +1795,9 @@ public struct TableScreen: View {
                     buyInSeatTarget = seatIdx
                 },
                 onTapHeroSeat: {
+                    if remoteConfig.stats.enabled {
+                        viewModel.refreshTableHud()
+                    }
                     heroSeatActionsOpen = true
                 },
                 onTapOpponentSeat: { seat in
@@ -1769,28 +1820,6 @@ public struct TableScreen: View {
                     viewModel.cancelQueuedOfflineAction()
                 }
             )
-            if !state.isTournamentMode,
-               state.isQuickSeat,
-               !state.tableTerminated,
-               !state.isPaused,
-               !state.isHeroTurn,
-               let hero = state.heroSeat,
-               hero.stack == 0,
-               (state.street == .waiting || state.street == .showdown || (hero.status != .active && hero.status != .allIn))
-            {
-                let reloadAmount = remoteConfig.quickSeat.reloadAmount
-                Button {
-                    viewModel.reloadQuickSeatChips(amount: reloadAmount)
-                } label: {
-                    Text("Reload \(reloadAmount.formatted())")
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(PokerColors.onGold)
-                        .padding(.horizontal, 18)
-                        .padding(.vertical, 10)
-                        .background(PokerColors.gold, in: Capsule())
-                }
-                .padding(.bottom, 12)
-            }
 
             if state.isTournamentMode && !state.tableTerminated && (state.canTournamentRebuy || state.canTournamentAddon) {
                 let cfg = state.tournamentLobby?.config
@@ -3500,42 +3529,18 @@ private struct PokerBetChipPillView: View {
     let displayInBigBlinds: Bool
 
     var body: some View {
-        let chipColor: Color = {
-            if amount >= bigBlind * 10 { return Color(hex: 0xD99B26) }
-            if amount >= bigBlind * 3 { return Color(hex: 0xC62828) }
-            return Color(hex: 0x1E6BB8)
-        }()
+        let chipColor = pokerBetChipColor(amount: amount, bigBlind: bigBlind)
         let stacked = amount >= bigBlind * 4
 
         HStack(spacing: 4) {
             Canvas { context, size in
                 let r = size.height / 2
-                func drawChip(center: CGPoint) {
-                    let rect = CGRect(x: center.x - r, y: center.y - r, width: r * 2, height: r * 2)
-                    context.fill(Path(ellipseIn: rect), with: .color(chipColor))
-                    for i in 0..<6 {
-                        let a = Double(i) * .pi / 3.0
-                        let sx = center.x + CGFloat(cos(a)) * r * 0.76
-                        let sy = center.y + CGFloat(sin(a)) * r * 0.76
-                        let ex = center.x + CGFloat(cos(a)) * r * 0.98
-                        let ey = center.y + CGFloat(sin(a)) * r * 0.98
-                        var notch = Path()
-                        notch.move(to: CGPoint(x: sx, y: sy))
-                        notch.addLine(to: CGPoint(x: ex, y: ey))
-                        context.stroke(notch, with: .color(.white), lineWidth: 1.6)
-                    }
-                    let innerR = r * 0.52
-                    context.stroke(
-                        Path(ellipseIn: CGRect(x: center.x - innerR, y: center.y - innerR, width: innerR * 2, height: innerR * 2)),
-                        with: .color(Color.white.opacity(0.85)),
-                        lineWidth: 1.2
-                    )
-                }
+                let chipRadius = max(1, r - 0.5)
                 if stacked {
-                    drawChip(center: CGPoint(x: r, y: r))
-                    drawChip(center: CGPoint(x: r + 3, y: r))
+                    drawCasinoChipDisc(in: &context, center: CGPoint(x: r, y: r), radius: chipRadius, chipColor: chipColor)
+                    drawCasinoChipDisc(in: &context, center: CGPoint(x: r + 3, y: r), radius: chipRadius, chipColor: chipColor)
                 } else {
-                    drawChip(center: CGPoint(x: r, y: r))
+                    drawCasinoChipDisc(in: &context, center: CGPoint(x: r, y: r), radius: chipRadius, chipColor: chipColor)
                 }
             }
             .frame(width: stacked ? 18 : 15, height: 15)
@@ -4178,6 +4183,7 @@ private struct TableSettingsSheet: View {
     let onTerminateTable: () -> Void
     let onOpenGrievance: () -> Void
     let onOpenFairness: () -> Void
+    var onOpenStats: (() -> Void)? = nil
     let onLeaveTable: () -> Void
     let onDismiss: () -> Void
 
@@ -4227,6 +4233,14 @@ private struct TableSettingsSheet: View {
                             tint: PokerColors.signalGood,
                             action: onOpenFairness
                         )
+                        if statsEnabled, let onOpenStats {
+                            actionLinkRow(
+                                title: "My Stats",
+                                icon: "chart.bar.xaxis",
+                                tint: PokerColors.gold,
+                                action: onOpenStats
+                            )
+                        }
                     }
 
                     // Avatar Picker Row
@@ -5812,6 +5826,10 @@ private struct HeroSeatActionSheet: View {
     let seat: SeatView
     let displayName: String
     let avatarId: String?
+    var statsEnabled: Bool = false
+    var heroHudPlayer: TableHudPlayer? = nil
+    var isProHud: Bool = false
+    var onOpenStats: (() -> Void)? = nil
     var straddleEnabled: Bool = false
     var straddleSubtitle: String = "Auto-post 2×BB when eligible"
     var heroStraddleOptIn: Bool = false
@@ -5824,12 +5842,96 @@ private struct HeroSeatActionSheet: View {
     let onStandUp: () -> Void
     let onDismiss: () -> Void
 
+    @ViewBuilder
+    private var heroTableStatsCard: some View {
+        let cardContent = PokerSurfaceCard(accentBorder: false, cornerRadius: 12, padding: 12) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 6) {
+                    Text("YOUR TABLE STATS")
+                        .font(.system(size: 10.5, weight: .bold))
+                        .tracking(0.7)
+                        .foregroundStyle(PokerColors.gold)
+                    if let arch = heroHudPlayer?.archetype,
+                       arch.key != "unknown",
+                       !arch.label.isEmpty {
+                        PokerStatusPill(text: arch.label, tone: .gold)
+                    }
+                    Spacer()
+                    if onOpenStats != nil {
+                        Text("Full Stats ›")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(PokerColors.goldBright)
+                    }
+                }
+
+                if let hp = heroHudPlayer, let hands = hp.handsDealt, hands > 0 {
+                    let vpipText = hp.vpip.map { "\(Int($0))%" } ?? "—"
+                    let pfrText = hp.pfr.map { "\(Int($0))%" } ?? "—"
+                    let afText = hp.af.map { String(format: "%.1f", $0) } ?? "—"
+                    HStack(spacing: 8) {
+                        heroStatCell(label: "Hands", value: "\(hands)")
+                        heroStatCell(label: "VPIP", value: vpipText)
+                        heroStatCell(label: "PFR", value: pfrText)
+                        heroStatCell(label: "AF", value: afText)
+                    }
+                    if isProHud && (hp.threebetPct != nil || hp.cbetFlopPct != nil || hp.wtsd != nil || hp.wsd != nil) {
+                        HStack(spacing: 8) {
+                            heroStatCell(label: "3-Bet", value: hp.threebetPct.map { "\(Int($0))%" } ?? "—")
+                            heroStatCell(label: "C-Bet", value: hp.cbetFlopPct.map { "\(Int($0))%" } ?? "—")
+                            heroStatCell(label: "WTSD", value: hp.wtsd.map { "\(Int($0))%" } ?? "—")
+                            heroStatCell(label: "W$SD", value: hp.wsd.map { "\(Int($0))%" } ?? "—")
+                        }
+                    }
+                    if hands < 5 {
+                        Text("Building sample (< 5 hands)")
+                            .font(.system(size: 11))
+                            .foregroundStyle(PokerColors.textMuted)
+                    }
+                } else {
+                    Text("Play hands to see your table VPIP, PFR & AF — tap for full career stats")
+                        .font(.system(size: 12))
+                        .foregroundStyle(PokerColors.textMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        if let onOpenStats {
+            Button(action: onOpenStats) {
+                cardContent
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("hero_seat_stats_card")
+        } else {
+            cardContent
+                .accessibilityIdentifier("hero_seat_stats_card")
+        }
+    }
+
+    private func heroStatCell(label: String, value: String) -> some View {
+        VStack(spacing: 2) {
+            Text(label)
+                .font(.system(size: 10.5, weight: .semibold))
+                .foregroundStyle(PokerColors.textMuted)
+                .lineLimit(1)
+            Text(value)
+                .font(.system(size: 14, weight: .bold).monospacedDigit())
+                .foregroundStyle(PokerColors.textPrimary)
+                .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
     var body: some View {
         let isSittingOut = seat.status == .sittingOut
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 0) {
             SheetHeaderBar(title: "Seat Actions", onDismiss: onDismiss)
+                .padding(.horizontal, 20)
+                .padding(.top, 18)
+                .padding(.bottom, 12)
 
-            PokerSurfaceCard(accentBorder: true, cornerRadius: 14, padding: 12) {
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 12) {
+                    PokerSurfaceCard(accentBorder: true, cornerRadius: 14, padding: 12) {
                 HStack(spacing: 12) {
                     PokerAvatarBadge(
                         avatarId: avatarId ?? seat.avatarId,
@@ -5852,6 +5954,10 @@ private struct HeroSeatActionSheet: View {
                     }
                     Spacer()
                 }
+            }
+
+            if statsEnabled {
+                heroTableStatsCard
             }
 
                 if isTournamentMode {
@@ -5939,14 +6045,13 @@ private struct HeroSeatActionSheet: View {
                         .background(PokerColors.surfaceElevated, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     }
                 }
-
-                Spacer()
+                }
+                .padding(.horizontal, 20)
+                .padding(.bottom, 20)
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 18)
-            .padding(.bottom, 20)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .dismissKeyboardOnTap()
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .dismissKeyboardOnTap()
         .background(PokerColors.sheetBg.ignoresSafeArea())
         .keyboardDoneToolbar()
     }

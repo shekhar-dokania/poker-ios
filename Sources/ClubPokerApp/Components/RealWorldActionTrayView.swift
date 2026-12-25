@@ -29,7 +29,8 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
     let onRit: (Bool) -> Void
     let onShowCards: (ShowMask, Int) -> Void
     let onRabbitHunt: () -> Void
-    let onOpenTopUp: () -> Void
+    var onOpenTopUp: () -> Void
+    var rebuyCtaLabel: String = "Rebuy Chips"
     let onSaveWheelPosition: (Float, Float) -> Void
     var onSetPreAction: (PreActionKind, Int64) -> Void = { _, _ in }
     var onHeroFoldKinematics: (FoldGestureKinematics) -> Void = { _ in }
@@ -172,9 +173,8 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
             state.showMuckDecidedHandId == state.handId &&
             state.showMuckChoice == .muck
         let hasHoleCards = !(hero?.holeCards.isEmpty ?? true)
-        let showRebuyInTier1 = showRebuyCta && hasHoleCards
         let canDoubleTapCheck = hero != nil && (state.isHeroTurn || preActionActive) && toCall == 0 && enabled
-        let hasPrompt = (state.ritOffered && isRitEligible) || state.rabbitHuntAvailable || showMuckPending || showRebuyInTier1
+        let hasPrompt = (state.ritOffered && isRitEligible) || state.rabbitHuntAvailable || showMuckPending
         let showSittingOutCta = hero?.status == .sittingOut && !showRebuyCta && !state.isHeroTurn
         let showTimerBar = state.isHeroTurn && state.turnRemainingMs > 0
         let hasQueuedPreAction = preActionActive && state.viewerPreAction != .none
@@ -302,7 +302,6 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                                         hero: hero,
                                         showTimerBar: showTimerBar,
                                         showSittingOutCta: showSittingOutCta,
-                                        showRebuyInTier1: showRebuyInTier1,
                                         hasPrompt: hasPrompt,
                                         hasQueuedPreAction: hasQueuedPreAction,
                                         isRitEligible: isRitEligible,
@@ -430,20 +429,24 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                                                 }
                                             }
                                             .accessibilityIdentifier("hole_cards_tray")
+                                            .opacity(showRebuyCta ? 0.42 : 1.0)
                                             .position(x: playCardGeo.cardsCenterX, y: playH / 2)
                                             .animation(.easeInOut(duration: 0.18), value: playCardGeo)
                                             .animation(.easeInOut(duration: 0.18), value: hasPrompt || hasQueuedPreAction)
-                                        } else if showRebuyCta {
+                                        }
+                                        if showRebuyCta {
                                             Button(action: onOpenTopUp) {
-                                                Text("Rebuy Chips")
+                                                Text(rebuyCtaLabel)
                                                     .font(.system(size: 14, weight: .bold))
                                                     .foregroundStyle(PokerColors.onGold)
                                                     .padding(.horizontal, 24)
                                                     .padding(.vertical, 10)
                                                     .background(PokerColors.gold, in: Capsule())
+                                                    .shadow(color: .black.opacity(0.45), radius: 6, y: 2)
                                             }
                                             .accessibilityIdentifier("cash_rebuy_cta")
                                             .position(x: playW / 2, y: playH / 2)
+                                            .zIndex(12)
                                         }
                                     }
                                     .frame(width: playW, height: playH, alignment: .topLeading)
@@ -907,7 +910,6 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
         hero: SeatView?,
         showTimerBar: Bool,
         showSittingOutCta: Bool,
-        showRebuyInTier1: Bool,
         hasPrompt: Bool,
         hasQueuedPreAction: Bool,
         isRitEligible: Bool,
@@ -921,18 +923,6 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                     hero: hero,
                     onActivateTimebank: onActivateTimebank
                 )
-            }
-
-            if showRebuyInTier1 {
-                Button(action: onOpenTopUp) {
-                    Text("Rebuy Chips")
-                        .font(.system(size: 12.5, weight: .bold))
-                        .foregroundStyle(PokerColors.onGold)
-                        .padding(.horizontal, 20)
-                        .frame(height: 32)
-                        .background(PokerColors.gold, in: Capsule())
-                }
-                .accessibilityIdentifier("cash_rebuy_cta")
             }
 
             if showSittingOutCta {
@@ -2322,18 +2312,6 @@ struct HeroZoneView: View {
                         selectedShowMask = 0
                     }
                 )
-
-                if showRebuy {
-                    Button(action: onOpenTopUp) {
-                        Text("Rebuy Chips")
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(PokerColors.onGold)
-                            .padding(.horizontal, 20)
-                            .padding(.vertical, 8)
-                            .background(PokerColors.gold, in: Capsule())
-                    }
-                    .accessibilityIdentifier("cash_rebuy_cta")
-                }
 
                 if !hero.holeCards.isEmpty {
                     let heroWinningCards: Set<Int> = (state.winningSeatIndices.contains(hero.seat) && !state.winningCardsAll.isEmpty)

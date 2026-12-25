@@ -288,7 +288,7 @@ public func computeShowCashRebuyCta(
     tableTerminated: Bool,
     street: Street
 ) -> Bool {
-    guard !inTournamentMode, !isQuickSeat, let heroStack, let heroStatus else { return false }
+    guard !inTournamentMode, let heroStack, let heroStatus else { return false }
     guard heroStack == 0, !isHeroTurn, !isPaused, !tableTerminated else { return false }
     return street == .waiting ||
         street == .showdown ||

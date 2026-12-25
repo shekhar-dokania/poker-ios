@@ -397,6 +397,40 @@ final class RealWorldActionTrayTests: XCTestCase {
         XCTAssertFalse(cleaned.seats[2].isStraddling)
     }
 
+    func testPokerBetChipColorMatchesCanonicalDenominationTiers() {
+        XCTAssertEqual(pokerBetChipColor(amount: 20, bigBlind: 20), Color(hex: 0x1E6BB8))
+        XCTAssertEqual(pokerBetChipColor(amount: 59, bigBlind: 20), Color(hex: 0x1E6BB8))
+        XCTAssertEqual(pokerBetChipColor(amount: 60, bigBlind: 20), Color(hex: 0xC62828))
+        XCTAssertEqual(pokerBetChipColor(amount: 199, bigBlind: 20), Color(hex: 0xC62828))
+        XCTAssertEqual(pokerBetChipColor(amount: 200, bigBlind: 20), Color(hex: 0xD99B26))
+
+        let betSpec = computeRealWorldChipSpec(
+            toCall: 0,
+            currentBet: 0,
+            heroStack: 1000,
+            selectedRaise: 60,
+            maxTotal: 1000,
+            bigBlind: 20,
+            raiseMode: true,
+            canRaise: true,
+            displayInBigBlinds: false
+        )
+        XCTAssertEqual(betSpec?.chipColor, Color(hex: 0xC62828))
+
+        let bigBetSpec = computeRealWorldChipSpec(
+            toCall: 0,
+            currentBet: 0,
+            heroStack: 1000,
+            selectedRaise: 240,
+            maxTotal: 1000,
+            bigBlind: 20,
+            raiseMode: true,
+            canRaise: true,
+            displayInBigBlinds: false
+        )
+        XCTAssertEqual(bigBetSpec?.chipColor, Color(hex: 0xD99B26))
+    }
+
     func testComputeContinuousArcDragFraction() {
         XCTAssertEqual(0.0, computeContinuousArcDragFraction(205), accuracy: 0.001)
         XCTAssertEqual(0.5, computeContinuousArcDragFraction(270), accuracy: 0.001)

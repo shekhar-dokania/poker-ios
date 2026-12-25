@@ -34,6 +34,9 @@ final class AppCoordinator: ObservableObject {
     @Published var recentCodes: [String]
     @Published var recentTables: [RecentTableEntry]
     @Published var path: [AppRoute] = []
+    lazy var popGestureDelegate: NavigationPopGestureDelegate = NavigationPopGestureDelegate(
+        currentTopRoute: { [weak self] in self?.path.last }
+    )
     @Published var pendingInviteCode: String?
     @Published var pendingTableCode: String?
     @Published var pendingTournamentCode: String?
@@ -1292,10 +1295,23 @@ struct MainNavigationView: View {
                             await coordinator.deleteMyAccount()
                         }
                     )
+                    .background(
+                        InteractivePopGestureEnabler(delegate: coordinator.popGestureDelegate)
+                            .frame(width: 0, height: 0)
+                    )
                     .toolbar(.hidden, for: .navigationBar)
                     .navigationDestination(for: AppRoute.self) { route in
                         destinationView(for: route)
+                            .background(
+                                InteractivePopGestureEnabler(delegate: coordinator.popGestureDelegate)
+                                    .frame(width: 0, height: 0)
+                            )
                             .toolbar(.hidden, for: .navigationBar)
+                    }
+                }
+                .onChange(of: coordinator.path.count) { oldCount, newCount in
+                    if newCount < oldCount {
+                        coordinator.pruneStaleTableViewModels()
                     }
                 }
                 .sheet(item: $coordinator.activeGameInvite) { detail in
@@ -1581,6 +1597,9 @@ struct MainNavigationView: View {
                 },
                 onOpenBilling: {
                     coordinator.push(.billingRunway)
+                },
+                onOpenStats: {
+                    coordinator.push(.playerStats)
                 },
                 onTableEndedNotice: { msg in
                     coordinator.lobbyNotice = msg
@@ -1945,6 +1964,128 @@ private struct GameInviteSheetView: View {
             case let .failure(err):
                 notice = err.userFriendlyMessage(fallback: "Failed to update RSVP.")
             }
+        }
+    }
+}
+
+@MainActor
+final class NavigationPopGestureDelegate: NSObject, UIGestureRecognizerDelegate {
+    weak var navigationController: UINavigationController?
+    private let currentTopRoute: () -> AppRoute?
+
+    init(currentTopRoute: @escaping () -> AppRoute?) {
+        self.currentTopRoute = currentTopRoute
+    }
+
+    func attach(to navController: UINavigationController?) {
+        guard let nav = navController ?? navigationController else { return }
+        navigationController = nav
+        if let pop = nav.interactivePopGestureRecognizer {
+            if pop.delegate !== self {
+                pop.delegate = self
+            }
+            if !pop.isEnabled {
+                pop.isEnabled = true
+            }
+        }
+        if #available(iOS 26.0, *), let contentPop = nav.interactiveContentPopGestureRecognizer {
+            if contentPop.delegate !== self {
+                contentPop.delegate = self
+            }
+            if !contentPop.isEnabled {
+                contentPop.isEnabled = true
+            }
+        }
+    }
+
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard let nav = navigationController,
+              nav.viewControllers.count > 1,
+              nav.transitionCoordinator == nil,
+              let top = currentTopRoute()
+        else {
+            return false
+        }
+        if case .table = top {
+            return false
+        }
+        if #available(iOS 26.0, *), gestureRecognizer === nav.interactiveContentPopGestureRecognizer {
+            if case .clubDetail = top {
+                return false
+            }
+            return true
+        }
+        return true
+    }
+
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer
+    ) -> Bool {
+        guard let pop = navigationController?.interactivePopGestureRecognizer else { return false }
+        return gestureRecognizer === pop && otherGestureRecognizer is UIPanGestureRecognizer
+    }
+}
+
+private struct InteractivePopGestureEnabler: UIViewControllerRepresentable {
+    let delegate: NavigationPopGestureDelegate
+
+    func makeUIViewController(context: Context) -> PopGestureAnchorViewController {
+        let vc = PopGestureAnchorViewController()
+        vc.popDelegate = delegate
+        return vc
+    }
+
+    func updateUIViewController(_ uiViewController: PopGestureAnchorViewController, context: Context) {
+        uiViewController.popDelegate = delegate
+        uiViewController.attachIfPossible()
+        DispatchQueue.main.async { [weak uiViewController] in
+            uiViewController?.attachIfPossible()
+        }
+    }
+
+    final class PopGestureAnchorViewController: UIViewController {
+        weak var popDelegate: NavigationPopGestureDelegate?
+
+        private func findNavigationController() -> UINavigationController? {
+            if let nav = navigationController { return nav }
+            var cursorParent = parent
+            while let p = cursorParent {
+                if let nav = p as? UINavigationController { return nav }
+                if let nav = p.navigationController { return nav }
+                cursorParent = p.parent
+            }
+            var responder: UIResponder? = view.next
+            while let r = responder {
+                if let nav = r as? UINavigationController { return nav }
+                if let vc = r as? UIViewController, let nav = vc.navigationController { return nav }
+                responder = r.next
+            }
+            return nil
+        }
+
+        func attachIfPossible() {
+            popDelegate?.attach(to: findNavigationController())
+        }
+
+        override func didMove(toParent parent: UIViewController?) {
+            super.didMove(toParent: parent)
+            attachIfPossible()
+        }
+
+        override func viewWillAppear(_ animated: Bool) {
+            super.viewWillAppear(animated)
+            attachIfPossible()
+        }
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            attachIfPossible()
+        }
+
+        override func viewDidLayoutSubviews() {
+            super.viewDidLayoutSubviews()
+            attachIfPossible()
         }
     }
 }
