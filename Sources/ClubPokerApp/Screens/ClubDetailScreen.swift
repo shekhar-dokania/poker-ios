@@ -27,7 +27,16 @@ struct ClubDetailScreen: View {
     @State private var tournamentList: TournamentListResponse = TournamentListResponse()
     @State private var tournamentsLoading: Bool = false
     @State private var showCreateTournamentSheet: Bool = false
-    @State private var selectedClubTab: Int = 0 // 0 = Tables, 1 = Members, 2 = Ranks, 3 = Tournaments
+    private enum ClubWorkspaceTab: Int, Hashable {
+        case tables
+        case tournaments
+        case ranks
+        case members
+    }
+
+    @State private var selectedClubTab: ClubWorkspaceTab = .tables
+    @State private var didApplyInitialOpenMembers: Bool = false
+    @Namespace private var tabIndicatorNamespace
     @State private var pendingMembersCount: Int = 0
     @State private var tableFilter: ClubTableListFilter = .all
     @State private var selectMode: Bool = false
@@ -83,6 +92,20 @@ struct ClubDetailScreen: View {
         club.isAdminOrManager || clubSettings.showLedgerToAll
     }
 
+    private var visibleTabs: [ClubWorkspaceTab] {
+        var tabs: [ClubWorkspaceTab] = [.tables]
+        if club.isActive && remoteConfig.tournaments.enabled {
+            tabs.append(.tournaments)
+        }
+        if club.isActive {
+            tabs.append(.ranks)
+        }
+        if club.isActive && (club.isAdminOrManager || clubSettings.showMembersToAll) {
+            tabs.append(.members)
+        }
+        return tabs
+    }
+
     private var todayTableNames: [String] {
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000.0)
         return clubTables
@@ -133,238 +156,57 @@ struct ClubDetailScreen: View {
                 .padding(.vertical, 6)
             }
 
-            if selectedClubTab == 3 && club.isActive && remoteConfig.tournaments.enabled {
-                tournamentsTabView
-            } else if selectedClubTab == 2 && club.isActive {
-                ClubLeaderboardView(
-                    api: api,
-                    session: session,
-                    clubId: club.clubId
-                )
-            } else if selectedClubTab == 1 && club.isActive && (club.isAdminOrManager || clubSettings.showMembersToAll) {
-                VStack(spacing: 0) {
-                    HStack {
-                        Text(club.isAdminOrManager ? "Club Roster & Requests" : "Club Members")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundColor(PokerColors.textMuted)
-                        Spacer()
-                        if club.isAdminOrManager {
-                            Button {
-                                requestClubInvite()
-                            } label: {
-                                HStack(spacing: 5) {
-                                    Image(systemName: "square.and.arrow.up")
-                                        .font(.system(size: 12, weight: .bold))
-                                    Text("Invite Members")
-                                        .font(.system(size: 12.5, weight: .bold))
-                                }
-                                .foregroundColor(PokerColors.onGold)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 7)
-                                .background(PokerColors.gold, in: Capsule())
-                            }
-                        }
+            TabView(selection: $selectedClubTab) {
+                ForEach(visibleTabs, id: \.self) { tab in
+                    switch tab {
+                    case .tables:
+                        tablesTabView
+                            .tag(tab)
+                    case .tournaments:
+                        tournamentsTabView
+                            .tag(tab)
+                    case .ranks:
+                        ClubLeaderboardView(
+                            api: api,
+                            session: session,
+                            clubId: club.clubId,
+                            isActive: selectedClubTab == .ranks
+                        )
+                        .tag(tab)
+                    case .members:
+                        membersTabView
+                            .tag(tab)
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.top, 12)
-                    .padding(.bottom, 4)
-
-                    ClubMembersSheet(
-                        api: api,
-                        session: session,
-                        club: club,
-                        embedded: true,
-                        onPendingCountChanged: { count in
-                            pendingMembersCount = count
-                        },
-                        onDismiss: {}
-                    )
-                }
-            } else {
-                ScrollView {
-                    LazyVStack(spacing: 12) {
-                        let canHost = club.isActive && (club.isAdminOrManager || clubSettings.allowMembersToHost)
-                        let showCombineAction = club.isActive && canCombineLedger && !clubTables.isEmpty
-                        if !selectMode && (canHost || showCombineAction) {
-                            HStack(spacing: 10) {
-                                if canHost {
-                                    Button {
-                                        launchSheetItem = .blank
-                                    } label: {
-                                        HStack(spacing: 6) {
-                                            Image(systemName: "plus")
-                                                .font(.system(size: 14, weight: .bold))
-                                            Text(showCombineAction ? "Launch Table" : "Launch Club Table")
-                                                .font(.system(size: 14, weight: .bold))
-                                                .lineLimit(1)
-                                                .minimumScaleFactor(0.85)
-                                        }
-                                        .foregroundColor(PokerColors.onGold)
-                                        .frame(maxWidth: .infinity)
-                                        .frame(height: 48)
-                                        .background(PokerColors.gold)
-                                        .clipShape(RoundedRectangle(cornerRadius: 14))
-                                    }
-                                }
-                                if showCombineAction {
-                                    Button {
-                                        withAnimation(.easeInOut(duration: 0.16)) {
-                                            selectMode = true
-                                            selectedTableIds.removeAll()
-                                        }
-                                    } label: {
-                                        HStack(spacing: 6) {
-                                            Image(systemName: "doc.text.fill")
-                                                .font(.system(size: 13.5, weight: .semibold))
-                                            Text("Combine Ledger")
-                                                .font(.system(size: 14, weight: .bold))
-                                                .lineLimit(1)
-                                                .minimumScaleFactor(0.85)
-                                        }
-                                        .foregroundColor(PokerColors.gold)
-                                        .frame(maxWidth: .infinity)
-                                        .frame(height: 48)
-                                        .background(PokerColors.surfaceDark)
-                                        .clipShape(RoundedRectangle(cornerRadius: 14))
-                                        .overlay(
-                                            RoundedRectangle(cornerRadius: 14)
-                                                .strokeBorder(PokerColors.gold.opacity(0.55), lineWidth: 1)
-                                        )
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                            }
-                        }
-
-                        if selectMode {
-                            let nowMs = Int64(Date().timeIntervalSince1970 * 1000.0)
-                            let cutoff7d = nowMs - 7 * 86_400_000
-                            let cutoff30d = nowMs - 30 * 86_400_000
-                            let todayIds = Set(clubTables.filter { $0.isLive || isSameLocalCalendarDay($0.createdAtMs, nowMs) }.map(\.tableId))
-                            let last7dIds = Set(clubTables.filter { $0.isLive || ($0.terminatedAtMs ?? $0.createdAtMs) >= cutoff7d }.map(\.tableId))
-                            let last30dIds = Set(clubTables.filter { $0.isLive || ($0.terminatedAtMs ?? $0.createdAtMs) >= cutoff30d }.map(\.tableId))
-                            let allIds = Set(clubTables.map(\.tableId))
-                            let presets: [(String, String, Set<Int64>)] = [
-                                ("today", "Today", todayIds),
-                                ("7d", "7 Days", last7dIds),
-                                ("30d", "30 Days", last30dIds),
-                                ("all", "All", allIds),
-                            ]
-
-                            VStack(alignment: .leading, spacing: 10) {
-                                HStack {
-                                    Text("Select tables to combine")
-                                        .font(.system(size: 13.5, weight: .bold))
-                                        .foregroundColor(PokerColors.gold)
-                                    Spacer()
-                                    Button("Cancel") {
-                                        withAnimation(.easeInOut(duration: 0.16)) {
-                                            selectMode = false
-                                            selectedTableIds.removeAll()
-                                            activeQuickPreset = nil
-                                        }
-                                    }
-                                    .font(.system(size: 13, weight: .semibold))
-                                    .foregroundColor(PokerColors.textMuted)
-                                    .buttonStyle(.plain)
-                                }
-                                ScrollView(.horizontal, showsIndicators: false) {
-                                    HStack(spacing: 8) {
-                                        ForEach(presets, id: \.0) { key, label, ids in
-                                            let enabled = !ids.isEmpty
-                                            let isActive = enabled && activeQuickPreset == key && selectedTableIds == ids
-                                            Button {
-                                                if isActive {
-                                                    selectedTableIds.removeAll()
-                                                    activeQuickPreset = nil
-                                                } else {
-                                                    selectedTableIds = ids
-                                                    activeQuickPreset = key
-                                                }
-                                            } label: {
-                                                Text(label)
-                                                    .font(.system(size: 12.5, weight: isActive ? .bold : .semibold))
-                                                    .foregroundColor(
-                                                        isActive
-                                                            ? PokerColors.onGold
-                                                            : (enabled ? PokerColors.textPrimary : PokerColors.textMuted.opacity(0.45))
-                                                    )
-                                                    .padding(.horizontal, 12)
-                                                    .padding(.vertical, 7)
-                                                    .background(
-                                                        isActive
-                                                            ? PokerColors.gold
-                                                            : (enabled ? PokerColors.surfaceDark : PokerColors.surfaceDark.opacity(0.45))
-                                                    )
-                                                    .clipShape(RoundedRectangle(cornerRadius: 10))
-                                                    .overlay(
-                                                        RoundedRectangle(cornerRadius: 10)
-                                                            .strokeBorder(
-                                                                isActive
-                                                                    ? PokerColors.gold
-                                                                    : (enabled ? PokerColors.surfaceElevated : PokerColors.surfaceElevated.opacity(0.4)),
-                                                                lineWidth: 1
-                                                            )
-                                                    )
-                                            }
-                                            .buttonStyle(.plain)
-                                            .disabled(!enabled)
-                                        }
-                                    }
-                                }
-                            }
-                        } else {
-                            // Filter chips
-                            HStack(spacing: 8) {
-                                tabChip(title: "All (\(clubTables.count))", selected: tableFilter == .all) {
-                                    tableFilter = .all
-                                }
-                                tabChip(title: "Live (\(liveTableCount))", selected: tableFilter == .live) {
-                                    tableFilter = .live
-                                }
-                                tabChip(title: "Ended (\(endedTableCount))", selected: tableFilter == .ended) {
-                                    tableFilter = .ended
-                                }
-                                Spacer(minLength: 0)
-                            }
-                            if refreshing {
-                                HStack {
-                                    Spacer()
-                                    Text("Syncing…")
-                                        .font(.system(size: 11))
-                                        .foregroundColor(PokerColors.textMuted)
-                                }
-                            }
-                        }
-
-                        if club.isActive && !selectMode && (!visibleClubSchedules.isEmpty || club.isAdminOrManager) {
-                            upcomingGamesSection
-                        }
-
-                        tablesSection
-
-                        Spacer().frame(height: selectMode ? 84 : 16)
-                    }
-                    .frame(maxWidth: 760)
-                    .frame(maxWidth: .infinity)
-                    .padding(.horizontal, 16)
-                    .padding(.top, 12)
-                }
-                .refreshable {
-                    await Task { await refreshClubTablesAsync() }.value
                 }
             }
-            if selectedClubTab == 0 && selectMode {
+            .tabViewStyle(.page(indexDisplayMode: .never))
+            if selectedClubTab == .tables && selectMode {
                 stickyCombineBar
             }
         }
         .background(PokerColors.deepBg.ignoresSafeArea())
+        .onChange(of: selectedClubTab) { _, newTab in
+            if newTab != .tables {
+                selectMode = false
+                selectedTableIds.removeAll()
+                activeQuickPreset = nil
+            }
+            if newTab == .tournaments {
+                Task { await refreshTournamentsAsync() }
+            }
+        }
+        .onChange(of: visibleTabs) { _, newTabs in
+            if !newTabs.contains(selectedClubTab) {
+                selectedClubTab = .tables
+            }
+        }
         .task(id: "\(club.clubId)|\(session.accessToken)|\(session.serverUrl)") {
             await refreshClubTablesAsync()
         }
-        .task(id: "\(club.clubId)|\(initialOpenMembers)") {
-            if initialOpenMembers && club.isAdminOrManager {
-                selectedClubTab = 1
+        .task(id: "\(club.clubId)|\(initialOpenMembers)|\(visibleTabs.count)") {
+            if initialOpenMembers && club.isAdminOrManager && !didApplyInitialOpenMembers && visibleTabs.contains(.members) {
+                didApplyInitialOpenMembers = true
+                selectedClubTab = .members
             }
         }
         .sheet(item: $launchSheetItem) { item in
@@ -553,7 +395,7 @@ struct ClubDetailScreen: View {
             Spacer()
             Button {
                 Task {
-                    if selectedClubTab == 3 {
+                    if selectedClubTab == .tournaments {
                         await refreshTournamentsAsync()
                     } else {
                         await refreshClubTablesAsync()
@@ -619,54 +461,250 @@ struct ClubDetailScreen: View {
 
     private var clubWorkspaceTabBar: some View {
         HStack(spacing: 0) {
-            workspaceTabButton(
-                title: "Tables",
-                badge: liveTableCount > 0 ? "\(liveTableCount)" : nil,
-                badgeColor: PokerColors.emeraldAction,
-                selected: selectedClubTab == 0
-            ) {
-                selectedClubTab = 0
-            }
-            if club.isActive && remoteConfig.tournaments.enabled {
-                let liveMttCount = tournamentList.live.count
+            ForEach(visibleTabs, id: \.self) { tab in
+                let config: (title: String, badge: String?, color: Color) = {
+                    switch tab {
+                    case .tables:
+                        return ("Tables", liveTableCount > 0 ? "\(liveTableCount)" : nil, PokerColors.emeraldAction)
+                    case .tournaments:
+                        let liveMttCount = tournamentList.live.count
+                        return ("Tournaments", liveMttCount > 0 ? "\(liveMttCount)" : nil, PokerColors.gold)
+                    case .ranks:
+                        return ("Ranks", nil, PokerColors.gold)
+                    case .members:
+                        let badge = (club.isAdminOrManager && pendingMembersCount > 0) ? "\(pendingMembersCount)" : nil
+                        return ("Members", badge, PokerColors.crimsonFold)
+                    }
+                }()
                 workspaceTabButton(
-                    title: "Tournaments",
-                    badge: liveMttCount > 0 ? "\(liveMttCount)" : nil,
-                    badgeColor: PokerColors.gold,
-                    selected: selectedClubTab == 3
+                    title: config.title,
+                    badge: config.badge,
+                    badgeColor: config.color,
+                    selected: selectedClubTab == tab
                 ) {
-                    selectMode = false
-                    selectedTableIds.removeAll()
-                    selectedClubTab = 3
-                    Task { await refreshTournamentsAsync() }
-                }
-            }
-            if club.isActive {
-                workspaceTabButton(
-                    title: "Ranks",
-                    badge: nil,
-                    badgeColor: PokerColors.gold,
-                    selected: selectedClubTab == 2
-                ) {
-                    selectMode = false
-                    selectedTableIds.removeAll()
-                    selectedClubTab = 2
-                }
-            }
-            if club.isActive && (club.isAdminOrManager || clubSettings.showMembersToAll) {
-                workspaceTabButton(
-                    title: "Members",
-                    badge: (club.isAdminOrManager && pendingMembersCount > 0) ? "\(pendingMembersCount)" : nil,
-                    badgeColor: PokerColors.crimsonFold,
-                    selected: selectedClubTab == 1
-                ) {
-                    selectMode = false
-                    selectedTableIds.removeAll()
-                    selectedClubTab = 1
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                        selectedClubTab = tab
+                    }
                 }
             }
         }
         .background(PokerColors.sheetBg)
+    }
+
+    private var membersTabView: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text(club.isAdminOrManager ? "Club Roster & Requests" : "Club Members")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(PokerColors.textMuted)
+                Spacer()
+                if club.isAdminOrManager {
+                    Button {
+                        requestClubInvite()
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "square.and.arrow.up")
+                                .font(.system(size: 12, weight: .bold))
+                            Text("Invite Members")
+                                .font(.system(size: 12.5, weight: .bold))
+                        }
+                        .foregroundColor(PokerColors.onGold)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .background(PokerColors.gold, in: Capsule())
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 12)
+            .padding(.bottom, 4)
+
+            ClubMembersSheet(
+                api: api,
+                session: session,
+                club: club,
+                embedded: true,
+                onPendingCountChanged: { count in
+                    pendingMembersCount = count
+                },
+                onDismiss: {}
+            )
+        }
+    }
+
+    private var tablesTabView: some View {
+        ScrollView {
+            LazyVStack(spacing: 12) {
+                let canHost = club.isActive && (club.isAdminOrManager || clubSettings.allowMembersToHost)
+                let showCombineAction = club.isActive && canCombineLedger && !clubTables.isEmpty
+                if !selectMode && (canHost || showCombineAction) {
+                    HStack(spacing: 10) {
+                        if canHost {
+                            Button {
+                                launchSheetItem = .blank
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "plus")
+                                        .font(.system(size: 14, weight: .bold))
+                                    Text(showCombineAction ? "Launch Table" : "Launch Club Table")
+                                        .font(.system(size: 14, weight: .bold))
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.85)
+                                }
+                                .foregroundColor(PokerColors.onGold)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 48)
+                                .background(PokerColors.gold)
+                                .clipShape(RoundedRectangle(cornerRadius: 14))
+                            }
+                        }
+                        if showCombineAction {
+                            Button {
+                                withAnimation(.easeInOut(duration: 0.16)) {
+                                    selectMode = true
+                                    selectedTableIds.removeAll()
+                                }
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "doc.text.fill")
+                                        .font(.system(size: 13.5, weight: .semibold))
+                                    Text("Combine Ledger")
+                                        .font(.system(size: 14, weight: .bold))
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.85)
+                                }
+                                .foregroundColor(PokerColors.gold)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 48)
+                                .background(PokerColors.surfaceDark)
+                                .clipShape(RoundedRectangle(cornerRadius: 14))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 14)
+                                        .strokeBorder(PokerColors.gold.opacity(0.55), lineWidth: 1)
+                                )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+
+                if selectMode {
+                    let nowMs = Int64(Date().timeIntervalSince1970 * 1000.0)
+                    let cutoff7d = nowMs - 7 * 86_400_000
+                    let cutoff30d = nowMs - 30 * 86_400_000
+                    let todayIds = Set(clubTables.filter { $0.isLive || isSameLocalCalendarDay($0.createdAtMs, nowMs) }.map(\.tableId))
+                    let last7dIds = Set(clubTables.filter { $0.isLive || ($0.terminatedAtMs ?? $0.createdAtMs) >= cutoff7d }.map(\.tableId))
+                    let last30dIds = Set(clubTables.filter { $0.isLive || ($0.terminatedAtMs ?? $0.createdAtMs) >= cutoff30d }.map(\.tableId))
+                    let allIds = Set(clubTables.map(\.tableId))
+                    let presets: [(String, String, Set<Int64>)] = [
+                        ("today", "Today", todayIds),
+                        ("7d", "7 Days", last7dIds),
+                        ("30d", "30 Days", last30dIds),
+                        ("all", "All", allIds),
+                    ]
+
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Text("Select tables to combine")
+                                .font(.system(size: 13.5, weight: .bold))
+                                .foregroundColor(PokerColors.gold)
+                            Spacer()
+                            Button("Cancel") {
+                                withAnimation(.easeInOut(duration: 0.16)) {
+                                    selectMode = false
+                                    selectedTableIds.removeAll()
+                                    activeQuickPreset = nil
+                                }
+                            }
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundColor(PokerColors.textMuted)
+                            .buttonStyle(.plain)
+                        }
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                ForEach(presets, id: \.0) { key, label, ids in
+                                    let enabled = !ids.isEmpty
+                                    let isActive = enabled && activeQuickPreset == key && selectedTableIds == ids
+                                    Button {
+                                        if isActive {
+                                            selectedTableIds.removeAll()
+                                            activeQuickPreset = nil
+                                        } else {
+                                            selectedTableIds = ids
+                                            activeQuickPreset = key
+                                        }
+                                    } label: {
+                                        Text(label)
+                                            .font(.system(size: 12.5, weight: isActive ? .bold : .semibold))
+                                            .foregroundColor(
+                                                isActive
+                                                    ? PokerColors.onGold
+                                                    : (enabled ? PokerColors.textPrimary : PokerColors.textMuted.opacity(0.45))
+                                            )
+                                            .padding(.horizontal, 12)
+                                            .padding(.vertical, 7)
+                                            .background(
+                                                isActive
+                                                    ? PokerColors.gold
+                                                    : (enabled ? PokerColors.surfaceDark : PokerColors.surfaceDark.opacity(0.45))
+                                            )
+                                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                                            .overlay(
+                                                RoundedRectangle(cornerRadius: 10)
+                                                    .strokeBorder(
+                                                        isActive
+                                                            ? PokerColors.gold
+                                                            : (enabled ? PokerColors.surfaceElevated : PokerColors.surfaceElevated.opacity(0.4)),
+                                                        lineWidth: 1
+                                                    )
+                                            )
+                                    }
+                                    .buttonStyle(.plain)
+                                    .disabled(!enabled)
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    // Filter chips
+                    HStack(spacing: 8) {
+                        tabChip(title: "All (\(clubTables.count))", selected: tableFilter == .all) {
+                            tableFilter = .all
+                        }
+                        tabChip(title: "Live (\(liveTableCount))", selected: tableFilter == .live) {
+                            tableFilter = .live
+                        }
+                        tabChip(title: "Ended (\(endedTableCount))", selected: tableFilter == .ended) {
+                            tableFilter = .ended
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    if refreshing {
+                        HStack {
+                            Spacer()
+                            Text("Syncing…")
+                                .font(.system(size: 11))
+                                .foregroundColor(PokerColors.textMuted)
+                        }
+                    }
+                }
+
+                if club.isActive && !selectMode && (!visibleClubSchedules.isEmpty || club.isAdminOrManager) {
+                    upcomingGamesSection
+                }
+
+                tablesSection
+
+                Spacer().frame(height: selectMode ? 84 : 16)
+            }
+            .frame(maxWidth: 760)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 16)
+            .padding(.top, 12)
+        }
+        .refreshable {
+            await Task { await refreshClubTablesAsync() }.value
+        }
     }
 
     private func quickSelectButton(title: String, action: @escaping () -> Void) -> some View {
@@ -753,9 +791,17 @@ struct ClubDetailScreen: View {
                     }
                 }
                 .padding(.top, 10)
-                Rectangle()
-                    .fill(selected ? PokerColors.goldBright : Color.clear)
-                    .frame(height: 2.5)
+                ZStack {
+                    Rectangle()
+                        .fill(Color.clear)
+                        .frame(height: 2.5)
+                    if selected {
+                        Rectangle()
+                            .fill(PokerColors.goldBright)
+                            .frame(height: 2.5)
+                            .matchedGeometryEffect(id: "club_tab_indicator", in: tabIndicatorNamespace)
+                    }
+                }
             }
             .frame(maxWidth: .infinity)
         }
@@ -1811,6 +1857,7 @@ private struct ClubLeaderboardView: View {
     let api: PokerApiClient
     let session: UserSession
     let clubId: Int64
+    var isActive: Bool = true
 
     @State private var selectedWindow: ClubLeaderboardWindow = .week
     @State private var sortMetric: LeaderboardSortMetric = .netProfit
@@ -1979,8 +2026,11 @@ private struct ClubLeaderboardView: View {
         .refreshable {
             await fetchLeaderboard(selectedWindow)
         }
-        .task(id: clubId) {
-            await fetchLeaderboard(selectedWindow)
+        .task(id: "\(clubId)|\(isActive)") {
+            guard isActive else { return }
+            if response == nil {
+                await fetchLeaderboard(selectedWindow)
+            }
         }
     }
 
