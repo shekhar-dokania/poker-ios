@@ -713,7 +713,7 @@ public struct CreateTableParams: Sendable, Equatable {
         timebankInitialMs: Int64 = 30_000,
         timebankMaxChips: Int = 3,
         timebankReplenishHands: Int = 10,
-        disconnectGraceMs: Int64 = 60_000,
+        disconnectGraceMs: Int64 = 30_000,
         allowRunItTwice: Bool = true,
         allowRabbitHunt: Bool = true,
         allowUtgStraddle: Bool = false,

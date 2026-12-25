@@ -2051,8 +2051,6 @@ private struct PortraitPokerFeltView: View {
                     let actualSeatIdx = (pos.visualSlot + rotationOffset) % totalSeats
                     let seat = seatsByIdx[actualSeatIdx] ?? SeatView(seat: actualSeatIdx, status: .empty)
                     let isHeroSeat = seat.userId == state.heroUserId && seat.userId > 0
-                    let isLeftSide = pos.centerX < geom.cx - geom.rx * 0.25
-                    let isRightSide = pos.centerX > geom.cx + geom.rx * 0.25
 
                     SeatNodeView(
                         seat: seat,
@@ -2063,8 +2061,6 @@ private struct PortraitPokerFeltView: View {
                         heroAlreadySeated: state.heroSeat != nil || state.isTournamentMode,
                         canManage: canManage,
                         hasActiveActor: actingSeatTarget.hasActor,
-                        isLeftSide: isLeftSide,
-                        isRightSide: isRightSide,
                         isDealer: state.dealerSeat == seat.seat && state.street != .waiting,
                         isSmallBlind: blinds.sb == seat.seat && state.street != .waiting,
                         isBigBlind: blinds.bb == seat.seat && state.street != .waiting,
@@ -2713,8 +2709,6 @@ private struct SeatNodeView: View {
     let heroAlreadySeated: Bool
     let canManage: Bool
     let hasActiveActor: Bool
-    let isLeftSide: Bool
-    let isRightSide: Bool
     let isDealer: Bool
     let isSmallBlind: Bool
     let isBigBlind: Bool
@@ -2900,8 +2894,7 @@ private struct SeatNodeView: View {
                         }
                     }
 
-                    // Nameplate & Stack (aligned outward on side seats so they never intrude into center boards)
-                    let nameplateOffsetX: CGFloat = isLeftSide ? -4 : (isRightSide ? 4 : 0)
+                    // Nameplate & Stack (centered cleanly beneath avatar)
                     VStack(spacing: 1) {
                         Text(seat.displayName.isEmpty ? "Seat \(seat.seat + 1)" : seat.displayName)
                             .font(.system(size: compact ? 10 : 11, weight: .medium))
@@ -2935,7 +2928,7 @@ private struct SeatNodeView: View {
                             )
                     )
                     .shadow(color: isActing ? timerColor.opacity(0.42) : .clear, radius: isActing ? 6 : 0)
-                    .offset(x: nameplateOffsetX, y: -4)
+                    .offset(y: -4)
                     .onTapGesture {
                         if isHero {
                             onTapHero()
