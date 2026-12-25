@@ -75,22 +75,81 @@ public struct FacebookProviderConfig: Sendable, Equatable {
     }
 }
 
+public struct PhoneProviderConfig: Sendable, Equatable {
+    public var enabled: Bool
+    public var otpLength: Int
+    public var resendCooldownSecs: Int
+    public var allowedCountryCodes: [String]
+    public var indiaDltEnabled: Bool
+    public var defaultCountryCode: String
+
+    public init(
+        enabled: Bool = false,
+        otpLength: Int = 6,
+        resendCooldownSecs: Int = 60,
+        allowedCountryCodes: [String] = [],
+        indiaDltEnabled: Bool = false,
+        defaultCountryCode: String = "1"
+    ) {
+        self.enabled = enabled
+        self.otpLength = otpLength
+        self.resendCooldownSecs = resendCooldownSecs
+        self.allowedCountryCodes = allowedCountryCodes
+        self.indiaDltEnabled = indiaDltEnabled
+        self.defaultCountryCode = defaultCountryCode
+    }
+}
+
+public struct PhoneOtpDispatchResponse: Sendable, Equatable {
+    public var sent: Bool
+    public var phoneMasked: String
+    public var expiresInSecs: Int
+    public var resendCooldownSecs: Int
+
+    public init(
+        sent: Bool = true,
+        phoneMasked: String,
+        expiresInSecs: Int = 300,
+        resendCooldownSecs: Int = 60
+    ) {
+        self.sent = sent
+        self.phoneMasked = phoneMasked
+        self.expiresInSecs = expiresInSecs
+        self.resendCooldownSecs = resendCooldownSecs
+    }
+}
+
+public struct PhoneLinkResponse: Sendable, Equatable {
+    public var linked: Bool
+    public var userId: Int64
+    public var phoneMasked: String
+
+    public init(linked: Bool = true, userId: Int64, phoneMasked: String) {
+        self.linked = linked
+        self.userId = userId
+        self.phoneMasked = phoneMasked
+    }
+}
+
 public struct AuthProvidersResponse: Sendable, Equatable {
     public var devLoginEnabled: Bool
     public var google: GoogleProviderConfig
     public var apple: AppleProviderConfig
     public var facebook: FacebookProviderConfig
+    public var phone: PhoneProviderConfig
 
     public init(
         devLoginEnabled: Bool = true,
         google: GoogleProviderConfig = GoogleProviderConfig(),
         apple: AppleProviderConfig = AppleProviderConfig(),
-        facebook: FacebookProviderConfig = FacebookProviderConfig()
+        facebook: FacebookProviderConfig = FacebookProviderConfig(),
+        phone: PhoneProviderConfig = PhoneProviderConfig()
     ) {
         self.devLoginEnabled = devLoginEnabled
         self.google = google
         self.apple = apple
         self.facebook = facebook
+        self.phone = phone
     }
 }
 
@@ -149,12 +208,20 @@ public struct UserProfileResponse: Sendable, Equatable {
     public var displayName: String
     public var ageVerified: Bool
     public var avatarId: String?
+    public var phoneMasked: String?
 
-    public init(userId: Int64, displayName: String, ageVerified: Bool, avatarId: String? = nil) {
+    public init(
+        userId: Int64,
+        displayName: String,
+        ageVerified: Bool,
+        avatarId: String? = nil,
+        phoneMasked: String? = nil
+    ) {
         self.userId = userId
         self.displayName = displayName
         self.ageVerified = ageVerified
         self.avatarId = avatarId
+        self.phoneMasked = phoneMasked
     }
 }
 

@@ -65,25 +65,12 @@ public struct TableCreationDefaults: Sendable, Equatable {
     }
 }
 
-public enum TableControlMode: String, CaseIterable, Sendable, Equatable {
-    case realWorld = "real_world"
-    case mobileButtons = "mobile_buttons"
-
-    public var key: String { rawValue }
-
-    public static func fromKey(_ key: String?) -> TableControlMode {
-        guard let key else { return .realWorld }
-        return allCases.first { $0.rawValue.caseInsensitiveCompare(key) == .orderedSame } ?? .realWorld
-    }
-}
-
 public struct GameplayDisplayPrefs: Sendable, Equatable {
     public var fourColorDeck: Bool
     public var displayInBigBlinds: Bool
     public var hapticsEnabled: Bool
     public var soundEffectsEnabled: Bool
     public var hideHoleCardsByDefault: Bool
-    public var controlMode: TableControlMode
     public var radialWheelPosX: Float
     public var radialWheelPosY: Float
     public var chatFabOnLeft: Bool
@@ -105,7 +92,6 @@ public struct GameplayDisplayPrefs: Sendable, Equatable {
         hapticsEnabled: Bool = true,
         soundEffectsEnabled: Bool = true,
         hideHoleCardsByDefault: Bool = false,
-        controlMode: TableControlMode = .realWorld,
         radialWheelPosX: Float = 0.04,
         radialWheelPosY: Float = 0.08,
         chatFabOnLeft: Bool = false,
@@ -126,7 +112,6 @@ public struct GameplayDisplayPrefs: Sendable, Equatable {
         self.hapticsEnabled = hapticsEnabled
         self.soundEffectsEnabled = soundEffectsEnabled
         self.hideHoleCardsByDefault = hideHoleCardsByDefault
-        self.controlMode = controlMode
         self.radialWheelPosX = radialWheelPosX
         self.radialWheelPosY = radialWheelPosY
         self.chatFabOnLeft = chatFabOnLeft
@@ -157,7 +142,6 @@ public final class UserPreferencesStore {
         static let hapticsEnabled = "club_poker.prefs.haptics_enabled"
         static let soundEnabled = "club_poker.prefs.sound_effects_enabled"
         static let hideHoleCards = "club_poker.prefs.hide_hole_cards"
-        static let tableControlMode = "club_poker.prefs.table_control_mode"
         static let radialWheelX = "club_poker.prefs.radial_wheel_pos_x"
         static let radialWheelY = "club_poker.prefs.radial_wheel_pos_y"
         static let chatFabOnLeft = "club_poker.prefs.chat_fab_on_left"
@@ -220,7 +204,6 @@ public final class UserPreferencesStore {
             hapticsEnabled: boolOrDefault(Keys.hapticsEnabled, defaultValue: true),
             soundEffectsEnabled: boolOrDefault(Keys.soundEnabled, defaultValue: true),
             hideHoleCardsByDefault: boolOrDefault(Keys.hideHoleCards, defaultValue: false),
-            controlMode: TableControlMode.fromKey(defaults.string(forKey: Keys.tableControlMode)),
             radialWheelPosX: min(1, max(0, floatOrDefault(Keys.radialWheelX, defaultValue: 0.04))),
             radialWheelPosY: min(1, max(0, floatOrDefault(Keys.radialWheelY, defaultValue: 0.08))),
             chatFabOnLeft: boolOrDefault(Keys.chatFabOnLeft, defaultValue: false),
@@ -256,10 +239,6 @@ public final class UserPreferencesStore {
 
     public func setHideHoleCardsByDefault(_ enabled: Bool) {
         defaults.set(enabled, forKey: Keys.hideHoleCards)
-    }
-
-    public func setTableControlMode(_ mode: TableControlMode) {
-        defaults.set(mode.key, forKey: Keys.tableControlMode)
     }
 
     public func setRadialWheelPosition(normX: Float, normY: Float) {
@@ -563,6 +542,7 @@ public struct RemoteAuthConfig: Sendable, Equatable, Codable {
     public var appleEnabled: Bool
     public var facebookEnabled: Bool
     public var facebookOauthDialogUrl: String
+    public var phoneEnabled: Bool
 
     public init(
         devLoginEnabled: Bool = false,
@@ -570,7 +550,8 @@ public struct RemoteAuthConfig: Sendable, Equatable, Codable {
         googleEnabled: Bool = true,
         appleEnabled: Bool = true,
         facebookEnabled: Bool = false,
-        facebookOauthDialogUrl: String = "https://www.facebook.com/v21.0/dialog/oauth"
+        facebookOauthDialogUrl: String = "https://www.facebook.com/v21.0/dialog/oauth",
+        phoneEnabled: Bool = true
     ) {
         self.devLoginEnabled = devLoginEnabled
         self.ageGateCopy = ageGateCopy
@@ -578,6 +559,7 @@ public struct RemoteAuthConfig: Sendable, Equatable, Codable {
         self.appleEnabled = appleEnabled
         self.facebookEnabled = facebookEnabled
         self.facebookOauthDialogUrl = facebookOauthDialogUrl
+        self.phoneEnabled = phoneEnabled
     }
 
     enum CodingKeys: String, CodingKey {
@@ -597,6 +579,7 @@ public struct RemoteAuthConfig: Sendable, Equatable, Codable {
         var google: ProviderNode?
         var apple: ProviderNode?
         var facebook: ProviderNode?
+        var phone: ProviderNode?
     }
 
     public init(from decoder: Decoder) throws {
@@ -609,6 +592,7 @@ public struct RemoteAuthConfig: Sendable, Equatable, Codable {
         appleEnabled = prov?.apple?.enabled ?? d.appleEnabled
         facebookEnabled = prov?.facebook?.enabled ?? d.facebookEnabled
         facebookOauthDialogUrl = sanitizeRemoteUrl(prov?.facebook?.oauthDialogUrl, fallback: d.facebookOauthDialogUrl)
+        phoneEnabled = prov?.phone?.enabled ?? d.phoneEnabled
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -619,7 +603,8 @@ public struct RemoteAuthConfig: Sendable, Equatable, Codable {
             ProvidersContainer(
                 google: ProviderNode(enabled: googleEnabled),
                 apple: ProviderNode(enabled: appleEnabled),
-                facebook: ProviderNode(enabled: facebookEnabled, oauthDialogUrl: facebookOauthDialogUrl)
+                facebook: ProviderNode(enabled: facebookEnabled, oauthDialogUrl: facebookOauthDialogUrl),
+                phone: ProviderNode(enabled: phoneEnabled)
             ),
             forKey: .providers
         )

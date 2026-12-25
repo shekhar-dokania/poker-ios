@@ -13,11 +13,11 @@ public enum SentryScrubber {
         options: []
     )
     private static let sensitiveQueryParamRegex = try? NSRegularExpression(
-        pattern: "([?&](?:token|access_token|refresh_token|id_token|auth_token|jwt|invite_code|authorization|api_key|apikey|client_secret|secret|password|passwd|code|sig|signature|nonce|otp|state)=)[^&#\\s\"'<>)]*",
+        pattern: "([?&](?:token|access_token|refresh_token|id_token|auth_token|jwt|invite_code|authorization|api_key|apikey|client_secret|secret|password|passwd|code|sig|signature|nonce|otp|otp_code|verification_code|phone|phone_number|e164|state)=)[^&#\\s\"'<>)]*",
         options: [.caseInsensitive]
     )
     private static let sensitiveFragmentParamRegex = try? NSRegularExpression(
-        pattern: "(#(?:token|access_token|refresh_token|id_token|auth_token|jwt|code|state)=)[^&#\\s\"'<>)]*",
+        pattern: "(#(?:token|access_token|refresh_token|id_token|auth_token|jwt|code|otp|otp_code|verification_code|phone|phone_number|e164|state)=)[^&#\\s\"'<>)]*",
         options: [.caseInsensitive]
     )
     private static let sensitiveHeaderLineRegex = try? NSRegularExpression(
@@ -53,6 +53,14 @@ public enum SentryScrubber {
         "invitecode",
         "code",
         "otp",
+        "otp_code",
+        "otpcode",
+        "verification_code",
+        "verificationcode",
+        "phone",
+        "phone_number",
+        "phonenumber",
+        "e164",
         "nonce",
         "signature",
         "sig",
@@ -108,7 +116,138 @@ public enum SentryScrubber {
             let range = NSRange(text.startIndex..<text.endIndex, in: text)
             text = regex.stringByReplacingMatches(in: text, options: [], range: range, withTemplate: "$1: [REDACTED]")
         }
+        // Ordering invariant: redact emails BEFORE E.164 phones so subaddressed emails
+        // like `alice+12345678@example.com` are scrubbed cleanly as emails first.
+        text = redactEmails(text)
+        text = redactE164Phones(text)
         return text
+    }
+
+    private static func isAsciiAlphanumeric(_ b: UInt8) -> Bool {
+        (b >= 0x30 && b <= 0x39) || (b >= 0x41 && b <= 0x5A) || (b >= 0x61 && b <= 0x7A)
+    }
+
+    private static func isAsciiLetter(_ b: UInt8) -> Bool {
+        (b >= 0x41 && b <= 0x5A) || (b >= 0x61 && b <= 0x7A)
+    }
+
+    private static func isAsciiDigit(_ b: UInt8) -> Bool {
+        b >= 0x30 && b <= 0x39
+    }
+
+    private static func isEmailLocalByte(_ b: UInt8) -> Bool {
+        isAsciiAlphanumeric(b) || b == 0x2E || b == 0x5F || b == 0x25 || b == 0x2B || b == 0x2D
+    }
+
+    private static func isEmailDomainByte(_ b: UInt8) -> Bool {
+        isAsciiAlphanumeric(b) || b == 0x2E || b == 0x2D
+    }
+
+    private static func isPhonePrefixDisallowed(_ b: UInt8) -> Bool {
+        isAsciiAlphanumeric(b) || b == 0x5F || b == 0x2E || b == 0x2B || b == 0x2D || b == 0x40
+    }
+
+    private static func redactEmails(_ input: String) -> String {
+        let bytes = Array(input.utf8)
+        guard !bytes.isEmpty else { return input }
+        var out: [UInt8] = []
+        out.reserveCapacity(bytes.count)
+        let redactedBytes = Array("[REDACTED]".utf8)
+        var i = 0
+        var lastCopy = 0
+
+        while i < bytes.count {
+            if bytes[i] == 0x40 { // '@'
+                var localStart = i
+                while localStart > lastCopy && isEmailLocalByte(bytes[localStart - 1]) {
+                    localStart -= 1
+                }
+                var domainEnd = i + 1
+                while domainEnd < bytes.count && isEmailDomainByte(bytes[domainEnd]) {
+                    domainEnd += 1
+                }
+                while domainEnd > i + 1 && bytes[domainEnd - 1] == 0x2E { // '.'
+                    domainEnd -= 1
+                }
+                let localLen = i - localStart
+                let domainSlice = bytes[(i + 1)..<domainEnd]
+                var validDomain = false
+                if let lastDot = domainSlice.lastIndex(of: 0x2E) {
+                    let host = domainSlice[..<lastDot]
+                    let tld = domainSlice[domainSlice.index(after: lastDot)...]
+                    validDomain = !host.isEmpty
+                        && host.first != 0x2E
+                        && host.last != 0x2E
+                        && tld.count >= 2
+                        && tld.allSatisfy(isAsciiLetter)
+                }
+                if localLen > 0 && validDomain {
+                    out.append(contentsOf: bytes[lastCopy..<localStart])
+                    out.append(contentsOf: redactedBytes)
+                    i = domainEnd
+                    lastCopy = domainEnd
+                    continue
+                }
+            }
+            i += 1
+        }
+        if lastCopy == 0 { return input }
+        out.append(contentsOf: bytes[lastCopy...])
+        return String(decoding: out, as: UTF8.self)
+    }
+
+    private static func redactE164Phones(_ input: String) -> String {
+        let bytes = Array(input.utf8)
+        guard !bytes.isEmpty else { return input }
+        var out: [UInt8] = []
+        out.reserveCapacity(bytes.count)
+        let redactedBytes = Array("[REDACTED]".utf8)
+        var i = 0
+        var lastCopy = 0
+
+        while i < bytes.count {
+            if bytes[i] == 0x2B && (i == 0 || !isPhonePrefixDisallowed(bytes[i - 1])) { // '+'
+                var p = i + 1
+                var digitCount = 0
+                var firstDigit: UInt8 = 0
+                var secondDigit: UInt8 = 0
+                while p < bytes.count {
+                    let b = bytes[p]
+                    if isAsciiDigit(b) {
+                        if digitCount == 0 {
+                            firstDigit = b
+                        } else if digitCount == 1 {
+                            secondDigit = b
+                        }
+                        digitCount += 1
+                        p += 1
+                    } else if b == 0x2D && p + 1 < bytes.count && isAsciiDigit(bytes[p + 1]) {
+                        p += 1
+                    } else {
+                        break
+                    }
+                }
+                let validTrailingBoundary = p == bytes.count
+                    || !(isAsciiAlphanumeric(bytes[p]) || bytes[p] == 0x5F || bytes[p] == 0x40)
+                let validNanpaOrIntl: Bool
+                if firstDigit == 0x31 { // '1'
+                    validNanpaOrIntl = digitCount == 11 && secondDigit >= 0x32 && secondDigit <= 0x39
+                } else {
+                    validNanpaOrIntl = (8...15).contains(digitCount) && firstDigit >= 0x32 && firstDigit <= 0x39
+                }
+                if validTrailingBoundary && validNanpaOrIntl {
+                    out.append(contentsOf: bytes[lastCopy..<i])
+                    out.append(contentsOf: redactedBytes)
+                    i = p
+                    lastCopy = p
+                    continue
+                }
+            }
+            i += 1
+        }
+        if lastCopy == 0 { return input }
+        out.append(contentsOf: bytes[lastCopy...])
+        return String(decoding: out, as: UTF8.self)
     }
 
     public static func scrubQueryOrFragment(_ raw: String) -> String {
@@ -370,10 +509,26 @@ public func formatUserFriendlyError(
         case "promo_exhausted":
             return "This promo code has reached its redemption limit."
         case "rate_limited":
-            if !stripped.isEmpty && lower.contains("second") {
+            if !stripped.isEmpty && !looksTechnicalError(stripped) && lower.contains("second") {
                 return stripped
             }
             return "Too many attempts. Please wait a moment and try again."
+        case "invalid_phone_number":
+            return (!stripped.isEmpty && !looksTechnicalError(stripped)) ? stripped : "Please enter a valid phone number in international format."
+        case "phone_region_unsupported":
+            return (!stripped.isEmpty && !looksTechnicalError(stripped)) ? stripped : "SMS verification is not currently available for this region."
+        case "invalid_otp_code":
+            return (!stripped.isEmpty && !looksTechnicalError(stripped)) ? stripped : "Invalid verification code. Please check and try again."
+        case "otp_expired":
+            return (!stripped.isEmpty && !looksTechnicalError(stripped)) ? stripped : "Your verification code has expired. Please request a new one."
+        case "otp_locked_out":
+            return (!stripped.isEmpty && !looksTechnicalError(stripped)) ? stripped : "Too many failed verification attempts. Please wait and try again later."
+        case "provider_already_bound":
+            return (!stripped.isEmpty && !looksTechnicalError(stripped)) ? stripped : "This phone number or sign-in account is already linked."
+        case "sms_delivery_failed":
+            return (!stripped.isEmpty && !looksTechnicalError(stripped)) ? stripped : "Unable to send verification SMS right now. Please try again shortly."
+        case "phone_auth_not_configured":
+            return (!stripped.isEmpty && !looksTechnicalError(stripped)) ? stripped : "Phone number sign-in is not currently available."
         case "account_suspended":
             return (!stripped.isEmpty && !looksTechnicalError(stripped)) ? stripped : "Your account has been suspended."
         case "not_found":
@@ -471,6 +626,9 @@ public extension Error {
             if case let .httpWithSuggestions(statusCode, message, _) = apiErr {
                 return formatUserFriendlyError(message, fallback: fallback, statusCode: statusCode)
             }
+            if case let .httpRateLimited(statusCode, message, _) = apiErr {
+                return formatUserFriendlyError(message, fallback: fallback, statusCode: statusCode)
+            }
             return formatUserFriendlyError(apiErr.localizedDescription, fallback: fallback)
         }
         if let urlErr = self as? URLError {
@@ -496,6 +654,7 @@ public enum PokerApiError: Error, LocalizedError, Equatable, Sendable {
     case invalidUrl(ServerUrlError)
     case http(statusCode: Int, message: String)
     case httpWithSuggestions(statusCode: Int, message: String, suggestions: [String])
+    case httpRateLimited(statusCode: Int, message: String, retryAfterSecs: Int?)
     case invalidResponse(String)
     case transport(String)
 
@@ -504,6 +663,7 @@ public enum PokerApiError: Error, LocalizedError, Equatable, Sendable {
         case let .invalidUrl(err): return err.errorDescription
         case let .http(_, message): return message
         case let .httpWithSuggestions(_, message, _): return message
+        case let .httpRateLimited(_, message, _): return message
         case let .invalidResponse(msg): return msg
         case let .transport(msg): return msg
         }
@@ -512,6 +672,11 @@ public enum PokerApiError: Error, LocalizedError, Equatable, Sendable {
     public var suggestions: [String] {
         if case let .httpWithSuggestions(_, _, suggestions) = self { return suggestions }
         return []
+    }
+
+    public var retryAfterSecs: Int? {
+        if case let .httpRateLimited(_, _, retryAfterSecs) = self { return retryAfterSecs }
+        return nil
     }
 }
 
@@ -591,13 +756,20 @@ public final class PokerApiClient: @unchecked Sendable {
         return trimmed.addingPercentEncoding(withAllowedCharacters: allowed) ?? trimmed
     }
 
-    private func parseError(statusCode: Int, data: Data) -> PokerApiError {
+    private func parseError(statusCode: Int, retryAfterHeader: String? = nil, data: Data) -> PokerApiError {
         let body = String(data: data, encoding: .utf8) ?? ""
         let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        let headerRetryAfter: Int? = retryAfterHeader
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .flatMap { Int($0) }
+            .flatMap { $0 > 0 ? $0 : nil }
+
         if let obj = try? MiniJson.parseObject(trimmed) {
             let message = obj.optString("message")?.trimmingCharacters(in: .whitespacesAndNewlines)
             let errCode = (obj.optString("code") ?? obj.optString("error"))?.trimmingCharacters(in: .whitespacesAndNewlines)
             let suggestions = obj.optStringList("suggestions")
+            let bodyRetryAfter = obj.optInt("retry_after_secs").flatMap { $0 > 0 ? $0 : nil }
+            let retryAfterSecs = bodyRetryAfter ?? headerRetryAfter
             if let message, !message.isEmpty {
                 let fullMsg: String
                 if let errCode, !errCode.isEmpty {
@@ -605,19 +777,30 @@ public final class PokerApiClient: @unchecked Sendable {
                 } else {
                     fullMsg = "HTTP \(statusCode): \(message)"
                 }
+                if statusCode == 429 {
+                    return .httpRateLimited(statusCode: statusCode, message: fullMsg, retryAfterSecs: retryAfterSecs)
+                }
                 if !suggestions.isEmpty {
                     return .httpWithSuggestions(statusCode: statusCode, message: fullMsg, suggestions: suggestions)
                 }
                 return .http(statusCode: statusCode, message: fullMsg)
             }
             if let errCode, !errCode.isEmpty {
-                return .http(statusCode: statusCode, message: "HTTP \(statusCode): \(errCode)")
+                let fullMsg = "HTTP \(statusCode): \(errCode)"
+                if statusCode == 429 {
+                    return .httpRateLimited(statusCode: statusCode, message: fullMsg, retryAfterSecs: retryAfterSecs)
+                }
+                return .http(statusCode: statusCode, message: fullMsg)
+            }
+            if statusCode == 429 {
+                return .httpRateLimited(statusCode: statusCode, message: "HTTP 429", retryAfterSecs: retryAfterSecs)
             }
         }
-        if !trimmed.isEmpty {
-            return .http(statusCode: statusCode, message: "HTTP \(statusCode): \(trimmed)")
+        let fallbackMsg = !trimmed.isEmpty ? "HTTP \(statusCode): \(trimmed)" : "HTTP \(statusCode)"
+        if statusCode == 429 {
+            return .httpRateLimited(statusCode: statusCode, message: fallbackMsg, retryAfterSecs: headerRetryAfter)
         }
-        return .http(statusCode: statusCode, message: "HTTP \(statusCode)")
+        return .http(statusCode: statusCode, message: fallbackMsg)
     }
 
     private func executeHttpRequest(
@@ -731,7 +914,11 @@ public final class PokerApiClient: @unchecked Sendable {
                     category: "http",
                     message: "\(method) \(url.path) -> \(retryResp.statusCode) req_id=\(reqId)"
                 )
-                throw parseError(statusCode: retryResp.statusCode, data: retryData)
+                throw parseError(
+                    statusCode: retryResp.statusCode,
+                    retryAfterHeader: retryResp.value(forHTTPHeaderField: "Retry-After"),
+                    data: retryData
+                )
             }
             return retryData
         }
@@ -742,7 +929,11 @@ public final class PokerApiClient: @unchecked Sendable {
                 category: "http",
                 message: "\(method) \(url.path) -> \(httpResp.statusCode) req_id=\(reqId)"
             )
-            throw parseError(statusCode: httpResp.statusCode, data: data)
+            throw parseError(
+                statusCode: httpResp.statusCode,
+                retryAfterHeader: httpResp.value(forHTTPHeaderField: "Retry-After"),
+                data: data
+            )
         }
         return data
     }
@@ -768,10 +959,16 @@ public final class PokerApiClient: @unchecked Sendable {
             let gObj = obj["google"]?.objectValue ?? [:]
             let aObj = obj["apple"]?.objectValue ?? [:]
             let fObj = obj["facebook"]?.objectValue ?? [:]
+            let pObj = obj["phone"]?.objectValue ?? [:]
 
             let googleScopes = gObj.optStringList("scopes")
             let appleScopes = aObj.optStringList("scopes")
             let facebookScopes = fObj.optStringList("scopes")
+            let allowedCountries = pObj.optStringList("allowed_country_codes")
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+            let rawDefaultCountry = pObj.optString("default_country_code")?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let defaultCountry = (rawDefaultCountry?.isEmpty == false) ? rawDefaultCountry! : "1"
 
             return AuthProvidersResponse(
                 devLoginEnabled: obj.optBool("dev_login_enabled", default: true),
@@ -797,7 +994,89 @@ public final class PokerApiClient: @unchecked Sendable {
                     oauthSupported: fObj.optBool("oauth_supported", default: false),
                     limitedLoginSupported: fObj.optBool("limited_login_supported", default: false),
                     scopes: facebookScopes.isEmpty ? ["public_profile", "email"] : facebookScopes
+                ),
+                phone: PhoneProviderConfig(
+                    enabled: pObj.optBool("enabled", default: false),
+                    otpLength: max(4, pObj.optInt("otp_length") ?? 6),
+                    resendCooldownSecs: max(1, pObj.optInt("resend_cooldown_secs") ?? 60),
+                    allowedCountryCodes: allowedCountries,
+                    indiaDltEnabled: pObj.optBool("india_dlt_enabled", default: false),
+                    defaultCountryCode: defaultCountry
                 )
+            )
+        }
+    }
+
+    public func requestPhoneOtp(baseUrl: String, phone: String) async -> Result<PhoneOtpDispatchResponse, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(baseUrl)
+            let payload = MiniJson.stringifyObject([
+                ("phone", .string(phone.trimmingCharacters(in: .whitespacesAndNewlines)))
+            ])
+            let data = try await performRequest(
+                urlString: "\(root)/v1/auth/phone/request",
+                method: "POST",
+                jsonBody: payload,
+                allowAuthRefresh: false
+            )
+            let obj = try parseObjectResponse(data)
+            return PhoneOtpDispatchResponse(
+                sent: obj.optBool("sent", default: true),
+                phoneMasked: try obj.reqString("phone_masked"),
+                expiresInSecs: max(1, obj.optInt("expires_in_secs") ?? 300),
+                resendCooldownSecs: max(1, obj.optInt("resend_cooldown_secs") ?? 60)
+            )
+        }
+    }
+
+    public func verifyPhoneOtp(
+        baseUrl: String,
+        phone: String,
+        code: String,
+        displayName: String? = nil
+    ) async -> Result<AuthResponse, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(baseUrl)
+            var pairs: [(String, MiniJsonValue)] = [
+                ("phone", .string(phone.trimmingCharacters(in: .whitespacesAndNewlines))),
+                ("code", .string(code.trimmingCharacters(in: .whitespacesAndNewlines))),
+            ]
+            if let displayName, !displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                pairs.append(("display_name", .string(displayName.trimmingCharacters(in: .whitespacesAndNewlines))))
+            }
+            let data = try await performRequest(
+                urlString: "\(root)/v1/auth/phone/verify",
+                method: "POST",
+                jsonBody: MiniJson.stringifyObject(pairs),
+                allowAuthRefresh: false
+            )
+            return try parseAuthResponse(try parseObjectResponse(data))
+        }
+    }
+
+    public func linkPhoneOtp(
+        baseUrl: String,
+        authJwt: String,
+        phone: String,
+        code: String
+    ) async -> Result<PhoneLinkResponse, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(baseUrl)
+            let payload = MiniJson.stringifyObject([
+                ("phone", .string(phone.trimmingCharacters(in: .whitespacesAndNewlines))),
+                ("code", .string(code.trimmingCharacters(in: .whitespacesAndNewlines))),
+            ])
+            let data = try await performRequest(
+                urlString: "\(root)/v1/auth/phone/link",
+                method: "POST",
+                token: authJwt,
+                jsonBody: payload
+            )
+            let obj = try parseObjectResponse(data)
+            return PhoneLinkResponse(
+                linked: obj.optBool("linked", default: true),
+                userId: try obj.reqInt64("user_id"),
+                phoneMasked: try obj.reqString("phone_masked")
             )
         }
     }
@@ -1024,7 +1303,8 @@ public final class PokerApiClient: @unchecked Sendable {
                 userId: try obj.reqInt64("user_id"),
                 displayName: formatPlayerDisplayName(obj.optString("display_name") ?? "Player"),
                 ageVerified: obj.optBool("age_verified_18_plus", default: false),
-                avatarId: obj.optString("avatar_id")
+                avatarId: obj.optString("avatar_id"),
+                phoneMasked: obj.optString("phone_masked")
             )
         }
     }

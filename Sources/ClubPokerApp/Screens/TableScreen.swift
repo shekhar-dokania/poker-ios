@@ -136,13 +136,7 @@ public struct TableScreen: View {
                 }
 
                 HStack(spacing: 0) {
-                    Group {
-                        if displayPrefs.controlMode == .realWorld {
-                            realWorldLayout
-                        } else {
-                            quickButtonsLayout
-                        }
-                    }
+                    realWorldLayout
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .overlay(alignment: .top) {
                         noticeBannersSlot
@@ -174,7 +168,7 @@ public struct TableScreen: View {
             }
 
             if !state.takenOverByOtherDevice && state.tableLoadError == nil && !(chatOpen && horizontalSizeClass == .regular) {
-                let fallbackBottom: CGFloat = displayPrefs.controlMode == .realWorld ? 260 : 180
+                let fallbackBottom: CGFloat = 260
                 let resolvedBottomPadding = (bottomControlsHeight > 0 ? bottomControlsHeight : fallbackBottom) + 8
                 FloatingChatOverlayView(
                     bottomPadding: resolvedBottomPadding,
@@ -412,117 +406,6 @@ public struct TableScreen: View {
     }
 
     @ViewBuilder
-    private var quickButtonsLayout: some View {
-        VStack(spacing: 0) {
-            tableArenaView
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-            VStack(spacing: 0) {
-                HeroZoneView(
-                    state: state,
-                    displayPrefs: displayPrefs,
-                    feedback: feedback,
-                    onRit: { accept in viewModel.respondRit(accept: accept) },
-                    onShowCards: { mask, customMask in
-                        viewModel.showCards(mask: mask, customMask: customMask)
-                    },
-                    onRabbitHunt: { viewModel.requestRabbitHunt() },
-                    onFoldByMuck: {
-                        cancelLocalTurnAlertAndReset()
-                        viewModel.sendAction(.fold, amount: 0)
-                    },
-                    onFoldByMuckKinematics: { kin in
-                        pendingHeroFoldKinematics = (ProcessInfo.processInfo.systemUptime, kin)
-                    },
-                    onOpenTopUp: { topUpOpen = true },
-                    onSitBackIn: { viewModel.toggleSitOut(false) },
-                    maskHoleCardsForScreenCapture: shouldMaskHoleCardsForScreenCapture(
-                        isCaptured: isScreenCaptured,
-                        privacyEnabled: displayPrefs.tableScreenPrivacy
-                    )
-                )
-
-                Group {
-                    if state.isHeroTurn {
-                        OneHandedActionBarView(
-                            state: state,
-                            displayPrefs: displayPrefs,
-                            onAction: { kind, amt in
-                                let nowUptime = ProcessInfo.processInfo.systemUptime
-                                switch kind {
-                                case .fold:
-                                    pendingHeroFoldKinematics = (nowUptime, .buttonTap())
-                                case .call, .bet, .raiseTo, .allIn:
-                                    pendingHeroChipKinematics = (nowUptime, .smoothSlide(isAllIn: kind == .allIn))
-                                default:
-                                    break
-                                }
-                                playQuickButtonFeedback(kind)
-                                cancelLocalTurnAlertAndReset()
-                                viewModel.sendAction(kind, amount: amt)
-                            },
-                            onActivateTimebank: {
-                                viewModel.activateTimebank()
-                            }
-                        )
-                        .transition(.opacity)
-                    } else {
-                        let preActionOptions = computePreActionOptions(
-                            state: state,
-                            displayInBigBlinds: displayPrefs.displayInBigBlinds
-                        )
-                        let showDockCashRebuy = computeShowCashRebuyCta(
-                            inTournamentMode: state.isTournamentMode,
-                            isQuickSeat: state.isQuickSeat,
-                            heroStack: state.heroSeat?.stack,
-                            heroStatus: state.heroSeat?.status,
-                            isHeroTurn: state.isHeroTurn,
-                            isPaused: state.isPaused,
-                            tableTerminated: state.tableTerminated,
-                            street: state.street,
-                            heroHasHoleCards: state.heroSeat.map { !$0.holeCards.isEmpty || $0.holeCardCount > 0 } ?? false
-                        )
-                        VStack(spacing: 4) {
-                            if showDockCashRebuy {
-                                Button(action: performCashRebuy) {
-                                    Text(cashRebuyLabel)
-                                        .font(.system(size: 14, weight: .bold))
-                                        .foregroundStyle(PokerColors.onGold)
-                                        .padding(.horizontal, 24)
-                                        .padding(.vertical, 10)
-                                        .background(PokerColors.gold, in: Capsule())
-                                }
-                                .accessibilityIdentifier("cash_rebuy_cta")
-                                .padding(.vertical, 4)
-                            } else if !preActionOptions.isEmpty {
-                                PreActionToggleBarView(
-                                    options: preActionOptions,
-                                    viewerPreAction: state.viewerPreAction,
-                                    viewerPreActionAmount: state.viewerPreActionAmount,
-                                    currentBet: state.currentBet,
-                                    hapticsEnabled: displayPrefs.hapticsEnabled,
-                                    feedback: feedback,
-                                    onSelect: { option in
-                                        viewModel.setPreAction(option.kind, expectedBet: option.expectedBet)
-                                    }
-                                )
-                                .padding(.horizontal, 12)
-                            }
-                            IdleActionDockFooterView(state: state)
-                        }
-                        .transition(.opacity)
-                    }
-                }
-                .frame(maxWidth: .infinity)
-            }
-            .background(
-                GeometryReader { lowerGeo in
-                    Color.clear.preference(key: BottomControlsHeightPreferenceKey.self, value: lowerGeo.size.height)
-                }
-            )
-        }
-    }
-
     private func attachLifecycleHandlers<Content: View>(to content: Content) -> some View {
         content
         .onAppear {
@@ -534,8 +417,7 @@ public struct TableScreen: View {
             }
             viewModel.setChatMuted(displayPrefs.chatMuted)
             viewModel.applyRemoteConfig(remoteConfig)
-            if displayPrefs.controlMode == .realWorld &&
-                !displayPrefs.hasSeenRealFeltGuide &&
+            if !displayPrefs.hasSeenRealFeltGuide &&
                 !state.takenOverByOtherDevice &&
                 state.tableLoadError == nil
             {
@@ -554,15 +436,6 @@ public struct TableScreen: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: UIScreen.capturedDidChangeNotification)) { _ in
             isScreenCaptured = UIScreen.main.isCaptured
-        }
-        .onChange(of: displayPrefs.controlMode) { _, newMode in
-            if newMode == .realWorld &&
-                !displayPrefs.hasSeenRealFeltGuide &&
-                !state.takenOverByOtherDevice &&
-                state.tableLoadError == nil
-            {
-                showRealFeltGuide = true
-            }
         }
         .onChange(of: chatOpen) { _, open in
             viewModel.setChatOpen(open)
@@ -995,10 +868,6 @@ public struct TableScreen: View {
                     avatarPickerOpen = true
                 },
                 onToggleStraddle: { enabled in viewModel.toggleStraddle(enabled: enabled) },
-                onSelectControlMode: { mode in
-                    prefsStore.setTableControlMode(mode)
-                    displayPrefs.controlMode = mode
-                },
                 onToggleHideHoleCards: { next in
                     prefsStore.setHideHoleCardsByDefault(next)
                     displayPrefs.hideHoleCardsByDefault = next
@@ -1398,23 +1267,6 @@ public struct TableScreen: View {
         let id = nextEffectId
         nextEffectId += 1
         feltEffects = Array((feltEffects + [FeltEffect(id: id, kind: kind)]).suffix(12))
-    }
-
-    private func playQuickButtonFeedback(_ kind: ActionKind) {
-        let cue: PokerCue
-        switch kind {
-        case .check: cue = .checkKnock
-        case .call: cue = .chipCall
-        case .bet, .raiseTo: cue = .chipBet
-        case .allIn: cue = .allIn
-        case .fold: cue = .foldMuck
-        case .postStraddle: cue = .chipCall
-        }
-        feedback.play(
-            cue,
-            playSound: displayPrefs.soundEffectsEnabled,
-            playHaptic: displayPrefs.hapticsEnabled
-        )
     }
 
     // MARK: - Top Bar
@@ -4212,7 +4064,6 @@ private struct TableSettingsSheet: View {
     let canTogglePause: Bool
     let onOpenAvatarPicker: () -> Void
     let onToggleStraddle: (Bool) -> Void
-    let onSelectControlMode: (TableControlMode) -> Void
     let onToggleHideHoleCards: (Bool) -> Void
     let onToggleFourColor: (Bool) -> Void
     let onToggleBigBlinds: (Bool) -> Void
@@ -4323,26 +4174,6 @@ private struct TableSettingsSheet: View {
                                 .strokeBorder(PokerColors.borderGold, lineWidth: 1)
                         )
                     }
-
-                    // 1. Controls Mode
-                    sectionHeader("CONTROLS")
-                    HStack(spacing: 8) {
-                        let isRealWorld = displayPrefs.controlMode == .realWorld
-                        controlModeCard(
-                            title: "Real-World Felt",
-                            subtitle: "Drag chips, knock, muck",
-                            selected: isRealWorld,
-                            action: { onSelectControlMode(.realWorld) }
-                        )
-                        controlModeCard(
-                            title: "Quick Buttons",
-                            subtitle: "One-handed action bar",
-                            selected: !isRealWorld,
-                            action: { onSelectControlMode(.mobileButtons) }
-                        )
-                    }
-
-                    PokerHairlineDivider()
 
                     // 2. Cards & Display
                     sectionHeader("CARDS & DISPLAY")
@@ -4470,40 +4301,6 @@ private struct TableSettingsSheet: View {
             .font(.system(size: 11, weight: .semibold))
             .tracking(0.8)
             .foregroundStyle(PokerColors.gold)
-    }
-
-    private func controlModeCard(
-        title: String,
-        subtitle: String,
-        selected: Bool,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(selected ? PokerColors.gold : PokerColors.textPrimary)
-                    .lineLimit(1)
-                Text(subtitle)
-                    .font(.system(size: 11))
-                    .foregroundStyle(PokerColors.textMuted)
-                    .lineLimit(1)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
-            .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(selected ? PokerColors.gold.opacity(0.14) : PokerColors.cardGradientBottom)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(
-                        selected ? PokerColors.gold : PokerColors.borderSubtle,
-                        lineWidth: selected ? 1.5 : 1.0
-                    )
-            )
-        }
     }
 
     private func settingToggle(

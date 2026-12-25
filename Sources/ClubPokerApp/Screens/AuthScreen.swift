@@ -24,6 +24,9 @@ struct AuthScreen: View {
     @State private var providerFetchFailed = false
     @State private var providerFetchTask: Task<Void, Never>?
     @State private var socialService: SocialAuthService
+    @State private var phoneState = PhoneAuthState()
+    @State private var phoneAuthTask: Task<Void, Never>?
+    @State private var lastDiscoveryServerUrl: String
 
     init(
         api: PokerApiClient,
@@ -42,6 +45,7 @@ struct AuthScreen: View {
         self.pendingLinkContext = pendingLinkContext
         _serverUrl = State(initialValue: resolvedInitialUrl)
         _socialService = State(initialValue: SocialAuthService(api: api))
+        _lastDiscoveryServerUrl = State(initialValue: resolvedInitialUrl)
     }
 
     private var isDebugBuild: Bool {
@@ -291,13 +295,16 @@ struct AuthScreen: View {
                                     .font(.system(size: 14, design: .monospaced))
                                     .foregroundColor(PokerColors.textPrimary)
                                     .pokerTextFieldChrome(isError: serverUrlError != nil)
-                                    .onChange(of: serverUrl) { _, newVal in
+                                    .onChange(of: serverUrl) { oldVal, newVal in
                                         if serverUrlError != nil {
                                             if case let .failure(err) = api.normalizeAndValidateServerUrl(newVal) {
                                                 serverUrlError = err.userFriendlyMessage(fallback: "Invalid server URL")
                                             } else {
                                                 serverUrlError = nil
                                             }
+                                        }
+                                        if oldVal.trimmingCharacters(in: .whitespacesAndNewlines) != newVal.trimmingCharacters(in: .whitespacesAndNewlines) {
+                                            resetPhoneAuthForServerChange()
                                         }
                                         scheduleProviderDiscovery(debounceMs: 350)
                                     }
@@ -311,11 +318,13 @@ struct AuthScreen: View {
                     }
                     #endif
 
-                    // Social Sign-In Card (when server advertises any allowed social provider)
+                    // Sign-In Card (Phone OTP + Social Providers when advertised & enabled)
+                    let showPhone = providers.phone.enabled && remoteConfig.auth.phoneEnabled
                     let showFacebook = (isDebugBuild || remoteConfig.auth.facebookEnabled) && providers.facebook.enabled
                     let showApple = providers.apple.enabled && remoteConfig.auth.appleEnabled
                     let showGoogle = providers.google.enabled && remoteConfig.auth.googleEnabled
-                    if showApple || showGoogle || showFacebook {
+                    let isAnyAuthLoading = gateState.loading || phoneState.loading
+                    if showPhone || showApple || showGoogle || showFacebook {
                         PokerSurfaceCard(accentBorder: false, cornerRadius: 16, padding: 16) {
                             VStack(alignment: .leading, spacing: 10) {
                                 Text("Sign In")
@@ -324,6 +333,21 @@ struct AuthScreen: View {
                                     .textCase(.uppercase)
                                     .foregroundColor(PokerColors.textMuted)
                                     .padding(.bottom, 2)
+
+                                if showPhone {
+                                    phoneAuthSection(isAnyAuthLoading: isAnyAuthLoading)
+
+                                    if showApple || showGoogle || showFacebook {
+                                        HStack(spacing: 10) {
+                                            PokerHairlineDivider()
+                                            Text("OR")
+                                                .font(.system(size: 11, weight: .bold))
+                                                .foregroundColor(PokerColors.textMuted)
+                                            PokerHairlineDivider()
+                                        }
+                                        .padding(.vertical, 4)
+                                    }
+                                }
 
                                 if showApple {
                                     Button {
@@ -343,7 +367,7 @@ struct AuthScreen: View {
                                         .background(Color.white, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                                     }
                                     .accessibilityIdentifier("auth_apple_btn")
-                                    .disabled(gateState.loading)
+                                    .disabled(isAnyAuthLoading)
                                 }
 
                                 if showGoogle {
@@ -372,7 +396,7 @@ struct AuthScreen: View {
                                         )
                                     }
                                     .accessibilityIdentifier("auth_google_btn")
-                                    .disabled(gateState.loading)
+                                    .disabled(isAnyAuthLoading)
                                 }
 
                                 if showFacebook {
@@ -395,7 +419,7 @@ struct AuthScreen: View {
                                         .background(Color(hex: 0x1877F2), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                                     }
                                     .accessibilityIdentifier("auth_facebook_btn")
-                                    .disabled(gateState.loading)
+                                    .disabled(isAnyAuthLoading)
                                 }
                             }
                         }
@@ -476,7 +500,7 @@ struct AuthScreen: View {
                             }
                             .frame(maxWidth: .infinity, alignment: .center)
                         }
-                    } else if !providers.apple.enabled && !providers.google.enabled && !showFacebook {
+                    } else if !showPhone && !showApple && !showGoogle && !showFacebook {
                         PokerSurfaceCard(accentBorder: false, cornerRadius: 14, padding: 14) {
                             Text("No sign-in methods are enabled on this server.")
                                 .font(.system(size: 13))
@@ -522,6 +546,8 @@ struct AuthScreen: View {
         }
         .onDisappear {
             providerFetchTask?.cancel()
+            phoneAuthTask?.cancel()
+            phoneAuthTask = nil
         }
         .sheet(isPresented: $showFairDealGuide) {
             FairDealSecuritySheetView(
@@ -608,9 +634,18 @@ struct AuthScreen: View {
         }
     }
 
+    private func resetPhoneAuthForServerChange() {
+        phoneAuthTask?.cancel()
+        phoneAuthTask = nil
+        phoneState = PhoneAuthReducer.reset(providers: providers.phone)
+    }
+
     private func selectPreset(_ targetUrl: String) {
         serverUrl = targetUrl
         serverUrlError = nil
+        if lastDiscoveryServerUrl != targetUrl {
+            resetPhoneAuthForServerChange()
+        }
         onServerUrlChanged(targetUrl)
         scheduleProviderDiscovery(debounceMs: 0)
     }
@@ -632,11 +667,223 @@ struct AuthScreen: View {
             guard !Task.isCancelled else { return }
             switch res {
             case let .success(fetched):
+                let serverChanged = lastDiscoveryServerUrl != normalized
+                lastDiscoveryServerUrl = normalized
                 providers = fetched
                 providersLoaded = true
                 providerFetchFailed = false
+                if serverChanged {
+                    resetPhoneAuthForServerChange()
+                } else {
+                    phoneState = PhoneAuthReducer.syncProviders(phoneState, providers: fetched.phone)
+                }
             case .failure:
                 providerFetchFailed = true
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func phoneAuthSection(isAnyAuthLoading: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if phoneState.step == .enterPhone {
+                Text("Continue with Phone")
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundColor(PokerColors.textPrimary)
+
+                HStack(spacing: 8) {
+                    Menu {
+                        ForEach(phoneState.countryOptions) { option in
+                            Button {
+                                phoneState = PhoneAuthReducer.selectCountry(phoneState, country: option)
+                            } label: {
+                                Text("\(option.flagEmoji) \(option.name) (\(option.dialPrefix))")
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text(phoneState.selectedCountry.flagEmoji)
+                                .font(.system(size: 16))
+                            Text(phoneState.selectedCountry.dialPrefix)
+                                .font(.system(size: 14, weight: .semibold, design: .monospaced))
+                                .foregroundColor(PokerColors.textPrimary)
+                            Image(systemName: "chevron.down")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundColor(PokerColors.textMuted)
+                        }
+                        .padding(.horizontal, 10)
+                        .frame(minHeight: 44)
+                        .background(PokerColors.deepBg, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .strokeBorder(PokerColors.borderSubtle, lineWidth: 1)
+                        )
+                    }
+                    .accessibilityIdentifier("auth_phone_country_btn")
+                    .accessibilityLabel("Country calling code \(phoneState.selectedCountry.name) \(phoneState.selectedCountry.dialPrefix)")
+                    .disabled(isAnyAuthLoading || phoneState.countryOptions.isEmpty)
+
+                    TextField(
+                        "Phone number",
+                        text: Binding(
+                            get: { phoneState.rawPhoneInput },
+                            set: { phoneState = PhoneAuthReducer.updatePhoneInput(phoneState, input: $0) }
+                        )
+                    )
+                    .keyboardType(.phonePad)
+                    .textContentType(.telephoneNumber)
+                    .autocorrectionDisabled()
+                    .font(.system(size: 15))
+                    .foregroundColor(PokerColors.textPrimary)
+                    .frame(minHeight: 24)
+                    .pokerTextFieldChrome(isError: phoneState.errorMessage != nil)
+                    .accessibilityIdentifier("auth_phone_input")
+                    .disabled(isAnyAuthLoading)
+                }
+
+                if let err = phoneState.errorMessage {
+                    Text(err)
+                        .font(.system(size: 11.5))
+                        .foregroundColor(PokerColors.errorTint)
+                }
+
+                PokerPrimaryButton(
+                    "Send Code",
+                    systemImage: "message.fill",
+                    isLoading: phoneState.loading,
+                    isDisabled: gateState.loading,
+                    action: submitSendPhoneOtp
+                )
+                .accessibilityIdentifier("auth_phone_send_btn")
+            } else {
+                Text("Enter the \(phoneState.otpLength)-digit code sent to \(phoneState.phoneMasked ?? phoneState.normalizedPhone ?? "your phone").")
+                    .font(.system(size: 12.5))
+                    .foregroundColor(PokerColors.textMuted)
+
+                TextField(
+                    "6-digit code",
+                    text: Binding(
+                        get: { phoneState.otpCode },
+                        set: { phoneState = PhoneAuthReducer.updateOtpCode(phoneState, input: $0) }
+                    )
+                )
+                .keyboardType(.numberPad)
+                .textContentType(.oneTimeCode)
+                .autocorrectionDisabled()
+                .font(.system(size: 18, weight: .bold, design: .monospaced))
+                .foregroundColor(PokerColors.textPrimary)
+                .pokerTextFieldChrome(isError: phoneState.errorMessage != nil)
+                .accessibilityIdentifier("auth_phone_otp_input")
+                .disabled(isAnyAuthLoading)
+
+                if let err = phoneState.errorMessage {
+                    Text(err)
+                        .font(.system(size: 11.5))
+                        .foregroundColor(PokerColors.errorTint)
+                }
+
+                PokerPrimaryButton(
+                    "Verify & Continue",
+                    systemImage: "checkmark.shield.fill",
+                    isLoading: phoneState.loading,
+                    isDisabled: gateState.loading,
+                    action: submitVerifyPhoneOtp
+                )
+                .accessibilityIdentifier("auth_phone_verify_btn")
+
+                TimelineView(.periodic(from: .now, by: 1.0)) { context in
+                    let remaining = PhoneAuthReducer.remainingResendSeconds(phoneState, now: context.date)
+                    HStack(spacing: 8) {
+                        Button {
+                            submitSendPhoneOtp()
+                        } label: {
+                            Text(remaining > 0 ? "Resend in \(remaining)s" : "Resend Code")
+                                .font(.system(size: 12.5, weight: .semibold))
+                                .foregroundColor(remaining > 0 ? PokerColors.textMuted : PokerColors.gold)
+                                .frame(minHeight: 44)
+                                .padding(.horizontal, 6)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("auth_phone_resend_btn")
+                        .disabled(remaining > 0 || isAnyAuthLoading)
+
+                        Spacer()
+
+                        Button {
+                            phoneState = PhoneAuthReducer.changeNumber(phoneState)
+                        } label: {
+                            Text("Change Number")
+                                .font(.system(size: 12.5, weight: .semibold))
+                                .foregroundColor(PokerColors.textMuted)
+                                .frame(minHeight: 44)
+                                .padding(.horizontal, 6)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(isAnyAuthLoading)
+                    }
+                }
+            }
+        }
+    }
+
+    private func submitSendPhoneOtp() {
+        guard let normalizedUrl = validateServerUrl() else { return }
+        let (nextState, e164) = PhoneAuthReducer.beginSendOtp(phoneState, now: Date())
+        phoneState = nextState
+        guard let e164 else { return }
+
+        phoneAuthTask?.cancel()
+        phoneAuthTask = Task {
+            let res = await api.requestPhoneOtp(baseUrl: normalizedUrl, phone: e164)
+            guard !Task.isCancelled else { return }
+            phoneAuthTask = nil
+            switch res {
+            case let .success(dispatch):
+                phoneState = PhoneAuthReducer.otpSent(phoneState, e164Phone: e164, response: dispatch, now: Date())
+            case let .failure(err):
+                if isBenignCancellationError(err) { return }
+                phoneState = PhoneAuthReducer.applyOtpError(
+                    phoneState,
+                    error: err,
+                    fallback: "Unable to send verification code. Please try again.",
+                    now: Date()
+                )
+            }
+        }
+    }
+
+    private func submitVerifyPhoneOtp() {
+        guard let normalizedUrl = validateServerUrl() else { return }
+        let (nextState, e164, code) = PhoneAuthReducer.beginVerifyOtp(phoneState)
+        phoneState = nextState
+        guard let e164, let code else { return }
+
+        phoneAuthTask?.cancel()
+        phoneAuthTask = Task {
+            let res = await api.verifyPhoneOtp(baseUrl: normalizedUrl, phone: e164, code: code)
+            guard !Task.isCancelled else { return }
+            phoneAuthTask = nil
+            switch res {
+            case let .success(auth):
+                phoneState.loading = false
+                switch AuthFlowReducer.handleAuthResponse(normalizedServerUrl: normalizedUrl, auth: auth) {
+                case let .authenticated(session):
+                    phoneState = PhoneAuthReducer.reset(providers: providers.phone)
+                    gateState = AuthGateState()
+                    onAuthenticated(session)
+                case let .requireAgeGate(nextGate):
+                    gateState = nextGate
+                }
+            case let .failure(err):
+                if isBenignCancellationError(err) { return }
+                phoneState = PhoneAuthReducer.applyOtpError(
+                    phoneState,
+                    error: err,
+                    fallback: "Verification failed. Please check your code and try again.",
+                    now: Date()
+                )
             }
         }
     }

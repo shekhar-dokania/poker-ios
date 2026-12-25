@@ -1402,6 +1402,7 @@ final class ApiAndWsContractTests: XCTestCase {
         XCTAssertFalse(cfg.auth.googleEnabled)
         XCTAssertFalse(cfg.auth.appleEnabled)
         XCTAssertFalse(cfg.auth.facebookEnabled)
+        XCTAssertFalse(cfg.auth.phoneEnabled)
         XCTAssertEqual("https://www.facebook.com/v21.0/dialog/oauth", cfg.auth.facebookOauthDialogUrl)
         XCTAssertTrue(cfg.billing.iapEnabled.ios)
         XCTAssertFalse(cfg.billing.betaPurchaseEnabled)
@@ -1709,16 +1710,23 @@ final class ApiAndWsContractTests: XCTestCase {
     // MARK: - 13. Mixed-Version (N-1 / N / N+1) JSON Compatibility
 
     func testMixedVersionJsonCompatForRemoteConfig() throws {
-        // N-1: older server omits newly added sections and optional fields.
-        let nMinus1 = Data(#"{"schema_version":1,"config_version":3,"maintenance":{"enabled":true}}"#.utf8)
+        // N-1: older server omits newly added sections and optional fields (including auth.providers.phone).
+        let nMinus1 = Data(#"{"schema_version":1,"config_version":3,"maintenance":{"enabled":true},"auth":{"dev_login_enabled":false,"providers":{"apple":{"enabled":true}}}}"#.utf8)
         let oldCfg = try JSONDecoder().decode(RemoteConfig.self, from: nMinus1)
         XCTAssertEqual(1, oldCfg.schemaVersion)
         XCTAssertEqual(3, oldCfg.configVersion)
         XCTAssertTrue(oldCfg.maintenance.enabled)
+        XCTAssertTrue(oldCfg.auth.appleEnabled)
+        XCTAssertTrue(oldCfg.auth.phoneEnabled, "N-1 RemoteAuthConfig must default phoneEnabled to true when phone is omitted")
         XCTAssertEqual(RemoteConfig.default.tournaments.enabled, oldCfg.tournaments.enabled)
         XCTAssertEqual(RemoteConfig.default.stats.enabled, oldCfg.stats.enabled)
         XCTAssertEqual(RemoteConfig.default.quickSeat.enabled, oldCfg.quickSeat.enabled)
         XCTAssertEqual(RemoteConfig.default.limits, oldCfg.limits)
+
+        // N server explicit kill-switch: auth.providers.phone.enabled = false must be obeyed.
+        let killSwitch = Data(#"{"schema_version":1,"config_version":4,"auth":{"providers":{"phone":{"enabled":false}}}}"#.utf8)
+        let killCfg = try JSONDecoder().decode(RemoteConfig.self, from: killSwitch)
+        XCTAssertFalse(killCfg.auth.phoneEnabled)
 
         // N+1: newer server includes unknown top-level and nested fields.
         let nPlus1 = Data(

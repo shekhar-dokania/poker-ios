@@ -11,7 +11,7 @@ Canonical UI test identifiers in **iOS** (SwiftUI `.accessibilityIdentifier(...)
 
 | Category | Identifiers |
 | --- | ---: |
-| Auth | 7 |
+| Auth | 13 |
 | Lobby | 10 |
 | Table | 12 |
 | Tournament | 5 |
@@ -24,6 +24,12 @@ Canonical UI test identifiers in **iOS** (SwiftUI `.accessibilityIdentifier(...)
 | Test ID | File & Control | Notes |
 | --- | --- | --- |
 | `auth_pending_link_banner` | `Sources/ClubPokerApp/Screens/AuthScreen.swift` | Shown when account linking requires confirmation. |
+| `auth_phone_country_btn` | `Sources/ClubPokerApp/Screens/AuthScreen.swift` | Phone sign-in country calling-code picker button (`>= 44pt` touch target). |
+| `auth_phone_input` | `Sources/ClubPokerApp/Screens/AuthScreen.swift` | Phone number text field (`.phonePad`, `.telephoneNumber`). |
+| `auth_phone_send_btn` | `Sources/ClubPokerApp/Screens/AuthScreen.swift` | Send SMS verification code button. |
+| `auth_phone_otp_input` | `Sources/ClubPokerApp/Screens/AuthScreen.swift` | 6-digit OTP verification code input (`.numberPad`, `.oneTimeCode`). |
+| `auth_phone_verify_btn` | `Sources/ClubPokerApp/Screens/AuthScreen.swift` | Verify OTP & sign in button. |
+| `auth_phone_resend_btn` | `Sources/ClubPokerApp/Screens/AuthScreen.swift` | Resend OTP button with wall-clock deadline countdown. |
 | `auth_apple_btn` | `Sources/ClubPokerApp/Screens/AuthScreen.swift` | Sign in with Apple button. |
 | `auth_google_btn` | `Sources/ClubPokerApp/Screens/AuthScreen.swift` | Google Sign-In button. |
 | `auth_facebook_btn` | `Sources/ClubPokerApp/Screens/AuthScreen.swift` | Facebook Login button. |
@@ -54,10 +60,8 @@ Canonical UI test identifiers in **iOS** (SwiftUI `.accessibilityIdentifier(...)
 | `table_hud_seat_0` .. `table_hud_seat_8` | `Sources/ClubPokerApp/Screens/TableScreen.swift` | Opponent stats HUD badge per seat. |
 | `table_hand_strength_pill` | `Sources/ClubPokerApp/Components/PeekableHoleCardTrayView.swift` | Hero hand strength label pill. |
 | `HoleCardTouchSurface` | `Sources/ClubPokerApp/Components/PeekableHoleCardTrayView.swift` | UIKit peek/drag touch surface for hole cards. |
-| `hole_cards_tray` | `Sources/ClubPokerApp/Components/RealWorldActionTrayView.swift` | Shared by Real-World and Quick Buttons layouts. |
-| `action_fold` | `Sources/ClubPokerApp/Components/RealWorldActionTrayView.swift` | Fold button (Quick Buttons mode; has `.accessibilityHint`). |
-| `action_check_call` | `Sources/ClubPokerApp/Components/RealWorldActionTrayView.swift` | Check / Call button (Quick Buttons mode; has `.accessibilityHint`). |
-| `action_bet_raise` | `Sources/ClubPokerApp/Components/RealWorldActionTrayView.swift` | Bet / Raise / All-In button (Quick Buttons) or radial wheel (Real-World); has `.accessibilityHint`. |
+| `hole_cards_tray` | `Sources/ClubPokerApp/Components/RealWorldActionTrayView.swift` | Real-World Felt hole cards tray. |
+| `action_bet_raise` | `Sources/ClubPokerApp/Components/RealWorldActionTrayView.swift` | Radial betting wheel (Real-World Felt); has `.accessibilityHint`. |
 | `action_allin_preset` | `Sources/ClubPokerApp/Components/RealWorldActionTrayView.swift` | All-In bet sizing preset button. |
 | `rit_accept_btn` | `Sources/ClubPokerApp/Components/RealWorldActionTrayView.swift` | Run It Twice accept button. |
 | `intel_tab_<tab>` | `Sources/ClubPokerApp/Screens/TableScreen.swift` | Dynamic tab IDs in opponent intel sheet. |

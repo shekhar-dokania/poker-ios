@@ -881,6 +881,299 @@ final class SocialAuthAndRefreshTests: XCTestCase {
         XCTAssertEqual(1900, upgraded.expiresAtSecs)
     }
 
+    // MARK: - 6. Phone OTP Auth Contracts, Reducer, Error Mapping & Scrubber
+
+    func testPhoneProviderDiscoveryAndOtpEndpointsContract() async throws {
+        let recorded = SocialLockedBox<[SocialMockRequest]>([])
+        let includePhoneProvider = SocialLockedBox(true)
+        let conflictOnLink = SocialLockedBox(false)
+
+        let api = makeMockApiClient { req in
+            recorded.withLock { $0.append(req) }
+
+            switch (req.method, req.path) {
+            case ("GET", "/v1/auth/providers"):
+                let phoneBlock = includePhoneProvider.value
+                    ? #"""
+                      ,
+                      "phone": {
+                        "enabled": true,
+                        "otp_length": 6,
+                        "resend_cooldown_secs": 60,
+                        "allowed_country_codes": ["1", "44", "91"],
+                        "india_dlt_enabled": false,
+                        "default_country_code": "44"
+                      }
+                    """#
+                    : ""
+                let json = """
+                {
+                  "dev_login_enabled": false,
+                  "google": {"enabled": false},
+                  "apple": {"enabled": false},
+                  "facebook": {"enabled": false}\(phoneBlock)
+                }
+                """
+                return SocialMockResponse(status: 200, body: Data(json.utf8))
+
+            case ("POST", "/v1/auth/phone/request"):
+                let body = (try? MiniJson.parseObject(req.body)) ?? [:]
+                if body.optString("phone") == "+14155550000" {
+                    return SocialMockResponse(
+                        status: 429,
+                        body: Data(#"{"error":"rate_limited","message":"Please wait 45 seconds before requesting another code.","retry_after_secs":45}"#.utf8),
+                        headers: ["Retry-After": "45"]
+                    )
+                }
+                if body.optString("phone") == "+14155550001" {
+                    return SocialMockResponse(
+                        status: 429,
+                        body: Data(#"{"error":"otp_locked_out","message":"Too many failed verification attempts. Please try again later."}"#.utf8),
+                        headers: ["Retry-After": "900"]
+                    )
+                }
+                return SocialMockResponse(
+                    status: 200,
+                    body: Data(#"{"sent":true,"phone_masked":"+1••••••2671","expires_in_secs":300,"resend_cooldown_secs":60}"#.utf8)
+                )
+
+            case ("POST", "/v1/auth/phone/verify"):
+                let body = (try? MiniJson.parseObject(req.body)) ?? [:]
+                if body.optString("code") == "000000" {
+                    return SocialMockResponse(
+                        status: 400,
+                        body: Data(#"{"error":"invalid_otp_code","message":"Invalid verification code. Please check and try again."}"#.utf8)
+                    )
+                }
+                return SocialMockResponse(
+                    status: 200,
+                    body: Data(#"{"access_token":"phone-jwt","expires_at_secs":1765500900,"refresh_token":"rt_p1","refresh_expires_at_secs":1768092900,"session_id":"sess_p1","user_id":501,"display_name":"Pocket Aces","age_verified_18_plus":false,"is_new_user":true,"provider":"phone_e164"}"#.utf8)
+                )
+
+            case ("POST", "/v1/auth/phone/link"):
+                if conflictOnLink.value {
+                    return SocialMockResponse(
+                        status: 409,
+                        body: Data(#"{"error":"provider_already_bound","message":"This phone number or sign-in account is already linked."}"#.utf8)
+                    )
+                }
+                return SocialMockResponse(
+                    status: 200,
+                    body: Data(#"{"linked":true,"user_id":501,"phone_masked":"+1••••••2671"}"#.utf8)
+                )
+
+            case ("GET", "/v1/users/me"):
+                return SocialMockResponse(
+                    status: 200,
+                    body: Data(#"{"user_id":501,"display_name":"Pocket Aces","age_verified_18_plus":true,"avatar_id":null,"phone_masked":"+1••••••2671"}"#.utf8)
+                )
+
+            default:
+                return SocialMockResponse(status: 404, body: Data(#"{"error":"not_found"}"#.utf8))
+            }
+        }
+        defer { SocialMockURLProtocol.clearHandler() }
+
+        let base = "http://127.0.0.1:8443"
+
+        // N server with phone capability
+        let providers = try await api.getAuthProviders(baseUrl: base).get()
+        XCTAssertTrue(providers.phone.enabled)
+        XCTAssertEqual(6, providers.phone.otpLength)
+        XCTAssertEqual(60, providers.phone.resendCooldownSecs)
+        XCTAssertEqual(["1", "44", "91"], providers.phone.allowedCountryCodes)
+        XCTAssertFalse(providers.phone.indiaDltEnabled)
+        XCTAssertEqual("44", providers.phone.defaultCountryCode)
+
+        // N-1 server omitting "phone" defaults phone.enabled = false
+        includePhoneProvider.withLock { $0 = false }
+        let legacyProviders = try await api.getAuthProviders(baseUrl: base).get()
+        XCTAssertFalse(legacyProviders.phone.enabled)
+
+        // Request OTP success & 429 rate-limit error
+        let dispatch = try await api.requestPhoneOtp(baseUrl: base, phone: "+14155552671").get()
+        XCTAssertTrue(dispatch.sent)
+        XCTAssertEqual("+1••••••2671", dispatch.phoneMasked)
+        XCTAssertEqual(300, dispatch.expiresInSecs)
+        XCTAssertEqual(60, dispatch.resendCooldownSecs)
+
+        let rateLimited = await api.requestPhoneOtp(baseUrl: base, phone: "+14155550000")
+        guard case let .failure(rlErr) = rateLimited else {
+            return XCTFail("Expected 429 rate_limited error")
+        }
+        XCTAssertTrue(rlErr.userFriendlyMessage.contains("45 seconds"))
+        XCTAssertEqual(45, (rlErr as? PokerApiError)?.retryAfterSecs)
+        let cooldownBase = Date(timeIntervalSince1970: 1_700_000_000)
+        let rlState = PhoneAuthReducer.applyOtpError(
+            PhoneAuthState(step: .enterOtp),
+            error: rlErr,
+            fallback: "Unable to send verification code.",
+            now: cooldownBase
+        )
+        XCTAssertEqual(45, rlState.resendCooldownSecs)
+        XCTAssertEqual(45, PhoneAuthReducer.remainingResendSeconds(rlState, now: cooldownBase))
+        XCTAssertEqual(0, PhoneAuthReducer.remainingResendSeconds(rlState, now: cooldownBase.addingTimeInterval(45)))
+
+        let headerLocked = await api.requestPhoneOtp(baseUrl: base, phone: "+14155550001")
+        guard case let .failure(lockErr) = headerLocked else {
+            return XCTFail("Expected 429 otp_locked_out error")
+        }
+        XCTAssertEqual(900, (lockErr as? PokerApiError)?.retryAfterSecs)
+        let lockState = PhoneAuthReducer.applyOtpError(
+            PhoneAuthState(step: .enterOtp),
+            error: lockErr,
+            fallback: "Locked out",
+            now: cooldownBase
+        )
+        XCTAssertEqual(900, lockState.resendCooldownSecs)
+        XCTAssertEqual(900, PhoneAuthReducer.remainingResendSeconds(lockState, now: cooldownBase))
+
+        // Verify OTP invalid & valid
+        let invalidVerify = await api.verifyPhoneOtp(baseUrl: base, phone: "+14155552671", code: "000000")
+        guard case let .failure(invErr) = invalidVerify else {
+            return XCTFail("Expected invalid_otp_code error")
+        }
+        XCTAssertEqual("Invalid verification code. Please check and try again.", invErr.userFriendlyMessage)
+
+        let auth = try await api.verifyPhoneOtp(baseUrl: base, phone: "+14155552671", code: "482910").get()
+        XCTAssertEqual("phone-jwt", auth.accessToken)
+        XCTAssertEqual("phone_e164", auth.provider)
+        XCTAssertFalse(auth.ageVerified)
+        XCTAssertTrue(auth.isNewUser)
+
+        // Link phone 200 & 409 conflict
+        let linked = try await api.linkPhoneOtp(baseUrl: base, authJwt: "phone-jwt", phone: "+14155552671", code: "482910").get()
+        XCTAssertTrue(linked.linked)
+        XCTAssertEqual(501, linked.userId)
+        XCTAssertEqual("+1••••••2671", linked.phoneMasked)
+        XCTAssertEqual("Bearer phone-jwt", recorded.value.last { $0.path == "/v1/auth/phone/link" }?.authorization)
+
+        conflictOnLink.withLock { $0 = true }
+        let conflictRes = await api.linkPhoneOtp(baseUrl: base, authJwt: "phone-jwt", phone: "+14155552671", code: "482910")
+        guard case let .failure(conflictErr) = conflictRes else {
+            return XCTFail("Expected 409 provider_already_bound")
+        }
+        XCTAssertTrue(conflictErr.userFriendlyMessage.contains("already linked"))
+
+        // Profile phone_masked
+        let profile = try await api.getMyProfile(baseUrl: base, authJwt: "phone-jwt").get()
+        XCTAssertEqual("+1••••••2671", profile.phoneMasked)
+
+        // Error code mappings
+        XCTAssertEqual(
+            "Your verification code has expired. Please request a new one.",
+            formatUserFriendlyError("HTTP 400 (otp_expired): expired")
+        )
+        XCTAssertEqual(
+            "Too many failed verification attempts. Please wait and try again later.",
+            formatUserFriendlyError("HTTP 429 (otp_locked_out): locked")
+        )
+        XCTAssertEqual(
+            "SMS verification is not currently available for this region.",
+            formatUserFriendlyError("HTTP 400 (phone_region_unsupported): region")
+        )
+        XCTAssertEqual(
+            "Please enter a valid phone number in international format.",
+            formatUserFriendlyError("HTTP 400 (invalid_phone_number): invalid")
+        )
+    }
+
+    func testPhoneAuthReducerCountryFilteringE164AndDateTimer() {
+        // 1. Country filtering hides +91 when indiaDltEnabled == false and applies defaultCountryCode fallback
+        let noIndiaCfg = PhoneProviderConfig(
+            enabled: true,
+            otpLength: 6,
+            resendCooldownSecs: 60,
+            allowedCountryCodes: ["1", "44", "91"],
+            indiaDltEnabled: false,
+            defaultCountryCode: "91" // disallowed -> falls back to "1"
+        )
+        var state = PhoneAuthReducer.syncProviders(PhoneAuthState(), providers: noIndiaCfg)
+        XCTAssertEqual(["1", "44"], state.countryOptions.map(\.callingCode))
+        XCTAssertEqual("1", state.selectedCountry.callingCode)
+
+        // 2. When indiaDltEnabled == true and allowed, +91 is visible and selectable
+        let withIndiaCfg = PhoneProviderConfig(
+            enabled: true,
+            otpLength: 6,
+            resendCooldownSecs: 60,
+            allowedCountryCodes: ["1", "44", "91"],
+            indiaDltEnabled: true,
+            defaultCountryCode: "91"
+        )
+        let indiaState = PhoneAuthReducer.syncProviders(PhoneAuthState(), providers: withIndiaCfg)
+        XCTAssertEqual(["1", "91", "44"], indiaState.countryOptions.map(\.callingCode))
+        XCTAssertEqual("91", indiaState.selectedCountry.callingCode)
+
+        // 3. Pasted +-prefixed E.164 numbers never double-prepend the selected calling code
+        let ukOption = state.countryOptions.first { $0.callingCode == "44" }!
+        state = PhoneAuthReducer.selectCountry(state, country: ukOption)
+        state = PhoneAuthReducer.updatePhoneInput(state, input: " +1 (415) 555-2671 ")
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let (sendingState, normalized) = PhoneAuthReducer.beginSendOtp(state, now: now)
+        XCTAssertEqual("+14155552671", normalized)
+        XCTAssertTrue(sendingState.loading)
+        XCTAssertNil(sendingState.errorMessage)
+
+        // Pasting +91 while indiaDltEnabled == false fails closed
+        let blockedIndia = PhoneAuthReducer.updatePhoneInput(state, input: "+91 9876543210")
+        let (blockedState, blockedPhone) = PhoneAuthReducer.beginSendOtp(blockedIndia, now: now)
+        XCTAssertNil(blockedPhone)
+        XCTAssertNotNil(blockedState.errorMessage)
+
+        // 4. Date-based resend countdown survives app-switching (elapsed wall-clock time)
+        let sentState = PhoneAuthReducer.otpSent(
+            sendingState,
+            e164Phone: "+14155552671",
+            response: PhoneOtpDispatchResponse(sent: true, phoneMasked: "+1••••••2671", expiresInSecs: 300, resendCooldownSecs: 60),
+            now: now
+        )
+        XCTAssertEqual(.enterOtp, sentState.step)
+        XCTAssertEqual(60, PhoneAuthReducer.remainingResendSeconds(sentState, now: now))
+        XCTAssertEqual(15, PhoneAuthReducer.remainingResendSeconds(sentState, now: now.addingTimeInterval(45)))
+        XCTAssertEqual(0, PhoneAuthReducer.remainingResendSeconds(sentState, now: now.addingTimeInterval(60)))
+
+        // 5. Reset clears phone state cleanly on serverUrl change
+        let resetState = PhoneAuthReducer.reset(providers: noIndiaCfg)
+        XCTAssertEqual(.enterPhone, resetState.step)
+        XCTAssertEqual("", resetState.rawPhoneInput)
+        XCTAssertEqual("", resetState.otpCode)
+        XCTAssertNil(resetState.normalizedPhone)
+        XCTAssertNil(resetState.resendAvailableAt)
+    }
+
+    func testSentryScrubberRedactsPhoneKeysAndE164WithoutFalsePositives() {
+        // Sensitive phone & OTP keys redacted in dictionaries
+        let dict = SentryScrubber.scrubDictionary([
+            "phone": "+14155552671",
+            "phone_number": "+919876543210",
+            "e164": "+447911123456",
+            "otp": "482910",
+            "otp_code": "482910",
+            "verification_code": "482910",
+            "chip_delta": "+1000000",
+        ])
+        XCTAssertEqual("[REDACTED]", dict["phone"] as? String)
+        XCTAssertEqual("[REDACTED]", dict["phone_number"] as? String)
+        XCTAssertEqual("[REDACTED]", dict["e164"] as? String)
+        XCTAssertEqual("[REDACTED]", dict["otp"] as? String)
+        XCTAssertEqual("[REDACTED]", dict["otp_code"] as? String)
+        XCTAssertEqual("[REDACTED]", dict["verification_code"] as? String)
+        XCTAssertEqual("+1000000", dict["chip_delta"] as? String)
+
+        // Subaddressed email must be scrubbed as a whole email BEFORE E.164 phone redaction
+        let emailAndPhone = SentryScrubber.scrubText(
+            "Contact alice+12345678@example.com or +14155552671 / +919876543210; net_delta=+1000000 chips"
+        )
+        XCTAssertFalse(emailAndPhone.contains("alice"))
+        XCTAssertFalse(emailAndPhone.contains("12345678"))
+        XCTAssertFalse(emailAndPhone.contains("example.com"))
+        XCTAssertFalse(emailAndPhone.contains("4155552671"))
+        XCTAssertFalse(emailAndPhone.contains("9876543210"))
+        XCTAssertTrue(emailAndPhone.contains("net_delta=+1000000 chips"), "Chip delta +1000000 must never be falsely redacted: \(emailAndPhone)")
+        XCTAssertEqual("Contact [REDACTED] or [REDACTED] / [REDACTED]; net_delta=+1000000 chips", emailAndPhone)
+    }
+
     // MARK: - Helpers
 
     private func makeMockApiClient(
@@ -944,6 +1237,13 @@ private struct SocialMockRequest: Sendable {
 private struct SocialMockResponse: Sendable {
     let status: Int
     let body: Data
+    let headers: [String: String]
+
+    init(status: Int, body: Data, headers: [String: String] = [:]) {
+        self.status = status
+        self.body = body
+        self.headers = headers
+    }
 }
 
 private final class SocialMockURLProtocol: URLProtocol, @unchecked Sendable {
@@ -984,14 +1284,18 @@ private final class SocialMockURLProtocol: URLProtocol, @unchecked Sendable {
             body: String(data: bodyData, encoding: .utf8) ?? ""
         )
         let resp = active(req)
+        var headerFields: [String: String] = [
+            "Content-Type": "application/json",
+            "Content-Length": String(resp.body.count),
+        ]
+        for (k, v) in resp.headers {
+            headerFields[k] = v
+        }
         let httpResp = HTTPURLResponse(
             url: url,
             statusCode: resp.status,
             httpVersion: "HTTP/1.1",
-            headerFields: [
-                "Content-Type": "application/json",
-                "Content-Length": String(resp.body.count),
-            ]
+            headerFields: headerFields
         )!
         client?.urlProtocol(self, didReceive: httpResp, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: resp.body)

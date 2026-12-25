@@ -6,13 +6,6 @@ import XCTest
 
 final class RealWorldActionTrayTests: XCTestCase {
 
-    func testControlModeDefaultsToRealWorldAndRoundTrips() {
-        XCTAssertEqual(.realWorld, GameplayDisplayPrefs().controlMode)
-        XCTAssertEqual(.realWorld, TableControlMode.fromKey(nil))
-        XCTAssertEqual(.realWorld, TableControlMode.fromKey("real_world"))
-        XCTAssertEqual(.mobileButtons, TableControlMode.fromKey("mobile_buttons"))
-    }
-
     func testChipTossThresholdRequiresUpwardDragPastLine() {
         XCTAssertFalse(isChipTossCommitted(dragY: 0, thresholdPx: 120))
         XCTAssertFalse(isChipTossCommitted(dragY: 40, thresholdPx: 120))

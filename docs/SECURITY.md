@@ -15,9 +15,16 @@ This document tracks client-side security controls for the Ace Kicker iOS app (`
 - Scrubs:
   - `Bearer <token>` and `Bearer%20<token>` values
   - Compact JWT strings (`eyJ...`)
-  - Sensitive URL query and fragment parameters (`token`, `access_token`, `refresh_token`, `id_token`, `auth_token`, `jwt`, `invite_code`, `authorization`, `api_key`, `client_secret`, `secret`, `password`, `code`, `sig`, `signature`, `nonce`, `otp`, `state`)
+  - Sensitive URL query and fragment parameters (`token`, `access_token`, `refresh_token`, `id_token`, `auth_token`, `jwt`, `invite_code`, `authorization`, `api_key`, `client_secret`, `secret`, `password`, `code`, `sig`, `signature`, `nonce`, `otp`, `otp_code`, `verification_code`, `phone`, `phone_number`, `e164`, `state`)
+  - Sensitive dictionary/tag keys (`phone`, `phone_number`, `e164`, `otp`, `otp_code`, `verification_code`, plus token/secret/auth keys)
+  - Email addresses and E.164 phone numbers in free text (`scrubText`), always redacting emails before E.164 phones with non-alphanumeric boundaries so subaddressed emails (`alice+12345678@example.com`) and Play Chip deltas (`+1000000`) are handled safely
   - Sensitive request headers (`Authorization`, `Proxy-Authorization`, `Cookie`, `Set-Cookie`), cookies (`nil`), event messages, exception values, tags, extras, contexts, and breadcrumb `message`/`data`.
 - `DiagnosticBreadcrumbBuffer.sanitize(_:)` delegates to `SentryScrubber.scrubText(_:)` so local issue-report buffers apply the same redactions.
+
+### 2b. Phone OTP Sign-In Hardening
+- Phone sign-in (`POST /v1/auth/phone/request` and `POST /v1/auth/phone/verify`) uses server-issued 6-digit OTPs without adding third-party phone SDKs.
+- Country selector options are filtered by server-advertised `allowed_country_codes` and hide `+91` when `india_dlt_enabled` is `false`; Debug/Sandbox server URL changes immediately clear `PhoneAuthState` (`step`, `rawPhoneInput`, `otpCode`, `normalizedPhone`, `resendAvailableAt`).
+- New phone accounts (`age_verified_18_plus = false`) are routed through `AuthFlowReducer` into the mandatory 18+ Age & Terms Confirmation modal before entering the Lobby.
 
 ### 3. StoreKit 2 Account Binding (`SEC-22`)
 - `StoreKitBillingService.purchase(sku:session:)` passes `.appAccountToken(StoreKitBillingService.appAccountToken(for: session.userId))` when `session.userId > 0` (`Sources/ClubPokerCore/Data/StoreKitBillingService.swift`).
@@ -62,7 +69,7 @@ This document tracks client-side security controls for the Ace Kicker iOS app (`
 - Pure helper `shouldMaskHoleCardsForScreenCapture(isCaptured:privacyEnabled:)` (`Sources/ClubPokerCore/Data/UserPreferencesStore.swift`) returns `isCaptured && privacyEnabled`.
 - `TableScreen` initializes `isScreenCaptured` from `UIScreen.main.isCaptured` and observes `UIScreen.capturedDidChangeNotification`.
 - When screen capture/recording is active, `TableScreen` displays a compact `"Screen Recording Active"` pill (`table_screen_recording_pill`) in `noticeBannersSlot`.
-- When the player enables **"Screen Privacy (Recording Guard)"** in Table Settings and capture is active, hero hole cards are masked with an opaque privacy overlay (blocking peek gestures and clearing `forcedRevealedIndices`) and the hero hand-strength pill is suppressed across both Real-World and Quick Buttons layouts.
+- When the player enables **"Screen Privacy (Recording Guard)"** in Table Settings and capture is active, hero hole cards are masked with an opaque privacy overlay (blocking peek gestures and clearing `forcedRevealedIndices`) and the hero hand-strength pill is suppressed on the Real-World Felt layout.
 
 ### 8. Keychain Install Device Identifier (`X-Device-Id`, `SEC-27`)
 - `InstallDeviceIdentity` (`Sources/ClubPokerCore/Data/SessionStore.swift`) generates and persists a random lowercased UUID string in the iOS Keychain (`com.example.clubpoker.device` / `install_device_id`) with `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`.
