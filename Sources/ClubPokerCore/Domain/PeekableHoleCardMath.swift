@@ -61,6 +61,240 @@ public func isCardMuckFlick(
         upwardVelocityPxPerSec >= velocityThresholdPxPerSec
 }
 
+public enum FoldStyle: Sendable, Equatable {
+    case buttonTap
+    case gentleSlide
+    case angledFlick
+    case powerWhip
+}
+
+public struct FoldGestureKinematics: Sendable, Equatable {
+    public let style: FoldStyle
+    public let intensity: Float
+    public let angleNorm: Float
+    public let exitDurationMs: Int
+    public let feltDurationMs: Int
+
+    public init(
+        style: FoldStyle,
+        intensity: Float,
+        angleNorm: Float,
+        exitDurationMs: Int,
+        feltDurationMs: Int
+    ) {
+        self.style = style
+        self.intensity = intensity
+        self.angleNorm = angleNorm
+        self.exitDurationMs = exitDurationMs
+        self.feltDurationMs = feltDurationMs
+    }
+
+    public static func buttonTap() -> FoldGestureKinematics {
+        FoldGestureKinematics(
+            style: .buttonTap,
+            intensity: 0.15,
+            angleNorm: 0,
+            exitDurationMs: 150,
+            feltDurationMs: 370
+        )
+    }
+
+    public static let defaultSubtle = FoldGestureKinematics(
+        style: .gentleSlide,
+        intensity: 0.22,
+        angleNorm: 0,
+        exitDurationMs: 155,
+        feltDurationMs: 380
+    )
+}
+
+public func classifyFoldGesture(
+    dxDp: Float,
+    dyDp: Float,
+    vxDpPerSec: Float,
+    vyDpPerSec: Float,
+    fromButton: Bool = false
+) -> FoldGestureKinematics {
+    if fromButton { return .buttonTap() }
+    let upwardSpeed = max(0, -vyDpPerSec)
+    let speed = hypot(vxDpPerSec, upwardSpeed)
+    let rawLat: Float = upwardSpeed >= 220
+        ? vxDpPerSec / max(upwardSpeed, 180)
+        : dxDp / max(-dyDp, 40)
+    let angleNorm = min(1, max(-1, rawLat / 0.85))
+    let intensity = min(1, max(0.08, (speed - 180) / 1820))
+    let style: FoldStyle
+    if intensity >= 0.72 {
+        style = .powerWhip
+    } else if intensity >= 0.30 || (abs(angleNorm) >= 0.28 && speed >= 340) {
+        style = .angledFlick
+    } else {
+        style = .gentleSlide
+    }
+    let exitDurationMs = min(165, max(110, Int((165 - intensity * 55).rounded())))
+    let feltDurationMs = min(410, max(290, Int((410 - intensity * 120).rounded())))
+    return FoldGestureKinematics(
+        style: style,
+        intensity: intensity,
+        angleNorm: angleNorm,
+        exitDurationMs: exitDurationMs,
+        feltDurationMs: feltDurationMs
+    )
+}
+
+public func resolveFoldFeedbackCue(_ kinematics: FoldGestureKinematics) -> PokerCue {
+    if kinematics.style == .powerWhip ||
+        (kinematics.style == .angledFlick && kinematics.intensity >= 0.52)
+    {
+        return .foldWhip
+    }
+    return .foldMuck
+}
+
+public enum ChipMotionStyle: Sendable, Equatable {
+    case smoothSlide
+    case placedPush
+    case arcedToss
+    case chipSplash
+}
+
+public struct ChipGestureKinematics: Sendable, Equatable {
+    public let style: ChipMotionStyle
+    public let intensity: Float
+    public let angleNorm: Float
+    public let exitDurationMs: Int
+    public let feltDurationMs: Int
+
+    public init(
+        style: ChipMotionStyle,
+        intensity: Float,
+        angleNorm: Float,
+        exitDurationMs: Int,
+        feltDurationMs: Int
+    ) {
+        self.style = style
+        self.intensity = intensity
+        self.angleNorm = angleNorm
+        self.exitDurationMs = exitDurationMs
+        self.feltDurationMs = feltDurationMs
+    }
+
+    public static func smoothSlide(isAllIn: Bool = false) -> ChipGestureKinematics {
+        ChipGestureKinematics(
+            style: .smoothSlide,
+            intensity: 0.12,
+            angleNorm: 0,
+            exitDurationMs: 0,
+            feltDurationMs: isAllIn ? 620 : 480
+        )
+    }
+
+    public static func defaultSubtle(isAllIn: Bool = false) -> ChipGestureKinematics {
+        smoothSlide(isAllIn: isAllIn)
+    }
+
+    public static func opponentBet() -> ChipGestureKinematics {
+        ChipGestureKinematics(
+            style: .arcedToss,
+            intensity: 0.42,
+            angleNorm: 0,
+            exitDurationMs: 120,
+            feltDurationMs: 540
+        )
+    }
+
+    public static func opponentAllIn() -> ChipGestureKinematics {
+        ChipGestureKinematics(
+            style: .chipSplash,
+            intensity: 0.78,
+            angleNorm: 0,
+            exitDurationMs: 110,
+            feltDurationMs: 720
+        )
+    }
+}
+
+public func classifyChipGesture(
+    dxDp: Float,
+    dyDp: Float,
+    vxDpPerSec: Float,
+    vyDpPerSec: Float,
+    wasButtonOrQuickTap: Bool,
+    draggedOverTable: Bool,
+    isAllIn: Bool = false
+) -> ChipGestureKinematics {
+    if wasButtonOrQuickTap { return .smoothSlide(isAllIn: isAllIn) }
+    let upwardSpeed = max(0, -vyDpPerSec)
+    let speed = hypot(vxDpPerSec, upwardSpeed)
+    let rawLat: Float = upwardSpeed >= 240
+        ? vxDpPerSec / max(upwardSpeed, 200)
+        : dxDp / max(-dyDp, 60)
+    let angleNorm = min(1, max(-1, rawLat / 0.85))
+    let rawIntensity = min(1, max(0.18, (speed - 220) / 1520))
+    let style: ChipMotionStyle
+    if isAllIn {
+        style = rawIntensity >= 0.42 ? .chipSplash : .placedPush
+    } else if rawIntensity >= 0.48 {
+        style = .chipSplash
+    } else if speed >= 420 {
+        style = .arcedToss
+    } else if draggedOverTable {
+        style = .placedPush
+    } else {
+        style = .arcedToss
+    }
+    let intensity = (style == .placedPush && !isAllIn)
+        ? min(0.34, max(0.18, rawIntensity))
+        : rawIntensity
+    let exitDurationMs = min(155, max(110, Int((155 - intensity * 45).rounded())))
+    let feltDurationMs: Int
+    switch style {
+    case .smoothSlide: feltDurationMs = isAllIn ? 620 : 480
+    case .placedPush: feltDurationMs = isAllIn ? 640 : 520
+    case .arcedToss: feltDurationMs = 560
+    case .chipSplash: feltDurationMs = isAllIn ? 720 : 660
+    }
+    return ChipGestureKinematics(
+        style: style,
+        intensity: intensity,
+        angleNorm: angleNorm,
+        exitDurationMs: exitDurationMs,
+        feltDurationMs: feltDurationMs
+    )
+}
+
+public func resolveChipFeedbackCue(
+    actionKind: ActionKind,
+    kinematics: ChipGestureKinematics
+) -> PokerCue {
+    if actionKind == .allIn { return .allIn }
+    if kinematics.style == .chipSplash { return .chipSplash }
+    if actionKind == .call {
+        if kinematics.style == .arcedToss && kinematics.intensity >= 0.48 {
+            return .chipBet
+        }
+        return .chipCall
+    }
+    return .chipBet
+}
+
+public func computeShowCashRebuyCta(
+    inTournamentMode: Bool,
+    isQuickSeat: Bool,
+    heroStack: Int64?,
+    heroStatus: SeatStatus?,
+    isHeroTurn: Bool,
+    isPaused: Bool,
+    tableTerminated: Bool,
+    street: Street
+) -> Bool {
+    guard !inTournamentMode, !isQuickSeat, let heroStack, let heroStatus else { return false }
+    guard heroStack == 0, !isHeroTurn, !isPaused, !tableTerminated else { return false }
+    return street == .waiting ||
+        street == .showdown ||
+        (heroStatus != .active && heroStatus != .allIn)
+}
+
 public func resolveHeroShowdownCardVisibility(
     hideByDefaultPref: Bool,
     heroAlreadyShown: Bool,

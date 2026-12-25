@@ -8,6 +8,8 @@ public enum PokerCue: String, CaseIterable, Sendable, Equatable {
     case chipBet
     case allIn
     case foldMuck
+    case foldWhip
+    case chipSplash
     case cardPeek
     case cardDeal
     case yourTurn
@@ -40,6 +42,10 @@ public enum PokerHapticPatterns {
             return HapticWaveform(timingsMs: [0, 18, 28, 26, 32, 52], amplitudes: [0, 160, 0, 215, 0, 255])
         case .foldMuck:
             return HapticWaveform(timingsMs: [0, 26], amplitudes: [0, 95])
+        case .foldWhip:
+            return HapticWaveform(timingsMs: [0, 10, 18, 14], amplitudes: [0, 130, 0, 165])
+        case .chipSplash:
+            return HapticWaveform(timingsMs: [0, 10, 22, 12, 20, 14, 24, 16], amplitudes: [0, 120, 0, 155, 0, 185, 0, 140])
         case .cardPeek:
             return HapticWaveform(timingsMs: [0, 10], amplitudes: [0, 80])
         case .cardDeal:
@@ -68,6 +74,8 @@ public enum PokerSoundSynth {
         case .chipBet: return synthesizeChipBet()
         case .allIn: return synthesizeAllIn()
         case .foldMuck: return synthesizeFoldMuck()
+        case .foldWhip: return synthesizeFoldWhip()
+        case .chipSplash: return synthesizeChipSplash()
         case .cardPeek: return synthesizeCardPeek()
         case .cardDeal: return synthesizeCardDeal()
         case .yourTurn: return synthesizeYourTurn()
@@ -245,6 +253,35 @@ public enum PokerSoundSynth {
         var rng: Int32 = 0x71B2_9C43
         addFeltSlide(&buf, startSec: 0.002, durSec: 0.145, amp: 0.88, rng: &rng)
         return toPcm(buf, gain: 0.70)
+    }
+
+    private static func synthesizeFoldWhip() -> [Int16] {
+        var buf = [Double](repeating: 0.0, count: Int(0.115 * Double(sampleRate)))
+        var rng: Int32 = 0x52D8_4A91
+        let snapLen = Int(0.022 * Double(sampleRate))
+        var prev = 0.0
+        for i in 0..<snapLen {
+            let t = Double(i) / Double(sampleRate)
+            let n = nextNoise(&rng)
+            let hp = n - prev * 0.72
+            prev = n
+            buf[i] += hp * exp(-t / 0.006) * 0.85
+        }
+        addFeltSlide(&buf, startSec: 0.006, durSec: 0.095, amp: 0.92, rng: &rng)
+        return toPcm(buf, gain: 0.78)
+    }
+
+    private static func synthesizeChipSplash() -> [Int16] {
+        var buf = [Double](repeating: 0.0, count: Int(0.26 * Double(sampleRate)))
+        var rng: Int32 = 0x6C41_B3E7
+        addFeltSlide(&buf, startSec: 0.002, durSec: 0.065, amp: 0.28, rng: &rng)
+        let times = [0.005, 0.036, 0.068, 0.104, 0.148]
+        let amps = [0.76, 0.94, 0.88, 0.98, 0.72]
+        let pitches = [0.93, 1.06, 0.98, 1.11, 1.02]
+        for k in times.indices {
+            addDryClayChipClack(&buf, startSec: times[k], amp: amps[k], pitchMul: pitches[k], rng: &rng)
+        }
+        return toPcm(buf, gain: 0.88)
     }
 
     private static func synthesizeCardPeek() -> [Int16] {
@@ -559,6 +596,15 @@ public final class PokerFeedbackEngine: ObservableObject {
             lightImpact.impactOccurred()
         case .allIn:
             heavyImpact.impactOccurred(intensity: 1.0)
+        case .foldWhip:
+            lightImpact.impactOccurred(intensity: 0.85)
+        case .chipSplash:
+            mediumImpact.impactOccurred(intensity: 0.78)
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: 45_000_000)
+                guard let self, !self.released else { return }
+                self.lightImpact.impactOccurred(intensity: 0.55)
+            }
         case .foldMuck, .cardPeek, .cardDeal:
             selectionFeedback.selectionChanged()
         case .potWin:

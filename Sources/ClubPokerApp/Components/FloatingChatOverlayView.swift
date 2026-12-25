@@ -140,11 +140,11 @@ struct FloatingChatOverlayView: View {
     private func fabButton(maxTravel: CGFloat, snapThreshold: CGFloat) -> some View {
         ZStack(alignment: .topTrailing) {
             Circle()
-                .fill(Color(argb: 0xE60D211A))
+                .fill(PokerColors.sheetBg.opacity(0.92))
                 .frame(width: fabSize, height: fabSize)
                 .overlay(
                     Circle().strokeBorder(
-                        quickReactExpanded ? Color.white : PokerColors.gold,
+                        quickReactExpanded ? Color.white : PokerColors.borderGold,
                         lineWidth: 1.5
                     )
                 )
@@ -158,7 +158,7 @@ struct FloatingChatOverlayView: View {
             if unreadCount > 0 && !chatMuted {
                 let badgeLabel = unreadCount > 9 ? "9+" : "\(unreadCount)"
                 Text(badgeLabel)
-                    .font(.system(size: 10, weight: .heavy))
+                    .font(.system(size: 10, weight: .heavy).monospacedDigit())
                     .foregroundStyle(.white)
                     .padding(.horizontal, 4)
                     .frame(minWidth: 18, minHeight: 18)
@@ -248,8 +248,8 @@ private struct QuickReactionBarView: View {
                             .foregroundStyle(.white)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 6)
-                            .background(Color(hex: 0x173529), in: Capsule())
-                            .overlay(Capsule().strokeBorder(PokerColors.gold.opacity(0.45), lineWidth: 1))
+                            .background(PokerColors.surfaceElevated, in: Capsule())
+                            .overlay(Capsule().strokeBorder(PokerColors.borderGold, lineWidth: 1))
                     }
                 }
             }
@@ -257,8 +257,8 @@ private struct QuickReactionBarView: View {
             .padding(.vertical, 6)
         }
         .frame(maxWidth: min(328, maxWidth))
-        .background(Color(argb: 0xF20D211A), in: Capsule())
-        .overlay(Capsule().strokeBorder(PokerColors.gold, lineWidth: 1.2))
+        .background(PokerColors.sheetBg.opacity(0.95), in: Capsule())
+        .overlay(Capsule().strokeBorder(PokerColors.borderGold, lineWidth: 1.2))
         .shadow(color: .black.opacity(0.45), radius: 8, y: 4)
     }
 }
@@ -319,12 +319,12 @@ private struct ChatPreviewPillView: View {
                 .padding(.horizontal, 11)
                 .padding(.vertical, 7)
                 .background(
-                    Color(argb: 0xDC0C1814),
+                    PokerColors.sheetBg.opacity(0.90),
                     in: RoundedRectangle(cornerRadius: 12, style: .continuous)
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.75)
+                        .strokeBorder(PokerColors.borderSubtle, lineWidth: 1)
                 )
                 .shadow(color: .black.opacity(0.45), radius: 8, y: 3)
             }
@@ -467,6 +467,8 @@ struct OneHandedChatSheetView: View {
                 .accessibilityLabel("Close Chat")
             }
 
+            PokerHairlineDivider()
+
             if blockedCount > 0 || moderationFeedback != nil {
                 HStack(spacing: 8) {
                     if let feedback = moderationFeedback {
@@ -532,12 +534,12 @@ struct OneHandedChatSheetView: View {
 
                                 if let dividerLabel {
                                     HStack(spacing: 8) {
-                                        Rectangle().fill(Color.white.opacity(0.10)).frame(height: 0.75)
+                                        PokerHairlineDivider()
                                         Text(dividerLabel)
-                                            .font(.system(size: 10, weight: .semibold))
+                                            .font(.system(size: 10, weight: .semibold).monospacedDigit())
                                             .foregroundStyle(PokerColors.textMuted.opacity(0.85))
                                             .fixedSize()
-                                        Rectangle().fill(Color.white.opacity(0.10)).frame(height: 0.75)
+                                        PokerHairlineDivider()
                                     }
                                     .padding(.vertical, 6)
                                     .padding(.top, idx == 0 ? 0 : 4)
@@ -636,15 +638,14 @@ struct OneHandedChatSheetView: View {
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
 
+            PokerHairlineDivider()
+
             // Bottom Compose Bar (right-thumb layout: text field -> stickers/reactions -> send)
             HStack(spacing: 8) {
                 TextField("Message table...", text: $draft)
                     .font(.system(size: 14))
                     .foregroundStyle(.white)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    .background(Color(hex: 0x0E1D17), in: Capsule())
-                    .overlay(Capsule().strokeBorder(PokerColors.gold.opacity(0.45), lineWidth: 1))
+                    .pokerTextFieldChrome()
                     .submitLabel(.send)
                     .onChange(of: draft) { _, newVal in
                         if newVal.count > 120 { draft = String(newVal.prefix(120)) }
@@ -663,8 +664,8 @@ struct OneHandedChatSheetView: View {
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(pickerOpen ? PokerColors.onGold : PokerColors.gold)
                         .frame(width: 38, height: 38)
-                        .background(pickerOpen ? PokerColors.gold : Color(hex: 0x173026), in: Circle())
-                        .overlay(Circle().strokeBorder(PokerColors.gold.opacity(0.45), lineWidth: 1))
+                        .background(pickerOpen ? PokerColors.gold : PokerColors.surfaceElevated, in: Circle())
+                        .overlay(Circle().strokeBorder(PokerColors.borderGold, lineWidth: 1))
                 }
                 .accessibilityLabel("Stickers and trolling reactions")
 
@@ -674,7 +675,7 @@ struct OneHandedChatSheetView: View {
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(canSend ? PokerColors.onGold : PokerColors.textMuted)
                         .frame(width: 40, height: 40)
-                        .background(canSend ? PokerColors.gold : Color(hex: 0x173026), in: Circle())
+                        .background(canSend ? PokerColors.gold : PokerColors.surfaceElevated, in: Circle())
                 }
                 .disabled(!canSend)
             }
@@ -683,7 +684,7 @@ struct OneHandedChatSheetView: View {
         .padding(.horizontal, 14)
         .padding(.top, 14)
         .padding(.bottom, 8)
-        .background(PokerColors.surfaceDark)
+        .background(PokerColors.sheetBg)
     }
 
     private func sendDraft() {
@@ -793,11 +794,11 @@ struct FloatingChatPanelView<Content: View>: View {
                 }
             )
             .frame(width: effectiveWidth, height: effectiveHeight)
-            .background(PokerColors.surfaceDark)
+            .background(PokerColors.sheetBg)
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(PokerColors.gold.opacity(0.35), lineWidth: 1)
+                    .strokeBorder(PokerColors.borderGold, lineWidth: 1)
             )
             .overlay(alignment: .bottomTrailing) {
                 // Subtle corner resize grip (drag bottom-right corner to resize).
@@ -867,12 +868,12 @@ private struct QuickChatChipView: View {
                 .padding(.horizontal, 11)
                 .padding(.vertical, 6)
                 .background(
-                    isAccent ? Color(hex: 0x18382B) : Color(hex: 0x10241D),
+                    isAccent ? PokerColors.surfaceElevated : PokerColors.cardGradientBottom,
                     in: Capsule()
                 )
                 .overlay(
                     Capsule().strokeBorder(
-                        isAccent ? PokerColors.gold.opacity(0.45) : PokerColors.textMuted.opacity(0.35),
+                        isAccent ? PokerColors.borderGold : PokerColors.borderSubtle,
                         lineWidth: 1
                     )
                 )
@@ -911,7 +912,7 @@ private struct ChatBubbleRowView: View {
                     }
                     if !timeText.isEmpty {
                         Text(timeText)
-                            .font(.system(size: 10))
+                            .font(.system(size: 10).monospacedDigit())
                             .foregroundStyle(PokerColors.textMuted.opacity(0.8))
                     }
                     if !isHero && message.senderUserId > 0 {
@@ -959,8 +960,12 @@ private struct ChatBubbleRowView: View {
                             .padding(.horizontal, 12)
                             .padding(.vertical, 8)
                             .background(
-                                isHero ? PokerColors.gold.opacity(0.16) : Color.white.opacity(0.08),
+                                isHero ? PokerColors.gold.opacity(0.16) : PokerColors.surfaceElevated.opacity(0.82),
                                 in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .strokeBorder(isHero ? PokerColors.borderGold : PokerColors.borderSubtle, lineWidth: 1)
                             )
                     }
                 }
@@ -1004,20 +1009,20 @@ private struct PokerStickerGridTrayView: View {
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 5)
                         .padding(.horizontal, 2)
-                        .background(Color(hex: 0x0E1D17), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .background(PokerColors.cardGradientBottom, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                         .overlay(
                             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .strokeBorder(PokerColors.gold.opacity(0.35), lineWidth: 1)
+                                .strokeBorder(PokerColors.borderGold.opacity(0.7), lineWidth: 1)
                         )
                 }
                 .buttonStyle(.plain)
             }
         }
         .padding(8)
-        .background(Color(hex: 0x0B1611), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(PokerColors.deepBg, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(PokerColors.gold.opacity(0.28), lineWidth: 1)
+                .strokeBorder(PokerColors.borderSubtle, lineWidth: 1)
         )
     }
 }

@@ -724,14 +724,14 @@ final class RealWorldActionTrayTests: XCTestCase {
             touchDownCount += 1
             lastWidth = width
         }
-        view.onTouchEnded = { _, _, _, _, cancelled in
+        view.onTouchEnded = { _, _, _, _, _, cancelled in
             lastCancelled = cancelled
         }
 
         XCTAssertTrue(view.point(inside: CGPoint(x: 90, y: 200), with: nil))
         XCTAssertFalse(view.point(inside: CGPoint(x: 90, y: 230), with: nil))
         view.onTouchDown?(90, view.bounds.width)
-        view.onTouchEnded?(0, 0, 0, 120, false)
+        view.onTouchEnded?(0, 0, 0, 0, 120, false)
         XCTAssertEqual(1, touchDownCount)
         XCTAssertEqual(180, lastWidth)
         XCTAssertFalse(lastCancelled)
@@ -876,5 +876,89 @@ final class RealWorldActionTrayTests: XCTestCase {
         XCTAssertEqual(computePreActionChipSizeDp(wheelSizeDp: 200), 128, accuracy: 0.01)
         XCTAssertEqual(computePreActionChipSizeDp(wheelSizeDp: 110), 110, accuracy: 0.01)
         XCTAssertEqual(computePreActionChipSizeDp(wheelSizeDp: 80), 80, accuracy: 0.01)
+    }
+
+    func testClassifyChipGestureDistinguishesButtonSlidePlacedPushArcedTossAndSplash() {
+        let btn = classifyChipGesture(
+            dxDp: 0,
+            dyDp: 0,
+            vxDpPerSec: 0,
+            vyDpPerSec: 0,
+            wasButtonOrQuickTap: true,
+            draggedOverTable: false,
+            isAllIn: false
+        )
+        XCTAssertEqual(btn.style, .smoothSlide)
+        XCTAssertEqual(resolveChipFeedbackCue(actionKind: .call, kinematics: btn), .chipCall)
+        XCTAssertEqual(resolveChipFeedbackCue(actionKind: .bet, kinematics: btn), .chipBet)
+
+        let slowPush = classifyChipGesture(
+            dxDp: 12,
+            dyDp: -120,
+            vxDpPerSec: 40,
+            vyDpPerSec: -260,
+            wasButtonOrQuickTap: false,
+            draggedOverTable: true,
+            isAllIn: false
+        )
+        XCTAssertEqual(slowPush.style, .placedPush)
+        XCTAssertEqual(resolveChipFeedbackCue(actionKind: .call, kinematics: slowPush), .chipCall)
+
+        let toss = classifyChipGesture(
+            dxDp: 50,
+            dyDp: -110,
+            vxDpPerSec: 320,
+            vyDpPerSec: -780,
+            wasButtonOrQuickTap: false,
+            draggedOverTable: false,
+            isAllIn: false
+        )
+        XCTAssertEqual(toss.style, .arcedToss)
+        XCTAssertGreaterThan(toss.angleNorm, 0.25)
+
+        let splash = classifyChipGesture(
+            dxDp: 140,
+            dyDp: -120,
+            vxDpPerSec: 1400,
+            vyDpPerSec: -1500,
+            wasButtonOrQuickTap: false,
+            draggedOverTable: true,
+            isAllIn: false
+        )
+        XCTAssertEqual(splash.style, .chipSplash)
+        XCTAssertEqual(splash.angleNorm, 1, accuracy: 1e-4)
+        XCTAssertEqual(resolveChipFeedbackCue(actionKind: .call, kinematics: splash), .chipSplash)
+
+        let allInSplash = classifyChipGesture(
+            dxDp: 0,
+            dyDp: -160,
+            vxDpPerSec: 0,
+            vyDpPerSec: -1800,
+            wasButtonOrQuickTap: false,
+            draggedOverTable: true,
+            isAllIn: true
+        )
+        XCTAssertEqual(allInSplash.style, .chipSplash)
+        XCTAssertEqual(resolveChipFeedbackCue(actionKind: .allIn, kinematics: allInSplash), .allIn)
+
+        let briskThrow = classifyChipGesture(
+            dxDp: 45,
+            dyDp: -105,
+            vxDpPerSec: 350,
+            vyDpPerSec: -980,
+            wasButtonOrQuickTap: false,
+            draggedOverTable: false,
+            isAllIn: false
+        )
+        XCTAssertEqual(briskThrow.style, .chipSplash)
+        XCTAssertEqual(resolveChipFeedbackCue(actionKind: .call, kinematics: briskThrow), .chipSplash)
+
+        let oppBet = ChipGestureKinematics.opponentBet()
+        XCTAssertEqual(oppBet.style, .arcedToss)
+        XCTAssertEqual(oppBet.feltDurationMs, 540)
+
+        let oppAllIn = ChipGestureKinematics.opponentAllIn()
+        XCTAssertEqual(oppAllIn.style, .chipSplash)
+        XCTAssertEqual(oppAllIn.feltDurationMs, 720)
     }
 }

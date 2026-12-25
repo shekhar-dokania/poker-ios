@@ -33,7 +33,7 @@ struct PokerAvatarBadge: View {
 
     var body: some View {
         let preset = PokerAvatarCatalog.find(avatarId)
-        let effectiveBorder = borderColor ?? preset?.accentRim.opacity(0.75) ?? Color(hex: 0x2D594B)
+        let effectiveBorder = borderColor ?? preset?.accentRim.opacity(0.8) ?? PokerColors.borderEmerald
 
         ZStack {
             if let preset {
@@ -47,7 +47,7 @@ struct PokerAvatarBadge: View {
                         )
                     )
                 Circle()
-                    .strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
+                    .strokeBorder(PokerColors.borderSubtle, lineWidth: 0.75)
                     .padding(2.5)
                 Text(preset.glyph)
                     .font(.system(size: min(44, max(13, size * 0.54))))
@@ -200,18 +200,8 @@ struct PokerAvatarPickerSheet: View {
                                 }
                                 checkingName = false
                             }
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 10)
-                            .background(Color(hex: 0x0E1B16))
                             .foregroundColor(PokerColors.textPrimary)
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 10)
-                                    .strokeBorder(
-                                        (nameValid && (nameCheck?.available ?? true)) ? PokerColors.gold.opacity(0.45) : PokerColors.crimsonFold,
-                                        lineWidth: 1
-                                    )
-                            )
+                            .pokerTextFieldChrome(isError: !(nameValid && (nameCheck?.available ?? true)))
                         let statusText: String = {
                             if !nameValid { return "Enter 2 to 24 characters" }
                             if checkingName { return "Checking availability… (\(trimmedName.count)/24)" }
@@ -228,7 +218,7 @@ struct PokerAvatarPickerSheet: View {
                             return PokerColors.textMuted
                         }()
                         Text(statusText)
-                            .font(.system(size: 11))
+                            .font(.system(size: 11).monospacedDigit())
                             .foregroundColor(statusColor)
 
                         if !chipSuggestions.isEmpty {
@@ -306,13 +296,13 @@ struct PokerAvatarPickerSheet: View {
                                 .padding(.vertical, 8)
                                 .padding(.horizontal, 4)
                                 .background(
-                                    isSelected ? PokerColors.gold.opacity(0.14) : Color(hex: 0x0E1B16)
+                                    isSelected ? PokerColors.gold.opacity(0.14) : PokerColors.cardGradientBottom,
+                                    in: RoundedRectangle(cornerRadius: 12, style: .continuous)
                                 )
-                                .clipShape(RoundedRectangle(cornerRadius: 12))
                                 .overlay(
-                                    RoundedRectangle(cornerRadius: 12)
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
                                         .strokeBorder(
-                                            isSelected ? PokerColors.gold : PokerColors.textMuted.opacity(0.18),
+                                            isSelected ? PokerColors.borderGold : PokerColors.borderSubtle,
                                             lineWidth: isSelected ? 1.5 : 1
                                         )
                                 )
@@ -324,24 +314,19 @@ struct PokerAvatarPickerSheet: View {
 
                     // Footer actions: Use Initials + Save
                     HStack(spacing: 10) {
-                        Button {
+                        PokerSecondaryButton(
+                            "Use Initials",
+                            isDisabled: saving || selectedId == nil,
+                            accentColor: selectedId == nil ? PokerColors.textMuted : PokerColors.textPrimary
+                        ) {
                             selectedId = nil
-                        } label: {
-                            Text("Use Initials")
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundColor(selectedId == nil ? PokerColors.textMuted : PokerColors.textPrimary)
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 46)
-                                .background(PokerColors.surfaceElevated)
-                                .clipShape(RoundedRectangle(cornerRadius: 12))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 12)
-                                        .strokeBorder(PokerColors.textMuted.opacity(0.25), lineWidth: 1)
-                                )
                         }
-                        .disabled(saving || selectedId == nil)
 
-                        Button {
+                        PokerPrimaryButton(
+                            "Save Profile",
+                            isLoading: saving,
+                            isDisabled: deleting || !nameValid
+                        ) {
                             isNameFocused = false
                             guard nameValid else {
                                 errorMessage = "Display name must be 2 to 24 characters."
@@ -362,28 +347,11 @@ struct PokerAvatarPickerSheet: View {
                                     }
                                 }
                             }
-                        } label: {
-                            HStack {
-                                if saving {
-                                    ProgressView()
-                                        .tint(PokerColors.onGold)
-                                } else {
-                                    Text("Save Profile")
-                                        .font(.system(size: 15, weight: .bold))
-                                        .foregroundColor(PokerColors.onGold)
-                                }
-                            }
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 46)
-                            .background(PokerColors.gold)
-                            .clipShape(RoundedRectangle(cornerRadius: 12))
                         }
-                        .disabled(saving || deleting || !nameValid)
                     }
 
                     if let onDeleteAccount {
-                        Divider()
-                            .overlay(PokerColors.surfaceElevated)
+                        PokerHairlineDivider()
                             .padding(.top, 6)
 
                         Button(role: .destructive) {
@@ -437,9 +405,10 @@ struct PokerAvatarPickerSheet: View {
             }
             .scrollDismissesKeyboard(.immediately)
             .keyboardDoneToolbar()
-            .background(PokerColors.surfaceDark.ignoresSafeArea())
+            .background(PokerColors.sheetBg.ignoresSafeArea())
         }
         .presentationDetents([.large])
+        .pokerSheetChrome()
         .interactiveDismissDisabled(saving || deleting)
     }
 }

@@ -90,6 +90,10 @@ struct ClubDetailScreen: View {
             .map(\.tableName)
     }
 
+    private var visibleClubSchedules: [ClubGameSchedule] {
+        filterVisibleClubSchedules(clubSchedules)
+    }
+
     private var filteredSections: [ClubTableDateSection] {
         groupAndFilterClubTables(
             tables: clubTables,
@@ -101,9 +105,9 @@ struct ClubDetailScreen: View {
     var body: some View {
         VStack(spacing: 0) {
             topHeaderBar
-            Divider().overlay(PokerColors.surfaceElevated)
+            PokerHairlineDivider()
             clubWorkspaceTabBar
-            Divider().overlay(PokerColors.surfaceElevated)
+            PokerHairlineDivider()
 
             if statusNotice != nil || errorMessage != nil {
                 VStack(spacing: 6) {
@@ -333,7 +337,7 @@ struct ClubDetailScreen: View {
                             }
                         }
 
-                        if club.isActive && !selectMode && (!clubSchedules.isEmpty || club.isAdminOrManager) {
+                        if club.isActive && !selectMode && (!visibleClubSchedules.isEmpty || club.isAdminOrManager) {
                             upcomingGamesSection
                         }
 
@@ -375,6 +379,10 @@ struct ClubDetailScreen: View {
                 initialSchedule: item.schedule,
                 onDismiss: { launchSheetItem = nil },
                 onCreated: { tableId, tableName in
+                    if case let .fromSchedule(sched) = item,
+                       let idx = clubSchedules.firstIndex(where: { $0.id == sched.id }) {
+                        clubSchedules[idx].launchedTableId = tableId
+                    }
                     launchSheetItem = nil
                     onOpenTable(tableId, tableName)
                 }
@@ -606,7 +614,7 @@ struct ClubDetailScreen: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .background(PokerColors.surfaceDark)
+        .background(PokerColors.sheetBg)
     }
 
     private var clubWorkspaceTabBar: some View {
@@ -658,7 +666,7 @@ struct ClubDetailScreen: View {
                 }
             }
         }
-        .background(PokerColors.surfaceDark)
+        .background(PokerColors.sheetBg)
     }
 
     private func quickSelectButton(title: String, action: @escaping () -> Void) -> some View {
@@ -676,7 +684,7 @@ struct ClubDetailScreen: View {
 
     private var stickyCombineBar: some View {
         VStack(spacing: 0) {
-            Divider().overlay(PokerColors.gold.opacity(0.35))
+            PokerHairlineDivider(color: PokerColors.borderGold)
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 8) {
@@ -734,10 +742,10 @@ struct ClubDetailScreen: View {
                 HStack(spacing: 5) {
                     Text(title)
                         .font(.system(size: 13.5, weight: selected ? .bold : .semibold))
-                        .foregroundColor(selected ? PokerColors.gold : PokerColors.textMuted)
+                        .foregroundColor(selected ? PokerColors.goldBright : PokerColors.textMuted)
                     if let badge {
                         Text(badge)
-                            .font(.system(size: 10, weight: .bold))
+                            .font(.system(size: 10, weight: .bold).monospacedDigit())
                             .foregroundColor(.white)
                             .padding(.horizontal, 5)
                             .padding(.vertical, 1.5)
@@ -746,7 +754,7 @@ struct ClubDetailScreen: View {
                 }
                 .padding(.top, 10)
                 Rectangle()
-                    .fill(selected ? PokerColors.gold : Color.clear)
+                    .fill(selected ? PokerColors.goldBright : Color.clear)
                     .frame(height: 2.5)
             }
             .frame(maxWidth: .infinity)
@@ -790,47 +798,25 @@ struct ClubDetailScreen: View {
 
     @ViewBuilder
     private var upcomingGamesSection: some View {
+        let schedules = visibleClubSchedules
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                Image(systemName: "calendar")
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundColor(PokerColors.gold)
-                Text("Upcoming Games")
-                    .font(.system(size: 12.5, weight: .bold))
-                    .foregroundColor(PokerColors.gold)
-                    .textCase(.uppercase)
-                if !clubSchedules.isEmpty {
-                    Text("(\(clubSchedules.count))")
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundColor(PokerColors.textMuted)
-                }
-                Spacer()
-                if club.isAdminOrManager {
-                    Button {
-                        editingSchedule = nil
-                        showScheduleSheet = true
-                    } label: {
-                        Text("+ Schedule Game")
-                            .font(.system(size: 11.5, weight: .bold))
-                            .foregroundColor(PokerColors.gold)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
-                            .background(PokerColors.gold.opacity(0.14), in: Capsule())
-                            .overlay(
-                                Capsule()
-                                    .strokeBorder(PokerColors.gold.opacity(0.45), lineWidth: 1)
-                            )
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
+            PokerSectionHeader(
+                title: "Upcoming Games",
+                systemImage: "calendar",
+                badgeText: schedules.isEmpty ? nil : "\(schedules.count)",
+                actionLabel: club.isAdminOrManager ? "+ Schedule Game" : nil,
+                onAction: club.isAdminOrManager ? {
+                    editingSchedule = nil
+                    showScheduleSheet = true
+                } : nil
+            )
             .padding(.horizontal, 2)
             .padding(.top, 2)
 
-            if clubSchedules.isEmpty {
+            if schedules.isEmpty {
                 emptyCard("No upcoming games scheduled yet. Tap '+ Schedule Game' to rally your club.")
             } else {
-                ForEach(clubSchedules) { schedule in
+                ForEach(schedules) { schedule in
                     clubScheduleCard(schedule)
                 }
             }
@@ -844,174 +830,180 @@ struct ClubDetailScreen: View {
         )
         let isBusy = rsvpBusyIds.contains(schedule.id) || cancellingScheduleId == schedule.id
         let isWeekly = schedule.recurrence.lowercased() == "weekly"
+        let liveTid = schedule.launchedTableId.flatMap { $0 > 0 ? $0 : nil }
+        let isLive = liveTid != nil
 
-        return VStack(alignment: .leading, spacing: 9) {
-            HStack(alignment: .top, spacing: 8) {
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 6) {
-                        Text(schedule.title)
-                            .font(.system(size: 15, weight: .bold))
-                            .foregroundColor(PokerColors.textPrimary)
-                            .lineLimit(1)
-                        if isWeekly {
-                            Text("Weekly")
-                                .font(.system(size: 10, weight: .bold))
-                                .foregroundColor(PokerColors.gold)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(PokerColors.gold.opacity(0.16), in: Capsule())
+        return PokerSurfaceCard(accentBorder: true, cornerRadius: 16, padding: 14) {
+            VStack(alignment: .leading, spacing: 9) {
+                HStack(alignment: .top, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 6) {
+                            Text(schedule.title)
+                                .font(.system(size: 15, weight: .bold))
+                                .foregroundColor(PokerColors.textPrimary)
+                                .lineLimit(1)
+                            if isLive {
+                                PokerStatusPill(text: "LIVE NOW", tone: .live, leadingDot: true)
+                            } else if isWeekly {
+                                PokerStatusPill(text: "Weekly", tone: .gold)
+                            }
                         }
-                    }
-                    HStack(spacing: 5) {
-                        Text(smartTime.primaryLocalLabel)
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundColor(PokerColors.gold)
-                            .lineLimit(1)
-                        if let cd = smartTime.countdownLabel {
-                            Text(cd)
-                                .font(.system(size: 10, weight: .bold))
-                                .foregroundColor(PokerColors.gold)
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 1)
-                                .background(PokerColors.gold.opacity(0.16), in: Capsule())
+                        HStack(spacing: 5) {
+                            Text(smartTime.primaryLocalLabel)
+                                .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                                .foregroundColor(PokerColors.goldBright)
+                                .lineLimit(1)
+                            if !isLive, let cd = smartTime.countdownLabel {
+                                PokerStatusPill(text: cd, tone: .gold)
+                            }
                         }
-                    }
-                    if let hostNote = smartTime.hostZoneNote {
-                        Text(hostNote)
-                            .font(.system(size: 10.5))
+                        if let hostNote = smartTime.hostZoneNote {
+                            Text(hostNote)
+                                .font(.system(size: 10.5))
+                                .foregroundColor(PokerColors.textMuted)
+                                .lineLimit(1)
+                        }
+                        Text("\(formatReadableVariantName(schedule.variant)) \(schedule.smallBlind)/\(schedule.bigBlind) • \(schedule.maxSeats)-max")
+                            .font(.system(size: 12).monospacedDigit())
                             .foregroundColor(PokerColors.textMuted)
                             .lineLimit(1)
                     }
-                    Text("\(formatReadableVariantName(schedule.variant)) \(schedule.smallBlind)/\(schedule.bigBlind) • \(schedule.maxSeats)-max")
-                        .font(.system(size: 12))
-                        .foregroundColor(PokerColors.textMuted)
-                        .lineLimit(1)
-                }
-                Spacer(minLength: 4)
-                if let code = schedule.inviteCode?.trimmingCharacters(in: .whitespacesAndNewlines),
-                   !code.isEmpty,
-                   let calUrl = URL(string: "https://acekicker.app/game/\(code.uppercased())/calendar.ics") {
-                    Button {
-                        openURL(calUrl)
-                    } label: {
-                        Image(systemName: "calendar.badge.plus")
-                            .font(.system(size: 13.5, weight: .semibold))
-                            .foregroundColor(PokerColors.gold)
-                            .frame(width: 28, height: 28)
-                            .background(PokerColors.gold.opacity(0.12), in: Circle())
+                    Spacer(minLength: 4)
+                    if let code = schedule.inviteCode?.trimmingCharacters(in: .whitespacesAndNewlines),
+                       !code.isEmpty,
+                       let calUrl = URL(string: "https://acekicker.app/game/\(code.uppercased())/calendar.ics") {
+                        Button {
+                            openURL(calUrl)
+                        } label: {
+                            Image(systemName: "calendar.badge.plus")
+                                .font(.system(size: 13.5, weight: .semibold))
+                                .foregroundColor(PokerColors.gold)
+                                .frame(width: 30, height: 30)
+                                .background(PokerColors.gold.opacity(0.12), in: Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Add to calendar")
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Add to calendar")
-                }
-                if let shareUrl = schedule.resolvedInviteUrl, let url = URL(string: shareUrl) {
-                    ShareLink(
-                        item: url,
-                        message: Text("Join \"\(schedule.title)\" on Ace Kicker!\n\(smartTime.shareLabel) • \(formatReadableVariantName(schedule.variant)) \(schedule.smallBlind)/\(schedule.bigBlind) • \(schedule.inCount)/\(schedule.maxSeats) In")
-                    ) {
-                        Image(systemName: "square.and.arrow.up")
-                            .font(.system(size: 13.5, weight: .semibold))
-                            .foregroundColor(PokerColors.gold)
-                            .frame(width: 28, height: 28)
-                            .background(PokerColors.gold.opacity(0.12), in: Circle())
+                    if let shareUrl = schedule.resolvedInviteUrl, let url = URL(string: shareUrl) {
+                        ShareLink(
+                            item: url,
+                            message: Text("Join \"\(schedule.title)\" on Ace Kicker!\n\(smartTime.shareLabel) • \(formatReadableVariantName(schedule.variant)) \(schedule.smallBlind)/\(schedule.bigBlind) • \(schedule.inCount)/\(schedule.maxSeats) In")
+                        ) {
+                            Image(systemName: "square.and.arrow.up")
+                                .font(.system(size: 13.5, weight: .semibold))
+                                .foregroundColor(PokerColors.gold)
+                                .frame(width: 30, height: 30)
+                                .background(PokerColors.gold.opacity(0.12), in: Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("club_schedule_share_\(schedule.id)")
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("club_schedule_share_\(schedule.id)")
-                }
-                if schedule.canManage || club.isAdminOrManager {
-                    Button {
-                        editingSchedule = schedule
-                        showScheduleSheet = true
-                    } label: {
-                        Image(systemName: "pencil")
-                            .font(.system(size: 13.5, weight: .semibold))
-                            .foregroundColor(PokerColors.gold)
-                            .frame(width: 28, height: 28)
-                            .background(PokerColors.gold.opacity(0.12), in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(isBusy)
-                    .accessibilityLabel("Edit scheduled game")
-                    .accessibilityIdentifier("club_schedule_edit_\(schedule.id)")
+                    if schedule.canManage || club.isAdminOrManager {
+                        if !isLive {
+                            Button {
+                                editingSchedule = schedule
+                                showScheduleSheet = true
+                            } label: {
+                                Image(systemName: "pencil")
+                                    .font(.system(size: 13.5, weight: .semibold))
+                                    .foregroundColor(PokerColors.gold)
+                                    .frame(width: 30, height: 30)
+                                    .background(PokerColors.gold.opacity(0.12), in: Circle())
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(isBusy)
+                            .accessibilityLabel("Edit scheduled game")
+                            .accessibilityIdentifier("club_schedule_edit_\(schedule.id)")
+                        }
 
-                    Button {
-                        pendingCancelSchedule = schedule
-                    } label: {
-                        Text(cancellingScheduleId == schedule.id ? "Cancelling…" : "Cancel")
-                            .font(.system(size: 11.5, weight: .semibold))
-                            .foregroundColor(PokerColors.crimsonFold)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 8)
-                                    .strokeBorder(PokerColors.crimsonFold.opacity(0.55), lineWidth: 1)
-                            )
+                        Button {
+                            pendingCancelSchedule = schedule
+                        } label: {
+                            Text(cancellingScheduleId == schedule.id ? "Cancelling…" : "Cancel")
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .foregroundColor(PokerColors.errorTint)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 5)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                        .strokeBorder(PokerColors.crimsonFold.opacity(0.55), lineWidth: 1)
+                                )
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(isBusy)
                     }
-                    .buttonStyle(.plain)
-                    .disabled(isBusy)
                 }
-            }
 
-            HStack(spacing: 8) {
-                Text("\(schedule.inCount)/\(schedule.maxSeats) In · \(schedule.maybeCount) Maybe")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundColor(PokerColors.signalGood)
-                Spacer(minLength: 4)
-                if schedule.canManage || club.isAdminOrManager {
-                    Button {
-                        launchSheetItem = .fromSchedule(schedule)
-                    } label: {
-                        Label("Launch Table", systemImage: "play.fill")
-                            .font(.system(size: 11, weight: .bold))
-                            .foregroundColor(PokerColors.gold)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
-                            .background(PokerColors.gold.opacity(0.14), in: Capsule())
-                            .overlay(
-                                Capsule()
-                                    .strokeBorder(PokerColors.gold.opacity(0.55), lineWidth: 1)
-                            )
+                HStack(spacing: 8) {
+                    Text("\(schedule.inCount)/\(schedule.maxSeats) In · \(schedule.maybeCount) Maybe")
+                        .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                        .foregroundColor(PokerColors.signalGood)
+                    Spacer(minLength: 4)
+                    if let liveTid {
+                        Button {
+                            onOpenTable(liveTid, schedule.title)
+                        } label: {
+                            Label("Join Table", systemImage: "arrow.right.circle.fill")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundColor(.white)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 7)
+                                .background(PokerColors.emeraldAction, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("club_schedule_join_\(schedule.id)")
+                    } else if schedule.canManage || club.isAdminOrManager {
+                        Button {
+                            launchSheetItem = .fromSchedule(schedule)
+                        } label: {
+                            Label("Launch Table", systemImage: "play.fill")
+                                .font(.system(size: 11.5, weight: .bold))
+                                .foregroundColor(PokerColors.goldBright)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(PokerColors.gold.opacity(0.14), in: Capsule())
+                                .overlay(
+                                    Capsule()
+                                        .strokeBorder(PokerColors.borderGold, lineWidth: 1)
+                                )
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(isBusy)
+                        .accessibilityIdentifier("club_schedule_launch_\(schedule.id)")
                     }
-                    .buttonStyle(.plain)
-                    .disabled(isBusy)
-                    .accessibilityIdentifier("club_schedule_launch_\(schedule.id)")
                 }
-            }
 
-            HStack(spacing: 8) {
-                scheduleRsvpPill(
-                    schedule: schedule,
-                    status: "in",
-                    label: "I'm In",
-                    activeColor: PokerColors.emeraldAction,
-                    identifier: "club_rsvp_in_\(schedule.id)",
-                    disabled: isBusy
-                )
-                scheduleRsvpPill(
-                    schedule: schedule,
-                    status: "maybe",
-                    label: "Maybe",
-                    activeColor: PokerColors.gold,
-                    identifier: "club_rsvp_maybe_\(schedule.id)",
-                    disabled: isBusy
-                )
-                scheduleRsvpPill(
-                    schedule: schedule,
-                    status: "out",
-                    label: "Out",
-                    activeColor: PokerColors.crimsonFold,
-                    identifier: "club_rsvp_out_\(schedule.id)",
-                    disabled: isBusy
-                )
-                Spacer(minLength: 0)
+                PokerHairlineDivider()
+
+                HStack(spacing: 8) {
+                    scheduleRsvpPill(
+                        schedule: schedule,
+                        status: "in",
+                        label: "I'm In",
+                        activeColor: PokerColors.emeraldAction,
+                        identifier: "club_rsvp_in_\(schedule.id)",
+                        disabled: isBusy
+                    )
+                    scheduleRsvpPill(
+                        schedule: schedule,
+                        status: "maybe",
+                        label: "Maybe",
+                        activeColor: PokerColors.gold,
+                        identifier: "club_rsvp_maybe_\(schedule.id)",
+                        disabled: isBusy
+                    )
+                    scheduleRsvpPill(
+                        schedule: schedule,
+                        status: "out",
+                        label: "Out",
+                        activeColor: PokerColors.crimsonFold,
+                        identifier: "club_rsvp_out_\(schedule.id)",
+                        disabled: isBusy
+                    )
+                    Spacer(minLength: 0)
+                }
             }
         }
-        .padding(14)
-        .background(PokerColors.surfaceDark)
-        .clipShape(RoundedRectangle(cornerRadius: 14))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14)
-                .strokeBorder(PokerColors.gold.opacity(0.28), lineWidth: 1)
-        )
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("club_schedule_card_\(schedule.id)")
     }
@@ -1163,135 +1155,107 @@ struct ClubDetailScreen: View {
             metaParts.append("\(table.playerCount) \(table.playerCount == 1 ? "player" : "players")")
         }
 
-        return HStack(spacing: 10) {
-            if selectMode {
-                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 21, weight: .semibold))
-                    .foregroundColor(isSelected ? PokerColors.gold : PokerColors.textMuted.opacity(0.65))
-            }
-
-            VStack(alignment: .leading, spacing: 7) {
-                HStack(spacing: 8) {
-                    Text(table.tableName)
-                        .font(.system(size: 15.5, weight: .bold))
-                        .foregroundColor(PokerColors.textPrimary)
-                        .lineLimit(1)
-                    if isTerminating {
-                        Text("Closing")
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundColor(PokerColors.signalPoor)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(PokerColors.crimsonFold.opacity(0.22))
-                            .clipShape(RoundedRectangle(cornerRadius: 6))
-                    }
-                    Spacer(minLength: 4)
-                    if table.isLive {
-                        HStack(spacing: 4) {
-                            if table.seatedPlayers > 0 {
-                                Circle()
-                                    .fill(PokerColors.signalGood)
-                                    .frame(width: 6, height: 6)
-                            } else {
-                                Image(systemName: "person.2.fill")
-                                    .font(.system(size: 10))
-                                    .foregroundColor(PokerColors.textMuted)
-                            }
-                            Text("\(table.seatedPlayers)/\(table.maxSeats)")
-                                .font(.system(size: 11.5, weight: .bold))
-                                .foregroundColor(table.seatedPlayers > 0 ? PokerColors.signalGood : PokerColors.textMuted)
-                        }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(PokerColors.surfaceElevated.opacity(0.65))
-                        .clipShape(Capsule())
-                    } else {
-                        Text("Ended")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundColor(PokerColors.textMuted)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(PokerColors.surfaceElevated.opacity(0.55))
-                            .clipShape(Capsule())
-                    }
+        return PokerSurfaceCard(accentBorder: isSelected || table.isLive, cornerRadius: 16, padding: 14) {
+            HStack(spacing: 10) {
+                if selectMode {
+                    Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                        .font(.system(size: 21, weight: .semibold))
+                        .foregroundColor(isSelected ? PokerColors.goldBright : PokerColors.textMuted.opacity(0.65))
                 }
 
-                HStack(spacing: 8) {
-                    Text(metaParts.joined(separator: " • "))
-                        .font(.system(size: 12))
-                        .foregroundColor(PokerColors.textMuted)
-                        .lineLimit(1)
-
-                    Spacer(minLength: 4)
-
-                    if !selectMode {
-                        if !table.isLive {
-                            Button {
-                                onOpenHandHistory(String(table.tableId), table.tableName)
-                            } label: {
-                                HStack(spacing: 4) {
-                                    Image(systemName: "clock.arrow.circlepath")
-                                        .font(.system(size: 11))
-                                    Text("Hands")
-                                        .font(.system(size: 12, weight: .semibold))
-                                }
-                                .foregroundColor(PokerColors.textPrimary)
-                                .padding(.horizontal, 9)
-                                .padding(.vertical, 5)
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 9)
-                                        .strokeBorder(Color.white.opacity(0.25), lineWidth: 1)
-                                )
-                            }
-                            .buttonStyle(.plain)
+                VStack(alignment: .leading, spacing: 7) {
+                    HStack(spacing: 8) {
+                        Text(table.tableName)
+                            .font(.system(size: 15.5, weight: .bold))
+                            .foregroundColor(PokerColors.textPrimary)
+                            .lineLimit(1)
+                        if isTerminating {
+                            PokerStatusPill(text: "Closing", tone: .danger)
                         }
-
-                        Button {
-                            onOpenTableLedger(String(table.tableId), table.tableName)
-                        } label: {
-                            Text("Ledger")
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundColor(PokerColors.gold)
-                                .padding(.horizontal, 9)
-                                .padding(.vertical, 5)
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 9)
-                                        .strokeBorder(PokerColors.gold.opacity(0.65), lineWidth: 1)
-                                )
+                        Spacer(minLength: 4)
+                        if table.isLive {
+                            PokerStatusPill(
+                                text: "\(table.seatedPlayers)/\(table.maxSeats)",
+                                tone: table.seatedPlayers > 0 ? .live : .neutral,
+                                leadingDot: table.seatedPlayers > 0,
+                                systemImage: table.seatedPlayers > 0 ? nil : "person.2.fill"
+                            )
+                        } else {
+                            PokerStatusPill(text: "Ended", tone: .neutral)
                         }
-                        .buttonStyle(.plain)
+                    }
 
-                        if table.isLive && table.canTerminate && !isTerminating {
-                            Button {
-                                terminateTarget = table
-                            } label: {
-                                Text("End")
-                                    .font(.system(size: 12, weight: .semibold))
-                                    .foregroundColor(PokerColors.errorTint)
+                    HStack(spacing: 8) {
+                        Text(metaParts.joined(separator: " • "))
+                            .font(.system(size: 12).monospacedDigit())
+                            .foregroundColor(PokerColors.textMuted)
+                            .lineLimit(1)
+
+                        Spacer(minLength: 4)
+
+                        if !selectMode {
+                            if !table.isLive {
+                                Button {
+                                    onOpenHandHistory(String(table.tableId), table.tableName)
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        Image(systemName: "clock.arrow.circlepath")
+                                            .font(.system(size: 11))
+                                        Text("Hands")
+                                            .font(.system(size: 12, weight: .semibold))
+                                    }
+                                    .foregroundColor(PokerColors.textPrimary)
                                     .padding(.horizontal, 9)
                                     .padding(.vertical, 5)
                                     .overlay(
-                                        RoundedRectangle(cornerRadius: 9)
-                                            .strokeBorder(PokerColors.crimsonFold.opacity(0.75), lineWidth: 1)
+                                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                            .strokeBorder(PokerColors.borderSubtle, lineWidth: 1)
+                                    )
+                                }
+                                .buttonStyle(.plain)
+                            }
+
+                            Button {
+                                onOpenTableLedger(String(table.tableId), table.tableName)
+                            } label: {
+                                Text("Ledger")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundColor(PokerColors.goldBright)
+                                    .padding(.horizontal, 9)
+                                    .padding(.vertical, 5)
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                            .strokeBorder(PokerColors.borderGold, lineWidth: 1)
                                     )
                             }
                             .buttonStyle(.plain)
-                            .accessibilityLabel("End Table")
+
+                            if table.isLive && table.canTerminate && !isTerminating {
+                                Button {
+                                    terminateTarget = table
+                                } label: {
+                                    Text("End")
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .foregroundColor(PokerColors.errorTint)
+                                        .padding(.horizontal, 9)
+                                        .padding(.vertical, 5)
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                                .strokeBorder(PokerColors.crimsonFold.opacity(0.75), lineWidth: 1)
+                                        )
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("End Table")
+                            }
                         }
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(14)
-        .background(isSelected ? PokerColors.gold.opacity(0.1) : PokerColors.surfaceDark)
-        .clipShape(RoundedRectangle(cornerRadius: 14))
         .overlay(
-            RoundedRectangle(cornerRadius: 14)
-                .strokeBorder(
-                    isSelected ? PokerColors.gold : PokerColors.surfaceElevated.opacity(0.8),
-                    lineWidth: isSelected ? 1.5 : 1
-                )
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(isSelected ? PokerColors.goldBright : .clear, lineWidth: 1.5)
         )
         .contentShape(Rectangle())
         .onTapGesture {
@@ -1311,13 +1275,11 @@ struct ClubDetailScreen: View {
     }
 
     private func emptyCard(_ text: String) -> some View {
-        Text(text)
-            .font(.system(size: 13))
-            .foregroundColor(PokerColors.textMuted)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(16)
-            .background(PokerColors.surfaceDark)
-            .clipShape(RoundedRectangle(cornerRadius: 14))
+        PokerSurfaceCard(cornerRadius: 14, padding: 16) {
+            Text(text)
+                .font(.system(size: 13))
+                .foregroundColor(PokerColors.textMuted)
+        }
     }
 
     private func refreshClubTablesAsync() async {
@@ -1473,117 +1435,102 @@ struct ClubDetailScreen: View {
     }
 
     private func tournamentCard(_ item: TournamentSummary) -> some View {
-        let statusColor: Color = {
+        let statusTone: PokerPillTone = {
             switch item.status {
-            case .running, .handForHand: return PokerColors.signalGood
-            case .onBreak, .paused: return PokerColors.signalFair
-            case .registering: return PokerColors.gold
-            case .finished, .cancelled: return PokerColors.textMuted
+            case .running, .handForHand: return .live
+            case .onBreak, .paused, .registering: return .gold
+            case .finished, .cancelled: return .neutral
             }
         }()
 
         return Button {
             onOpenTournamentLobby(item.id)
         } label: {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 8) {
-                    Text(item.name)
-                        .font(.system(size: 15.5, weight: .bold))
-                        .foregroundColor(PokerColors.textPrimary)
-                        .lineLimit(1)
-                    Spacer(minLength: 4)
-                    Text(item.status.displayLabel.uppercased())
-                        .font(.system(size: 10, weight: .heavy))
-                        .foregroundColor(statusColor)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(statusColor.opacity(0.16), in: Capsule())
-                        .overlay(Capsule().strokeBorder(statusColor.opacity(0.45), lineWidth: 1))
-                }
-
-                HStack(spacing: 6) {
-                    miniTag(formatReadableVariantName(item.variant))
-                    miniTag("\(item.tableSize)-max")
-                    miniTag(item.startMode.displayLabel)
-                    if item.entryMode != .freezeout {
-                        miniTag(item.entryMode.displayLabel, accent: PokerColors.gold)
-                    }
-                    if item.bountyMode != .none {
-                        miniTag(item.bountyMode.displayLabel, accent: PokerColors.signalFair)
-                    }
-                    Spacer(minLength: 0)
-                }
-
-                HStack(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("Buy-in")
-                            .font(.system(size: 10))
-                            .foregroundColor(PokerColors.textMuted)
-                        Text("\(item.buyinChips.formatted()) chips")
-                            .font(.system(size: 12.5, weight: .bold, design: .monospaced))
+            PokerSurfaceCard(accentBorder: item.status.isLive, cornerRadius: 16, padding: 14) {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 8) {
+                        Text(item.name)
+                            .font(.system(size: 15.5, weight: .bold))
                             .foregroundColor(PokerColors.textPrimary)
-                    }
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(item.status.isLive ? "Players" : "Entries")
-                            .font(.system(size: 10))
-                            .foregroundColor(PokerColors.textMuted)
-                        Text(
-                            item.status.isLive
-                                ? "\(item.playersRemaining)/\(item.totalEntries)"
-                                : "\(item.totalEntries)/\(item.maxPlayers)"
+                            .lineLimit(1)
+                        Spacer(minLength: 4)
+                        PokerStatusPill(
+                            text: item.status.displayLabel.uppercased(),
+                            tone: statusTone,
+                            leadingDot: item.status.isLive
                         )
-                        .font(.system(size: 12.5, weight: .bold, design: .monospaced))
-                        .foregroundColor(PokerColors.textPrimary)
                     }
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("Prize Pool")
-                            .font(.system(size: 10))
-                            .foregroundColor(PokerColors.textMuted)
-                        Text(item.prizePoolChips.formatted())
-                            .font(.system(size: 12.5, weight: .bold, design: .monospaced))
-                            .foregroundColor(PokerColors.gold)
+
+                    HStack(spacing: 6) {
+                        miniTag(formatReadableVariantName(item.variant))
+                        miniTag("\(item.tableSize)-max")
+                        miniTag(item.startMode.displayLabel)
+                        if item.entryMode != .freezeout {
+                            miniTag(item.entryMode.displayLabel, accent: PokerColors.goldBright)
+                        }
+                        if item.bountyMode != .none {
+                            miniTag(item.bountyMode.displayLabel, accent: PokerColors.signalFair)
+                        }
+                        Spacer(minLength: 0)
                     }
-                    Spacer()
-                    if item.status.isLive {
-                        VStack(alignment: .trailing, spacing: 1) {
-                            Text("Lvl \(item.currentLevel)")
-                                .font(.system(size: 10, weight: .bold))
-                                .foregroundColor(PokerColors.signalGood)
-                            Text(formatTournamentClock(item.levelRemainingMs))
-                                .font(.system(size: 12.5, weight: .bold, design: .monospaced))
+
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("Buy-in")
+                                .font(.system(size: 10))
+                                .foregroundColor(PokerColors.textMuted)
+                            Text("\(item.buyinChips.formatted()) chips")
+                                .font(.system(size: 12.5, weight: .bold, design: .monospaced).monospacedDigit())
                                 .foregroundColor(PokerColors.textPrimary)
                         }
-                    } else if item.startMode == .scheduled, let startMs = item.scheduledStartMs, startMs > 0 {
-                        let smart = formatSmartEventTime(scheduledStartMs: startMs, eventTimeZoneId: item.timezone)
-                        Text(smart.primaryLocalLabel)
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundColor(PokerColors.gold)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(item.status.isLive ? "Players" : "Entries")
+                                .font(.system(size: 10))
+                                .foregroundColor(PokerColors.textMuted)
+                            Text(
+                                item.status.isLive
+                                    ? "\(item.playersRemaining)/\(item.totalEntries)"
+                                    : "\(item.totalEntries)/\(item.maxPlayers)"
+                            )
+                            .font(.system(size: 12.5, weight: .bold, design: .monospaced).monospacedDigit())
+                            .foregroundColor(PokerColors.textPrimary)
+                        }
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("Prize Pool")
+                                .font(.system(size: 10))
+                                .foregroundColor(PokerColors.textMuted)
+                            Text(item.prizePoolChips.formatted())
+                                .font(.system(size: 12.5, weight: .bold, design: .monospaced).monospacedDigit())
+                                .foregroundColor(PokerColors.goldBright)
+                        }
+                        Spacer()
+                        if item.status.isLive {
+                            VStack(alignment: .trailing, spacing: 1) {
+                                Text("Lvl \(item.currentLevel)")
+                                    .font(.system(size: 10, weight: .bold).monospacedDigit())
+                                    .foregroundColor(PokerColors.signalGood)
+                                Text(formatTournamentClock(item.levelRemainingMs))
+                                    .font(.system(size: 12.5, weight: .bold, design: .monospaced).monospacedDigit())
+                                    .foregroundColor(PokerColors.textPrimary)
+                            }
+                        } else if item.startMode == .scheduled, let startMs = item.scheduledStartMs, startMs > 0 {
+                            let smart = formatSmartEventTime(scheduledStartMs: startMs, eventTimeZoneId: item.timezone)
+                            Text(smart.primaryLocalLabel)
+                                .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                                .foregroundColor(PokerColors.goldBright)
+                        }
                     }
-                }
 
-                // Owner/Manager-private Club Pool badge (omitted by server for regular members)
-                if club.isAdminOrManager, let pool = item.clubPoolChips, pool > 0 {
-                    HStack(spacing: 5) {
-                        Image(systemName: "lock.fill")
-                            .font(.system(size: 9))
-                        Text("Club Pool: \(pool.formatted()) play chips")
-                            .font(.system(size: 10.5, weight: .semibold))
+                    // Owner/Manager-private Club Pool badge (omitted by server for regular members)
+                    if club.isAdminOrManager, let pool = item.clubPoolChips, pool > 0 {
+                        PokerStatusPill(
+                            text: "Club Pool: \(pool.formatted()) play chips",
+                            tone: .gold,
+                            systemImage: "lock.fill"
+                        )
                     }
-                    .foregroundColor(PokerColors.gold.opacity(0.9))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(PokerColors.gold.opacity(0.10), in: Capsule())
                 }
             }
-            .padding(14)
-            .background(PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 14))
-            .overlay(
-                RoundedRectangle(cornerRadius: 14)
-                    .strokeBorder(
-                        item.status.isLive ? PokerColors.emeraldAction.opacity(0.55) : PokerColors.surfaceElevated.opacity(0.85),
-                        lineWidth: 1
-                    )
-            )
         }
         .buttonStyle(.plain)
     }
@@ -1797,7 +1744,7 @@ private struct ClubSettingsSheet: View {
                 }
             }
             .scrollContentBackground(.hidden)
-            .background(PokerColors.deepBg.ignoresSafeArea())
+            .background(PokerColors.sheetBg.ignoresSafeArea())
             .navigationTitle("Club Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -1815,6 +1762,7 @@ private struct ClubSettingsSheet: View {
                 }
             }
         }
+        .pokerSheetChrome()
     }
 
     private func saveSettings() async {
@@ -1993,37 +1941,30 @@ private struct ClubLeaderboardView: View {
                     }
 
                     if let hero = sortedEntries.first(where: { $0.userId == session.userId }) {
-                        HStack {
-                            Text("Your Rank: #\(hero.rank)")
-                                .font(.system(size: 12.5, weight: .bold))
-                                .foregroundColor(PokerColors.gold)
-                            Spacer()
-                            Text(formattedMetric(hero))
-                                .font(.system(size: 13, weight: .bold, design: .monospaced))
-                                .foregroundColor(metricColor(hero))
-                        }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 10)
-                        .background(PokerColors.gold.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 12)
-                                .strokeBorder(PokerColors.gold.opacity(0.35), lineWidth: 1)
-                        )
-                    }
-
-                    VStack(spacing: 0) {
-                        ForEach(Array(sortedEntries.enumerated()), id: \.element.userId) { idx, entry in
-                            leaderboardRow(entry)
-                            if idx < sortedEntries.count - 1 {
-                                Divider().overlay(PokerColors.surfaceElevated.opacity(0.6))
+                        PokerSurfaceCard(accentBorder: true, cornerRadius: 14, padding: 12) {
+                            HStack {
+                                Text("Your Rank: #\(hero.rank)")
+                                    .font(.system(size: 12.5, weight: .bold).monospacedDigit())
+                                    .foregroundColor(PokerColors.goldBright)
+                                Spacer()
+                                Text(formattedMetric(hero))
+                                    .font(.system(size: 13, weight: .bold, design: .monospaced).monospacedDigit())
+                                    .foregroundColor(metricColor(hero))
                             }
                         }
                     }
-                    .background(PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 14))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 14)
-                            .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
-                    )
+
+                    PokerSurfaceCard(cornerRadius: 16, padding: 0) {
+                        VStack(spacing: 0) {
+                            ForEach(Array(sortedEntries.enumerated()), id: \.element.userId) { idx, entry in
+                                leaderboardRow(entry)
+                                if idx < sortedEntries.count - 1 {
+                                    PokerHairlineDivider()
+                                }
+                            }
+                        }
+                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    }
 
                     Text("Based on settled table sessions (excludes manual adjustments).")
                         .font(.system(size: 11))
@@ -2044,28 +1985,24 @@ private struct ClubLeaderboardView: View {
     }
 
     private func podiumCard(entries: [ClubLeaderboardEntry]) -> some View {
-        HStack(alignment: .bottom, spacing: 10) {
-            if entries.count > 1 {
-                podiumSlot(entry: entries[1], medalColor: Color(red: 0.78, green: 0.82, blue: 0.86), height: 74)
-            }
-            podiumSlot(entry: entries[0], medalColor: PokerColors.gold, height: 92)
-            if entries.count > 2 {
-                podiumSlot(entry: entries[2], medalColor: Color(red: 0.80, green: 0.50, blue: 0.25), height: 64)
+        PokerSurfaceCard(accentBorder: true, cornerRadius: 16, padding: 14) {
+            HStack(alignment: .bottom, spacing: 10) {
+                if entries.count > 1 {
+                    podiumSlot(entry: entries[1], medalColor: Color(red: 0.78, green: 0.82, blue: 0.86), height: 74)
+                }
+                podiumSlot(entry: entries[0], medalColor: PokerColors.goldBright, height: 92)
+                if entries.count > 2 {
+                    podiumSlot(entry: entries[2], medalColor: Color(red: 0.80, green: 0.50, blue: 0.25), height: 64)
+                }
             }
         }
-        .padding(14)
-        .background(PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 14))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14)
-                .strokeBorder(PokerColors.gold.opacity(0.28), lineWidth: 1)
-        )
     }
 
     private func podiumSlot(entry: ClubLeaderboardEntry, medalColor: Color, height: CGFloat) -> some View {
         let initial = String(entry.displayName.trimmingCharacters(in: .whitespacesAndNewlines).prefix(1)).uppercased()
         return VStack(spacing: 6) {
             Text("#\(entry.rank)")
-                .font(.system(size: 11, weight: .bold))
+                .font(.system(size: 11, weight: .bold).monospacedDigit())
                 .foregroundColor(medalColor)
             Text(initial.isEmpty ? "P" : initial)
                 .font(.system(size: 14, weight: .bold))
@@ -2078,14 +2015,18 @@ private struct ClubLeaderboardView: View {
                 .foregroundColor(PokerColors.textPrimary)
                 .lineLimit(1)
             Text(formattedMetric(entry))
-                .font(.system(size: 11.5, weight: .bold, design: .monospaced))
+                .font(.system(size: 11.5, weight: .bold, design: .monospaced).monospacedDigit())
                 .foregroundColor(metricColor(entry))
         }
         .frame(maxWidth: .infinity)
         .frame(minHeight: height)
         .padding(.vertical, 8)
         .padding(.horizontal, 4)
-        .background(PokerColors.surfaceElevated.opacity(0.55), in: RoundedRectangle(cornerRadius: 12))
+        .background(PokerColors.deepBg.opacity(0.45), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(medalColor.opacity(0.28), lineWidth: 1)
+        )
     }
 
     private func leaderboardRow(_ entry: ClubLeaderboardEntry) -> some View {
@@ -2093,8 +2034,8 @@ private struct ClubLeaderboardView: View {
         let initial = String(entry.displayName.trimmingCharacters(in: .whitespacesAndNewlines).prefix(1)).uppercased()
         return HStack(spacing: 10) {
             Text("#\(entry.rank)")
-                .font(.system(size: 12.5, weight: .bold, design: .monospaced))
-                .foregroundColor(entry.rank <= 3 ? PokerColors.gold : PokerColors.textMuted)
+                .font(.system(size: 12.5, weight: .bold, design: .monospaced).monospacedDigit())
+                .foregroundColor(entry.rank <= 3 ? PokerColors.goldBright : PokerColors.textMuted)
                 .frame(width: 28, alignment: .leading)
 
             Text(initial.isEmpty ? "P" : initial)
@@ -2110,16 +2051,11 @@ private struct ClubLeaderboardView: View {
                         .foregroundColor(PokerColors.textPrimary)
                         .lineLimit(1)
                     if isHero {
-                        Text("YOU")
-                            .font(.system(size: 9, weight: .bold))
-                            .foregroundColor(PokerColors.onGold)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1.5)
-                            .background(PokerColors.gold, in: Capsule())
+                        PokerStatusPill(text: "YOU", tone: .gold)
                     }
                 }
                 Text("\(entry.handsPlayed) hands • \(entry.sessionsCount) sessions")
-                    .font(.system(size: 11))
+                    .font(.system(size: 11).monospacedDigit())
                     .foregroundColor(PokerColors.textMuted)
             }
 
@@ -2127,18 +2063,18 @@ private struct ClubLeaderboardView: View {
 
             VStack(alignment: .trailing, spacing: 2) {
                 Text(formattedMetric(entry))
-                    .font(.system(size: 13.5, weight: .bold, design: .monospaced))
+                    .font(.system(size: 13.5, weight: .bold, design: .monospaced).monospacedDigit())
                     .foregroundColor(metricColor(entry))
                 if sortMetric == .netProfit && entry.bestSessionDelta > 0 {
                     Text("Best +\(entry.bestSessionDelta)")
-                        .font(.system(size: 10))
+                        .font(.system(size: 10).monospacedDigit())
                         .foregroundColor(PokerColors.textMuted)
                 }
             }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 11)
-        .background(isHero ? PokerColors.gold.opacity(0.06) : Color.clear)
+        .background(isHero ? PokerColors.gold.opacity(0.08) : Color.clear)
     }
 
     private func formattedMetric(_ entry: ClubLeaderboardEntry) -> String {
@@ -2352,7 +2288,7 @@ struct CreateTournamentSheet: View {
                 }
                 .scrollContentBackground(.hidden)
             }
-            .background(PokerColors.deepBg.ignoresSafeArea())
+            .background(PokerColors.sheetBg.ignoresSafeArea())
             .navigationTitle("Host Tournament")
             .navigationBarTitleDisplayMode(.inline)
             .onAppear {
@@ -2396,6 +2332,7 @@ struct CreateTournamentSheet: View {
                 )
             }
         }
+        .pokerSheetChrome()
     }
 
     // MARK: - Form Sections
@@ -4955,13 +4892,7 @@ private struct CreateClubScheduleSheet: View {
                                 .accessibilityLabel("Clear game title")
                             }
                         }
-                        .padding(11)
-                        .background(PokerColors.deepBg)
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 10)
-                                .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
-                        )
+                        .pokerTextFieldChrome()
                     }
 
                     // Variant chips
@@ -5104,13 +5035,7 @@ private struct CreateClubScheduleSheet: View {
                         .environment(\.timeZone, selectedTz)
                         .datePickerStyle(.compact)
                         .tint(PokerColors.gold)
-                        .padding(11)
-                        .background(PokerColors.deepBg)
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 10)
-                                .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
-                        )
+                        .pokerTextFieldChrome()
                         .onChange(of: scheduledDate) { _, newDate in
                             if !hasEditedTitle {
                                 title = formatAutoScheduleTitle(date: newDate, variant: variant.rawValue, calendar: tzCal)
@@ -5181,7 +5106,7 @@ private struct CreateClubScheduleSheet: View {
             }
             .scrollDismissesKeyboard(.immediately)
             .keyboardDoneToolbar()
-            .background(PokerColors.surfaceDark.ignoresSafeArea())
+            .background(PokerColors.sheetBg.ignoresSafeArea())
             .navigationTitle(isEditing ? "Edit Scheduled Game" : "Schedule Game")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -5194,6 +5119,7 @@ private struct CreateClubScheduleSheet: View {
             }
         }
         .preferredColorScheme(.dark)
+        .pokerSheetChrome()
         .interactiveDismissDisabled(submitting)
         .sheet(isPresented: $showTimezonePicker) {
             TimezonePickerSheetView(
@@ -5243,13 +5169,7 @@ private struct CreateClubScheduleSheet: View {
                 .keyboardType(.numberPad)
                 .font(.system(size: 14, design: .monospaced))
                 .foregroundColor(PokerColors.textPrimary)
-                .padding(11)
-                .background(PokerColors.deepBg)
-                .clipShape(RoundedRectangle(cornerRadius: 10))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10)
-                        .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
-                )
+                .pokerTextFieldChrome()
                 .onChange(of: text.wrappedValue) { _, newValue in
                     let digits = String(newValue.filter(\.isNumber).prefix(6))
                     if digits != newValue {
@@ -5385,6 +5305,8 @@ private struct TimezonePickerSheetView: View {
                 }
             }
             .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .background(PokerColors.sheetBg.ignoresSafeArea())
             .searchable(text: $searchText, prompt: "Search country, city, IST, UTC+5")
             .navigationTitle("Select Timezone")
             .navigationBarTitleDisplayMode(.inline)
@@ -5396,6 +5318,7 @@ private struct TimezonePickerSheetView: View {
             }
         }
         .preferredColorScheme(.dark)
+        .pokerSheetChrome()
     }
 
     private func tzRow(_ opt: PokerTimeZoneOption, badge: String?) -> some View {

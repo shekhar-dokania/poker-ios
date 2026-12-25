@@ -42,11 +42,10 @@ struct ActiveServerPill: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
-        .background(PokerColors.surfaceElevated)
-        .clipShape(Capsule())
+        .background(PokerColors.surfaceElevated, in: Capsule())
         .overlay(
             Capsule()
-                .strokeBorder(PokerColors.goldSoft, lineWidth: 1)
+                .strokeBorder(PokerColors.borderGold, lineWidth: 1)
         )
 
         if let onTap {
@@ -80,11 +79,10 @@ struct ActiveServerTag: View {
         }
         .padding(.horizontal, 7)
         .padding(.vertical, 3)
-        .background(PokerColors.surfaceElevated)
-        .clipShape(RoundedRectangle(cornerRadius: 6))
+        .background(PokerColors.surfaceElevated, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 6)
-                .strokeBorder(PokerColors.goldSoft.opacity(0.6), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .strokeBorder(PokerColors.borderSubtle, lineWidth: 1)
         )
         #else
         EmptyView()
@@ -103,7 +101,7 @@ struct ProdWarningPill: View {
                     .frame(width: 7, height: 7)
                 Text("PROD")
                     .font(.system(size: 11, weight: .heavy, design: .monospaced))
-                    .foregroundColor(Color(hex: 0xFFB4AB))
+                    .foregroundColor(PokerColors.errorTint)
             }
             .padding(.horizontal, 9)
             .padding(.vertical, 5)
@@ -199,12 +197,11 @@ struct ServerEnvironmentPickerView: View {
                                     }
                                 }
                                 .padding(14)
-                                .background(isSelected ? PokerColors.goldSoft : PokerColors.deepBg)
-                                .clipShape(RoundedRectangle(cornerRadius: 12))
+                                .background(isSelected ? PokerColors.gold.opacity(0.14) : PokerColors.deepBg, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                                 .overlay(
-                                    RoundedRectangle(cornerRadius: 12)
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
                                         .strokeBorder(
-                                            isSelected ? PokerColors.gold : PokerColors.surfaceElevated,
+                                            isSelected ? PokerColors.borderGold : PokerColors.borderSubtle,
                                             lineWidth: isSelected ? 1.5 : 1
                                         )
                                 )
@@ -240,15 +237,14 @@ struct ServerEnvironmentPickerView: View {
                                     .lineLimit(1)
                             }
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 10)
+                            .frame(minHeight: 40)
                             .padding(.horizontal, 6)
-                            .background(isSelected ? PokerColors.goldSoft : Color.clear)
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                            .background(isSelected ? PokerColors.gold.opacity(0.14) : PokerColors.deepBg.opacity(0.45), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                             .overlay(
-                                RoundedRectangle(cornerRadius: 10)
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
                                     .strokeBorder(
-                                        isSelected ? PokerColors.gold : PokerColors.surfaceElevated,
-                                        lineWidth: isSelected ? 1.5 : 1
+                                        isSelected ? PokerColors.borderGold : PokerColors.borderSubtle,
+                                        lineWidth: isSelected ? 1.25 : 1
                                     )
                             )
                         }
@@ -267,16 +263,7 @@ struct ServerEnvironmentPickerView: View {
                         .keyboardType(.URL)
                         .font(.system(size: 14, design: .monospaced))
                         .foregroundColor(PokerColors.textPrimary)
-                        .padding(12)
-                        .background(PokerColors.deepBg)
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 10)
-                                .strokeBorder(
-                                    urlError != nil ? PokerColors.crimsonFold : PokerColors.surfaceElevated,
-                                    lineWidth: 1
-                                )
-                        )
+                        .pokerTextFieldChrome(isError: urlError != nil)
                         .onChange(of: candidateUrl) { _, newValue in
                             let detected = ServerEnvironment.presetFor(newValue)
                             if detected != .custom {
@@ -307,7 +294,9 @@ struct ServerEnvironmentPickerView: View {
 
                 Spacer()
 
-                Button {
+                PokerHairlineDivider()
+
+                PokerPrimaryButton(confirmLabel) {
                     switch ServerEnvironment.normalizeAndValidateServerUrl(candidateUrl) {
                     case let .success(normalized):
                         urlError = nil
@@ -315,18 +304,10 @@ struct ServerEnvironmentPickerView: View {
                     case let .failure(err):
                         urlError = err.userFriendlyMessage(fallback: "Invalid server URL")
                     }
-                } label: {
-                    Text(confirmLabel)
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundColor(PokerColors.onGold)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 48)
-                        .background(PokerColors.gold)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
                 }
             }
             .padding(20)
-            .background(PokerColors.surfaceDark.ignoresSafeArea())
+            .background(PokerColors.sheetBg.ignoresSafeArea())
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -339,5 +320,6 @@ struct ServerEnvironmentPickerView: View {
             }
         }
         .presentationDetents([.medium, .large])
+        .pokerSheetChrome()
     }
 }

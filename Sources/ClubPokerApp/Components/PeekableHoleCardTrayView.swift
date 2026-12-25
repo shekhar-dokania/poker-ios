@@ -13,6 +13,7 @@ struct PeekableHoleCardTrayView: View {
     var feedback: PokerFeedbackEngine = .shared
     var canDragToFold: Bool = false
     var onFoldByMuck: () -> Void = {}
+    var onFoldByMuckKinematics: ((FoldGestureKinematics) -> Void)? = nil
     var canDoubleTapCheck: Bool = false
     var onDoubleTapCheck: () -> Void = {}
     var allowQuickTapToggle: Bool = false
@@ -31,9 +32,13 @@ struct PeekableHoleCardTrayView: View {
     var onToggleShowCardIndex: ((Int) -> Void)? = nil
     var onCardInteractionChanged: (_ peekProgress: CGFloat, _ isFolding: Bool) -> Void = { _, _ in }
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var peekProgress: CGFloat = 0
     @State private var tapToggledOpen: Bool = false
+    @State private var muckOffsetX: CGFloat = 0
     @State private var muckOffsetY: CGFloat = 0
+    @State private var muckRotDeg: Double = 0
+    @State private var muckSplay: CGFloat = 0
     @State private var muckAlpha: CGFloat = 1
     @State private var checkKnockScale: CGFloat = 1
     @State private var peelCorner: PeelCorner = .bottomRight
@@ -100,6 +105,10 @@ struct PeekableHoleCardTrayView: View {
                                 let isSelectedToShow = selectableForShow && ((selectedShowMask & (1 << idx)) != 0)
                                 let isAlreadyShown = (alreadyShownMask & (1 << idx)) != 0
                                 let cardProgress: CGFloat = (isForcedRevealed || isSelectedToShow || isAlreadyShown) ? 1.0 : peekProgress
+                                let cardNorm: CGFloat = {
+                                    guard cards.count > 1 else { return 0 }
+                                    return CGFloat((Double(displayIdx) - midIdx) / max(1.0, midIdx))
+                                }()
 
                                 PeelableHoleCardView(
                                     card: card,
@@ -138,7 +147,11 @@ struct PeekableHoleCardTrayView: View {
                                             .offset(y: -7)
                                     }
                                 }
-                                .offset(y: arcDropY + (inCombo ? -6 : 0) + (isSelectedToShow ? -10 : 0))
+                                .offset(
+                                    x: cardNorm * muckSplay * 14,
+                                    y: arcDropY + (inCombo ? -6 : 0) + (isSelectedToShow ? -10 : 0) + CGFloat(abs(displayIdx)) * muckSplay * 10
+                                )
+                                .rotationEffect(.degrees(Double(cardNorm * muckSplay * 12)))
                                 .animation(.spring(response: 0.22, dampingFraction: 0.78), value: isSelectedToShow)
                                 .opacity(comboDimmed ? 0.45 : 1.0)
                             }
@@ -154,9 +167,9 @@ struct PeekableHoleCardTrayView: View {
                             }
                         )
                         .allowsHitTesting(false)
-                        .offset(y: muckOffsetY)
+                        .offset(x: muckOffsetX, y: muckOffsetY)
                         .scaleEffect(muckShrinkScale * checkKnockScale)
-                        .rotationEffect(.degrees(muckOffsetY < -20 ? max(-12, min(0, Double(muckOffsetY) / 18.0)) : 0))
+                        .rotationEffect(.degrees(muckRotDeg))
                         .opacity(muckAlpha)
                     }
                     .overlay(alignment: .bottom) {
@@ -209,10 +222,11 @@ struct PeekableHoleCardTrayView: View {
                                 handleTouchMoved(dx: dx, dy: dy, cardHeightPx: resolvedH)
                                 _ = velocityY
                             },
-                            onTouchEnded: { dx, dy, velocityY, durationMs, cancelled in
+                            onTouchEnded: { dx, dy, velocityX, velocityY, durationMs, cancelled in
                                 handleTouchEnded(
                                     dx: dx,
                                     dy: dy,
+                                    velocityX: velocityX,
                                     upwardVelocityPxPerSec: -velocityY,
                                     durationMs: durationMs,
                                     cancelled: cancelled
@@ -307,7 +321,10 @@ struct PeekableHoleCardTrayView: View {
         muckDragging = false
         muckCommitted = false
         lastQuickTapReleaseMs = 0
+        muckOffsetX = 0
         muckOffsetY = 0
+        muckRotDeg = 0
+        muckSplay = 0
         muckAlpha = 1
         checkKnockScale = 1
         syncRestingPeek(animated: false)
@@ -397,22 +414,30 @@ struct PeekableHoleCardTrayView: View {
             }
 
             let glideY = -min(muckFlyPx * 0.85, max(0, upward - muckEngagePx * 0.7))
+            let glideX = min(64, max(-64, dx * 0.42))
+            let bankDeg = Double(min(11, max(-11, glideX / 6.5)))
             if !wasMucking && peekProgress > 0.02 {
                 withAnimation(.easeOut(duration: 0.09)) {
                     peekProgress = 0
                 }
             }
+            muckOffsetX = reduceMotion ? 0 : glideX
             muckOffsetY = glideY
+            muckRotDeg = reduceMotion ? 0 : bankDeg
         } else if muckDragging {
             muckDragging = false
             muckCommitted = false
+            muckOffsetX = 0
             muckOffsetY = 0
+            muckRotDeg = 0
+            muckSplay = 0
         }
     }
 
     private func handleTouchEnded(
         dx: CGFloat,
         dy: CGFloat,
+        velocityX: CGFloat,
         upwardVelocityPxPerSec: CGFloat,
         durationMs: Int64,
         cancelled: Bool
@@ -430,7 +455,10 @@ struct PeekableHoleCardTrayView: View {
             muckCommitted = false
             lastQuickTapReleaseMs = 0
             withAnimation(.spring(response: 0.28, dampingFraction: 0.90)) {
+                muckOffsetX = 0
                 muckOffsetY = 0
+                muckRotDeg = 0
+                muckSplay = 0
             }
             syncRestingPeek(animated: true)
             return
@@ -461,15 +489,44 @@ struct PeekableHoleCardTrayView: View {
 
         if shouldFold {
             lastQuickTapReleaseMs = 0
-            feedback.play(.foldMuck, playSound: soundEnabled, playHaptic: hapticsEnabled)
-            withAnimation(.easeIn(duration: 0.16)) {
-                muckOffsetY = -muckFlyPx
-                muckAlpha = 0
+            let kin = classifyFoldGesture(
+                dxDp: Float(dx),
+                dyDp: Float(dy),
+                vxDpPerSec: Float(velocityX),
+                vyDpPerSec: Float(-upwardVelocityPxPerSec),
+                fromButton: false
+            )
+            feedback.play(resolveFoldFeedbackCue(kin), playSound: soundEnabled, playHaptic: hapticsEnabled)
+            let exitSec = Double(kin.exitDurationMs) / 1000.0
+            if reduceMotion {
+                withAnimation(.easeOut(duration: 0.14)) {
+                    muckAlpha = 0
+                }
+            } else {
+                let targetX = muckOffsetX + CGFloat(kin.angleNorm * (68 + kin.intensity * 72))
+                let targetY = -muckFlyPx * CGFloat(1.0 + kin.intensity * 0.25)
+                let whipBonus: Double = kin.style == .powerWhip ? (kin.angleNorm >= 0 ? 14 : -14) : 0
+                let targetRot = Double(kin.angleNorm * (18 + kin.intensity * 26)) + whipBonus
+                let targetSplay = CGFloat(0.25 + kin.intensity * 0.75)
+                withAnimation(.easeIn(duration: exitSec)) {
+                    muckOffsetX = targetX
+                    muckOffsetY = targetY
+                    muckRotDeg = targetRot
+                    muckAlpha = 0
+                }
+                withAnimation(.easeOut(duration: exitSec)) {
+                    muckSplay = targetSplay
+                }
             }
             Task { @MainActor in
-                try? await Task.sleep(nanoseconds: 170_000_000)
+                let delayNs = UInt64((reduceMotion ? 0.145 : exitSec + 0.01) * 1_000_000_000)
+                try? await Task.sleep(nanoseconds: delayNs)
+                onFoldByMuckKinematics?(kin)
                 onFoldByMuck()
+                muckOffsetX = 0
                 muckOffsetY = 0
+                muckRotDeg = 0
+                muckSplay = 0
                 muckAlpha = 1
                 syncRestingPeek(animated: false)
             }
@@ -516,7 +573,10 @@ struct PeekableHoleCardTrayView: View {
         } else {
             lastQuickTapReleaseMs = 0
             withAnimation(.spring(response: 0.28, dampingFraction: 0.90)) {
+                muckOffsetX = 0
                 muckOffsetY = 0
+                muckRotDeg = 0
+                muckSplay = 0
             }
             syncRestingPeek(animated: true)
         }
@@ -526,13 +586,14 @@ struct PeekableHoleCardTrayView: View {
 final class HoleCardTouchUIView: UIView {
     var onTouchDown: ((_ localX: CGFloat, _ containerWidth: CGFloat) -> Void)?
     var onTouchMoved: ((_ dx: CGFloat, _ dy: CGFloat, _ velocityY: CGFloat) -> Void)?
-    var onTouchEnded: ((_ dx: CGFloat, _ dy: CGFloat, _ velocityY: CGFloat, _ durationMs: Int64, _ cancelled: Bool) -> Void)?
+    var onTouchEnded: ((_ dx: CGFloat, _ dy: CGFloat, _ velocityX: CGFloat, _ velocityY: CGFloat, _ durationMs: Int64, _ cancelled: Bool) -> Void)?
 
     private weak var activeTouch: UITouch?
     private var startPoint: CGPoint = .zero
     private var startTime: TimeInterval = 0
     private var lastPoint: CGPoint = .zero
     private var lastTime: TimeInterval = 0
+    private var currentVelocityX: CGFloat = 0
     private var currentVelocityY: CGFloat = 0
 
     override init(frame: CGRect) {
@@ -563,6 +624,7 @@ final class HoleCardTouchUIView: UIView {
         lastPoint = pt
         startTime = touch.timestamp
         lastTime = touch.timestamp
+        currentVelocityX = 0
         currentVelocityY = 0
 
         let localX = touch.location(in: self).x
@@ -575,7 +637,9 @@ final class HoleCardTouchUIView: UIView {
         let pt = touch.location(in: coordView)
         let dt = touch.timestamp - lastTime
         if dt > 0.001 {
+            let instantVx = (pt.x - lastPoint.x) / CGFloat(dt)
             let instantVy = (pt.y - lastPoint.y) / CGFloat(dt)
+            currentVelocityX = currentVelocityX * 0.35 + instantVx * 0.65
             currentVelocityY = currentVelocityY * 0.35 + instantVy * 0.65
             lastPoint = pt
             lastTime = touch.timestamp
@@ -597,26 +661,31 @@ final class HoleCardTouchUIView: UIView {
         let pt = touch.location(in: coordView)
         let dt = touch.timestamp - lastTime
         if dt > 0.001 && dt < 0.15 {
+            let instantVx = (pt.x - lastPoint.x) / CGFloat(dt)
             let instantVy = (pt.y - lastPoint.y) / CGFloat(dt)
+            currentVelocityX = currentVelocityX * 0.35 + instantVx * 0.65
             currentVelocityY = currentVelocityY * 0.35 + instantVy * 0.65
         } else if dt >= 0.15 {
+            currentVelocityX = 0
             currentVelocityY = 0
         }
         let durationMs = max(0, Int64((touch.timestamp - startTime) * 1000.0))
         let dx = pt.x - startPoint.x
         let dy = pt.y - startPoint.y
+        let finalVelX = currentVelocityX
         let finalVelY = currentVelocityY
 
         activeTouch = nil
+        currentVelocityX = 0
         currentVelocityY = 0
-        onTouchEnded?(dx, dy, finalVelY, durationMs, cancelled)
+        onTouchEnded?(dx, dy, finalVelX, finalVelY, durationMs, cancelled)
     }
 }
 
 private struct HoleCardTouchOverlayView: UIViewRepresentable {
     let onTouchDown: (_ localX: CGFloat, _ containerWidth: CGFloat) -> Void
     let onTouchMoved: (_ dx: CGFloat, _ dy: CGFloat, _ velocityY: CGFloat) -> Void
-    let onTouchEnded: (_ dx: CGFloat, _ dy: CGFloat, _ velocityY: CGFloat, _ durationMs: Int64, _ cancelled: Bool) -> Void
+    let onTouchEnded: (_ dx: CGFloat, _ dy: CGFloat, _ velocityX: CGFloat, _ velocityY: CGFloat, _ durationMs: Int64, _ cancelled: Bool) -> Void
 
     func makeUIView(context: Context) -> HoleCardTouchUIView {
         let view = HoleCardTouchUIView()

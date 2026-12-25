@@ -1008,13 +1008,13 @@ public enum PokerHandEvaluator {
             case .royalFlush: return "Royal Flush"
             case .straightFlush: return "Straight Flush"
             case .fourOfAKind: return "Quad \(PokerHandEvaluator.rankPlural(primaryRank))"
-            case .fullHouse: return "\(PokerHandEvaluator.rankPlural(primaryRank)) over \(PokerHandEvaluator.rankPlural(secondaryRank))"
+            case .fullHouse: return "Full House • \(PokerHandEvaluator.rankPlural(primaryRank)) full of \(PokerHandEvaluator.rankPlural(secondaryRank))"
             case .flush: return "\(PokerHandEvaluator.rankSingular(primaryRank))-High Flush"
             case .straight: return "\(PokerHandEvaluator.rankSingular(primaryRank))-High Straight"
             case .threeOfAKind: return "Three \(PokerHandEvaluator.rankPlural(primaryRank))"
             case .twoPair: return "Two Pair • \(PokerHandEvaluator.rankPlural(primaryRank)) & \(PokerHandEvaluator.rankPlural(secondaryRank))"
             case .onePair: return "Pair of \(PokerHandEvaluator.rankPlural(primaryRank))"
-            case .highCard: return "\(PokerHandEvaluator.rankSingular(primaryRank))-High"
+            case .highCard: return "\(PokerHandEvaluator.rankSingular(primaryRank)) High"
             }
         }
 
@@ -1032,7 +1032,7 @@ public enum PokerHandEvaluator {
             case .threeOfAKind: return "Trips"
             case .twoPair: return "Two Pair"
             case .onePair: return "Pair"
-            case .highCard: return "\(PokerHandEvaluator.rankSingular(primaryRank))-High"
+            case .highCard: return "\(PokerHandEvaluator.rankSingular(primaryRank)) High"
             }
         }
     }
@@ -1171,45 +1171,42 @@ public enum PokerHandEvaluator {
             let k1 = ks.count >= 2 ? ks[1] : -1
             return (k0, k1)
         }
-        func shortKickers(_ k0: Int, _ k1: Int) -> String {
-            if k0 >= 0 && k1 >= 0 { return "\(rankShort(k0))-\(rankShort(k1))" }
-            if k0 >= 0 { return rankShort(k0) }
+        func fullKickers(_ k0: Int, _ k1: Int) -> String {
+            if k0 >= 0 && k1 >= 0 { return "\(rankSingular(k0)) & \(rankSingular(k1)) kickers" }
+            if k0 >= 0 { return "\(rankSingular(k0)) kicker" }
             return ""
         }
-        func kickerFirst(_ k0: Int, _ k1: Int, context: String) -> (String, String) {
+        func boardKickers(_ k0: Int, _ k1: Int, context: String) -> (String, String) {
             if k0 >= 0 && k1 >= 0 {
-                return ("\(rankSingular(k0))-\(rankShort(k1)) Kickers • \(context)", "\(rankSingular(k0)) Kicker")
+                return ("\(context) • \(rankSingular(k0)) & \(rankSingular(k1)) kickers", "\(rankSingular(k0)) Kicker")
             }
             if k0 >= 0 {
-                return ("\(rankSingular(k0)) Kicker • \(context)", "\(rankSingular(k0)) Kicker")
+                return ("\(context) • \(rankSingular(k0)) kicker", "\(rankSingular(k0)) Kicker")
             }
             return ("Playing the Board • \(context)", "Board")
         }
         switch eval.category {
         case .highCard:
             let (k0, k1) = kickerRanks(excluding: t0)
-            let base = "\(rankSingular(t0))-High"
+            let base = "\(rankSingular(t0)) High"
             if holeCount(t0) > 0 {
-                let ks = shortKickers(k0, k1)
-                return (ks.isEmpty ? base : "\(base) • \(ks)", base)
+                let ks = fullKickers(k0, k1)
+                return (ks.isEmpty ? base : "\(base) • \(ks)", "\(rankSingular(t0))-High")
             }
-            return kickerFirst(k0, k1, context: base)
+            return boardKickers(k0, k1, context: base)
         case .onePair:
             let hPair = holeCount(t0)
             let (k0, k1) = kickerRanks(excluding: t0)
             if boardCounts[t0] >= 2 && hPair == 0 {
                 if k0 >= 0 {
-                    return kickerFirst(k0, k1, context: "Board \(rankPlural(t0))")
+                    return boardKickers(k0, k1, context: "Board Pair of \(rankPlural(t0))")
                 }
                 return ("Playing the Board • \(rankPlural(t0))", "Board")
             }
             if hPair == 2 {
                 return ("Pocket \(rankPlural(t0))", "Pair")
             }
-            if k0 == 12 && k1 < 0 {
-                return ("Pair of \(rankPlural(t0)) • Ace Kicker", "Pair")
-            }
-            let ks = shortKickers(k0, k1)
+            let ks = fullKickers(k0, k1)
             let kSuffix = ks.isEmpty ? "" : " • \(ks)"
             return ("Pair of \(rankPlural(t0))\(kSuffix)", "Pair")
         case .twoPair:
@@ -1218,7 +1215,7 @@ public enum PokerHandEvaluator {
             if boardCounts[t0] >= 2 && boardCounts[t1] >= 2 && h0 == 0 && h1 == 0 {
                 let (k0, _) = kickerRanks(excluding: t0, t1)
                 if k0 >= 0 {
-                    return ("\(rankSingular(k0)) Kicker • Board Two Pair", "\(rankSingular(k0)) Kicker")
+                    return ("Board Two Pair • \(rankSingular(k0)) kicker", "\(rankSingular(k0)) Kicker")
                 }
                 return ("Playing the Board • Two Pair", "Board")
             }
@@ -1231,17 +1228,14 @@ public enum PokerHandEvaluator {
             }
             if boardCounts[t0] >= 3 && hTrips == 0 {
                 if k0 >= 0 {
-                    return kickerFirst(k0, k1, context: "Board \(rankPlural(t0))")
+                    return boardKickers(k0, k1, context: "Board Trips of \(rankPlural(t0))")
                 }
                 return ("Playing the Board • Trips", "Board")
             }
             if boardCounts[t0] >= 2 && hTrips == 1 {
-                if k0 == 12 && k1 < 0 {
-                    return ("Trips • \(rankPlural(t0)) • Ace Kicker", "Trips")
-                }
-                let ks = shortKickers(k0, k1)
+                let ks = fullKickers(k0, k1)
                 let kSuffix = ks.isEmpty ? "" : " • \(ks)"
-                return ("Trips • \(rankPlural(t0))\(kSuffix)", "Trips")
+                return ("Trips (\(rankPlural(t0)))\(kSuffix)", "Trips")
             }
             return ("Three \(rankPlural(t0))", "Trips")
         case .straight:
@@ -1251,13 +1245,13 @@ public enum PokerHandEvaluator {
             let base = "\(rankSingular(t0))-High Flush"
             return holeUsedCount == 0 ? ("Playing the Board • Flush", "Board") : (base, "Flush")
         case .fullHouse:
-            let base = "\(rankPlural(t0)) over \(rankPlural(t1))"
+            let base = "Full House • \(rankPlural(t0)) full of \(rankPlural(t1))"
             return holeUsedCount == 0 ? ("Playing the Board • Full House", "Board") : (base, "Full House")
         case .fourOfAKind:
             if boardCounts[t0] >= 4 && holeCount(t0) == 0 {
                 let (k0, _) = kickerRanks(excluding: t0)
                 if k0 >= 0 {
-                    return ("\(rankSingular(k0)) Kicker • Board Quads", "\(rankSingular(k0)) Kicker")
+                    return ("Board Quads • \(rankSingular(k0)) kicker", "\(rankSingular(k0)) Kicker")
                 }
                 return ("Playing the Board • Quads", "Board")
             }
@@ -1303,13 +1297,13 @@ public enum PokerHandEvaluator {
             if bestPairRank >= 0 {
                 return "Pocket \(rankPlural(bestPairRank))"
             }
-            return "\(rankSingular(highestRank))-High"
+            return "\(rankSingular(highestRank)) High"
         }
         if holeCards.count == 2 && holeCards[0].rankIndex == holeCards[1].rankIndex {
             return "Pocket \(rankPlural(holeCards[0].rankIndex))"
         }
         let maxRank = holeCards.map(\.rankIndex).max() ?? 0
-        return "\(rankSingular(maxRank))-High"
+        return "\(rankSingular(maxRank)) High"
     }
 
     private static func evaluateFive(

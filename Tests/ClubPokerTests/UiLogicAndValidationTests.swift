@@ -619,17 +619,17 @@ final class UiLogicAndValidationTests: XCTestCase {
             PokerHandEvaluator.evaluateLabel(holeCards: [card("2c"), card("2d")], boardA: [], variant: .nlh)
         )
         XCTAssertEqual(
-            "Ace-High",
+            "Ace High",
             PokerHandEvaluator.evaluateLabel(holeCards: [card("Ad"), card("9c")], boardA: [], variant: .nlh)
         )
         XCTAssertEqual(
-            "King-High",
+            "King High",
             PokerHandEvaluator.evaluateLabel(holeCards: [card("Kd"), card("7s")], boardA: [], variant: .nlh)
         )
 
         // All 10 postflop ranks
         XCTAssertEqual(
-            "Ace-High • 9",
+            "Ace High • Nine kicker",
             PokerHandEvaluator.evaluateLabel(
                 holeCards: [card("As"), card("9c")],
                 boardA: [card("Kd"), card("7h"), card("4s"), card("2c"), card("8d")],
@@ -637,7 +637,7 @@ final class UiLogicAndValidationTests: XCTestCase {
             )
         )
         XCTAssertEqual(
-            "Pair of Kings • 9",
+            "Pair of Kings • Nine kicker",
             PokerHandEvaluator.evaluateLabel(
                 holeCards: [card("Ks"), card("9c")],
                 boardA: [card("Kd"), card("7h"), card("4s"), card("2c"), card("8d")],
@@ -691,7 +691,7 @@ final class UiLogicAndValidationTests: XCTestCase {
             )
         )
         XCTAssertEqual(
-            "Aces over Kings",
+            "Full House • Aces full of Kings",
             PokerHandEvaluator.evaluateLabel(
                 holeCards: [card("As"), card("Ah")],
                 boardA: [card("Ad"), card("Kc"), card("Ks"), card("2c"), card("3d")],
@@ -734,7 +734,7 @@ final class UiLogicAndValidationTests: XCTestCase {
 
         // Flop (3 cards) & Turn (4 cards)
         XCTAssertEqual(
-            "Pair of Kings • 9",
+            "Pair of Kings • Nine kicker",
             PokerHandEvaluator.evaluateLabel(
                 holeCards: [card("Kd"), card("9c")],
                 boardA: [card("Ks"), card("4h"), card("2d")],
@@ -762,7 +762,7 @@ final class UiLogicAndValidationTests: XCTestCase {
             )
         )
         XCTAssertEqual(
-            "Ace-High",
+            "Ace High",
             PokerHandEvaluator.evaluateLabel(
                 holeCards: [card("As"), card("Kd"), card("Qc"), card("Jh")],
                 boardA: [],
@@ -792,7 +792,7 @@ final class UiLogicAndValidationTests: XCTestCase {
 
         // Critical PLO4 Trap 3: Quads on board CANNOT be played as Four of a Kind!
         XCTAssertEqual(
-            "Nine-8 Kickers • Board Aces",
+            "Board Trips of Aces • Nine & Eight kickers",
             PokerHandEvaluator.evaluateLabel(
                 holeCards: [card("9d"), card("8d"), card("7h"), card("6h")],
                 boardA: [card("Ac"), card("Ad"), card("Ah"), card("As"), card("2c")],
@@ -802,7 +802,7 @@ final class UiLogicAndValidationTests: XCTestCase {
 
         // PLO4 paired board shows hero's kicker edge
         XCTAssertEqual(
-            "Queen-J Kickers • Board Sixes",
+            "Board Pair of Sixes • Queen & Jack kickers",
             PokerHandEvaluator.evaluateLabel(
                 holeCards: [card("Qs"), card("Jh"), card("8s"), card("4c")],
                 boardA: [card("6c"), card("6d"), card("2h")],
@@ -810,7 +810,7 @@ final class UiLogicAndValidationTests: XCTestCase {
             )
         )
         XCTAssertEqual(
-            "Five-4 Kickers • Board Sixes",
+            "Board Pair of Sixes • Five & Four kickers",
             PokerHandEvaluator.evaluateLabel(
                 holeCards: [card("3s"), card("2d"), card("5h"), card("4c")],
                 boardA: [card("6c"), card("6d"), card("Kh"), card("9s"), card("8c")],
@@ -818,7 +818,7 @@ final class UiLogicAndValidationTests: XCTestCase {
             )
         )
         XCTAssertEqual(
-            "Trips • Sixes • Ace Kicker",
+            "Trips (Sixes) • Ace kicker",
             PokerHandEvaluator.evaluateLabel(
                 holeCards: [card("6s"), card("Ad")],
                 boardA: [card("6c"), card("6d"), card("Kh")],
@@ -831,7 +831,7 @@ final class UiLogicAndValidationTests: XCTestCase {
             board: [card("7c"), card("7d"), card("Kh"), card("8s"), card("2c")],
             variant: .nlh
         )!
-        XCTAssertEqual("Ace Kicker • Board Sevens", akPair.label)
+        XCTAssertEqual("Board Pair of Sevens • Ace kicker", akPair.label)
         XCTAssertEqual("Ace Kicker", akPair.shortLabel)
 
         let qkPair = PokerHandEvaluator.evaluateBestHand(
@@ -839,7 +839,7 @@ final class UiLogicAndValidationTests: XCTestCase {
             board: [card("7c"), card("7d"), card("Kh"), card("8s"), card("2c")],
             variant: .nlh
         )!
-        XCTAssertEqual("Queen Kicker • Board Sevens", qkPair.label)
+        XCTAssertEqual("Board Pair of Sevens • Queen kicker", qkPair.label)
         XCTAssertEqual("Queen Kicker", qkPair.shortLabel)
 
         let boardOnly = PokerHandEvaluator.evaluateBestHand(
@@ -851,7 +851,7 @@ final class UiLogicAndValidationTests: XCTestCase {
         XCTAssertEqual("Board", boardOnly.shortLabel)
 
         XCTAssertEqual(
-            "Ace Kicker • Board Two Pair",
+            "Board Two Pair • Ace kicker",
             PokerHandEvaluator.evaluateLabel(
                 holeCards: [card("As"), card("2d")],
                 boardA: [card("Kd"), card("Kc"), card("Qh"), card("Qs"), card("3c")],
@@ -859,7 +859,7 @@ final class UiLogicAndValidationTests: XCTestCase {
             )
         )
         XCTAssertEqual(
-            "Ace Kicker • Board Quads",
+            "Board Quads • Ace kicker",
             PokerHandEvaluator.evaluateLabel(
                 holeCards: [card("As"), card("2d")],
                 boardA: [card("7c"), card("7d"), card("7h"), card("7s"), card("3c")],
@@ -875,7 +875,7 @@ final class UiLogicAndValidationTests: XCTestCase {
             )
         )
         XCTAssertEqual(
-            "Pair of Kings • Ace Kicker",
+            "Pair of Kings • Ace kicker",
             PokerHandEvaluator.evaluateLabel(
                 holeCards: [card("Ks"), card("Ad")],
                 boardA: [card("Kh"), card("9c"), card("5d"), card("3s"), card("2c")],
@@ -1842,8 +1842,8 @@ final class UiLogicAndValidationTests: XCTestCase {
         aceKicker.timeline = []
         let akData = HandStoryCardData.from(replay: aceKicker)
         XCTAssertEqual("ACE KICKER! \u{2022} 20 BB", akData.headlineRibbon)
-        XCTAssertEqual("Ace Kicker \u{2022} Board Sevens", akData.handRankLabel)
-        XCTAssertEqual("Queen Kicker \u{2022} Board Sevens", akData.runnerUpHandLabel)
+        XCTAssertEqual("Board Pair of Sevens \u{2022} Ace kicker", akData.handRankLabel)
+        XCTAssertEqual("Board Pair of Sevens \u{2022} Queen kicker", akData.runnerUpHandLabel)
 
         var boardQuads = aceKicker
         boardQuads.totalPot = 200
@@ -1855,7 +1855,7 @@ final class UiLogicAndValidationTests: XCTestCase {
         ]
         let bqData = HandStoryCardData.from(replay: boardQuads)
         XCTAssertEqual("ACE KICKER!", bqData.headlineRibbon)
-        XCTAssertEqual("Ace Kicker \u{2022} Board Quads", bqData.handRankLabel)
+        XCTAssertEqual("Board Quads \u{2022} Ace kicker", bqData.handRankLabel)
     }
 
     func testFormatYourTurnAlertCopy() {
@@ -2170,5 +2170,34 @@ final class UiLogicAndValidationTests: XCTestCase {
         """.utf8)
         let decoded = try JSONDecoder().decode(ClubGameSchedule.self, from: legacyJson)
         XCTAssertEqual(decoded.timezone, "UTC")
+        XCTAssertNil(decoded.launchedTableId)
+        XCTAssertFalse(decoded.isLive)
+
+        let now: Int64 = 1_800_000_000_000
+        let liveJson = Data("""
+        {"id":10,"club_id":2,"title":"Live Game","variant":"NLH","small_blind":10,"big_blind":20,"max_seats":6,"scheduled_start_ms":\(now - 5 * 3_600_000),"recurrence":"once","timezone":"UTC","launched_table_id":77}
+        """.utf8)
+        let live = try JSONDecoder().decode(ClubGameSchedule.self, from: liveJson)
+        XCTAssertEqual(live.launchedTableId, 77)
+        XCTAssertTrue(live.isLive)
+
+        var unlaunchedRecent = live
+        unlaunchedRecent.id = 11
+        unlaunchedRecent.launchedTableId = nil
+        unlaunchedRecent.scheduledStartMs = now - 3_600_000
+
+        var unlaunchedExpired = live
+        unlaunchedExpired.id = 12
+        unlaunchedExpired.launchedTableId = nil
+        unlaunchedExpired.scheduledStartMs = now - 3 * 3_600_000
+
+        var weeklyOld = live
+        weeklyOld.id = 13
+        weeklyOld.launchedTableId = nil
+        weeklyOld.recurrence = "weekly"
+        weeklyOld.scheduledStartMs = now - 4 * 3_600_000
+
+        let visible = filterVisibleClubSchedules([live, unlaunchedRecent, unlaunchedExpired, weeklyOld], nowMs: now)
+        XCTAssertEqual(visible.map(\.id), [10, 11, 13])
     }
 }

@@ -2502,7 +2502,8 @@ public final class PokerApiClient: @unchecked Sendable {
         proTier: Bool = false,
         clubPoolBps: Int = 0,
         clubPoolCapChips: Int64 = 0,
-        clubPoolNoFlopNoDrop: Bool = true
+        clubPoolNoFlopNoDrop: Bool = true,
+        scheduleId: Int64? = nil
     ) async -> Result<CreatedClubTable, Error> {
         await catchResult {
             let root = try resolveBaseUrl(serverUrl)
@@ -2535,6 +2536,9 @@ public final class PokerApiClient: @unchecked Sendable {
             ]
             if let actionClockMs {
                 pairs.append(("action_clock_ms", .int(actionClockMs)))
+            }
+            if let scheduleId, scheduleId > 0 {
+                pairs.append(("schedule_id", .int(scheduleId)))
             }
             let data = try await performRequest(
                 urlString: "\(root)/v1/tables/club",

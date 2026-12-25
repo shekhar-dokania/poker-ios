@@ -40,11 +40,14 @@ struct ClubMembersSheet: View {
                     .padding(.horizontal, 16)
                     .padding(.top, 18)
                     .padding(.bottom, 10)
-                    .background(PokerColors.surfaceDark)
+                    .background(PokerColors.sheetBg)
+
+                    PokerHairlineDivider()
 
                     membersContent
                 }
-                .background(PokerColors.surfaceDark.ignoresSafeArea())
+                .background(PokerColors.sheetBg.ignoresSafeArea())
+                .pokerSheetChrome()
                 .presentationDetents([.large])
             }
         }
@@ -141,10 +144,12 @@ struct ClubMembersSheet: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 10) {
                         if !pendingRequests.isEmpty {
-                            Text("Pending Join Requests (\(pendingRequests.count))")
-                                .font(.system(size: 14, weight: .bold))
-                                .foregroundColor(PokerColors.gold)
-                                .padding(.top, 4)
+                            PokerSectionHeader(
+                                title: "Pending Join Requests",
+                                systemImage: "person.badge.clock",
+                                badgeText: "\(pendingRequests.count)"
+                            )
+                            .padding(.top, 4)
 
                             ForEach(pendingRequests, id: \.userId) { req in
                                 pendingRequestRow(req)
@@ -162,10 +167,12 @@ struct ClubMembersSheet: View {
                             )
                         selfNicknameCard(selfMember)
 
-                        Text("Active Members (\(members.count))")
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundColor(PokerColors.textPrimary)
-                            .padding(.top, 4)
+                        PokerSectionHeader(
+                            title: "Active Members",
+                            systemImage: "person.2.fill",
+                            badgeText: "\(members.count)"
+                        )
+                        .padding(.top, 4)
 
                         ForEach(members, id: \.userId) { member in
                             activeMemberRow(member)
@@ -177,121 +184,112 @@ struct ClubMembersSheet: View {
                 }
             }
         }
-        .background((embedded ? PokerColors.deepBg : PokerColors.surfaceDark).ignoresSafeArea())
+        .background((embedded ? PokerColors.deepBg : PokerColors.sheetBg).ignoresSafeArea())
     }
 
     private func pendingRequestRow(_ req: ClubMemberView) -> some View {
-        HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(req.nickname)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundColor(PokerColors.textPrimary)
-                Text("Pending approval")
-                    .font(.system(size: 11))
-                    .foregroundColor(PokerColors.textMuted)
-            }
-            Spacer()
-            HStack(spacing: 6) {
-                Button {
-                    approveRequest(req)
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "checkmark")
-                            .font(.system(size: 12, weight: .bold))
-                        Text("Approve")
-                            .font(.system(size: 12, weight: .bold))
+        PokerSurfaceCard(accentBorder: true, cornerRadius: 14, padding: 12) {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(req.nickname)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundColor(PokerColors.textPrimary)
+                        .lineLimit(1)
+                    PokerStatusPill(text: "Pending Approval", tone: .gold, systemImage: "clock")
+                }
+                Spacer(minLength: 4)
+                HStack(spacing: 6) {
+                    Button {
+                        approveRequest(req)
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 12, weight: .bold))
+                            Text("Approve")
+                                .font(.system(size: 12, weight: .bold))
+                                .lineLimit(1)
+                        }
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 36)
+                        .background(PokerColors.emeraldAction, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                     }
-                    .foregroundColor(.white)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
-                    .background(PokerColors.emeraldAction)
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
-                }
-                .disabled(busyUserId != nil)
+                    .buttonStyle(.plain)
+                    .disabled(busyUserId != nil)
 
-                Button {
-                    rejectRequest(req)
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundColor(PokerColors.crimsonFold)
-                        .frame(width: 32, height: 32)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 10)
-                                .strokeBorder(PokerColors.textMuted.opacity(0.3), lineWidth: 1)
-                        )
+                    Button {
+                        rejectRequest(req)
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundColor(PokerColors.errorTint)
+                            .frame(width: 36, height: 36)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .strokeBorder(PokerColors.crimsonFold.opacity(0.6), lineWidth: 1)
+                            )
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(busyUserId != nil)
+                    .accessibilityLabel("Reject request")
                 }
-                .disabled(busyUserId != nil)
             }
         }
-        .padding(12)
-        .background(PokerColors.surfaceElevated)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12)
-                .strokeBorder(PokerColors.goldSoft, lineWidth: 1)
-        )
     }
 
     private func selfNicknameCard(_ selfMember: ClubMemberView) -> some View {
         let locked = selfMember.nicknameLocked && !club.isOwner && !club.isManager
-        return HStack(spacing: 10) {
-            PokerAvatarBadge(
-                avatarId: selfMember.avatarId ?? session.avatarId,
-                displayName: selfMember.nickname,
-                size: 38,
-                borderColor: PokerColors.gold,
-                borderWidth: 1.5
-            )
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Your Club Nickname")
-                    .font(.system(size: 11))
-                    .foregroundColor(PokerColors.textMuted)
-                Text(selfMember.nickname)
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundColor(PokerColors.textPrimary)
-                Text(locked ? "Locked by club admin" : "Shown at tables & leaderboards in \(club.name)")
-                    .font(.system(size: 10))
-                    .foregroundColor(locked ? PokerColors.textMuted : PokerColors.gold.opacity(0.85))
-                    .lineLimit(1)
-            }
-            Spacer()
-            if locked {
-                HStack(spacing: 4) {
-                    Image(systemName: "lock.fill")
-                        .font(.system(size: 10))
-                    Text("Locked")
-                        .font(.system(size: 11, weight: .semibold))
+        return PokerSurfaceCard(accentBorder: true, cornerRadius: 14, padding: 12) {
+            HStack(spacing: 10) {
+                PokerAvatarBadge(
+                    avatarId: selfMember.avatarId ?? session.avatarId,
+                    displayName: selfMember.nickname,
+                    size: 38,
+                    borderColor: PokerColors.gold,
+                    borderWidth: 1.5
+                )
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Your Club Nickname")
+                        .font(.system(size: 11))
+                        .foregroundColor(PokerColors.textMuted)
+                    Text(selfMember.nickname)
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundColor(PokerColors.textPrimary)
+                        .lineLimit(1)
+                    Text(locked ? "Locked by club admin" : "Shown at tables & leaderboards in \(club.name)")
+                        .font(.system(size: 10.5))
+                        .foregroundColor(locked ? PokerColors.textMuted : PokerColors.goldBright.opacity(0.85))
+                        .lineLimit(1)
                 }
-                .foregroundColor(PokerColors.textMuted)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 5)
-                .background(PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 8))
-            } else {
-                Button {
-                    nicknameEditTarget = ClubNicknameEditTarget(member: selfMember)
-                } label: {
-                    Text("Edit")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundColor(PokerColors.gold)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(PokerColors.goldSoft, in: RoundedRectangle(cornerRadius: 8))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 8)
-                                .strokeBorder(PokerColors.gold.opacity(0.65), lineWidth: 1)
-                        )
+                Spacer(minLength: 4)
+                if locked {
+                    PokerStatusPill(text: "Locked", tone: .neutral, systemImage: "lock.fill")
+                } else {
+                    Button {
+                        nicknameEditTarget = ClubNicknameEditTarget(member: selfMember)
+                    } label: {
+                        Text("Edit")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundColor(PokerColors.goldBright)
+                            .padding(.horizontal, 12)
+                            .frame(minHeight: 34)
+                            .background(PokerColors.gold.opacity(0.16), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .strokeBorder(PokerColors.borderGold, lineWidth: 1)
+                            )
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(busyUserId != nil)
                 }
-                .disabled(busyUserId != nil)
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .background(PokerColors.surfaceElevated, in: RoundedRectangle(cornerRadius: 12))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12)
-                .strokeBorder(PokerColors.gold.opacity(0.35), lineWidth: 1)
-        )
     }
 
     private func activeMemberRow(_ member: ClubMemberView) -> some View {
@@ -306,92 +304,90 @@ struct ClubMembersSheet: View {
         let canRemove = !isSelf &&
             !isTargetOwner &&
             (club.isOwner || (club.isManager && !isTargetManager))
+        let roleTone: PokerPillTone = isTargetOwner ? .gold : (isTargetManager ? .live : .neutral)
 
-        return HStack(spacing: 8) {
-            PokerAvatarBadge(
-                avatarId: member.avatarId,
-                displayName: member.nickname,
-                size: 34
-            )
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(member.nickname)
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundColor(PokerColors.textPrimary)
-                    if isSelf {
-                        Text("You")
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundColor(PokerColors.gold)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1)
-                            .background(PokerColors.gold.opacity(0.16), in: RoundedRectangle(cornerRadius: 6))
+        return PokerSurfaceCard(accentBorder: isTargetOwner, cornerRadius: 14, padding: 12) {
+            HStack(spacing: 8) {
+                PokerAvatarBadge(
+                    avatarId: member.avatarId,
+                    displayName: member.nickname,
+                    size: 36,
+                    borderColor: isTargetOwner ? PokerColors.gold.opacity(0.75) : (isTargetManager ? PokerColors.signalGood.opacity(0.6) : PokerColors.borderSubtle),
+                    borderWidth: 1
+                )
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 5) {
+                        Text(member.nickname)
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundColor(PokerColors.textPrimary)
+                            .lineLimit(1)
+                        if isSelf {
+                            PokerStatusPill(text: "You", tone: .gold)
+                        }
                     }
-                    Text(member.role)
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundColor(
-                            isTargetOwner ? PokerColors.gold :
-                                (isTargetManager ? PokerColors.signalGood : PokerColors.textMuted)
-                        )
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(
-                            isTargetOwner ? PokerColors.goldSoft :
-                                (isTargetManager ? Color(argb: 0x331D8A5E) : PokerColors.surfaceDark)
-                        )
-                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                    PokerStatusPill(
+                        text: member.role,
+                        tone: roleTone,
+                        systemImage: isTargetOwner ? "crown.fill" : nil
+                    )
                 }
-            }
-            Spacer()
-            if canEditNickname {
-                Button {
-                    nicknameEditTarget = ClubNicknameEditTarget(member: member)
-                } label: {
-                    Image(systemName: "pencil")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundColor(PokerColors.gold)
-                        .frame(width: 32, height: 32)
-                }
-                .disabled(busyUserId != nil)
-                .accessibilityLabel("Edit club nickname")
-            }
-            if canChangeRole {
-                Button {
-                    roleChangeTarget = member
-                } label: {
-                    Text(isTargetManager ? "Revoke Mgr" : "Make Mgr")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundColor(isTargetManager ? PokerColors.textMuted : PokerColors.gold)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 5)
-                        .background(isTargetManager ? Color(hex: 0x1E2D26) : PokerColors.goldSoft)
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 8)
-                                .strokeBorder(
-                                    isTargetManager ? PokerColors.textMuted.opacity(0.35) : PokerColors.gold.opacity(0.65),
-                                    lineWidth: 1
+                Spacer(minLength: 4)
+                HStack(spacing: 0) {
+                    if canEditNickname {
+                        Button {
+                            nicknameEditTarget = ClubNicknameEditTarget(member: member)
+                        } label: {
+                            Image(systemName: "pencil")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundColor(PokerColors.gold)
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(busyUserId != nil)
+                        .accessibilityLabel("Edit club nickname")
+                    }
+                    if canChangeRole {
+                        Button {
+                            roleChangeTarget = member
+                        } label: {
+                            Text(isTargetManager ? "Revoke Mgr" : "Make Mgr")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundColor(isTargetManager ? PokerColors.textMuted : PokerColors.goldBright)
+                                .lineLimit(1)
+                                .padding(.horizontal, 9)
+                                .frame(minHeight: 32)
+                                .background(isTargetManager ? PokerColors.surfaceElevated : PokerColors.gold.opacity(0.16), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                        .strokeBorder(
+                                            isTargetManager ? PokerColors.borderSubtle : PokerColors.borderGold,
+                                            lineWidth: 1
+                                        )
                                 )
-                        )
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(busyUserId != nil)
+                    }
+                    if canRemove {
+                        Button {
+                            removeTarget = member
+                        } label: {
+                            Image(systemName: "person.fill.xmark")
+                                .font(.system(size: 15))
+                                .foregroundColor(PokerColors.crimsonFold)
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(busyUserId != nil)
+                        .accessibilityLabel("Remove member")
+                    }
                 }
-                .disabled(busyUserId != nil)
-            }
-            if canRemove {
-                Button {
-                    removeTarget = member
-                } label: {
-                    Image(systemName: "person.fill.xmark")
-                        .font(.system(size: 15))
-                        .foregroundColor(PokerColors.crimsonFold)
-                        .frame(width: 32, height: 32)
-                }
-                .disabled(busyUserId != nil)
-                .accessibilityLabel("Remove member")
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .background(PokerColors.surfaceElevated)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
     }
 
     private func loadRosterAsync() async {
@@ -565,17 +561,8 @@ private struct EditClubNicknameSheetView: View {
                                 errorMessage = nil
                                 suggestions = []
                             }
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 10)
-                            .background(PokerColors.deepBg, in: RoundedRectangle(cornerRadius: 10))
                             .foregroundColor(PokerColors.textPrimary)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 10)
-                                    .strokeBorder(
-                                        isValid ? PokerColors.gold.opacity(0.45) : PokerColors.crimsonFold,
-                                        lineWidth: 1
-                                    )
-                            )
+                            .pokerTextFieldChrome(isError: !isValid)
                         Text(isValid ? "\(trimmed.count)/24 • Unique in \(club.name)" : "Enter 2 to 24 characters")
                             .font(.system(size: 11))
                             .foregroundColor(isValid ? PokerColors.textMuted : PokerColors.errorTint)
@@ -632,19 +619,15 @@ private struct EditClubNicknameSheetView: View {
                     }
 
                     HStack(spacing: 10) {
-                        Button {
+                        PokerSecondaryButton("Cancel", isDisabled: saving, accentColor: PokerColors.textMuted) {
                             if !saving { onDismiss() }
-                        } label: {
-                            Text("Cancel")
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundColor(PokerColors.textMuted)
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 44)
-                                .background(PokerColors.surfaceElevated, in: RoundedRectangle(cornerRadius: 12))
                         }
-                        .disabled(saving)
 
-                        Button {
+                        PokerPrimaryButton(
+                            saving ? "Saving..." : "Save",
+                            isLoading: saving,
+                            isDisabled: !isValid
+                        ) {
                             Task {
                                 saving = true
                                 errorMessage = nil
@@ -666,20 +649,7 @@ private struct EditClubNicknameSheetView: View {
                                     }
                                 }
                             }
-                        } label: {
-                            if saving {
-                                ProgressView()
-                                    .tint(PokerColors.onGold)
-                            } else {
-                                Text("Save")
-                                    .font(.system(size: 14, weight: .bold))
-                                    .foregroundColor(PokerColors.onGold)
-                            }
                         }
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 44)
-                        .background(PokerColors.gold, in: RoundedRectangle(cornerRadius: 12))
-                        .disabled(saving || !isValid)
                     }
                     .padding(.top, 4)
                 }
@@ -687,7 +657,8 @@ private struct EditClubNicknameSheetView: View {
                 .padding(.bottom, 20)
             }
         }
-        .background(PokerColors.surfaceDark.ignoresSafeArea())
+        .background(PokerColors.sheetBg.ignoresSafeArea())
+        .pokerSheetChrome()
         .presentationDetents([.medium])
         .interactiveDismissDisabled(saving)
     }

@@ -177,4 +177,103 @@ final class PeekableHoleCardTrayTests: XCTestCase {
         let dsUnpaired = orderHoleCardsForDisplay([aS, kH, eightS, fourH])
         XCTAssertEqual(dsUnpaired.map(\.card), [aS, eightS, kH, fourH])
     }
+
+    func testClassifyFoldGestureDistinguishesButtonSlideAngledAndPowerWhip() {
+        let btn = classifyFoldGesture(dxDp: 0, dyDp: 0, vxDpPerSec: 0, vyDpPerSec: 0, fromButton: true)
+        XCTAssertEqual(btn.style, .buttonTap)
+        XCTAssertEqual(btn.angleNorm, 0, accuracy: 1e-4)
+        XCTAssertEqual(resolveFoldFeedbackCue(btn), .foldMuck)
+
+        let gentle = classifyFoldGesture(dxDp: 4, dyDp: -95, vxDpPerSec: 25, vyDpPerSec: -280)
+        XCTAssertEqual(gentle.style, .gentleSlide)
+        XCTAssertEqual(resolveFoldFeedbackCue(gentle), .foldMuck)
+
+        let leftFlick = classifyFoldGesture(dxDp: -60, dyDp: -100, vxDpPerSec: -480, vyDpPerSec: -900)
+        let rightFlick = classifyFoldGesture(dxDp: 60, dyDp: -100, vxDpPerSec: 480, vyDpPerSec: -900)
+        XCTAssertEqual(leftFlick.style, .angledFlick)
+        XCTAssertEqual(rightFlick.style, .angledFlick)
+        XCTAssertLessThan(leftFlick.angleNorm, -0.4)
+        XCTAssertGreaterThan(rightFlick.angleNorm, 0.4)
+
+        let whip = classifyFoldGesture(dxDp: 85, dyDp: -130, vxDpPerSec: 980, vyDpPerSec: -1850)
+        XCTAssertEqual(whip.style, .powerWhip)
+        XCTAssertEqual(resolveFoldFeedbackCue(whip), .foldWhip)
+        XCTAssertLessThan(whip.exitDurationMs, gentle.exitDurationMs)
+        XCTAssertLessThan(whip.feltDurationMs, gentle.feltDurationMs)
+    }
+
+    func testComputeShowCashRebuyCtaCoversShowdownAndSittingOutWithoutTournamentOrAllIn() {
+        XCTAssertTrue(
+            computeShowCashRebuyCta(
+                inTournamentMode: false,
+                isQuickSeat: false,
+                heroStack: 0,
+                heroStatus: .allIn,
+                isHeroTurn: false,
+                isPaused: false,
+                tableTerminated: false,
+                street: .showdown
+            )
+        )
+        XCTAssertTrue(
+            computeShowCashRebuyCta(
+                inTournamentMode: false,
+                isQuickSeat: false,
+                heroStack: 0,
+                heroStatus: .sittingOut,
+                isHeroTurn: false,
+                isPaused: false,
+                tableTerminated: false,
+                street: .flop
+            )
+        )
+        XCTAssertFalse(
+            computeShowCashRebuyCta(
+                inTournamentMode: false,
+                isQuickSeat: false,
+                heroStack: 0,
+                heroStatus: .allIn,
+                isHeroTurn: false,
+                isPaused: false,
+                tableTerminated: false,
+                street: .turn
+            )
+        )
+        XCTAssertFalse(
+            computeShowCashRebuyCta(
+                inTournamentMode: true,
+                isQuickSeat: false,
+                heroStack: 0,
+                heroStatus: .sittingOut,
+                isHeroTurn: false,
+                isPaused: false,
+                tableTerminated: false,
+                street: .waiting
+            )
+        )
+        XCTAssertFalse(
+            computeShowCashRebuyCta(
+                inTournamentMode: false,
+                isQuickSeat: true,
+                heroStack: 0,
+                heroStatus: .sittingOut,
+                isHeroTurn: false,
+                isPaused: false,
+                tableTerminated: false,
+                street: .showdown
+            )
+        )
+        XCTAssertFalse(
+            computeShowCashRebuyCta(
+                inTournamentMode: false,
+                isQuickSeat: false,
+                heroStack: 500,
+                heroStatus: .sittingOut,
+                isHeroTurn: false,
+                isPaused: false,
+                tableTerminated: false,
+                street: .waiting
+            )
+        )
+    }
 }

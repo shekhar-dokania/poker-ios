@@ -31,7 +31,7 @@ struct ClubLedgerScreen: View {
     var body: some View {
         VStack(spacing: 0) {
             topHeaderBar
-            Divider().overlay(PokerColors.surfaceElevated)
+            PokerHairlineDivider()
 
             if let errorMessage {
                 TopMessageBannerView(
@@ -89,13 +89,11 @@ struct ClubLedgerScreen: View {
                             shareCardContent(data)
                         }
                     } else if errorMessage == nil {
-                        Text("No ledger data found for the selected tables.")
-                            .font(.system(size: 14))
-                            .foregroundColor(PokerColors.textMuted)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(16)
-                            .background(PokerColors.surfaceDark)
-                            .clipShape(RoundedRectangle(cornerRadius: 14))
+                        PokerSurfaceCard(padding: 16) {
+                            Text("No ledger data found for the selected tables.")
+                                .font(.system(size: 14))
+                                .foregroundColor(PokerColors.textMuted)
+                        }
                     }
 
                     Spacer().frame(height: 16)
@@ -131,8 +129,8 @@ struct ClubLedgerScreen: View {
                     .foregroundColor(PokerColors.textPrimary)
                     .lineLimit(1)
                 Text("Combined from \(tableIds.count) table\(tableIds.count == 1 ? "" : "s")")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundColor(PokerColors.gold)
+                    .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                    .foregroundColor(PokerColors.goldBright)
             }
             Spacer()
 
@@ -169,7 +167,7 @@ struct ClubLedgerScreen: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .background(PokerColors.surfaceDark)
+        .background(PokerColors.sheetBg)
     }
 
     @ViewBuilder
@@ -180,105 +178,93 @@ struct ClubLedgerScreen: View {
         }
 
         if data.hasLiveTables {
-            HStack {
-                Text("INCLUDES LIVE STACKS")
-                    .font(.system(size: 10, weight: .bold))
-                    .foregroundColor(PokerColors.signalGood)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background(PokerColors.signalGood.opacity(0.16))
-                    .clipShape(Capsule())
-                Spacer()
+            HStack(spacing: 8) {
+                PokerStatusPill(text: "INCLUDES LIVE STACKS", tone: .live, leadingDot: true)
+                Spacer(minLength: 4)
                 Text("Live stacks reflect current chip counts")
                     .font(.system(size: 11))
                     .foregroundColor(PokerColors.textMuted)
+                    .lineLimit(1)
             }
         }
 
         // KPI Summary Card
         if data.showSummaryTotals {
-            HStack {
-                if let pool = data.totalClubPoolChips, pool > 0 {
-                    statBlock(label: "Players", value: "\(sortedRows.count)")
-                    Spacer()
-                    statBlock(label: "Buy-In", value: data.totalBuyIn.formatted())
-                    Spacer()
-                    statBlock(label: data.hasLiveTables ? "Out/Stack" : "Out", value: data.totalChipsOut.formatted())
-                    Spacer()
-                    statBlock(label: "Club Pool", value: pool.formatted(), valueColor: PokerColors.gold)
-                } else {
-                    statBlock(label: "Players", value: "\(sortedRows.count)")
-                    Spacer()
-                    statBlock(label: "Total Buy-In", value: data.totalBuyIn.formatted())
-                    Spacer()
-                    statBlock(label: "Total Chips Out", value: data.totalChipsOut.formatted())
+            PokerSurfaceCard(accentBorder: true, cornerRadius: 16, padding: 14) {
+                HStack(spacing: 8) {
+                    if let pool = data.totalClubPoolChips, pool > 0 {
+                        statBlock(label: "Players", value: "\(sortedRows.count)")
+                        Spacer(minLength: 4)
+                        statBlock(label: "Chips In", value: data.totalBuyIn.formatted())
+                        Spacer(minLength: 4)
+                        statBlock(label: data.hasLiveTables ? "Out/Stack" : "Chips Out", value: data.totalChipsOut.formatted())
+                        Spacer(minLength: 4)
+                        statBlock(label: "Club Pool", value: pool.formatted(), valueColor: PokerColors.goldBright)
+                    } else {
+                        statBlock(label: "Players", value: "\(sortedRows.count)")
+                        Spacer(minLength: 4)
+                        statBlock(label: "Chips In", value: data.totalBuyIn.formatted())
+                        Spacer(minLength: 4)
+                        statBlock(label: "Chips Out", value: data.totalChipsOut.formatted())
+                    }
                 }
             }
-            .padding(14)
-            .background(PokerColors.surfaceDark)
-            .clipShape(RoundedRectangle(cornerRadius: 14))
         }
 
         if data.showSummaryTotals && data.netCheck != 0 {
             let diff = data.netCheck > 0 ? "+\(data.netCheck.formatted())" : data.netCheck.formatted()
-            Text("Warning: Totals are unbalanced by \(diff) chips.")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundColor(PokerColors.signalFair)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(PokerColors.signalFair.opacity(0.14))
-                .clipShape(RoundedRectangle(cornerRadius: 10))
+            PokerStatusPill(text: "Unbalanced by \(diff) Play Chips", tone: .danger, systemImage: "exclamationmark.triangle.fill")
         }
 
         if sortedRows.isEmpty {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("No Player Sessions")
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundColor(PokerColors.textPrimary)
-                Text("None of the selected tables have recorded player buy-ins yet.")
-                    .font(.system(size: 12))
-                    .foregroundColor(PokerColors.textMuted)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(18)
-            .background(PokerColors.surfaceDark)
-            .clipShape(RoundedRectangle(cornerRadius: 14))
-        } else {
-            VStack(spacing: 0) {
-                HStack {
-                    Text("Player")
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Text("Buy-In")
-                        .frame(width: 68, alignment: .trailing)
-                    Text("Out")
-                        .frame(width: 68, alignment: .trailing)
-                    Text("Net")
-                        .frame(width: 72, alignment: .trailing)
+            PokerSurfaceCard(padding: 18) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("No Player Sessions")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundColor(PokerColors.textPrimary)
+                    Text("None of the selected tables have recorded player buy-ins yet.")
+                        .font(.system(size: 12))
+                        .foregroundColor(PokerColors.textMuted)
                 }
-                .font(.system(size: 11, weight: .bold))
-                .foregroundColor(PokerColors.gold)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
-                .background(PokerColors.surfaceElevated)
+            }
+        } else {
+            PokerSurfaceCard(cornerRadius: 16, padding: 0) {
+                VStack(spacing: 0) {
+                    HStack {
+                        Text("Player")
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Text("Chips In")
+                            .frame(width: 68, alignment: .trailing)
+                        Text("Chips Out")
+                            .frame(width: 68, alignment: .trailing)
+                        Text("Net Delta")
+                            .frame(width: 72, alignment: .trailing)
+                    }
+                    .font(.system(size: 10.5, weight: .bold))
+                    .foregroundColor(PokerColors.goldBright)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
+                    .background(PokerColors.surfaceElevated.opacity(0.65))
 
-                Divider().overlay(Color.white.opacity(0.14))
+                    PokerHairlineDivider(color: PokerColors.borderGold.opacity(0.35))
 
-                ForEach(Array(sortedRows.enumerated()), id: \.element.userId) { idx, row in
-                    playerLedgerRow(row)
-                    if idx < sortedRows.count - 1 {
-                        Divider().overlay(Color.white.opacity(0.08))
+                    ForEach(Array(sortedRows.enumerated()), id: \.element.userId) { idx, row in
+                        playerLedgerRow(row)
+                        if idx < sortedRows.count - 1 {
+                            PokerHairlineDivider()
+                        }
                     }
                 }
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             }
-            .background(PokerColors.surfaceDark)
-            .clipShape(RoundedRectangle(cornerRadius: 14))
         }
 
-        Text("Tables Included (\(data.tables.count))")
-            .font(.system(size: 14, weight: .bold))
-            .foregroundColor(PokerColors.textPrimary)
-            .padding(.top, 4)
+        PokerSectionHeader(
+            title: "Tables Included",
+            systemImage: "tablecells",
+            badgeText: "\(data.tables.count)"
+        )
+        .padding(.top, 4)
 
         ForEach(data.tables) { tbl in
             includedTableRow(tbl)
@@ -291,8 +277,10 @@ struct ClubLedgerScreen: View {
                 .font(.system(size: 11))
                 .foregroundColor(PokerColors.textMuted)
             Text(value)
-                .font(.system(size: 16, weight: .bold, design: .monospaced))
+                .font(.system(size: 16, weight: .bold, design: .monospaced).monospacedDigit())
                 .foregroundColor(valueColor)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
         }
     }
 
@@ -328,17 +316,17 @@ struct ClubLedgerScreen: View {
             .frame(maxWidth: .infinity, alignment: .leading)
 
             Text(row.chipsIn.formatted())
-                .font(.system(size: 12, design: .monospaced))
+                .font(.system(size: 12, design: .monospaced).monospacedDigit())
                 .foregroundColor(PokerColors.textMuted)
                 .frame(width: 68, alignment: .trailing)
 
             Text(row.chipsOut.formatted())
-                .font(.system(size: 12, design: .monospaced))
+                .font(.system(size: 12, design: .monospaced).monospacedDigit())
                 .foregroundColor(PokerColors.textPrimary)
                 .frame(width: 68, alignment: .trailing)
 
             Text(netText)
-                .font(.system(size: 14, weight: .bold, design: .monospaced))
+                .font(.system(size: 14, weight: .bold, design: .monospaced).monospacedDigit())
                 .foregroundColor(netColor)
                 .frame(width: 72, alignment: .trailing)
         }
@@ -349,82 +337,79 @@ struct ClubLedgerScreen: View {
     private func includedTableRow(_ tbl: CombinedLedgerTableItem) -> some View {
         let isLive = tbl.isLive
         let gameLabel = formatReadableVariantName(tbl.variant)
-        return HStack(spacing: 8) {
-            Button {
-                onOpenTableLedger(String(tbl.tableId), tbl.tableName)
-            } label: {
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 6) {
-                        Text(tbl.tableName)
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundColor(PokerColors.textPrimary)
-                            .lineLimit(1)
-                        Text(isLive ? "Live" : "Ended")
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundColor(isLive ? PokerColors.signalGood : PokerColors.textMuted)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(isLive ? PokerColors.emeraldAction.opacity(0.2) : PokerColors.surfaceElevated)
-                            .clipShape(RoundedRectangle(cornerRadius: 6))
-                    }
-                    let subtitleParts: [String] = {
-                        var parts = ["\(gameLabel) • \(tbl.smallBlind)/\(tbl.bigBlind)"]
-                        if tbl.playerCount > 0 {
-                            parts.append("\(tbl.playerCount) \(tbl.playerCount == 1 ? "player" : "players")")
-                        }
-                        if tbl.handsPlayed > 0 {
-                            parts.append("\(tbl.handsPlayed) \(tbl.handsPlayed == 1 ? "hand" : "hands")")
-                        }
-                        return parts
-                    }()
-                    Text(subtitleParts.joined(separator: " • "))
-                        .font(.system(size: 11))
-                        .foregroundColor(PokerColors.textMuted)
-                        .lineLimit(1)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .buttonStyle(.plain)
-
-            HStack(spacing: 6) {
-                Button {
-                    onOpenHandHistory(String(tbl.tableId), tbl.tableName)
-                } label: {
-                    HStack(spacing: 3) {
-                        Image(systemName: "clock.arrow.circlepath")
-                            .font(.system(size: 11))
-                        Text("Hands")
-                            .font(.system(size: 11, weight: .semibold))
-                    }
-                    .foregroundColor(PokerColors.textPrimary)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 5)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 8)
-                            .strokeBorder(Color.white.opacity(0.25), lineWidth: 1)
-                    )
-                }
-                .buttonStyle(.plain)
-
+        return PokerSurfaceCard(accentBorder: isLive, cornerRadius: 14, padding: 12) {
+            HStack(spacing: 8) {
                 Button {
                     onOpenTableLedger(String(tbl.tableId), tbl.tableName)
                 } label: {
-                    Text("Ledger")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundColor(PokerColors.gold)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 5)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 8)
-                                .strokeBorder(PokerColors.gold.opacity(0.65), lineWidth: 1)
-                        )
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 6) {
+                            Text(tbl.tableName)
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundColor(PokerColors.textPrimary)
+                                .lineLimit(1)
+                            PokerStatusPill(
+                                text: isLive ? "Live" : "Ended",
+                                tone: isLive ? .live : .neutral,
+                                leadingDot: isLive
+                            )
+                        }
+                        let subtitleParts: [String] = {
+                            var parts = ["\(gameLabel) • \(tbl.smallBlind)/\(tbl.bigBlind)"]
+                            if tbl.playerCount > 0 {
+                                parts.append("\(tbl.playerCount) \(tbl.playerCount == 1 ? "player" : "players")")
+                            }
+                            if tbl.handsPlayed > 0 {
+                                parts.append("\(tbl.handsPlayed) \(tbl.handsPlayed == 1 ? "hand" : "hands")")
+                            }
+                            return parts
+                        }()
+                        Text(subtitleParts.joined(separator: " • "))
+                            .font(.system(size: 11).monospacedDigit())
+                            .foregroundColor(PokerColors.textMuted)
+                            .lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .buttonStyle(.plain)
+
+                HStack(spacing: 6) {
+                    Button {
+                        onOpenHandHistory(String(tbl.tableId), tbl.tableName)
+                    } label: {
+                        HStack(spacing: 3) {
+                            Image(systemName: "clock.arrow.circlepath")
+                                .font(.system(size: 11))
+                            Text("Hands")
+                                .font(.system(size: 11, weight: .semibold))
+                        }
+                        .foregroundColor(PokerColors.textPrimary)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 6)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .strokeBorder(PokerColors.borderSubtle, lineWidth: 1)
+                        )
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        onOpenTableLedger(String(tbl.tableId), tbl.tableName)
+                    } label: {
+                        Text("Ledger")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(PokerColors.goldBright)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 6)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .strokeBorder(PokerColors.borderGold, lineWidth: 1)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                }
             }
         }
-        .padding(12)
-        .background(PokerColors.surfaceDark)
-        .clipShape(RoundedRectangle(cornerRadius: 14))
     }
 
     @ViewBuilder
@@ -433,43 +418,41 @@ struct ClubLedgerScreen: View {
             if lhs.netDelta != rhs.netDelta { return lhs.netDelta > rhs.netDelta }
             return lhs.displayName.lowercased() < rhs.displayName.lowercased()
         }
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("Shareable Combined Scorecard")
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundColor(PokerColors.textPrimary)
-                Spacer()
-                Button {
-                    exportNativeScorecard(data: data, rows: sortedRows)
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "square.and.arrow.up")
-                        Text("Share Image")
-                            .fontWeight(.bold)
+        PokerSurfaceCard(cornerRadius: 16, padding: 14) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Text("Shareable Combined Scorecard")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundColor(PokerColors.textPrimary)
+                    Spacer()
+                    Button {
+                        exportNativeScorecard(data: data, rows: sortedRows)
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "square.and.arrow.up")
+                            Text("Share Image")
+                                .fontWeight(.bold)
+                        }
+                        .font(.system(size: 12))
+                        .foregroundColor(PokerColors.onGold)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(PokerColors.gold, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     }
-                    .font(.system(size: 12))
-                    .foregroundColor(PokerColors.onGold)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 7)
-                    .background(PokerColors.gold)
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
                 }
-            }
 
-            ClubScorecardCardView(
-                clubName: data.clubName,
-                hasLiveTables: data.hasLiveTables,
-                tableCount: data.tableCount,
-                totalBuyIn: data.totalBuyIn,
-                totalChipsOut: data.totalChipsOut,
-                clubPoolChips: data.totalClubPoolChips ?? 0,
-                showSummaryTotals: data.showSummaryTotals,
-                rows: sortedRows
-            )
+                ClubScorecardCardView(
+                    clubName: data.clubName,
+                    hasLiveTables: data.hasLiveTables,
+                    tableCount: data.tableCount,
+                    totalBuyIn: data.totalBuyIn,
+                    totalChipsOut: data.totalChipsOut,
+                    clubPoolChips: data.totalClubPoolChips ?? 0,
+                    showSummaryTotals: data.showSummaryTotals,
+                    rows: sortedRows
+                )
+            }
         }
-        .padding(14)
-        .background(PokerColors.surfaceDark)
-        .clipShape(RoundedRectangle(cornerRadius: 14))
     }
 
     private func loadCombinedLedgerAsync() async {
@@ -579,13 +562,11 @@ private struct ClubScorecardCardView: View {
 
                 Spacer(minLength: 4)
 
-                Text(hasLiveTables ? "LIVE" : "SETTLED")
-                    .font(.system(size: 9.5, weight: .bold))
-                    .foregroundColor(hasLiveTables ? PokerColors.signalGood : PokerColors.textMuted)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(hasLiveTables ? PokerColors.signalGood.opacity(0.16) : PokerColors.surfaceElevated)
-                    .clipShape(Capsule())
+                PokerStatusPill(
+                    text: hasLiveTables ? "LIVE" : "SETTLED",
+                    tone: hasLiveTables ? .live : .neutral,
+                    leadingDot: hasLiveTables
+                )
             }
 
             if showSummaryTotals {
@@ -593,17 +574,17 @@ private struct ClubScorecardCardView: View {
                     if clubPoolChips > 0 {
                         scorecardStat(label: "Players", value: "\(rows.count)")
                         Spacer()
-                        scorecardStat(label: "Buy-In", value: totalBuyIn.formatted())
+                        scorecardStat(label: "Chips In", value: totalBuyIn.formatted())
                         Spacer()
-                        scorecardStat(label: "Out", value: totalChipsOut.formatted())
+                        scorecardStat(label: "Chips Out", value: totalChipsOut.formatted())
                         Spacer()
-                        scorecardStat(label: "Club Pool", value: clubPoolChips.formatted(), valueColor: PokerColors.gold)
+                        scorecardStat(label: "Club Pool", value: clubPoolChips.formatted(), valueColor: PokerColors.goldBright)
                     } else {
                         scorecardStat(label: "Players", value: "\(rows.count)")
                         Spacer()
-                        scorecardStat(label: "Total Buy-In", value: totalBuyIn.formatted())
+                        scorecardStat(label: "Chips In", value: totalBuyIn.formatted())
                         Spacer()
-                        scorecardStat(label: "Total Chips Out", value: totalChipsOut.formatted())
+                        scorecardStat(label: "Chips Out", value: totalChipsOut.formatted())
                     }
                 }
                 .padding(12)
@@ -657,7 +638,7 @@ private struct ClubScorecardCardView: View {
                     .padding(.vertical, 8)
 
                     if idx < rows.count - 1 {
-                        Divider().overlay(Color.white.opacity(0.07))
+                        PokerHairlineDivider()
                     }
                 }
             }
@@ -737,13 +718,7 @@ struct TournamentScorecardCardView: View {
 
                 Spacer(minLength: 4)
 
-                Text(results.status.displayLabel.uppercased())
-                    .font(.system(size: 9.5, weight: .bold))
-                    .foregroundColor(PokerColors.gold)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(PokerColors.gold.opacity(0.16))
-                    .clipShape(Capsule())
+                PokerStatusPill(text: results.status.displayLabel.uppercased(), tone: .gold)
             }
 
             HStack {
@@ -818,7 +793,7 @@ struct TournamentScorecardCardView: View {
                     .padding(.vertical, 8)
 
                     if idx < displayed.count - 1 {
-                        Divider().overlay(Color.white.opacity(0.07))
+                        PokerHairlineDivider()
                     }
                 }
             }

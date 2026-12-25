@@ -67,7 +67,7 @@ struct HandHistoryScreen: View {
     var body: some View {
         VStack(spacing: 0) {
             topHeaderBar
-            Divider().overlay(PokerColors.surfaceElevated)
+            PokerHairlineDivider()
 
             if let errorMessage {
                 TopMessageBannerView(
@@ -97,10 +97,10 @@ struct HandHistoryScreen: View {
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
-                .background(PokerColors.signalGood.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
+                .background(PokerColors.signalGood.opacity(0.09), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 10)
-                        .strokeBorder(PokerColors.signalGood.opacity(0.28), lineWidth: 1)
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(PokerColors.borderEmerald, lineWidth: 1)
                 )
             }
             .buttonStyle(.plain)
@@ -134,28 +134,30 @@ struct HandHistoryScreen: View {
     }
 
     private var topHeaderBar: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 6) {
             Button(action: onBack) {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundColor(PokerColors.textPrimary)
-                    .frame(width: 34, height: 34)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text("Hand History")
                     .font(PokerTypography.titleLarge)
                     .foregroundColor(PokerColors.textPrimary)
+                    .lineLimit(1)
                 let durationSuffix: String = {
                     guard let created = hands.first?.tableCreatedAtMs, created > 0 else { return "" }
                     let endMs = hands.first?.tableTerminatedAtMs ?? Int64(Date().timeIntervalSince1970 * 1000.0)
                     return " • \(formatTableDuration(fromMs: created, toMs: endMs))"
                 }()
                 Text("\(tableName)\(durationSuffix)")
-                    .font(PokerTypography.labelSmall)
+                    .font(PokerTypography.labelSmall.monospacedDigit())
                     .foregroundColor(PokerColors.textMuted)
                     .lineLimit(1)
             }
-            Spacer()
+            Spacer(minLength: 4)
             ActiveServerTag(serverUrl: session.serverUrl)
             Button {
                 showFairDealGuide = true
@@ -163,7 +165,8 @@ struct HandHistoryScreen: View {
                 Image(systemName: "checkmark.shield.fill")
                     .font(.system(size: 15))
                     .foregroundColor(PokerColors.signalGood)
-                    .frame(width: 32, height: 32)
+                    .frame(width: 38, height: 44)
+                    .contentShape(Rectangle())
             }
             .accessibilityLabel("Fair Deal & Hand Security")
             Button {
@@ -172,12 +175,13 @@ struct HandHistoryScreen: View {
                 Image(systemName: "arrow.clockwise")
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundColor(PokerColors.textMuted)
-                    .frame(width: 32, height: 32)
+                    .frame(width: 38, height: 44)
+                    .contentShape(Rectangle())
             }
             .disabled(loadingInitial)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 6)
         .background(PokerColors.surfaceDark)
     }
 
@@ -204,12 +208,13 @@ struct HandHistoryScreen: View {
             if let activeId {
                 HStack(spacing: 8) {
                     Text(previewTitle)
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundColor(PokerColors.gold)
+                        .font(.system(size: 13, weight: .bold).monospacedDigit())
+                        .foregroundColor(PokerColors.goldBright)
+                        .lineLimit(1)
 
                     if let r = activeReplay {
                         Text("\(r.variant.uppercased()) • \(r.smallBlind)/\(r.bigBlind)")
-                            .font(.system(size: 11, weight: .medium))
+                            .font(.system(size: 11, weight: .medium).monospacedDigit())
                             .foregroundColor(PokerColors.textMuted)
                             .lineLimit(1)
                     }
@@ -385,48 +390,59 @@ struct HandHistoryScreen: View {
                 } else {
                     let topSwings = selectSessionTopSwings(hands: hands)
                     if !topSwings.isEmpty {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("KEY HANDS")
-                                .font(.system(size: 10.5, weight: .heavy))
-                                .foregroundColor(PokerColors.gold)
-                                .padding(.horizontal, 2)
+                        VStack(alignment: .leading, spacing: 8) {
+                            PokerSectionHeader(
+                                title: "Key Hands",
+                                systemImage: "flame.fill",
+                                badgeText: "\(topSwings.count)"
+                            )
+                            .padding(.horizontal, 2)
 
                             ScrollView(.horizontal, showsIndicators: false) {
                                 HStack(spacing: 8) {
                                     ForEach(topSwings) { item in
+                                        let pillTone: PokerPillTone = {
+                                            switch item.toneKey {
+                                            case "win": return .live
+                                            case "loss": return .danger
+                                            default: return .gold
+                                            }
+                                        }()
                                         let accent: Color = {
                                             switch item.toneKey {
-                                            case "win": return PokerColors.signalGood
-                                            case "loss": return PokerColors.signalPoor
-                                            default: return PokerColors.gold
+                                            case "win": return PokerColors.borderEmerald
+                                            case "loss": return PokerColors.crimsonFold.opacity(0.55)
+                                            default: return PokerColors.borderGold
                                             }
                                         }()
                                         let displayNum = item.hand.handNumber > 0 ? item.hand.handNumber : item.hand.handId
                                         Button {
                                             onOpenReplay(item.hand.handId)
                                         } label: {
-                                            VStack(alignment: .leading, spacing: 4) {
-                                                Text(item.tag.uppercased())
-                                                    .font(.system(size: 9.5, weight: .heavy))
-                                                    .foregroundColor(accent)
-                                                    .lineLimit(1)
-                                                Text(item.statLabel)
-                                                    .font(.system(size: 14, weight: .bold, design: .monospaced))
-                                                    .foregroundColor(PokerColors.textPrimary)
-                                                    .lineLimit(1)
-                                                Text("Hand #\(displayNum)")
-                                                    .font(.system(size: 10.5, weight: .medium))
-                                                    .foregroundColor(PokerColors.textMuted)
-                                                    .lineLimit(1)
+                                            PokerSurfaceCard(
+                                                accentBorder: item.toneKey == "gold",
+                                                cornerRadius: 14,
+                                                padding: 11
+                                            ) {
+                                                VStack(alignment: .leading, spacing: 5) {
+                                                    PokerStatusPill(
+                                                        text: item.tag.uppercased(),
+                                                        tone: pillTone
+                                                    )
+                                                    Text(item.statLabel)
+                                                        .font(.system(size: 14.5, weight: .bold).monospacedDigit())
+                                                        .foregroundColor(PokerColors.textPrimary)
+                                                        .lineLimit(1)
+                                                    Text("Hand #\(displayNum)")
+                                                        .font(.system(size: 11, weight: .medium).monospacedDigit())
+                                                        .foregroundColor(PokerColors.textMuted)
+                                                        .lineLimit(1)
+                                                }
                                             }
-                                            .padding(.horizontal, 12)
-                                            .padding(.vertical, 9)
-                                            .frame(minWidth: 132, alignment: .leading)
-                                            .background(PokerColors.surfaceDark)
-                                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                                            .frame(width: 148)
                                             .overlay(
-                                                RoundedRectangle(cornerRadius: 12)
-                                                    .strokeBorder(accent.opacity(0.45), lineWidth: 1)
+                                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                                    .strokeBorder(accent, lineWidth: 1)
                                             )
                                         }
                                         .buttonStyle(.plain)
@@ -461,28 +477,12 @@ struct HandHistoryScreen: View {
                     }
 
                     if hasMore {
-                        Button {
-                            loadOlderHands()
-                        } label: {
-                            HStack {
-                                if loadingOlder {
-                                    ProgressView().tint(PokerColors.gold)
-                                } else {
-                                    Text("Load Older Hands")
-                                        .font(PokerTypography.bodyMedium.weight(.semibold))
-                                        .foregroundColor(PokerColors.gold)
-                                }
-                            }
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 44)
-                            .background(PokerColors.surfaceDark)
-                            .clipShape(RoundedRectangle(cornerRadius: 12))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 12)
-                                    .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
-                            )
-                        }
-                        .disabled(loadingOlder)
+                        PokerSecondaryButton(
+                            "Load Older Hands",
+                            isLoading: loadingOlder,
+                            isDisabled: loadingOlder,
+                            action: loadOlderHands
+                        )
                         .padding(.vertical, 6)
                     }
                 }
@@ -733,7 +733,7 @@ struct SavedHandsScreen: View {
     var body: some View {
         VStack(spacing: 0) {
             topHeaderBar
-            Divider().overlay(PokerColors.surfaceElevated)
+            PokerHairlineDivider()
 
             if let errorMessage {
                 TopMessageBannerView(
@@ -825,32 +825,31 @@ struct SavedHandsScreen: View {
                 onDismiss: { shareHandId = nil }
             )
             .presentationDetents([.medium, .large])
+            .pokerSheetChrome()
         }
     }
 
     private var topHeaderBar: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 6) {
             Button(action: onBack) {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundColor(PokerColors.textPrimary)
-                    .frame(width: 34, height: 34)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
             HStack(spacing: 8) {
                 Text("Saved Hands")
                     .font(PokerTypography.titleLarge)
                     .foregroundColor(PokerColors.textPrimary)
                     .lineLimit(1)
-                Text("\(hands.count) / \(limit)")
-                    .font(.system(size: 11.5, weight: .bold, design: .monospaced))
-                    .foregroundColor(PokerColors.gold)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(PokerColors.goldSoft, in: Capsule())
-                    .overlay(Capsule().strokeBorder(PokerColors.gold.opacity(0.45), lineWidth: 1))
-                    .accessibilityIdentifier("saved_hands_count_pill")
+                PokerStatusPill(
+                    text: "\(hands.count) / \(limit)",
+                    tone: .gold
+                )
+                .accessibilityIdentifier("saved_hands_count_pill")
             }
-            Spacer()
+            Spacer(minLength: 4)
             ActiveServerTag(serverUrl: session.serverUrl)
             Button {
                 Task { await loadBookmarksAsync() }
@@ -858,13 +857,14 @@ struct SavedHandsScreen: View {
                 Image(systemName: "arrow.clockwise")
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundColor(PokerColors.textMuted)
-                    .frame(width: 32, height: 32)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
             .disabled(loading)
             .accessibilityLabel("Refresh saved hands")
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 6)
         .background(PokerColors.surfaceDark)
     }
 
@@ -968,141 +968,149 @@ private struct HandSummaryCardView: View {
         let heroCards = item.viewerHoleCards.compactMap { $0 }.filter { (0...51).contains($0) }
         let boardCards = item.boardA.filter { (0...51).contains($0) }
 
-        HStack(spacing: 0) {
-            Button(action: onSelect) {
-                VStack(alignment: .leading, spacing: 6) {
-                    if !contextSubtitle.isEmpty {
-                        Text(contextSubtitle)
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundColor(PokerColors.textMuted)
-                            .lineLimit(1)
-                    }
-
-                    HStack {
-                        HStack(spacing: 6) {
-                            Text(handTitle)
-                                .font(.system(size: 14, weight: .bold))
-                                .foregroundColor(isSelected ? PokerColors.gold : PokerColors.textPrimary)
-                                .lineLimit(1)
-                            if item.bookmarked && !showContextSubtitle {
-                                Image(systemName: "bookmark.fill")
-                                    .font(.system(size: 12))
-                                    .foregroundColor(PokerColors.gold)
-                            }
-                        }
-                        Spacer(minLength: 6)
-                        Text(deltaText)
-                            .font(.system(size: 13.5, weight: .bold, design: .monospaced))
-                            .foregroundColor(deltaColor)
-                    }
-
-                    Text(outcomeText)
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(PokerColors.gold)
-                        .lineLimit(1)
-
-                    if !heroCards.isEmpty || !boardCards.isEmpty {
-                        HStack(spacing: 8) {
-                            if !heroCards.isEmpty {
-                                HStack(spacing: 2) {
-                                    ForEach(Array(heroCards.enumerated()), id: \.offset) { _, c in
-                                        PlayingCardView(card: PokerCard(c), width: 19, height: 27, fourColorDeck: fourColorDeck)
-                                    }
-                                }
-                            }
-                            if !heroCards.isEmpty && !boardCards.isEmpty {
-                                Rectangle()
-                                    .fill(PokerColors.surfaceElevated)
-                                    .frame(width: 1, height: 20)
-                            }
-                            if !boardCards.isEmpty {
-                                HStack(spacing: 2) {
-                                    ForEach(Array(boardCards.enumerated()), id: \.offset) { _, c in
-                                        PlayingCardView(card: PokerCard(c), width: 19, height: 27, fourColorDeck: fourColorDeck)
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    HStack(spacing: 6) {
-                        if item.timestampMs > 0 {
-                            Text(formatHandTimestamp(item.timestampMs))
-                                .font(.system(size: 11))
+        PokerSurfaceCard(
+            accentBorder: isSelected || item.bookmarked,
+            cornerRadius: 15,
+            padding: 0
+        ) {
+            HStack(spacing: 0) {
+                Button(action: onSelect) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        if !contextSubtitle.isEmpty {
+                            Text(contextSubtitle)
+                                .font(.system(size: 11, weight: .semibold))
                                 .foregroundColor(PokerColors.textMuted)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
                         }
-                        if item.wentToShowdown {
-                            historyBadge("Showdown", bg: PokerColors.emeraldAction, fg: .white)
+
+                        HStack(spacing: 6) {
+                            HStack(spacing: 6) {
+                                Text(handTitle)
+                                    .font(.system(size: 14, weight: .bold).monospacedDigit())
+                                    .foregroundColor(isSelected ? PokerColors.goldBright : PokerColors.textPrimary)
+                                    .lineLimit(1)
+                                if item.bookmarked && !showContextSubtitle {
+                                    Image(systemName: "bookmark.fill")
+                                        .font(.system(size: 11.5))
+                                        .foregroundColor(PokerColors.goldBright)
+                                }
+                            }
+                            Spacer(minLength: 6)
+                            Text(deltaText)
+                                .font(.system(size: 13.5, weight: .bold).monospacedDigit())
+                                .foregroundColor(deltaColor)
+                                .lineLimit(1)
                         }
-                        if item.hasRabbitHunt {
-                            historyBadge("Rabbit Hunt", bg: PokerColors.callSlate, fg: .white)
+
+                        Text(outcomeText)
+                            .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                            .foregroundColor(PokerColors.goldBright)
+                            .lineLimit(1)
+
+                        if !heroCards.isEmpty || !boardCards.isEmpty {
+                            HStack(spacing: 8) {
+                                if !heroCards.isEmpty {
+                                    HStack(spacing: 2) {
+                                        ForEach(Array(heroCards.enumerated()), id: \.offset) { _, c in
+                                            PlayingCardView(card: PokerCard(c), width: 19, height: 27, fourColorDeck: fourColorDeck)
+                                        }
+                                    }
+                                }
+                                if !heroCards.isEmpty && !boardCards.isEmpty {
+                                    Rectangle()
+                                        .fill(PokerColors.borderSubtle)
+                                        .frame(width: 0.75, height: 20)
+                                }
+                                if !boardCards.isEmpty {
+                                    HStack(spacing: 2) {
+                                        ForEach(Array(boardCards.enumerated()), id: \.offset) { _, c in
+                                            PlayingCardView(card: PokerCard(c), width: 19, height: 27, fourColorDeck: fourColorDeck)
+                                        }
+                                    }
+                                }
+                            }
                         }
-                        if item.bookmarked && !showContextSubtitle {
-                            historyBadge("Bookmarked", bg: PokerColors.goldSoft, fg: PokerColors.gold)
+
+                        HStack(spacing: 6) {
+                            if item.timestampMs > 0 {
+                                Text(formatHandTimestamp(item.timestampMs))
+                                    .font(.system(size: 11).monospacedDigit())
+                                    .foregroundColor(PokerColors.textMuted)
+                                    .lineLimit(1)
+                            }
+                            if item.wentToShowdown {
+                                PokerStatusPill(text: "Showdown", tone: .live)
+                            }
+                            if item.hasRabbitHunt {
+                                PokerStatusPill(text: "Rabbit Hunt", tone: .info)
+                            }
+                            if item.bookmarked && !showContextSubtitle {
+                                PokerStatusPill(text: "Bookmarked", tone: .gold, systemImage: "bookmark.fill")
+                            }
                         }
                     }
-                }
-                .padding(.leading, 12)
-                .padding(.trailing, 6)
-                .padding(.vertical, 12)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-
-            VStack(spacing: 2) {
-                Button(action: onToggleBookmark) {
-                    Image(systemName: item.bookmarked ? "bookmark.fill" : "bookmark")
-                        .font(.system(size: 13.5, weight: .semibold))
-                        .foregroundColor(item.bookmarked ? PokerColors.gold : PokerColors.textMuted)
-                        .frame(width: 32, height: 32)
-                        .background(
-                            item.bookmarked ? PokerColors.goldSoft : PokerColors.surfaceElevated,
-                            in: RoundedRectangle(cornerRadius: 8)
-                        )
-                        .frame(width: 44, height: 42)
-                        .contentShape(Rectangle())
+                    .padding(.leading, 13)
+                    .padding(.trailing, 8)
+                    .padding(.vertical, 12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .disabled(bookmarkBusy)
-                .accessibilityIdentifier("hand_bookmark_btn_\(item.handId)")
-                .accessibilityLabel(item.bookmarked ? "Remove bookmark" : "Bookmark hand")
 
-                Button(action: onShare) {
-                    Image(systemName: "square.and.arrow.up")
-                        .font(.system(size: 13.5, weight: .semibold))
-                        .foregroundColor(PokerColors.gold)
-                        .frame(width: 32, height: 32)
-                        .background(PokerColors.surfaceElevated, in: RoundedRectangle(cornerRadius: 8))
-                        .frame(width: 44, height: 42)
-                        .contentShape(Rectangle())
+                Rectangle()
+                    .fill(PokerColors.borderSubtle)
+                    .frame(width: 0.75)
+                    .padding(.vertical, 10)
+
+                VStack(spacing: 2) {
+                    Button(action: onToggleBookmark) {
+                        Image(systemName: item.bookmarked ? "bookmark.fill" : "bookmark")
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .foregroundColor(item.bookmarked ? PokerColors.goldBright : PokerColors.textMuted)
+                            .frame(width: 34, height: 34)
+                            .background(
+                                item.bookmarked ? PokerColors.gold.opacity(0.16) : PokerColors.surfaceElevated.opacity(0.75),
+                                in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                    .strokeBorder(
+                                        item.bookmarked ? PokerColors.borderGold : PokerColors.borderSubtle,
+                                        lineWidth: 1
+                                    )
+                            )
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(bookmarkBusy)
+                    .accessibilityIdentifier("hand_bookmark_btn_\(item.handId)")
+                    .accessibilityLabel(item.bookmarked ? "Remove bookmark" : "Bookmark hand")
+
+                    Button(action: onShare) {
+                        Image(systemName: "square.and.arrow.up")
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .foregroundColor(PokerColors.gold)
+                            .frame(width: 34, height: 34)
+                            .background(
+                                PokerColors.surfaceElevated.opacity(0.75),
+                                in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                    .strokeBorder(PokerColors.borderSubtle, lineWidth: 1)
+                            )
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Share Hand")
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Share Hand")
+                .padding(.horizontal, 4)
+                .padding(.vertical, 4)
             }
-            .padding(.trailing, 4)
-            .padding(.vertical, 4)
         }
-        .background(PokerColors.surfaceDark)
-        .clipShape(RoundedRectangle(cornerRadius: 14))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14)
-                .strokeBorder(isSelected ? PokerColors.gold : PokerColors.surfaceElevated, lineWidth: isSelected ? 1.5 : 1)
-        )
-    }
-
-    private func historyBadge(_ label: String, bg: Color, fg: Color) -> some View {
-        Text(label)
-            .font(.system(size: 10.5, weight: .semibold))
-            .foregroundColor(fg)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 2.5)
-            .background(bg.opacity(0.25))
-            .clipShape(RoundedRectangle(cornerRadius: 6))
-            .overlay(
-                RoundedRectangle(cornerRadius: 6)
-                    .strokeBorder(bg.opacity(0.6), lineWidth: 1)
-            )
     }
 
     private func formatTimestamp(_ ms: Int64) -> String {

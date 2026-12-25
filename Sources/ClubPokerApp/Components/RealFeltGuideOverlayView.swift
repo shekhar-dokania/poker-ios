@@ -80,60 +80,58 @@ struct RealFeltGuideOverlayView: View {
                     .accessibilityLabel("Close Real Felt Guide")
                 }
 
-                Divider().overlay(PokerColors.goldSoft)
+                PokerHairlineDivider(color: PokerColors.borderGold.opacity(0.45))
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: 10) {
                         ForEach(items) { item in
-                            HStack(alignment: .top, spacing: 10) {
-                                ZStack {
-                                    Circle()
-                                        .fill(PokerColors.gold.opacity(0.16))
-                                        .frame(width: 30, height: 30)
-                                        .overlay(
-                                            Circle().strokeBorder(PokerColors.gold.opacity(0.55), lineWidth: 1)
-                                        )
-                                    Image(systemName: item.icon)
-                                        .font(.system(size: 13, weight: .semibold))
-                                        .foregroundStyle(PokerColors.gold)
-                                }
+                            PokerSurfaceCard(cornerRadius: 12, padding: 10) {
+                                HStack(alignment: .top, spacing: 10) {
+                                    ZStack(alignment: .bottomTrailing) {
+                                        ZStack {
+                                            Circle()
+                                                .fill(PokerColors.gold.opacity(0.16))
+                                                .frame(width: 34, height: 34)
+                                                .overlay(
+                                                    Circle().strokeBorder(PokerColors.borderGold, lineWidth: 1)
+                                                )
+                                            Image(systemName: item.icon)
+                                                .font(.system(size: 13.5, weight: .semibold))
+                                                .foregroundStyle(PokerColors.gold)
+                                        }
 
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text("\(item.id). \(item.title)")
-                                        .font(.system(size: 13.5, weight: .bold))
-                                        .foregroundStyle(PokerColors.textPrimary)
-                                    Text(item.detail)
-                                        .font(.system(size: 12))
-                                        .foregroundStyle(PokerColors.textMuted)
-                                        .fixedSize(horizontal: false, vertical: true)
+                                        Text("\(item.id)")
+                                            .font(.system(size: 9, weight: .black).monospacedDigit())
+                                            .foregroundStyle(PokerColors.onGold)
+                                            .frame(width: 15, height: 15)
+                                            .background(PokerColors.gold, in: Circle())
+                                            .overlay(Circle().strokeBorder(PokerColors.sheetBg, lineWidth: 1.5))
+                                            .offset(x: 4, y: 3)
+                                    }
+
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(item.title)
+                                            .font(.system(size: 13.5, weight: .bold))
+                                            .foregroundStyle(PokerColors.textPrimary)
+                                        Text(item.detail)
+                                            .font(.system(size: 12))
+                                            .foregroundStyle(PokerColors.textMuted)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                    }
                                 }
                             }
-                            .padding(10)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(Color(hex: 0x0B1C16).opacity(0.85), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
-                            )
                         }
                     }
                 }
                 .frame(maxHeight: 360)
 
-                Button(action: onDismiss) {
-                    Text("Got it")
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(PokerColors.onGold)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 46)
-                        .background(PokerColors.gold, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
-                }
+                PokerPrimaryButton("Got it", action: onDismiss)
             }
             .padding(18)
-            .background(PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .background(PokerColors.sheetBg, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .strokeBorder(PokerColors.gold, lineWidth: 1.5)
+                    .strokeBorder(PokerColors.borderGold, lineWidth: 1.25)
             )
             .shadow(color: .black.opacity(0.6), radius: 18, y: 8)
             .frame(maxWidth: 460)
@@ -195,23 +193,11 @@ struct FairDealSecuritySheetView: View {
                         spacing: 8
                     ) {
                         ForEach(pills, id: \.self) { label in
-                            HStack(spacing: 5) {
-                                Image(systemName: "checkmark.circle.fill")
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(PokerColors.signalGood)
-                                Text(label)
-                                    .font(.system(size: 11, weight: .semibold))
-                                    .foregroundStyle(PokerColors.signalGood)
-                                    .lineLimit(1)
-                            }
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
-                            .background(PokerColors.signalGood.opacity(0.13), in: Capsule())
-                            .overlay(Capsule().strokeBorder(PokerColors.signalGood.opacity(0.35), lineWidth: 1))
+                            PokerStatusPill(text: label, tone: .live, systemImage: "checkmark.circle.fill")
                         }
                     }
 
-                    Divider().overlay(PokerColors.surfaceElevated)
+                    PokerHairlineDivider()
 
                     Text("HOW EVERY HAND STAYS FAIR")
                         .font(.system(size: 11, weight: .bold))
@@ -264,7 +250,7 @@ struct FairDealSecuritySheetView: View {
                         .buttonStyle(.plain)
 
                         if techExpanded {
-                            Divider().overlay(PokerColors.surfaceElevated)
+                            PokerHairlineDivider()
                             VStack(alignment: .leading, spacing: 10) {
                                 if let ctx = liveContext, !ctx.fairnessHash.isEmpty {
                                     techProofRow(label: "Board Seal (SHA-256)", value: ctx.fairnessHash, key: "hash")
@@ -293,35 +279,23 @@ struct FairDealSecuritySheetView: View {
                     .background(PokerColors.deepBg, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     .overlay(
                         RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
+                            .strokeBorder(PokerColors.borderSubtle, lineWidth: 1)
                     )
 
                     HStack(spacing: 10) {
                         if let onOpenHandHistory {
-                            Button {
+                            PokerSecondaryButton("View Hand History") {
                                 onDismiss()
                                 onOpenHandHistory()
-                            } label: {
-                                Text("View Hand History")
-                                    .font(.system(size: 13, weight: .bold))
-                                    .foregroundStyle(PokerColors.gold)
-                                    .frame(maxWidth: .infinity)
-                                    .frame(height: 46)
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 12)
-                                            .strokeBorder(PokerColors.gold.opacity(0.5), lineWidth: 1)
-                                    )
                             }
                         }
 
-                        Button(action: onDismiss) {
-                            Text("Got It")
-                                .font(.system(size: 14, weight: .bold))
-                                .foregroundStyle(.white)
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 46)
-                                .background(PokerColors.emeraldAction, in: RoundedRectangle(cornerRadius: 12))
-                        }
+                        PokerPrimaryButton(
+                            "Got It",
+                            backgroundColor: PokerColors.emeraldAction,
+                            foregroundColor: .white,
+                            action: onDismiss
+                        )
                     }
                     .padding(.top, 2)
                 }
@@ -330,41 +304,46 @@ struct FairDealSecuritySheetView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(PokerColors.surfaceDark.ignoresSafeArea())
+        .background(PokerColors.sheetBg.ignoresSafeArea())
         .presentationDetents([.large])
+        .pokerSheetChrome()
     }
 
     private func stepCard(number: String, icon: String, title: String, body: String) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(PokerColors.signalGood.opacity(0.14))
-                    .frame(width: 34, height: 34)
-                    .overlay(
+        PokerSurfaceCard(cornerRadius: 14, padding: 14) {
+            HStack(alignment: .top, spacing: 12) {
+                ZStack(alignment: .bottomTrailing) {
+                    ZStack {
                         RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .strokeBorder(PokerColors.signalGood.opacity(0.3), lineWidth: 1)
-                    )
-                Image(systemName: icon)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(PokerColors.signalGood)
-            }
-            VStack(alignment: .leading, spacing: 3) {
-                Text("\(number). \(title)")
-                    .font(.system(size: 13.5, weight: .bold))
-                    .foregroundStyle(PokerColors.textPrimary)
-                Text(body)
-                    .font(.system(size: 12))
-                    .foregroundStyle(PokerColors.textMuted)
-                    .fixedSize(horizontal: false, vertical: true)
+                            .fill(PokerColors.signalGood.opacity(0.14))
+                            .frame(width: 34, height: 34)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .strokeBorder(PokerColors.borderEmerald, lineWidth: 1)
+                            )
+                        Image(systemName: icon)
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(PokerColors.signalGood)
+                    }
+                    Text(number)
+                        .font(.system(size: 9, weight: .black).monospacedDigit())
+                        .foregroundStyle(PokerColors.deepBg)
+                        .frame(width: 15, height: 15)
+                        .background(PokerColors.signalGood, in: Circle())
+                        .overlay(Circle().strokeBorder(PokerColors.cardGradientTop, lineWidth: 1.5))
+                        .offset(x: 4, y: 4)
+                }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title)
+                        .font(.system(size: 13.5, weight: .bold))
+                        .foregroundStyle(PokerColors.textPrimary)
+                    Text(body)
+                        .font(.system(size: 12))
+                        .foregroundStyle(PokerColors.textMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(PokerColors.deepBg, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
-        )
     }
 
     private func techProofRow(label: String, value: String, key: String) -> some View {

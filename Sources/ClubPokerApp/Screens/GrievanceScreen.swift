@@ -48,13 +48,15 @@ struct GrievanceScreen: View {
     var body: some View {
         VStack(spacing: 0) {
             // Top Bar
-            HStack(spacing: 12) {
+            HStack(spacing: 10) {
                 Button(action: onBack) {
                     Image(systemName: "chevron.left")
                         .font(.system(size: 17, weight: .semibold))
                         .foregroundColor(PokerColors.textPrimary)
-                        .frame(width: 36, height: 36)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Support & Grievance")
                         .font(PokerTypography.titleMedium)
@@ -72,11 +74,11 @@ struct GrievanceScreen: View {
                 Spacer()
                 ActiveServerTag(serverUrl: session.serverUrl)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
             .background(PokerColors.surfaceDark)
 
-            Divider().overlay(PokerColors.surfaceElevated)
+            PokerHairlineDivider()
 
             if let errorMessage {
                 TopMessageBannerView(
@@ -107,185 +109,161 @@ struct GrievanceScreen: View {
     }
 
     private func confirmationCard(ticketId: Int64) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 12) {
-                Image(systemName: "checkmark.circle.fill")
-                    .font(.system(size: 28))
-                    .foregroundColor(PokerColors.signalGood)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Grievance Submitted")
-                        .font(PokerTypography.titleLarge)
+        PokerSurfaceCard(accentBorder: true, cornerRadius: 18, padding: 20) {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 12) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 26))
                         .foregroundColor(PokerColors.signalGood)
-                    Text("Report Submitted")
-                        .font(PokerTypography.titleMedium)
-                        .foregroundColor(PokerColors.gold)
-                }
-            }
-
-            Text("Your report has been logged for review under category \"\(selectedCategory)\".")
-                .font(PokerTypography.bodyMedium)
-                .foregroundColor(PokerColors.textPrimary)
-
-            HStack(spacing: 10) {
-                Button {
-                    submittedTicketId = nil
-                    subject = ""
-                    description = ""
-                    errorMessage = nil
-                } label: {
-                    Text("Submit Another")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundColor(PokerColors.textPrimary)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 44)
-                        .background(PokerColors.surfaceDark)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 12)
-                                .strokeBorder(PokerColors.textMuted.opacity(0.3), lineWidth: 1)
-                        )
+                        .frame(width: 44, height: 44)
+                        .background(PokerColors.emeraldAction.opacity(0.24), in: Circle())
+                        .overlay(Circle().strokeBorder(PokerColors.borderEmerald, lineWidth: 1))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Grievance Submitted")
+                            .font(PokerTypography.titleLarge)
+                            .foregroundColor(PokerColors.signalGood)
+                        Text("Report Submitted")
+                            .font(PokerTypography.titleMedium)
+                            .foregroundColor(PokerColors.goldBright)
+                    }
                 }
 
-                Button(action: onBack) {
-                    Text("Done")
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundColor(PokerColors.onGold)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 44)
-                        .background(PokerColors.gold)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                HStack(spacing: 8) {
+                    PokerStatusPill(text: selectedCategory, tone: .gold, systemImage: "tag.fill")
+                    PokerStatusPill(text: "Ticket #\(ticketId)", tone: .live, leadingDot: true)
+                }
+
+                Text("Your report has been logged for review under category \"\(selectedCategory)\".")
+                    .font(PokerTypography.bodyMedium)
+                    .foregroundColor(PokerColors.textPrimary)
+
+                PokerHairlineDivider(color: PokerColors.borderGold.opacity(0.24))
+
+                HStack(spacing: 10) {
+                    PokerSecondaryButton("Submit Another") {
+                        submittedTicketId = nil
+                        subject = ""
+                        description = ""
+                        errorMessage = nil
+                    }
+
+                    PokerPrimaryButton("Done", action: onBack)
                 }
             }
         }
-        .padding(20)
-        .background(PokerColors.feltEdge)
-        .clipShape(RoundedRectangle(cornerRadius: 16))
-        .overlay(
-            RoundedRectangle(cornerRadius: 16)
-                .strokeBorder(PokerColors.signalGood.opacity(0.6), lineWidth: 1)
-        )
     }
 
     private var formCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Category")
-                .font(PokerTypography.labelMedium)
-                .foregroundColor(PokerColors.gold)
+        let subjectCount = subject.trimmingCharacters(in: .whitespacesAndNewlines).count
+        let descriptionCount = description.trimmingCharacters(in: .whitespacesAndNewlines).count
 
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 95), spacing: 8)], spacing: 8) {
-                ForEach(remoteConfig.limits.grievanceCategories) { category in
-                    let selected = selectedCategory == category.id
-                    Button {
-                        selectedCategory = category.id
-                    } label: {
-                        Text(category.label)
-                            .font(.system(size: 13, weight: selected ? .bold : .medium))
-                            .foregroundColor(selected ? PokerColors.onGold : PokerColors.textPrimary)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 8)
-                            .background(selected ? PokerColors.gold : PokerColors.surfaceElevated)
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
+        return PokerSurfaceCard(cornerRadius: 16, padding: 16) {
+            VStack(alignment: .leading, spacing: 16) {
+                PokerSectionHeader(title: "Submit a Report", systemImage: "doc.text.fill")
 
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    Text("Subject")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(PokerColors.textMuted)
-                    Spacer()
-                    Text("\(subject.trimmingCharacters(in: .whitespacesAndNewlines).count)/\(maxSubjectLen)")
-                        .font(.system(size: 11, design: .monospaced))
-                        .foregroundColor(PokerColors.textMuted)
-                }
-                TextField("Brief summary of the issue", text: $subject)
-                    .font(.system(size: 14))
-                    .foregroundColor(PokerColors.textPrimary)
-                    .padding(12)
-                    .background(PokerColors.deepBg)
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 10)
-                            .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
-                    )
-                    .onChange(of: subject) { _, newValue in
-                        if newValue.count > maxSubjectLen {
-                            subject = String(newValue.prefix(maxSubjectLen))
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Category")
+                        .font(PokerTypography.labelMedium)
+                        .foregroundColor(PokerColors.goldBright)
+
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 8)], spacing: 8) {
+                        ForEach(remoteConfig.limits.grievanceCategories) { category in
+                            let selected = selectedCategory == category.id
+                            let chipShape = RoundedRectangle(cornerRadius: 11, style: .continuous)
+                            Button {
+                                selectedCategory = category.id
+                            } label: {
+                                Text(category.label)
+                                    .font(.system(size: 13, weight: selected ? .bold : .medium))
+                                    .foregroundColor(selected ? PokerColors.onGold : PokerColors.textPrimary)
+                                    .frame(maxWidth: .infinity, minHeight: 44)
+                                    .padding(.horizontal, 8)
+                                    .background(selected ? PokerColors.gold : PokerColors.deepBg.opacity(0.55), in: chipShape)
+                                    .overlay(
+                                        chipShape.strokeBorder(selected ? PokerColors.goldBright : PokerColors.borderSubtle, lineWidth: 1)
+                                    )
+                                    .contentShape(chipShape)
+                            }
+                            .buttonStyle(.plain)
                         }
-                        errorMessage = nil
                     }
-            }
-
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    Text("Description")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(PokerColors.textMuted)
-                    Spacer()
-                    Text("\(description.trimmingCharacters(in: .whitespacesAndNewlines).count)/\(maxDescriptionLen)")
-                        .font(.system(size: 11, design: .monospaced))
-                        .foregroundColor(PokerColors.textMuted)
                 }
-                ZStack(alignment: .topLeading) {
-                    if description.isEmpty {
-                        Text("Include table code, hand ID, or details...")
-                            .font(.system(size: 14))
-                            .foregroundColor(PokerColors.textMuted.opacity(0.6))
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 14)
+
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text("Subject")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundColor(PokerColors.textMuted)
+                        Spacer()
+                        Text("\(subjectCount)/\(maxSubjectLen)")
+                            .font(.system(size: 11, design: .monospaced).monospacedDigit())
+                            .foregroundColor(subjectCount >= maxSubjectLen ? PokerColors.signalFair : PokerColors.textMuted)
                     }
-                    TextEditor(text: $description)
+                    TextField("Brief summary of the issue", text: $subject)
                         .font(.system(size: 14))
                         .foregroundColor(PokerColors.textPrimary)
-                        .scrollContentBackground(.hidden)
-                        .frame(minHeight: 130, maxHeight: 220)
-                        .padding(8)
-                        .onChange(of: description) { _, newValue in
-                            if newValue.count > maxDescriptionLen {
-                                description = String(newValue.prefix(maxDescriptionLen))
+                        .frame(minHeight: 26)
+                        .pokerTextFieldChrome(isError: errorMessage != nil && subjectCount == 0)
+                        .onChange(of: subject) { _, newValue in
+                            if newValue.count > maxSubjectLen {
+                                subject = String(newValue.prefix(maxSubjectLen))
                             }
                             errorMessage = nil
                         }
                 }
-                .background(PokerColors.deepBg)
-                .clipShape(RoundedRectangle(cornerRadius: 10))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10)
-                        .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
-                )
-            }
 
-            Button {
-                submit()
-            } label: {
-                HStack(spacing: 8) {
-                    if submitting {
-                        ProgressView()
-                            .tint(PokerColors.onGold)
-                        Text("Submitting...")
-                            .font(.system(size: 15, weight: .bold))
-                    } else {
-                        Text("Submit Report")
-                            .font(.system(size: 15, weight: .bold))
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text("Description")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundColor(PokerColors.textMuted)
+                        Spacer()
+                        Text("\(descriptionCount)/\(maxDescriptionLen)")
+                            .font(.system(size: 11, design: .monospaced).monospacedDigit())
+                            .foregroundColor(descriptionCount >= maxDescriptionLen ? PokerColors.signalFair : PokerColors.textMuted)
                     }
+                    ZStack(alignment: .topLeading) {
+                        if description.isEmpty {
+                            Text("Include table code, hand ID, or details...")
+                                .font(.system(size: 14))
+                                .foregroundColor(PokerColors.textMuted.opacity(0.6))
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 14)
+                                .allowsHitTesting(false)
+                        }
+                        TextEditor(text: $description)
+                            .font(.system(size: 14))
+                            .foregroundColor(PokerColors.textPrimary)
+                            .scrollContentBackground(.hidden)
+                            .frame(minHeight: 136, maxHeight: 220)
+                            .padding(8)
+                            .onChange(of: description) { _, newValue in
+                                if newValue.count > maxDescriptionLen {
+                                    description = String(newValue.prefix(maxDescriptionLen))
+                                }
+                                errorMessage = nil
+                            }
+                    }
+                    .background(PokerColors.deepBg, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .strokeBorder(
+                                (errorMessage != nil && descriptionCount == 0) ? PokerColors.errorTint : PokerColors.borderSubtle,
+                                lineWidth: 1
+                            )
+                    )
                 }
-                .foregroundColor(PokerColors.onGold)
-                .frame(maxWidth: .infinity)
-                .frame(height: 50)
-                .background(PokerColors.gold)
-                .clipShape(RoundedRectangle(cornerRadius: 14))
+
+                PokerPrimaryButton(
+                    submitting ? "Submitting..." : "Submit Report",
+                    systemImage: "paperplane.fill",
+                    isLoading: submitting,
+                    isDisabled: submitting
+                ) {
+                    submit()
+                }
             }
-            .disabled(submitting)
         }
-        .padding(16)
-        .background(PokerColors.surfaceDark)
-        .clipShape(RoundedRectangle(cornerRadius: 16))
-        .overlay(
-            RoundedRectangle(cornerRadius: 16)
-                .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
-        )
     }
 
     private func submit() {

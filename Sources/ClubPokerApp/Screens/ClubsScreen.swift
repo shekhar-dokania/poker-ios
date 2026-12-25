@@ -63,7 +63,7 @@ struct ClubsScreen: View {
     var body: some View {
         VStack(spacing: 0) {
             topHeaderBar
-            Divider().overlay(PokerColors.surfaceElevated)
+            PokerHairlineDivider()
 
             if statusNotice != nil || errorMessage != nil {
                 VStack(spacing: 6) {
@@ -92,41 +92,11 @@ struct ClubsScreen: View {
             ScrollView {
                 LazyVStack(spacing: 12) {
                     HStack(spacing: 10) {
-                        Button {
+                        PokerPrimaryButton("Create Club", systemImage: "plus") {
                             showCreateDialog = true
-                        } label: {
-                            HStack(spacing: 6) {
-                                Image(systemName: "plus")
-                                Text("Create Club")
-                                    .fontWeight(.bold)
-                            }
-                            .font(PokerTypography.bodyMedium)
-                            .foregroundColor(PokerColors.onGold)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 48)
-                            .background(PokerColors.gold)
-                            .clipShape(RoundedRectangle(cornerRadius: 14))
                         }
-
-                        Button {
+                        PokerSecondaryButton("Join Club", systemImage: "person.2.fill") {
                             showJoinDialog = true
-                        } label: {
-                            HStack(spacing: 6) {
-                                Image(systemName: "person.2.fill")
-                                    .foregroundColor(PokerColors.gold)
-                                Text("Join Club")
-                                    .fontWeight(.semibold)
-                                    .foregroundColor(PokerColors.textPrimary)
-                            }
-                            .font(PokerTypography.bodyMedium)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 48)
-                            .background(PokerColors.surfaceDark)
-                            .clipShape(RoundedRectangle(cornerRadius: 14))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 14)
-                                    .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
-                            )
                         }
                     }
 
@@ -174,14 +144,7 @@ struct ClubsScreen: View {
                                     }
                                 }
                             }
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 10)
-                            .background(PokerColors.surfaceDark)
-                            .clipShape(RoundedRectangle(cornerRadius: 12))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 12)
-                                    .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
-                            )
+                            .pokerTextFieldChrome()
                         }
 
                         let q = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -359,7 +322,7 @@ struct ClubsScreen: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .background(PokerColors.surfaceDark)
+        .background(PokerColors.sheetBg)
     }
 
     private func refreshClubsAsync() async {
@@ -399,93 +362,73 @@ private struct ClubSummaryCard: View {
     let onInvite: () -> Void
 
     var body: some View {
-        let roleBg: Color = {
-            if club.isPending { return Color(hex: 0xFBBF24).opacity(0.2) }
-            if club.isOwner { return PokerColors.goldSoft }
-            if club.isManager { return PokerColors.emeraldAction.opacity(0.2) }
-            return PokerColors.surfaceElevated
+        let roleTone: PokerPillTone = {
+            if club.isPending { return .gold }
+            if club.isOwner { return .gold }
+            if club.isManager { return .live }
+            return .neutral
         }()
-        let roleFg: Color = {
-            if club.isPending { return PokerColors.signalFair }
-            if club.isOwner { return PokerColors.gold }
-            if club.isManager { return PokerColors.signalGood }
-            return PokerColors.textMuted
-        }()
-        let badgeLabel = club.isPending ? "Pending Approval" : (club.role.isEmpty ? "Member" : club.role)
+        let badgeLabel = club.isPending ? "Pending" : (club.role.isEmpty ? "Member" : club.role)
+        let badgeIcon: String? = club.isPending ? "clock" : (club.isOwner ? "crown.fill" : nil)
 
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                Button(action: onOpenClub) {
-                    VStack(alignment: .leading, spacing: 5) {
-                        HStack(spacing: 8) {
-                            Text(club.name)
-                                .font(.system(size: 16, weight: .bold))
-                                .foregroundColor(PokerColors.textPrimary)
-                                .lineLimit(1)
-                            Text(badgeLabel)
-                                .font(.system(size: 11, weight: .bold))
-                                .foregroundColor(roleFg)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 2)
-                                .background(roleBg)
-                                .clipShape(RoundedRectangle(cornerRadius: 8))
-                        }
+        PokerSurfaceCard(accentBorder: club.isPending || liveTableCount > 0, padding: 14) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Button(action: onOpenClub) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(spacing: 8) {
+                                Text(club.name)
+                                    .font(.system(size: 16, weight: .bold))
+                                    .foregroundColor(PokerColors.textPrimary)
+                                    .lineLimit(1)
+                                PokerStatusPill(text: badgeLabel, tone: roleTone, systemImage: badgeIcon)
+                            }
 
-                        HStack(spacing: 8) {
                             if club.isActive {
-                                Text(liveTableCount == 1 ? "1 Live Table" : "\(liveTableCount) Live Tables")
-                                    .font(.system(size: 11, weight: .semibold))
-                                    .foregroundColor(liveTableCount > 0 ? PokerColors.signalGood : PokerColors.textMuted)
-                                    .padding(.horizontal, 7)
-                                    .padding(.vertical, 2)
-                                    .background(liveTableCount > 0 ? PokerColors.emeraldAction.opacity(0.18) : PokerColors.surfaceElevated)
-                                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                                HStack(spacing: 6) {
+                                    PokerStatusPill(
+                                        text: liveTableCount == 1 ? "1 Live Table" : "\(liveTableCount) Live Tables",
+                                        tone: liveTableCount > 0 ? .live : .neutral,
+                                        leadingDot: liveTableCount > 0
+                                    )
+                                }
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!club.isActive)
+
+                    if club.isActive {
+                        HStack(spacing: 2) {
+                            if club.isAdminOrManager {
+                                Button(action: onInvite) {
+                                    Image(systemName: "square.and.arrow.up")
+                                        .font(.system(size: 15, weight: .semibold))
+                                        .foregroundColor(PokerColors.gold)
+                                        .frame(width: 44, height: 44)
+                                        .contentShape(Rectangle())
+                                }
+                                .accessibilityLabel("Invite to Club")
+                            }
+                            Button(action: onOpenClub) {
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundColor(PokerColors.textMuted)
+                                    .frame(width: 24, height: 44)
+                                    .contentShape(Rectangle())
                             }
                         }
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .buttonStyle(.plain)
-                .disabled(!club.isActive)
 
-                if club.isActive {
-                    HStack(spacing: 4) {
-                        if club.isAdminOrManager {
-                            Button(action: onInvite) {
-                                Image(systemName: "square.and.arrow.up")
-                                    .font(.system(size: 15))
-                                    .foregroundColor(PokerColors.gold)
-                                    .frame(width: 32, height: 32)
-                            }
-                            .accessibilityLabel("Invite to Club")
-                        }
-                        Button(action: onOpenClub) {
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundColor(PokerColors.textMuted)
-                                .frame(width: 22, height: 32)
-                        }
-                    }
+                if club.isPending {
+                    Text("Waiting for an admin or manager to approve your join request.")
+                        .font(.system(size: 12))
+                        .foregroundColor(PokerColors.textMuted)
                 }
-            }
-
-            if club.isPending {
-                Text("Waiting for an admin or manager to approve your join request.")
-                    .font(.system(size: 12))
-                    .foregroundColor(PokerColors.textMuted)
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 14)
-        .background(PokerColors.surfaceDark)
-        .clipShape(RoundedRectangle(cornerRadius: 16))
-        .overlay(
-            RoundedRectangle(cornerRadius: 16)
-                .strokeBorder(
-                    club.isPending ? PokerColors.signalFair.opacity(0.35) : PokerColors.surfaceElevated,
-                    lineWidth: 1
-                )
-        )
     }
 }
 
@@ -533,65 +476,50 @@ struct ClubInviteSheet: View {
             SheetHeaderBar(title: "Invite to \(clubName)", onDismiss: onDismiss)
 
             Text(sheetSubtitle)
-                    .font(.system(size: 13))
-                    .foregroundColor(PokerColors.textMuted)
+                .font(.system(size: 13))
+                .foregroundColor(PokerColors.textMuted)
 
+            PokerSurfaceCard(accentBorder: true, cornerRadius: 14, padding: 14) {
                 Text(invite.clubCode)
                     .font(.system(size: 26, weight: .heavy, design: .monospaced))
-                    .foregroundColor(PokerColors.gold)
+                    .foregroundColor(PokerColors.goldBright)
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 14)
-                    .background(PokerColors.surfaceElevated)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 12)
-                            .strokeBorder(PokerColors.goldSoft, lineWidth: 1)
-                    )
+                    .multilineTextAlignment(.center)
+            }
 
-                Text(displayInviteUrl)
-                    .font(.system(size: 12, design: .monospaced))
-                    .foregroundColor(PokerColors.textMuted)
+            Text(displayInviteUrl)
+                .font(.system(size: 12, design: .monospaced))
+                .foregroundColor(PokerColors.textMuted)
 
-                Spacer()
+            Spacer()
 
-                HStack(spacing: 10) {
-                    Button {
-                        UIPasteboard.general.string = shareBody
-                        onCopied("Copied invite code \(invite.clubCode)")
-                    } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: "doc.on.doc")
-                            Text("Copy")
-                                .fontWeight(.semibold)
-                        }
-                        .font(.system(size: 14))
-                        .foregroundColor(PokerColors.gold)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 46)
-                        .background(PokerColors.surfaceElevated)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
+            HStack(spacing: 10) {
+                PokerSecondaryButton("Copy", systemImage: "doc.on.doc") {
+                    UIPasteboard.general.string = shareBody
+                    onCopied("Copied invite code \(invite.clubCode)")
+                }
+
+                ShareLink(item: shareBody, subject: Text("Join \(clubName) on Ace Kicker")) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "square.and.arrow.up")
+                            .font(.system(size: 14, weight: .bold))
+                        Text("Share Link")
+                            .font(.system(size: 14, weight: .bold))
+                            .lineLimit(1)
                     }
-
-                    ShareLink(item: shareBody, subject: Text("Join \(clubName) on Ace Kicker")) {
-                        HStack(spacing: 5) {
-                            Image(systemName: "square.and.arrow.up")
-                            Text("Share Link")
-                                .fontWeight(.bold)
-                        }
-                        .font(.system(size: 14))
-                        .foregroundColor(PokerColors.onGold)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 46)
-                        .background(PokerColors.gold)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                    }
+                    .foregroundColor(PokerColors.onGold)
+                    .frame(maxWidth: .infinity)
+                    .frame(minHeight: 48)
+                    .background(PokerColors.gold, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 18)
-            .padding(.bottom, 20)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .background(PokerColors.surfaceDark.ignoresSafeArea())
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 18)
+        .padding(.bottom, 20)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(PokerColors.sheetBg.ignoresSafeArea())
+        .pokerSheetChrome()
         .presentationDetents([.height(340), .medium])
     }
 }
@@ -636,25 +564,23 @@ private struct CreateClubSheet: View {
                             Text("Club Settings")
                                 .font(.system(size: 11, weight: .semibold))
                                 .foregroundColor(PokerColors.textMuted)
-                            VStack(spacing: 10) {
-                                Toggle("Allow Members to Host Tables", isOn: $allowMembersToHost)
-                                    .tint(PokerColors.gold)
-                                Toggle("Allow Members to View Club Ledgers", isOn: $showLedgerToAll)
-                                    .tint(PokerColors.gold)
-                                Toggle("Show Members to All", isOn: $showMembersToAll)
-                                    .tint(PokerColors.gold)
-                                Toggle("Auto Approve Join Requests", isOn: $autoApproveJoinRequests)
-                                    .tint(PokerColors.gold)
+                            PokerSurfaceCard(padding: 12) {
+                                VStack(spacing: 10) {
+                                    Toggle("Allow Members to Host Tables", isOn: $allowMembersToHost)
+                                        .tint(PokerColors.gold)
+                                    PokerHairlineDivider()
+                                    Toggle("Allow Members to View Club Ledgers", isOn: $showLedgerToAll)
+                                        .tint(PokerColors.gold)
+                                    PokerHairlineDivider()
+                                    Toggle("Show Members to All", isOn: $showMembersToAll)
+                                        .tint(PokerColors.gold)
+                                    PokerHairlineDivider()
+                                    Toggle("Auto Approve Join Requests", isOn: $autoApproveJoinRequests)
+                                        .tint(PokerColors.gold)
+                                }
+                                .font(.system(size: 13.5))
+                                .foregroundColor(PokerColors.textPrimary)
                             }
-                            .font(.system(size: 13.5))
-                            .foregroundColor(PokerColors.textPrimary)
-                            .padding(12)
-                            .background(PokerColors.deepBg)
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 10)
-                                    .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
-                            )
                         }
 
                         if let errorMessage {
@@ -665,24 +591,15 @@ private struct CreateClubSheet: View {
                     }
                 }
 
-                Button {
+                PokerPrimaryButton(
+                    submitting ? "Creating..." : "Create Club",
+                    isLoading: submitting
+                ) {
                     submitCreate()
-                } label: {
-                    HStack {
-                        if submitting { ProgressView().tint(PokerColors.onGold) }
-                        Text(submitting ? "Creating..." : "Create Club")
-                            .font(.system(size: 15, weight: .bold))
-                    }
-                    .foregroundColor(PokerColors.onGold)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 48)
-                    .background(PokerColors.gold)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
                 }
-                .disabled(submitting)
             }
             .padding(20)
-            .background(PokerColors.surfaceDark.ignoresSafeArea())
+            .background(PokerColors.sheetBg.ignoresSafeArea())
             .navigationTitle("Create Private Club")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -694,6 +611,7 @@ private struct CreateClubSheet: View {
                 }
             }
         }
+        .pokerSheetChrome()
         .presentationDetents([.medium, .large])
         .interactiveDismissDisabled(submitting)
     }
@@ -712,13 +630,7 @@ private struct CreateClubSheet: View {
                 .keyboardType(keyboard)
                 .font(.system(size: 14))
                 .foregroundColor(PokerColors.textPrimary)
-                .padding(11)
-                .background(PokerColors.deepBg)
-                .clipShape(RoundedRectangle(cornerRadius: 10))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10)
-                        .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
-                )
+                .pokerTextFieldChrome()
                 .onChange(of: text.wrappedValue) { _, newValue in
                     onChange(newValue)
                     errorMessage = nil
@@ -819,13 +731,7 @@ private struct JoinClubSheet: View {
                         .autocorrectionDisabled()
                         .font(.system(size: 14))
                         .foregroundColor(PokerColors.textPrimary)
-                        .padding(11)
-                        .background(PokerColors.deepBg)
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 10)
-                                .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
-                        )
+                        .pokerTextFieldChrome()
                         .onChange(of: codeOrIdInput) { _, newValue in
                             if newValue.count > 128 { codeOrIdInput = String(newValue.prefix(128)) }
                             errorMessage = nil
@@ -839,13 +745,7 @@ private struct JoinClubSheet: View {
                     TextField("Club Nickname", text: $nickname)
                         .font(.system(size: 14))
                         .foregroundColor(PokerColors.textPrimary)
-                        .padding(11)
-                        .background(PokerColors.deepBg)
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 10)
-                                .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
-                        )
+                        .pokerTextFieldChrome()
                         .onChange(of: nickname) { _, newValue in
                             if newValue.count > 24 { nickname = String(newValue.prefix(24)) }
                         }
@@ -859,24 +759,17 @@ private struct JoinClubSheet: View {
 
                 Spacer()
 
-                Button {
+                PokerPrimaryButton(
+                    submitting ? "Sending..." : "Request Join",
+                    isLoading: submitting,
+                    backgroundColor: PokerColors.emeraldAction,
+                    foregroundColor: .white
+                ) {
                     submitJoin()
-                } label: {
-                    HStack {
-                        if submitting { ProgressView().tint(.white) }
-                        Text(submitting ? "Sending..." : "Request Join")
-                            .font(.system(size: 15, weight: .bold))
-                    }
-                    .foregroundColor(.white)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 48)
-                    .background(PokerColors.emeraldAction)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
                 }
-                .disabled(submitting)
             }
             .padding(20)
-            .background(PokerColors.surfaceDark.ignoresSafeArea())
+            .background(PokerColors.sheetBg.ignoresSafeArea())
             .navigationTitle("Request to Join Club")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -888,6 +781,7 @@ private struct JoinClubSheet: View {
                 }
             }
         }
+        .pokerSheetChrome()
         .presentationDetents([.medium, .large])
         .interactiveDismissDisabled(submitting)
     }
@@ -1054,9 +948,16 @@ struct LaunchClubTableSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("\(club.name) • \(club.role)")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(PokerColors.gold)
+                    HStack(spacing: 8) {
+                        Text("\(club.name) • \(club.role)")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundColor(PokerColors.goldBright)
+                            .lineLimit(1)
+                        if initialSchedule != nil {
+                            PokerStatusPill(text: "Scheduled", tone: .gold, systemImage: "calendar")
+                        }
+                        Spacer(minLength: 0)
+                    }
 
                     let suggestedName = disambiguateTableName(
                         baseName: formatAutoTableName(variant: variant.rawValue, smallBlind: smallBlind, bigBlind: bigBlind),
@@ -1093,13 +994,7 @@ struct LaunchClubTableSheet: View {
                                 .accessibilityLabel("Clear table name")
                             }
                         }
-                        .padding(11)
-                        .background(PokerColors.deepBg)
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 10)
-                                .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
-                        )
+                        .pokerTextFieldChrome()
                     }
 
                     HStack(spacing: 8) {
@@ -1291,7 +1186,7 @@ struct LaunchClubTableSheet: View {
 
                     if remoteConfig.tables.clubPoolEnabled && club.isAdminOrManager {
                         VStack(alignment: .leading, spacing: 10) {
-                            Divider().overlay(PokerColors.surfaceElevated)
+                            PokerHairlineDivider()
                             Toggle("Club Pool (Play Chips)", isOn: $clubPoolEnabled)
                                 .tint(PokerColors.gold)
                                 .font(.system(size: 14))
@@ -1384,7 +1279,7 @@ struct LaunchClubTableSheet: View {
             }
             .scrollDismissesKeyboard(.immediately)
             .keyboardDoneToolbar()
-            .background(PokerColors.surfaceDark.ignoresSafeArea())
+            .background(PokerColors.sheetBg.ignoresSafeArea())
             .navigationTitle("Launch Club Table")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -1396,6 +1291,7 @@ struct LaunchClubTableSheet: View {
                 }
             }
         }
+        .pokerSheetChrome()
         .interactiveDismissDisabled(launching)
     }
 
@@ -1424,13 +1320,7 @@ struct LaunchClubTableSheet: View {
                 .keyboardType(.numberPad)
                 .font(.system(size: 14, design: .monospaced))
                 .foregroundColor(PokerColors.textPrimary)
-                .padding(11)
-                .background(PokerColors.deepBg)
-                .clipShape(RoundedRectangle(cornerRadius: 10))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10)
-                        .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
-                )
+                .pokerTextFieldChrome()
                 .onChange(of: text.wrappedValue) { _, newValue in
                     let digits = String(newValue.filter(\.isNumber).prefix(7))
                     if digits != newValue { text.wrappedValue = digits }
@@ -1510,7 +1400,8 @@ struct LaunchClubTableSheet: View {
                 proTier: false,
                 clubPoolBps: resolvedPoolBps,
                 clubPoolCapChips: resolvedPoolCap,
-                clubPoolNoFlopNoDrop: clubPoolNoFlop
+                clubPoolNoFlopNoDrop: clubPoolNoFlop,
+                scheduleId: initialSchedule?.id
             )
             launching = false
             switch res {

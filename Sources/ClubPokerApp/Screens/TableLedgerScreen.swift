@@ -82,19 +82,18 @@ struct TableLedgerScreen: View {
                             Spacer()
                         }
                     } else if let errorMessage, ledger == nil {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text(errorMessage)
-                                .font(PokerTypography.bodyMedium)
-                                .foregroundStyle(PokerColors.signalPoor)
-                            Button("Retry") {
-                                Task { await loadLedger() }
+                        PokerSurfaceCard(cornerRadius: 16, padding: 16) {
+                            VStack(alignment: .leading, spacing: 10) {
+                                Text(errorMessage)
+                                    .font(PokerTypography.bodyMedium)
+                                    .foregroundStyle(PokerColors.errorTint)
+                                Button("Retry") {
+                                    Task { await loadLedger() }
+                                }
+                                .font(.system(size: 14, weight: .bold))
+                                .foregroundStyle(PokerColors.gold)
                             }
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(PokerColors.gold)
                         }
-                        .padding(16)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                         .padding(16)
                         Spacer()
                     } else if let data = ledger {
@@ -131,7 +130,7 @@ struct TableLedgerScreen: View {
 
                 if let info = ledger {
                     Text("\(info.variant.uppercased()) • \(info.smallBlind)/\(info.bigBlind)")
-                        .font(PokerTypography.labelSmall)
+                        .font(PokerTypography.labelSmall.monospacedDigit())
                         .foregroundStyle(PokerColors.textMuted)
                 }
             }
@@ -174,36 +173,38 @@ struct TableLedgerScreen: View {
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 8)
-        .background(PokerColors.surfaceDark)
+        .background(PokerColors.sheetBg)
+        .overlay(alignment: .bottom) {
+            PokerHairlineDivider()
+        }
     }
 
     @ViewBuilder
     private func ledgerContent(_ data: TableLedgerResponse) -> some View {
         let lowerStatus = data.status.lowercased()
-        let statusColor: Color = {
+        let statusTone: PokerPillTone = {
             switch lowerStatus {
-            case "running": return PokerColors.signalGood
-            case "terminating": return PokerColors.gold
-            default: return PokerColors.signalPoor
+            case "running": return .live
+            case "terminating": return .gold
+            default: return .danger
             }
         }()
         let statusLabel: String = {
             switch lowerStatus {
-            case "running": return "RUNNING • LIVE"
-            case "terminating": return "CLOSING AFTER HAND"
-            default: return "TERMINATED • FINAL"
+            case "running": return "LIVE"
+            case "terminating": return "CLOSING"
+            default: return "FINAL"
             }
         }()
         let isTerminated = data.status.caseInsensitiveCompare("Terminated") == .orderedSame
 
         VStack(spacing: 12) {
             HStack(spacing: 8) {
-                Text(statusLabel)
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(statusColor)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background(statusColor.opacity(0.18), in: Capsule())
+                PokerStatusPill(
+                    text: statusLabel,
+                    tone: statusTone,
+                    leadingDot: lowerStatus == "running"
+                )
 
                 if data.createdAtMs > 0 {
                     let endMs = data.terminatedAtMs ?? Int64(Date().timeIntervalSince1970 * 1000.0)
@@ -211,22 +212,17 @@ struct TableLedgerScreen: View {
                     let hours = diffSec / 3600
                     let mins = (diffSec % 3600) / 60
                     let durLabel = hours > 0 ? "\(hours)h \(mins)m" : "\(max(1, mins))m"
-                    HStack(spacing: 3) {
-                        Image(systemName: "clock")
-                            .font(.system(size: 10, weight: .semibold))
-                        Text(durLabel)
-                            .font(.system(size: 11, weight: .semibold))
-                    }
-                    .foregroundStyle(PokerColors.textMuted)
+                    PokerStatusPill(text: durLabel, tone: .neutral, systemImage: "clock")
                 }
 
                 Spacer()
 
                 if data.clubId != nil {
                     let cleanClub = data.clubName?.trimmingCharacters(in: .whitespacesAndNewlines)
-                    Text((cleanClub?.isEmpty == false) ? cleanClub! : "Club")
-                        .font(PokerTypography.labelMedium)
-                        .foregroundStyle(PokerColors.gold)
+                    PokerStatusPill(
+                        text: (cleanClub?.isEmpty == false) ? cleanClub! : "Club",
+                        tone: .gold
+                    )
                 }
 
                 if canShowRunItBack(data) {
@@ -261,78 +257,93 @@ struct TableLedgerScreen: View {
 
             // Summary KPI Card
             if data.showSummaryTotals {
-                VStack(spacing: 10) {
-                    HStack {
-                        ledgerStat(label: "Players", value: "\(data.rows.count)")
-                        Spacer()
-                        ledgerStat(label: "Total Buy-In", value: "\(data.totalBuyIn)")
-                        Spacer()
-                        ledgerStat(label: isTerminated ? "Total Out" : "Total Stack", value: "\(data.totalChipsOut)")
-                        Spacer()
-                        ledgerStat(
-                            label: "Net Check",
-                            value: data.netCheck == 0 ? "0 ✓" : "\(data.netCheck)",
-                            valueColor: data.netCheck == 0 ? PokerColors.signalGood : PokerColors.signalFair
-                        )
-                    }
-                    if let pool = data.totalClubPoolChips, pool > 0 {
-                        Divider().overlay(Color.white.opacity(0.08))
+                PokerSurfaceCard(accentBorder: data.netCheck != 0, cornerRadius: 16, padding: 14) {
+                    VStack(spacing: 10) {
                         HStack {
-                            Text("Club Pool (Play Chips)")
-                                .font(PokerTypography.labelSmall)
-                                .foregroundStyle(PokerColors.textMuted)
+                            ledgerStat(label: "Players", value: "\(data.rows.count)")
                             Spacer()
-                            Text("\(pool)")
-                                .font(PokerTypography.titleMedium)
-                                .fontWeight(.bold)
-                                .foregroundStyle(PokerColors.gold)
+                            ledgerStat(label: "Chips In", value: formatLedgerChips(data.totalBuyIn))
+                            Spacer()
+                            ledgerStat(label: isTerminated ? "Chips Out" : "Table Stack", value: formatLedgerChips(data.totalChipsOut))
+                            Spacer()
+                            ledgerStat(
+                                label: "Net Check",
+                                value: data.netCheck == 0 ? "0 ✓" : formatLedgerChips(data.netCheck),
+                                valueColor: data.netCheck == 0 ? PokerColors.signalGood : PokerColors.signalFair
+                            )
                         }
+                        if let pool = data.totalClubPoolChips, pool > 0 {
+                            PokerHairlineDivider()
+                            HStack {
+                                Text("Club Pool (Play Chips)")
+                                    .font(PokerTypography.labelSmall)
+                                    .foregroundStyle(PokerColors.textMuted)
+                                Spacer()
+                                Text(formatLedgerChips(pool))
+                                    .font(PokerTypography.titleMedium.monospacedDigit())
+                                    .fontWeight(.bold)
+                                    .foregroundStyle(PokerColors.gold)
+                            }
+                        }
+                        PokerHairlineDivider(color: PokerColors.borderSubtle.opacity(0.6))
+                        Text("Play Chips • No Cash Value")
+                            .font(PokerTypography.labelSmall)
+                            .foregroundStyle(PokerColors.textMuted)
+                            .frame(maxWidth: .infinity, alignment: .trailing)
                     }
                 }
-                .padding(14)
-                .background(PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
 
             if data.rows.isEmpty {
-                Text("No players have bought into this table yet.")
-                    .font(PokerTypography.bodyMedium)
-                    .foregroundStyle(PokerColors.textMuted)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(16)
-                    .background(PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                PokerSurfaceCard(cornerRadius: 16, padding: 16) {
+                    Text("No players have joined this table yet.")
+                        .font(PokerTypography.bodyMedium)
+                        .foregroundStyle(PokerColors.textMuted)
+                }
                 Spacer()
             } else {
                 VStack(spacing: 0) {
                     HStack {
                         Text("Player")
                             .frame(maxWidth: .infinity, alignment: .leading)
-                        Text("Buy-In")
+                        Text("Chips In")
                             .frame(width: 68, alignment: .trailing)
-                        Text(isTerminated ? "Out" : "Stack")
+                        Text(isTerminated ? "Chips Out" : "Stack")
                             .frame(width: 68, alignment: .trailing)
-                        Text("Net")
+                        Text("Net Delta")
                             .frame(width: 72, alignment: .trailing)
                     }
-                    .font(.system(size: 11, weight: .bold))
+                    .font(.system(size: 10.5, weight: .bold))
                     .foregroundStyle(PokerColors.gold)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 10)
                     .background(PokerColors.surfaceElevated)
 
-                    Divider().overlay(Color.white.opacity(0.14))
+                    PokerHairlineDivider()
 
                     ScrollView {
                         LazyVStack(spacing: 0) {
                             ForEach(data.rows, id: \.userId) { row in
                                 TableLedgerRowView(row: row)
-                                Divider().overlay(Color.white.opacity(0.08))
+                                PokerHairlineDivider(color: PokerColors.borderSubtle.opacity(0.55))
                             }
                         }
                         .padding(.bottom, 12)
                     }
                 }
-                .background(PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .background(
+                    LinearGradient(
+                        colors: [PokerColors.cardGradientTop, PokerColors.cardGradientBottom],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    ),
+                    in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+                )
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .strokeBorder(PokerColors.borderSubtle, lineWidth: 1)
+                )
             }
         }
         .frame(maxWidth: 760)
@@ -351,9 +362,10 @@ struct TableLedgerScreen: View {
                 .font(PokerTypography.labelSmall)
                 .foregroundStyle(PokerColors.textMuted)
             Text(value)
-                .font(PokerTypography.titleMedium)
+                .font(PokerTypography.titleMedium.monospacedDigit())
                 .fontWeight(.bold)
                 .foregroundStyle(valueColor)
+                .lineLimit(1)
         }
     }
 
@@ -371,81 +383,74 @@ struct TableLedgerScreen: View {
             GridItem(.flexible(), spacing: 8),
             GridItem(.flexible(), spacing: 8),
         ]
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                Image(systemName: "trophy.fill")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(PokerColors.gold)
-                Text("Awards Night")
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(PokerColors.gold)
-                if resp.totalHands > 0 {
-                    Text("• \(resp.totalHands) hands")
-                        .font(PokerTypography.labelSmall)
-                        .foregroundStyle(PokerColors.textMuted)
-                }
-                Spacer()
-                Button {
-                    shareAwardsPoster(resp)
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "square.and.arrow.up")
-                            .font(.system(size: 10, weight: .bold))
-                        Text("Share Awards")
-                            .font(.system(size: 11, weight: .bold))
+        PokerSurfaceCard(accentBorder: true, cornerRadius: 16, padding: 14) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    Image(systemName: "trophy.fill")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(PokerColors.gold)
+                    Text("Awards Night")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(PokerColors.gold)
+                    if resp.totalHands > 0 {
+                        Text("• \(resp.totalHands) hands")
+                            .font(PokerTypography.labelSmall.monospacedDigit())
+                            .foregroundStyle(PokerColors.textMuted)
                     }
-                    .foregroundStyle(PokerColors.deepBg)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(PokerColors.gold, in: Capsule())
-                }
-                .accessibilityIdentifier("ledger_share_awards_btn")
-            }
-
-            LazyVGrid(columns: columns, spacing: 8) {
-                ForEach(resp.awards) { award in
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(award.title)
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundStyle(PokerColors.gold)
-                            .lineLimit(1)
-                        Text(award.winnerName)
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(PokerColors.textPrimary)
-                            .lineLimit(1)
-                        Text(award.statLabel)
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(PokerColors.signalGood)
-                            .lineLimit(1)
-                        if !award.subtitle.isEmpty {
-                            Text(award.subtitle)
-                                .font(.system(size: 10))
-                                .foregroundStyle(PokerColors.textMuted)
-                                .lineLimit(1)
+                    Spacer()
+                    Button {
+                        shareAwardsPoster(resp)
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "square.and.arrow.up")
+                                .font(.system(size: 10, weight: .bold))
+                            Text("Share Awards")
+                                .font(.system(size: 11, weight: .bold))
                         }
+                        .foregroundStyle(PokerColors.onGold)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(PokerColors.gold, in: Capsule())
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(10)
-                    .background(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(PokerColors.surfaceElevated)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .strokeBorder(PokerColors.gold.opacity(0.35), lineWidth: 1)
-                    )
+                    .accessibilityIdentifier("ledger_share_awards_btn")
+                }
+
+                LazyVGrid(columns: columns, spacing: 8) {
+                    ForEach(resp.awards) { award in
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(award.title)
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundStyle(PokerColors.gold)
+                                .lineLimit(1)
+                            Text(award.winnerName)
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(PokerColors.textPrimary)
+                                .lineLimit(1)
+                            Text(award.statLabel)
+                                .font(.system(size: 11, weight: .medium).monospacedDigit())
+                                .foregroundStyle(PokerColors.signalGood)
+                                .lineLimit(1)
+                            if !award.subtitle.isEmpty {
+                                Text(award.subtitle)
+                                    .font(.system(size: 10))
+                                    .foregroundStyle(PokerColors.textMuted)
+                                    .lineLimit(1)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(10)
+                        .background(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .fill(PokerColors.surfaceElevated)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .strokeBorder(PokerColors.borderGold.opacity(0.8), lineWidth: 1)
+                        )
+                    }
                 }
             }
         }
-        .padding(12)
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(PokerColors.surfaceDark)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(PokerColors.gold.opacity(0.65), lineWidth: 1.2)
-        )
         .accessibilityIdentifier("ledger_awards_section")
     }
 
@@ -560,12 +565,12 @@ private struct AwardsNightPosterView: View {
                 Spacer()
                 if response.totalHands > 0 {
                     Text("\(response.totalHands) hands")
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.system(size: 11, weight: .semibold).monospacedDigit())
                         .foregroundStyle(PokerColors.textMuted)
                 }
             }
 
-            Divider().overlay(PokerColors.gold.opacity(0.4))
+            PokerHairlineDivider(color: PokerColors.borderGold)
 
             VStack(spacing: 8) {
                 ForEach(response.awards) { award in
@@ -640,7 +645,7 @@ private struct TableLedgerRowView: View {
                         .truncationMode(.tail)
                     if row.handsPlayed > 0 {
                         Text("\(row.handsPlayed) hands")
-                            .font(.system(size: 10, weight: .medium))
+                            .font(.system(size: 10, weight: .medium).monospacedDigit())
                             .foregroundStyle(PokerColors.textMuted)
                     }
                 }
@@ -648,17 +653,17 @@ private struct TableLedgerRowView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
 
             Text("\(row.chipsIn)")
-                .font(.system(size: 12.5))
+                .font(.system(size: 12.5).monospacedDigit())
                 .foregroundStyle(PokerColors.textMuted)
                 .frame(width: 68, alignment: .trailing)
 
             Text("\(row.chipsOut)")
-                .font(.system(size: 12.5))
+                .font(.system(size: 12.5).monospacedDigit())
                 .foregroundStyle(PokerColors.textPrimary)
                 .frame(width: 68, alignment: .trailing)
 
             Text(netText)
-                .font(.system(size: 14, weight: .bold))
+                .font(.system(size: 14, weight: .bold).monospacedDigit())
                 .foregroundStyle(netColor)
                 .frame(width: 72, alignment: .trailing)
         }
@@ -721,6 +726,6 @@ private func formatTableLedgerShareText(_ data: TableLedgerResponse) -> String {
         lines.append("⚠️ Unbalanced: \(diff)")
     }
     lines.append("")
-    lines.append("Shared from Ace Kicker")
+    lines.append("Play Chips • No Cash Value • acekicker.app")
     return lines.joined(separator: "\n")
 }

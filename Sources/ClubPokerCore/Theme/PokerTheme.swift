@@ -85,6 +85,329 @@ public enum PokerColors {
     public static let cardBackNavyTop = Color(hex: 0x122645)
     public static let cardBackNavyBottom = Color(hex: 0x0A1629)
     public static let errorTint = Color(hex: PokerColorHex.errorTint)
+
+    // Refined Midnight Felt & Champagne Gold tokens
+    public static let sheetBg = Color(hex: 0x0B1A15)
+    public static let cardGradientTop = Color(hex: 0x132C24)
+    public static let cardGradientBottom = Color(hex: 0x0C1E18)
+    public static let borderSubtle = Color.white.opacity(0.14)
+    public static let borderEmerald = Color(hex: 0x34D399).opacity(0.26)
+    public static let borderGold = Color(hex: 0xD9B25F).opacity(0.42)
+    public static let goldBright = Color(hex: 0xF3D58D)
+    public static let surfacePressed = Color(hex: 0x1A3A30)
+}
+
+public enum PokerPillTone: Sendable {
+    case live
+    case gold
+    case neutral
+    case danger
+    case info
+}
+
+public struct PokerStatusPill: View {
+    public let text: String
+    public let tone: PokerPillTone
+    public let leadingDot: Bool
+    public let systemImage: String?
+
+    public init(
+        text: String,
+        tone: PokerPillTone,
+        leadingDot: Bool = false,
+        systemImage: String? = nil
+    ) {
+        self.text = text
+        self.tone = tone
+        self.leadingDot = leadingDot
+        self.systemImage = systemImage
+    }
+
+    private var palette: (bg: Color, border: Color, fg: Color, dot: Color) {
+        switch tone {
+        case .live:
+            return (Color(hex: 0x167A52).opacity(0.26), PokerColors.borderEmerald, PokerColors.signalGood, PokerColors.signalGood)
+        case .gold:
+            return (PokerColors.gold.opacity(0.16), PokerColors.borderGold, PokerColors.goldBright, PokerColors.gold)
+        case .neutral:
+            return (PokerColors.surfaceElevated, PokerColors.borderSubtle, PokerColors.textMuted, PokerColors.textMuted)
+        case .danger:
+            return (PokerColors.crimsonFold.opacity(0.24), PokerColors.crimsonFold.opacity(0.55), PokerColors.errorTint, PokerColors.signalPoor)
+        case .info:
+            return (PokerColors.callSlate.opacity(0.28), PokerColors.callSlate.opacity(0.65), Color(hex: 0x93C5FD), Color(hex: 0x60A5FA))
+        }
+    }
+
+    public var body: some View {
+        let p = palette
+        HStack(spacing: 4) {
+            if leadingDot {
+                Circle()
+                    .fill(p.dot)
+                    .frame(width: 6, height: 6)
+            }
+            if let systemImage {
+                Image(systemName: systemImage)
+                    .font(.system(size: 9.5, weight: .bold))
+            }
+            Text(text)
+                .font(.system(size: 10.5, weight: .bold).monospacedDigit())
+                .lineLimit(1)
+        }
+        .foregroundStyle(p.fg)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .background(p.bg, in: Capsule())
+        .overlay(Capsule().strokeBorder(p.border, lineWidth: 1))
+    }
+}
+
+public struct PokerSurfaceCard<Content: View>: View {
+    public let accentBorder: Bool
+    public let cornerRadius: CGFloat
+    public let padding: CGFloat
+    private let content: Content
+
+    public init(
+        accentBorder: Bool = false,
+        cornerRadius: CGFloat = 16,
+        padding: CGFloat = 14,
+        @ViewBuilder content: () -> Content
+    ) {
+        self.accentBorder = accentBorder
+        self.cornerRadius = cornerRadius
+        self.padding = padding
+        self.content = content()
+    }
+
+    public var body: some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        let borderColor = accentBorder ? PokerColors.borderGold : PokerColors.borderSubtle
+        let sheenColor = accentBorder ? Color(hex: 0xF3D58D).opacity(0.18) : Color.white.opacity(0.09)
+
+        content
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(padding)
+            .background(
+                LinearGradient(
+                    colors: [PokerColors.cardGradientTop, PokerColors.cardGradientBottom],
+                    startPoint: .top,
+                    endPoint: .bottom
+                ),
+                in: shape
+            )
+            .overlay(alignment: .top) {
+                LinearGradient(
+                    colors: [.clear, sheenColor, .clear],
+                    startPoint: .leading,
+                    endPoint: .trailing
+                )
+                .frame(height: 1)
+                .padding(.horizontal, cornerRadius * 0.8)
+            }
+            .overlay(shape.strokeBorder(borderColor, lineWidth: 1))
+    }
+}
+
+public struct PokerSectionHeader: View {
+    public let title: String
+    public let systemImage: String?
+    public let badgeText: String?
+    public let actionLabel: String?
+    public let onAction: (() -> Void)?
+
+    public init(
+        title: String,
+        systemImage: String? = nil,
+        badgeText: String? = nil,
+        actionLabel: String? = nil,
+        onAction: (() -> Void)? = nil
+    ) {
+        self.title = title
+        self.systemImage = systemImage
+        self.badgeText = badgeText
+        self.actionLabel = actionLabel
+        self.onAction = onAction
+    }
+
+    public var body: some View {
+        HStack(spacing: 8) {
+            if let systemImage {
+                Image(systemName: systemImage)
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(PokerColors.gold)
+                    .frame(width: 28, height: 28)
+                    .background(PokerColors.gold.opacity(0.14), in: Circle())
+                    .overlay(Circle().strokeBorder(PokerColors.borderGold.opacity(0.6), lineWidth: 1))
+            }
+            Text(title)
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(PokerColors.textPrimary)
+                .lineLimit(1)
+            if let badgeText, !badgeText.isEmpty {
+                PokerStatusPill(text: badgeText, tone: .gold)
+            }
+            Spacer(minLength: 4)
+            if let actionLabel, let onAction {
+                Button(action: onAction) {
+                    Text(actionLabel)
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(PokerColors.gold)
+                        .padding(.horizontal, 10)
+                        .frame(minHeight: 36)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+}
+
+public struct PokerHairlineDivider: View {
+    public let color: Color
+
+    public init(color: Color = PokerColors.borderSubtle) {
+        self.color = color
+    }
+
+    public var body: some View {
+        Rectangle()
+            .fill(color)
+            .frame(height: 0.75)
+            .frame(maxWidth: .infinity)
+    }
+}
+
+public struct PokerPrimaryButton: View {
+    public let title: String
+    public let systemImage: String?
+    public let isLoading: Bool
+    public let isDisabled: Bool
+    public let backgroundColor: Color
+    public let foregroundColor: Color
+    public let action: () -> Void
+
+    public init(
+        _ title: String,
+        systemImage: String? = nil,
+        isLoading: Bool = false,
+        isDisabled: Bool = false,
+        backgroundColor: Color = PokerColors.gold,
+        foregroundColor: Color = PokerColors.onGold,
+        action: @escaping () -> Void
+    ) {
+        self.title = title
+        self.systemImage = systemImage
+        self.isLoading = isLoading
+        self.isDisabled = isDisabled
+        self.backgroundColor = backgroundColor
+        self.foregroundColor = foregroundColor
+        self.action = action
+    }
+
+    public var body: some View {
+        Button(action: action) {
+            HStack(spacing: 7) {
+                if isLoading {
+                    ProgressView()
+                        .tint(foregroundColor)
+                        .scaleEffect(0.85)
+                } else if let systemImage {
+                    Image(systemName: systemImage)
+                        .font(.system(size: 14, weight: .bold))
+                }
+                Text(title)
+                    .font(.system(size: 14, weight: .bold))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(foregroundColor)
+            .frame(maxWidth: .infinity)
+            .frame(minHeight: 48)
+            .padding(.horizontal, 14)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill((isDisabled || isLoading) ? backgroundColor.opacity(0.4) : backgroundColor)
+            )
+        }
+        .buttonStyle(.plain)
+        .disabled(isDisabled || isLoading)
+    }
+}
+
+public struct PokerSecondaryButton: View {
+    public let title: String
+    public let systemImage: String?
+    public let isLoading: Bool
+    public let isDisabled: Bool
+    public let accentColor: Color
+    public let action: () -> Void
+
+    public init(
+        _ title: String,
+        systemImage: String? = nil,
+        isLoading: Bool = false,
+        isDisabled: Bool = false,
+        accentColor: Color = PokerColors.gold,
+        action: @escaping () -> Void
+    ) {
+        self.title = title
+        self.systemImage = systemImage
+        self.isLoading = isLoading
+        self.isDisabled = isDisabled
+        self.accentColor = accentColor
+        self.action = action
+    }
+
+    public var body: some View {
+        Button(action: action) {
+            HStack(spacing: 7) {
+                if isLoading {
+                    ProgressView()
+                        .tint(accentColor)
+                        .scaleEffect(0.85)
+                } else if let systemImage {
+                    Image(systemName: systemImage)
+                        .font(.system(size: 14, weight: .semibold))
+                }
+                Text(title)
+                    .font(.system(size: 14, weight: .semibold))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(isDisabled ? PokerColors.textMuted : accentColor)
+            .frame(maxWidth: .infinity)
+            .frame(minHeight: 48)
+            .padding(.horizontal, 14)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(PokerColors.deepBg.opacity(0.5))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(isDisabled ? PokerColors.borderSubtle : accentColor.opacity(0.55), lineWidth: 1)
+            )
+        }
+        .buttonStyle(.plain)
+        .disabled(isDisabled || isLoading)
+    }
+}
+
+public extension View {
+    func pokerTextFieldChrome(isError: Bool = false) -> some View {
+        self
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background(PokerColors.deepBg, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(isError ? PokerColors.errorTint : PokerColors.borderSubtle, lineWidth: 1)
+            )
+    }
+
+    func pokerSheetChrome() -> some View {
+        self
+            .presentationBackground(PokerColors.sheetBg)
+            .presentationDragIndicator(.visible)
+    }
 }
 
 public enum PokerTypography {
@@ -227,11 +550,17 @@ public struct PokerStateCardView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(20)
-        .background(PokerColors.surfaceDark)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(
+            LinearGradient(
+                colors: [PokerColors.cardGradientTop, PokerColors.cardGradientBottom],
+                startPoint: .top,
+                endPoint: .bottom
+            ),
+            in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+        )
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
+                .strokeBorder(kind == .error ? PokerColors.crimsonFold.opacity(0.55) : PokerColors.borderSubtle, lineWidth: 1)
         )
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(kind.accessibilityId)

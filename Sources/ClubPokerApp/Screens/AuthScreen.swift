@@ -69,16 +69,17 @@ struct AuthScreen: View {
             )
             .ignoresSafeArea()
 
-            // Subtle ambient felt & gold radial glow behind the brand emblem
+            // Subtle atmospheric emerald-gold radial spotlight behind the brand emblem
             RadialGradient(
                 colors: [
-                    PokerColors.gold.opacity(0.10),
-                    PokerColors.feltCenter.opacity(0.24),
+                    PokerColors.goldBright.opacity(0.11),
+                    PokerColors.feltCenter.opacity(0.32),
+                    PokerColors.feltEdge.opacity(0.10),
                     Color.clear
                 ],
-                center: UnitPoint(x: 0.5, y: 0.28),
-                startRadius: 12,
-                endRadius: 280
+                center: UnitPoint(x: 0.5, y: 0.24),
+                startRadius: 16,
+                endRadius: 310
             )
             .ignoresSafeArea()
 
@@ -111,16 +112,17 @@ struct AuthScreen: View {
                                         .fill(
                                             RadialGradient(
                                                 colors: [
-                                                    PokerColors.gold.opacity(0.26),
+                                                    PokerColors.goldBright.opacity(0.28),
+                                                    PokerColors.feltCenter.opacity(0.22),
                                                     PokerColors.gold.opacity(0.06),
                                                     Color.clear
                                                 ],
                                                 center: .center,
-                                                startRadius: 18,
-                                                endRadius: 82
+                                                startRadius: 16,
+                                                endRadius: 86
                                             )
                                         )
-                                        .frame(width: 156, height: 156)
+                                        .frame(width: 172, height: 172)
 
                                     Image("LaunchLogo")
                                         .resizable()
@@ -132,8 +134,8 @@ struct AuthScreen: View {
                                                 .strokeBorder(
                                                     LinearGradient(
                                                         colors: [
-                                                            PokerColors.gold.opacity(0.85),
-                                                            PokerColors.gold.opacity(0.35)
+                                                            PokerColors.goldBright.opacity(0.9),
+                                                            PokerColors.borderGold
                                                         ],
                                                         startPoint: .topLeading,
                                                         endPoint: .bottomTrailing
@@ -196,134 +198,117 @@ struct AuthScreen: View {
                                 }
                                 .padding(.horizontal, 14)
                                 .padding(.vertical, 12)
-                                .background(PokerColors.goldSoft)
-                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .background(PokerColors.gold.opacity(0.14), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                                 .overlay(
                                     RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                        .strokeBorder(PokerColors.gold.opacity(0.55), lineWidth: 1)
+                                        .strokeBorder(PokerColors.borderGold, lineWidth: 1)
                                 )
                                 .accessibilityIdentifier("auth_pending_link_banner")
                             }
 
                     #if DEBUG
                     // Server Environment card (Debug-only; TestFlight/Release always uses Fly.io)
-                    VStack(alignment: .leading, spacing: 12) {
-                        HStack {
-                            HStack(spacing: 6) {
-                                Image(systemName: "server.rack")
-                                    .font(.system(size: 14, weight: .semibold))
-                                    .foregroundColor(PokerColors.gold)
-                                Text("Server Environment")
-                                    .font(PokerTypography.bodyMedium.weight(.semibold))
-                                    .foregroundColor(PokerColors.textPrimary)
-                            }
-                            Spacer()
-                            Button {
-                                showServerPicker = true
-                            } label: {
-                                HStack(spacing: 4) {
-                                    Text("Active: \(activeLabel)")
-                                        .font(.system(size: 11, weight: .bold, design: .monospaced))
+                    PokerSurfaceCard(accentBorder: false, cornerRadius: 16, padding: 14) {
+                        VStack(alignment: .leading, spacing: 12) {
+                            HStack {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "server.rack")
+                                        .font(.system(size: 14, weight: .semibold))
                                         .foregroundColor(PokerColors.gold)
-                                    Image(systemName: "chevron.right")
-                                        .font(.system(size: 9, weight: .bold))
-                                        .foregroundColor(PokerColors.gold)
+                                    Text("Server Environment")
+                                        .font(PokerTypography.bodyMedium.weight(.semibold))
+                                        .foregroundColor(PokerColors.textPrimary)
                                 }
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 4)
-                                .background(PokerColors.goldSoft)
-                                .clipShape(Capsule())
-                                .overlay(
-                                    Capsule()
-                                        .strokeBorder(PokerColors.gold.opacity(0.6), lineWidth: 1)
-                                )
-                            }
-                            .disabled(gateState.loading)
-                        }
-
-                        HStack(spacing: 8) {
-                            ForEach(ServerPreset.allCases, id: \.self) { preset in
-                                let selected = activePreset == preset
+                                Spacer()
                                 Button {
-                                    if let url = preset.url {
-                                        selectPreset(url)
-                                    } else {
-                                        showServerPicker = true
-                                    }
+                                    showServerPicker = true
                                 } label: {
                                     HStack(spacing: 4) {
-                                        if selected {
-                                            Image(systemName: "checkmark")
-                                                .font(.system(size: 11, weight: .bold))
-                                                .foregroundColor(PokerColors.gold)
-                                        }
-                                        Text(preset.label)
-                                            .font(.system(size: 12, weight: selected ? .bold : .medium))
-                                            .foregroundColor(selected ? PokerColors.gold : PokerColors.textPrimary)
-                                            .lineLimit(1)
+                                        Text("Active: \(activeLabel)")
+                                            .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                            .foregroundColor(PokerColors.goldBright)
+                                        Image(systemName: "chevron.right")
+                                            .font(.system(size: 9, weight: .bold))
+                                            .foregroundColor(PokerColors.gold)
                                     }
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 9)
-                                    .padding(.horizontal, 6)
-                                    .background(selected ? PokerColors.goldSoft : Color.clear)
-                                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 4)
+                                    .background(PokerColors.gold.opacity(0.14), in: Capsule())
                                     .overlay(
-                                        RoundedRectangle(cornerRadius: 10)
-                                            .strokeBorder(
-                                                selected ? PokerColors.gold : PokerColors.surfaceElevated,
-                                                lineWidth: selected ? 1.5 : 1
-                                            )
+                                        Capsule()
+                                            .strokeBorder(PokerColors.borderGold, lineWidth: 1)
                                     )
                                 }
-                                .buttonStyle(.plain)
                                 .disabled(gateState.loading)
                             }
-                        }
 
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Server URL")
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundColor(PokerColors.textMuted)
-                            TextField("http://127.0.0.1:8443", text: $serverUrl)
-                                .textInputAutocapitalization(.never)
-                                .autocorrectionDisabled()
-                                .keyboardType(.URL)
-                                .font(.system(size: 14, design: .monospaced))
-                                .foregroundColor(PokerColors.textPrimary)
-                                .padding(11)
-                                .background(PokerColors.deepBg)
-                                .clipShape(RoundedRectangle(cornerRadius: 10))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 10)
-                                        .strokeBorder(
-                                            serverUrlError != nil ? PokerColors.crimsonFold : PokerColors.surfaceElevated,
-                                            lineWidth: 1
-                                        )
-                                )
-                                .onChange(of: serverUrl) { _, newVal in
-                                    if serverUrlError != nil {
-                                        if case let .failure(err) = api.normalizeAndValidateServerUrl(newVal) {
-                                            serverUrlError = err.userFriendlyMessage(fallback: "Invalid server URL")
+                            HStack(spacing: 8) {
+                                ForEach(ServerPreset.allCases, id: \.self) { preset in
+                                    let selected = activePreset == preset
+                                    Button {
+                                        if let url = preset.url {
+                                            selectPreset(url)
                                         } else {
-                                            serverUrlError = nil
+                                            showServerPicker = true
                                         }
+                                    } label: {
+                                        HStack(spacing: 4) {
+                                            if selected {
+                                                Image(systemName: "checkmark")
+                                                    .font(.system(size: 11, weight: .bold))
+                                                    .foregroundColor(PokerColors.goldBright)
+                                            }
+                                            Text(preset.label)
+                                                .font(.system(size: 12, weight: selected ? .bold : .medium))
+                                                .foregroundColor(selected ? PokerColors.goldBright : PokerColors.textPrimary)
+                                                .lineLimit(1)
+                                        }
+                                        .frame(maxWidth: .infinity)
+                                        .frame(minHeight: 38)
+                                        .padding(.horizontal, 6)
+                                        .background(selected ? PokerColors.gold.opacity(0.14) : PokerColors.deepBg.opacity(0.45), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                                .strokeBorder(
+                                                    selected ? PokerColors.borderGold : PokerColors.borderSubtle,
+                                                    lineWidth: selected ? 1.25 : 1
+                                                )
+                                        )
                                     }
-                                    scheduleProviderDiscovery(debounceMs: 350)
+                                    .buttonStyle(.plain)
+                                    .disabled(gateState.loading)
                                 }
-                            if let serverUrlError {
-                                Text(serverUrlError)
-                                    .font(.system(size: 11))
-                                    .foregroundColor(PokerColors.errorTint)
+                            }
+
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Server URL")
+                                    .font(.system(size: 11, weight: .medium))
+                                    .foregroundColor(PokerColors.textMuted)
+                                TextField("http://127.0.0.1:8443", text: $serverUrl)
+                                    .textInputAutocapitalization(.never)
+                                    .autocorrectionDisabled()
+                                    .keyboardType(.URL)
+                                    .font(.system(size: 14, design: .monospaced))
+                                    .foregroundColor(PokerColors.textPrimary)
+                                    .pokerTextFieldChrome(isError: serverUrlError != nil)
+                                    .onChange(of: serverUrl) { _, newVal in
+                                        if serverUrlError != nil {
+                                            if case let .failure(err) = api.normalizeAndValidateServerUrl(newVal) {
+                                                serverUrlError = err.userFriendlyMessage(fallback: "Invalid server URL")
+                                            } else {
+                                                serverUrlError = nil
+                                            }
+                                        }
+                                        scheduleProviderDiscovery(debounceMs: 350)
+                                    }
+                                if let serverUrlError {
+                                    Text(serverUrlError)
+                                        .font(.system(size: 11))
+                                        .foregroundColor(PokerColors.errorTint)
+                                }
                             }
                         }
                     }
-                    .padding(14)
-                    .background(PokerColors.surfaceDark)
-                    .clipShape(RoundedRectangle(cornerRadius: 16))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 16)
-                            .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
-                    )
                     #endif
 
                     // Social Sign-In Card (when server advertises any allowed social provider)
@@ -331,214 +316,173 @@ struct AuthScreen: View {
                     let showApple = providers.apple.enabled && remoteConfig.auth.appleEnabled
                     let showGoogle = providers.google.enabled && remoteConfig.auth.googleEnabled
                     if showApple || showGoogle || showFacebook {
-                        VStack(alignment: .leading, spacing: 12) {
-                            if showApple {
-                                Button {
-                                    submitSocialSignIn { normalizedUrl in
-                                        try await socialService.signInWithApple(baseUrl: normalizedUrl, config: providers.apple)
-                                    }
-                                } label: {
-                                    HStack(spacing: 10) {
-                                        Image(systemName: "apple.logo")
-                                            .font(.system(size: 18, weight: .semibold))
-                                        Text("Continue with Apple")
-                                            .font(.system(size: 15, weight: .semibold))
-                                    }
-                                    .foregroundColor(.black)
-                                    .frame(maxWidth: .infinity)
-                                    .frame(height: 50)
-                                    .background(Color.white)
-                                    .clipShape(RoundedRectangle(cornerRadius: 13))
-                                }
-                                .accessibilityIdentifier("auth_apple_btn")
-                                .disabled(gateState.loading)
-                            }
+                        PokerSurfaceCard(accentBorder: false, cornerRadius: 16, padding: 16) {
+                            VStack(alignment: .leading, spacing: 10) {
+                                Text("Sign In")
+                                    .font(.system(size: 12, weight: .bold))
+                                    .tracking(0.6)
+                                    .textCase(.uppercase)
+                                    .foregroundColor(PokerColors.textMuted)
+                                    .padding(.bottom, 2)
 
-                            if showGoogle {
-                                Button {
-                                    submitSocialSignIn { normalizedUrl in
-                                        try await socialService.signInWithGoogle(baseUrl: normalizedUrl, config: providers.google)
+                                if showApple {
+                                    Button {
+                                        submitSocialSignIn { normalizedUrl in
+                                            try await socialService.signInWithApple(baseUrl: normalizedUrl, config: providers.apple)
+                                        }
+                                    } label: {
+                                        HStack(spacing: 10) {
+                                            Image(systemName: "apple.logo")
+                                                .font(.system(size: 18, weight: .semibold))
+                                            Text("Continue with Apple")
+                                                .font(.system(size: 15, weight: .semibold))
+                                        }
+                                        .foregroundColor(.black)
+                                        .frame(maxWidth: .infinity)
+                                        .frame(minHeight: 50)
+                                        .background(Color.white, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                                     }
-                                } label: {
-                                    HStack(spacing: 10) {
-                                        Text("G")
-                                            .font(.system(size: 16, weight: .black))
-                                            .foregroundColor(Color(hex: 0x4285F4))
-                                            .frame(width: 24, height: 24)
-                                            .background(Color(hex: 0xF1F5F9))
-                                            .clipShape(Circle())
-                                        Text("Continue with Google")
-                                            .font(.system(size: 15, weight: .semibold))
-                                            .foregroundColor(PokerColors.textPrimary)
-                                    }
-                                    .frame(maxWidth: .infinity)
-                                    .frame(height: 50)
-                                    .background(PokerColors.surfaceElevated)
-                                    .clipShape(RoundedRectangle(cornerRadius: 13))
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 13)
-                                            .strokeBorder(PokerColors.textMuted.opacity(0.35), lineWidth: 1)
-                                    )
+                                    .accessibilityIdentifier("auth_apple_btn")
+                                    .disabled(gateState.loading)
                                 }
-                                .accessibilityIdentifier("auth_google_btn")
-                                .disabled(gateState.loading)
-                            }
 
-                            if showFacebook {
-                                Button {
-                                    submitSocialSignIn { normalizedUrl in
-                                        try await socialService.signInWithFacebook(baseUrl: normalizedUrl, config: providers.facebook)
+                                if showGoogle {
+                                    Button {
+                                        submitSocialSignIn { normalizedUrl in
+                                            try await socialService.signInWithGoogle(baseUrl: normalizedUrl, config: providers.google)
+                                        }
+                                    } label: {
+                                        HStack(spacing: 10) {
+                                            Text("G")
+                                                .font(.system(size: 16, weight: .black))
+                                                .foregroundColor(Color(hex: 0x4285F4))
+                                                .frame(width: 24, height: 24)
+                                                .background(Color(hex: 0xF1F5F9))
+                                                .clipShape(Circle())
+                                            Text("Continue with Google")
+                                                .font(.system(size: 15, weight: .semibold))
+                                                .foregroundColor(PokerColors.textPrimary)
+                                        }
+                                        .frame(maxWidth: .infinity)
+                                        .frame(minHeight: 50)
+                                        .background(PokerColors.surfaceElevated, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                                .strokeBorder(PokerColors.borderSubtle, lineWidth: 1)
+                                        )
                                     }
-                                } label: {
-                                    HStack(spacing: 10) {
-                                        Text("f")
-                                            .font(.system(size: 18, weight: .black))
-                                            .foregroundColor(.white)
-                                            .frame(width: 24, height: 24)
-                                        Text("Continue with Facebook")
-                                            .font(.system(size: 15, weight: .semibold))
-                                            .foregroundColor(.white)
-                                    }
-                                    .frame(maxWidth: .infinity)
-                                    .frame(height: 50)
-                                    .background(Color(hex: 0x1877F2))
-                                    .clipShape(RoundedRectangle(cornerRadius: 13))
+                                    .accessibilityIdentifier("auth_google_btn")
+                                    .disabled(gateState.loading)
                                 }
-                                .accessibilityIdentifier("auth_facebook_btn")
-                                .disabled(gateState.loading)
+
+                                if showFacebook {
+                                    Button {
+                                        submitSocialSignIn { normalizedUrl in
+                                            try await socialService.signInWithFacebook(baseUrl: normalizedUrl, config: providers.facebook)
+                                        }
+                                    } label: {
+                                        HStack(spacing: 10) {
+                                            Text("f")
+                                                .font(.system(size: 18, weight: .black))
+                                                .foregroundColor(.white)
+                                                .frame(width: 24, height: 24)
+                                            Text("Continue with Facebook")
+                                                .font(.system(size: 15, weight: .semibold))
+                                                .foregroundColor(.white)
+                                        }
+                                        .frame(maxWidth: .infinity)
+                                        .frame(minHeight: 50)
+                                        .background(Color(hex: 0x1877F2), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                    }
+                                    .accessibilityIdentifier("auth_facebook_btn")
+                                    .disabled(gateState.loading)
+                                }
                             }
                         }
-                        .padding(16)
-                        .background(PokerColors.surfaceDark)
-                        .clipShape(RoundedRectangle(cornerRadius: 16))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 16)
-                                .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
-                        )
                     }
 
                     // Dev Sign-In Card (Debug-only; hidden in TestFlight/Release)
                     if isDebugBuild && (!providersLoaded || providers.devLoginEnabled) {
-                    VStack(alignment: .leading, spacing: 12) {
-                        HStack {
-                            Text("Dev Sign-In")
-                                .font(.system(size: 15, weight: .bold))
-                                .foregroundColor(PokerColors.gold)
-                            Spacer()
-                            Text(activeLabel)
-                                .font(.system(size: 11, design: .monospaced))
-                                .foregroundColor(PokerColors.textMuted)
-                        }
+                        PokerSurfaceCard(accentBorder: true, cornerRadius: 16, padding: 16) {
+                            VStack(alignment: .leading, spacing: 12) {
+                                HStack {
+                                    Text("Dev / Sandbox Sign-In")
+                                        .font(.system(size: 14, weight: .bold))
+                                        .foregroundColor(PokerColors.goldBright)
+                                    Spacer()
+                                    PokerStatusPill(text: activeLabel, tone: .neutral)
+                                }
 
-                        Text("Sign in with any nickname (1–32 chars) on \(activeLabel).")
-                            .font(.system(size: 13))
-                            .foregroundColor(PokerColors.textMuted)
+                                Text("Sign in with any nickname (1–32 chars) on \(activeLabel).")
+                                    .font(.system(size: 12.5))
+                                    .foregroundColor(PokerColors.textMuted)
 
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Player Nickname")
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundColor(PokerColors.textMuted)
-                            TextField("Enter nickname", text: $displayName)
-                                .accessibilityIdentifier("auth_dev_name_input")
-                                .textInputAutocapitalization(.words)
-                                .autocorrectionDisabled()
-                                .font(.system(size: 15))
-                                .foregroundColor(PokerColors.textPrimary)
-                                .padding(12)
-                                .background(PokerColors.deepBg)
-                                .clipShape(RoundedRectangle(cornerRadius: 10))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 10)
-                                        .strokeBorder(
-                                            displayNameError != nil ? PokerColors.crimsonFold : PokerColors.surfaceElevated,
-                                            lineWidth: 1
-                                        )
-                                )
-                                .onChange(of: displayName) { _, _ in
-                                    if displayNameError != nil {
-                                        _ = validateDisplayName()
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("Player Nickname")
+                                        .font(.system(size: 11, weight: .medium))
+                                        .foregroundColor(PokerColors.textMuted)
+                                    TextField("Enter nickname", text: $displayName)
+                                        .accessibilityIdentifier("auth_dev_name_input")
+                                        .textInputAutocapitalization(.words)
+                                        .autocorrectionDisabled()
+                                        .font(.system(size: 15))
+                                        .foregroundColor(PokerColors.textPrimary)
+                                        .pokerTextFieldChrome(isError: displayNameError != nil)
+                                        .onChange(of: displayName) { _, _ in
+                                            if displayNameError != nil {
+                                                _ = validateDisplayName()
+                                            }
+                                        }
+                                    if let displayNameError {
+                                        Text(displayNameError)
+                                            .font(.system(size: 11))
+                                            .foregroundColor(PokerColors.errorTint)
                                     }
                                 }
-                            if let displayNameError {
-                                Text(displayNameError)
-                                    .font(.system(size: 11))
-                                    .foregroundColor(PokerColors.errorTint)
+
+                                let trimmedPreview = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+                                PokerPrimaryButton(
+                                    "Enter Club as \(trimmedPreview.isEmpty ? "Player" : trimmedPreview)",
+                                    systemImage: "person.badge.key.fill",
+                                    isLoading: gateState.loading,
+                                    action: submitDevSignIn
+                                )
+                                .accessibilityIdentifier("auth_dev_signin_btn")
                             }
                         }
-
-                        let trimmedPreview = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
-                        Button {
-                            submitDevSignIn()
-                        } label: {
-                            HStack(spacing: 8) {
-                                if gateState.loading {
-                                    ProgressView()
-                                        .tint(PokerColors.onGold)
-                                } else {
-                                    Image(systemName: "person.badge.key.fill")
-                                    Text("Enter Club as \(trimmedPreview.isEmpty ? "Player" : trimmedPreview)")
-                                        .font(.system(size: 16, weight: .bold))
+                    } else if !providersLoaded && providerFetchFailed {
+                        PokerSurfaceCard(accentBorder: false, cornerRadius: 14, padding: 16) {
+                            VStack(spacing: 10) {
+                                Text("Unable to reach server")
+                                    .font(.system(size: 13.5, weight: .semibold))
+                                    .foregroundColor(PokerColors.textPrimary)
+                                Text("Check your connection and try again.")
+                                    .font(.system(size: 12))
+                                    .foregroundColor(PokerColors.textMuted)
+                                PokerPrimaryButton("Retry") {
+                                    scheduleProviderDiscovery(debounceMs: 0)
                                 }
                             }
-                            .foregroundColor(PokerColors.onGold)
                             .frame(maxWidth: .infinity)
-                            .frame(height: 52)
-                            .background(PokerColors.gold)
-                            .clipShape(RoundedRectangle(cornerRadius: 14))
                         }
-                        .accessibilityIdentifier("auth_dev_signin_btn")
-                        .disabled(gateState.loading)
-                    }
-                    .padding(16)
-                    .background(PokerColors.surfaceDark)
-                    .clipShape(RoundedRectangle(cornerRadius: 16))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 16)
-                            .strokeBorder(PokerColors.goldSoft, lineWidth: 1)
-                    )
-                    } else if !providersLoaded && providerFetchFailed {
-                        VStack(spacing: 10) {
-                            Text("Unable to reach server")
-                                .font(.system(size: 13.5, weight: .semibold))
-                                .foregroundColor(PokerColors.textPrimary)
-                            Text("Check your connection and try again.")
-                                .font(.system(size: 12))
-                                .foregroundColor(PokerColors.textMuted)
-                            Button {
-                                scheduleProviderDiscovery(debounceMs: 0)
-                            } label: {
-                                Text("Retry")
-                                    .font(.system(size: 13.5, weight: .bold))
-                                    .foregroundColor(PokerColors.onGold)
-                                    .padding(.horizontal, 20)
-                                    .padding(.vertical, 8)
-                                    .background(PokerColors.gold, in: Capsule())
-                            }
-                        }
-                        .padding(14)
-                        .frame(maxWidth: .infinity)
-                        .background(PokerColors.surfaceDark)
-                        .clipShape(RoundedRectangle(cornerRadius: 14))
                     } else if !providersLoaded {
-                        HStack(spacing: 10) {
-                            ProgressView()
-                                .tint(PokerColors.gold)
-                            Text("Loading sign-in options…")
+                        PokerSurfaceCard(accentBorder: false, cornerRadius: 14, padding: 14) {
+                            HStack(spacing: 10) {
+                                ProgressView()
+                                    .tint(PokerColors.gold)
+                                Text("Loading sign-in options…")
+                                    .font(.system(size: 13))
+                                    .foregroundColor(PokerColors.textMuted)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .center)
+                        }
+                    } else if !providers.apple.enabled && !providers.google.enabled && !showFacebook {
+                        PokerSurfaceCard(accentBorder: false, cornerRadius: 14, padding: 14) {
+                            Text("No sign-in methods are enabled on this server.")
                                 .font(.system(size: 13))
                                 .foregroundColor(PokerColors.textMuted)
+                                .frame(maxWidth: .infinity, alignment: .center)
                         }
-                        .padding(14)
-                        .frame(maxWidth: .infinity)
-                        .background(PokerColors.surfaceDark)
-                        .clipShape(RoundedRectangle(cornerRadius: 14))
-                    } else if !providers.apple.enabled && !providers.google.enabled && !showFacebook {
-                        Text("No sign-in methods are enabled on this server.")
-                            .font(.system(size: 13))
-                            .foregroundColor(PokerColors.textMuted)
-                            .padding(14)
-                            .frame(maxWidth: .infinity)
-                            .background(PokerColors.surfaceDark)
-                            .clipShape(RoundedRectangle(cornerRadius: 14))
                     }
 
                             VStack(spacing: 6) {
@@ -830,38 +774,29 @@ private struct AgeVerificationSheet: View {
 
             Spacer()
 
+            PokerHairlineDivider()
+
             VStack(spacing: 10) {
-                Button(action: onConfirm) {
-                    HStack {
-                        if gateState.loading {
-                            ProgressView()
-                                .tint(PokerColors.onGold)
-                            Text("Confirming...")
-                                .font(.system(size: 15, weight: .bold))
-                        } else {
-                            Text("I am 18 or older")
-                                .font(.system(size: 15, weight: .bold))
-                        }
-                    }
-                    .foregroundColor(PokerColors.onGold)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 48)
-                    .background(PokerColors.gold)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                }
+                PokerPrimaryButton(
+                    gateState.loading ? "Confirming..." : "I am 18 or older",
+                    isLoading: gateState.loading,
+                    action: onConfirm
+                )
                 .accessibilityIdentifier("auth_age_confirm_btn")
-                .disabled(gateState.loading)
 
                 Button("Cancel", action: onCancel)
                     .font(.system(size: 15, weight: .medium))
                     .foregroundColor(PokerColors.textMuted)
-                    .frame(height: 40)
+                    .frame(maxWidth: .infinity)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                     .disabled(gateState.loading)
             }
         }
         .padding(24)
-        .background(PokerColors.surfaceDark.ignoresSafeArea())
+        .background(PokerColors.sheetBg.ignoresSafeArea())
         .presentationDetents([.medium])
+        .pokerSheetChrome()
         .interactiveDismissDisabled(gateState.loading)
     }
 }

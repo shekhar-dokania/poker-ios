@@ -32,9 +32,12 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
     let onOpenTopUp: () -> Void
     let onSaveWheelPosition: (Float, Float) -> Void
     var onSetPreAction: (PreActionKind, Int64) -> Void = { _, _ in }
+    var onHeroFoldKinematics: (FoldGestureKinematics) -> Void = { _ in }
+    var onHeroChipActionKinematics: (ChipGestureKinematics) -> Void = { _ in }
     var maskHoleCardsForScreenCapture: Bool = false
     @ViewBuilder let tableContent: () -> TableContent
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var raiseMode: Bool = false
     @State private var sliderValue: Double = 0
     @State private var matCheckRipple: CGFloat = 0
@@ -42,6 +45,8 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
     @State private var lastDoubleTapCheckMs: Int64 = 0
     @State private var wheelDragX: CGFloat = 0
     @State private var wheelDragY: CGFloat = 0
+    @State private var wheelTossRot: Double = 0
+    @State private var wheelTossScale: CGFloat = 1
     @State private var wheelTossAlpha: Double = 1
     @State private var wheelDragBanner: String? = nil
     @State private var wheelOverTable: Bool = false
@@ -148,6 +153,16 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
             canRaise: canRaise
         )
 
+        let showRebuyCta = computeShowCashRebuyCta(
+            inTournamentMode: state.isTournamentMode,
+            isQuickSeat: state.isQuickSeat,
+            heroStack: hero?.stack,
+            heroStatus: hero?.status,
+            isHeroTurn: state.isHeroTurn,
+            isPaused: state.isPaused,
+            tableTerminated: state.tableTerminated,
+            street: state.street
+        )
         let isRitEligible = hero.map { state.ritEligibleSeats.isEmpty || state.ritEligibleSeats.contains($0.seat) } ?? false
         let heroAlreadyShown = hero.map { state.showdownRevealedSeats.contains($0.seat) } ?? false
         let showMuckPending = computeShowMuckPending(state: state, hero: hero)
@@ -156,20 +171,17 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
             state.street == .showdown &&
             state.showMuckDecidedHandId == state.handId &&
             state.showMuckChoice == .muck
-        let showRebuyCta = (hero?.stack == 0) &&
-            !state.isTournamentMode &&
-            !state.isHeroTurn &&
-            !state.isPaused &&
-            !state.tableTerminated &&
-            (state.street == .waiting || state.street == .showdown)
+        let hasHoleCards = !(hero?.holeCards.isEmpty ?? true)
+        let showRebuyInTier1 = showRebuyCta && hasHoleCards
         let canDoubleTapCheck = hero != nil && (state.isHeroTurn || preActionActive) && toCall == 0 && enabled
-        let hasPrompt = (state.ritOffered && isRitEligible) || state.rabbitHuntAvailable || showMuckPending
-        let showSittingOutCta = hero?.status == .sittingOut && !state.isHeroTurn
+        let hasPrompt = (state.ritOffered && isRitEligible) || state.rabbitHuntAvailable || showMuckPending || showRebuyInTier1
+        let showSittingOutCta = hero?.status == .sittingOut && !showRebuyCta && !state.isHeroTurn
         let showTimerBar = state.isHeroTurn && state.turnRemainingMs > 0
         let hasQueuedPreAction = preActionActive && state.viewerPreAction != .none
         let hasTier1 = showTimerBar || showSittingOutCta || hasQueuedPreAction || hasPrompt
 
-        GeometryReader { proxy in
+        attachStateSyncModifiers(
+            to: GeometryReader { proxy in
             let totalWidth = proxy.size.width
             let totalHeight = proxy.size.height
             let tableFraction: CGFloat = totalWidth > totalHeight ? 0.62 : 0.55
@@ -290,6 +302,7 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                                         hero: hero,
                                         showTimerBar: showTimerBar,
                                         showSittingOutCta: showSittingOutCta,
+                                        showRebuyInTier1: showRebuyInTier1,
                                         hasPrompt: hasPrompt,
                                         hasQueuedPreAction: hasQueuedPreAction,
                                         isRitEligible: isRitEligible,
@@ -365,6 +378,11 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                                                         onSetPreAction(nextKind, 0)
                                                     }
                                                 },
+                                                onFoldByMuckKinematics: { kin in
+                                                    if state.isHeroTurn {
+                                                        onHeroFoldKinematics(kin)
+                                                    }
+                                                },
                                                 canDoubleTapCheck: canDoubleTapCheck,
                                                 onDoubleTapCheck: {
                                                     triggerDoubleTapCheck(at: nil, canDoubleTapCheck: canDoubleTapCheck)
@@ -424,6 +442,7 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                                                     .padding(.vertical, 10)
                                                     .background(PokerColors.gold, in: Capsule())
                                             }
+                                            .accessibilityIdentifier("cash_rebuy_cta")
                                             .position(x: playW / 2, y: playH / 2)
                                         }
                                     }
@@ -611,11 +630,12 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                                         dividerY: dividerY
                                     )
                                 },
-                                onCenterDragEnd: { dx, dy, upwardVel, wasQuickTap in
+                                onCenterDragEnd: { dx, dy, velX, upwardVel, wasQuickTap in
                                     handleCenterDragEnd(
                                         spec: spec,
                                         dx: dx,
                                         dy: dy,
+                                        velX: velX,
                                         upwardVel: upwardVel,
                                         wasQuickTap: wasQuickTap,
                                         preActionActive: preActionActive,
@@ -658,11 +678,12 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                                         dividerY: dividerY
                                     )
                                 },
-                                onCenterDragEnd: { dx, dy, upwardVel, wasQuickTap in
+                                onCenterDragEnd: { dx, dy, velX, upwardVel, wasQuickTap in
                                     handleCenterDragEnd(
                                         spec: spec,
                                         dx: dx,
                                         dy: dy,
+                                        velX: velX,
                                         upwardVel: upwardVel,
                                         wasQuickTap: wasQuickTap,
                                         preActionActive: preActionActive,
@@ -687,7 +708,8 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                         x: restingWheelX + wheelSize / 2 + wheelDragX,
                         y: restingWheelY + wheelSize / 2 + wheelDragY
                     )
-                    .scaleEffect(wheelOverTable ? 1.07 : 1.0)
+                    .scaleEffect((wheelOverTable ? 1.07 : 1.0) * wheelTossScale)
+                    .rotationEffect(.degrees(wheelTossRot))
                     .opacity(wheelTossAlpha * Double(wheelFadeAlpha))
                     .allowsHitTesting(wheelFadeAlpha > 0.5)
                     .animation(.easeOut(duration: 0.10), value: wheelFadeAlpha)
@@ -823,39 +845,61 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
             )
             .presentationDetents([.medium])
             .presentationDragIndicator(.visible)
-        }
-        .onAppear {
-            raiseMode = (toCall == 0)
-            selectedWedgeIndex = nil
-            sliderValue = Double(minRaise)
-        }
-        .onChange(of: state.handId) { _, _ in
-            raiseMode = (toCall == 0)
-            selectedWedgeIndex = nil
-            sliderValue = Double(minRaise)
-            cardPeekProgress = 0
-            cardFoldDragging = false
-            selectedShowMask = 0
-        }
-        .onChange(of: showMuckPending) { _, pending in
-            if !pending {
+        },
+            toCall: toCall,
+            minRaise: minRaise,
+            maxTotal: maxTotal,
+            showMuckPending: showMuckPending
+        )
+    }
+
+    private func attachStateSyncModifiers<V: View>(
+        to view: V,
+        toCall: Int64,
+        minRaise: Int64,
+        maxTotal: Int64,
+        showMuckPending: Bool
+    ) -> some View {
+        view
+            .onAppear {
+                raiseMode = (toCall == 0)
+                selectedWedgeIndex = nil
+                sliderValue = Double(minRaise)
+            }
+            .onChange(of: state.handId) { _, _ in
+                raiseMode = (toCall == 0)
+                selectedWedgeIndex = nil
+                sliderValue = Double(minRaise)
+                cardPeekProgress = 0
+                cardFoldDragging = false
                 selectedShowMask = 0
+                wheelDragX = 0
+                wheelDragY = 0
+                wheelTossRot = 0
+                wheelTossScale = 1
+                wheelTossAlpha = 1
+                wheelDragBanner = nil
+                wheelOverTable = false
             }
-        }
-        .onChange(of: state.turnToken) { _, _ in
-            raiseMode = (toCall == 0)
-            selectedWedgeIndex = nil
-            sliderValue = Double(minRaise)
-        }
-        .onChange(of: toCall) { _, newToCall in
-            raiseMode = (newToCall == 0)
-            selectedWedgeIndex = nil
-        }
-        .onChange(of: minRaise) { _, newMin in
-            if Int64(sliderValue.rounded()) < newMin || Int64(sliderValue.rounded()) > maxTotal {
-                sliderValue = Double(newMin)
+            .onChange(of: showMuckPending) { _, pending in
+                if !pending {
+                    selectedShowMask = 0
+                }
             }
-        }
+            .onChange(of: state.turnToken) { _, _ in
+                raiseMode = (toCall == 0)
+                selectedWedgeIndex = nil
+                sliderValue = Double(minRaise)
+            }
+            .onChange(of: toCall) { _, newToCall in
+                raiseMode = (newToCall == 0)
+                selectedWedgeIndex = nil
+            }
+            .onChange(of: minRaise) { _, newMin in
+                if Int64(sliderValue.rounded()) < newMin || Int64(sliderValue.rounded()) > maxTotal {
+                    sliderValue = Double(newMin)
+                }
+            }
     }
 
     @ViewBuilder
@@ -863,6 +907,7 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
         hero: SeatView?,
         showTimerBar: Bool,
         showSittingOutCta: Bool,
+        showRebuyInTier1: Bool,
         hasPrompt: Bool,
         hasQueuedPreAction: Bool,
         isRitEligible: Bool,
@@ -876,6 +921,18 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                     hero: hero,
                     onActivateTimebank: onActivateTimebank
                 )
+            }
+
+            if showRebuyInTier1 {
+                Button(action: onOpenTopUp) {
+                    Text("Rebuy Chips")
+                        .font(.system(size: 12.5, weight: .bold))
+                        .foregroundStyle(PokerColors.onGold)
+                        .padding(.horizontal, 20)
+                        .frame(height: 32)
+                        .background(PokerColors.gold, in: Capsule())
+                }
+                .accessibilityIdentifier("cash_rebuy_cta")
             }
 
             if showSittingOutCta {
@@ -1032,6 +1089,7 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
         spec: RealWorldChipActionSpec,
         dx: CGFloat,
         dy: CGFloat,
+        velX: CGFloat,
         upwardVel: CGFloat,
         wasQuickTap: Bool,
         preActionActive: Bool,
@@ -1063,25 +1121,54 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
         wheelOverTable = false
 
         if committed {
+            let kin = classifyChipGesture(
+                dxDp: Float(dx),
+                dyDp: Float(dy),
+                vxDpPerSec: Float(velX),
+                vyDpPerSec: Float(-upwardVel),
+                wasButtonOrQuickTap: false,
+                draggedOverTable: draggedOverTable,
+                isAllIn: isAllInCommit
+            )
             feedback.play(
-                spec.commitCue,
+                resolveChipFeedbackCue(actionKind: spec.actionKind, kinematics: kin),
                 playSound: displayPrefs.soundEffectsEnabled,
                 playHaptic: displayPrefs.hapticsEnabled
             )
-            withAnimation(.easeIn(duration: 0.13)) {
-                wheelDragY -= 92
-                wheelTossAlpha = 0
+            let exitSec = reduceMotion ? 0.11 : Double(kin.exitDurationMs) / 1000.0
+            if reduceMotion {
+                withAnimation(.easeOut(duration: exitSec)) {
+                    wheelTossAlpha = 0
+                }
+            } else {
+                let targetX = wheelDragX + CGFloat(kin.angleNorm * (36 + kin.intensity * 56))
+                let targetY = wheelDragY - CGFloat(84 + kin.intensity * 44)
+                let targetRot = Double(kin.angleNorm * (6 + kin.intensity * 10))
+                let targetScale = CGFloat(0.92 - kin.intensity * 0.08)
+                withAnimation(.easeIn(duration: exitSec)) {
+                    wheelDragX = targetX
+                    wheelDragY = targetY
+                    wheelTossRot = targetRot
+                    wheelTossScale = targetScale
+                    wheelTossAlpha = 0
+                }
             }
+            let commitHandId = state.handId
             Task { @MainActor in
-                try? await Task.sleep(nanoseconds: 135_000_000)
-                if state.isHeroTurn {
-                    onAction(spec.actionKind, spec.commitAmount)
-                } else if preActionActive && toCall > 0 {
-                    let isSame = state.viewerPreAction == .call && state.viewerPreActionAmount >= state.currentBet
-                    onSetPreAction(isSame ? .none : .call, isSame ? 0 : state.currentBet)
+                try? await Task.sleep(nanoseconds: UInt64((exitSec + 0.01) * 1_000_000_000))
+                if state.handId == commitHandId {
+                    if state.isHeroTurn {
+                        onHeroChipActionKinematics(kin)
+                        onAction(spec.actionKind, spec.commitAmount)
+                    } else if preActionActive && toCall > 0 {
+                        let isSame = state.viewerPreAction == .call && state.viewerPreActionAmount >= state.currentBet
+                        onSetPreAction(isSame ? .none : .call, isSame ? 0 : state.currentBet)
+                    }
                 }
                 wheelDragX = 0
                 wheelDragY = 0
+                wheelTossRot = 0
+                wheelTossScale = 1
                 wheelTossAlpha = 1
             }
         } else if wasQuickTap && isAllInCommit {
@@ -1089,6 +1176,8 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
             feedback.playDetent(playHaptic: displayPrefs.hapticsEnabled)
             wheelDragX = 0
             wheelDragY = 0
+            wheelTossRot = 0
+            wheelTossScale = 1
             wheelDragBanner = "Drag wheel onto table to go All-In"
             Task { @MainActor in
                 try? await Task.sleep(nanoseconds: 1_500_000_000)
@@ -1097,14 +1186,18 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                 }
             }
         } else if wasQuickTap {
+            let kin = ChipGestureKinematics.smoothSlide(isAllIn: isAllInCommit)
             feedback.play(
-                spec.commitCue,
+                resolveChipFeedbackCue(actionKind: spec.actionKind, kinematics: kin),
                 playSound: displayPrefs.soundEffectsEnabled,
                 playHaptic: displayPrefs.hapticsEnabled
             )
             wheelDragX = 0
             wheelDragY = 0
+            wheelTossRot = 0
+            wheelTossScale = 1
             if state.isHeroTurn {
+                onHeroChipActionKinematics(kin)
                 onAction(spec.actionKind, spec.commitAmount)
             } else if preActionActive && toCall > 0 {
                 let isSame = state.viewerPreAction == .call && state.viewerPreActionAmount >= state.currentBet
@@ -1122,6 +1215,8 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
             onSaveWheelPosition(clampedPos.x, clampedPos.y)
             wheelDragX = 0
             wheelDragY = 0
+            wheelTossRot = 0
+            wheelTossScale = 1
         }
     }
 
@@ -1436,7 +1531,7 @@ struct RadialBettingWheelView: View {
     let onStepUp: () -> Void
     let onSelectWedge: (Int, RadialPresetWedge) -> Void
     let onCenterDragMove: (_ dx: CGFloat, _ dy: CGFloat, _ isMoving: Bool) -> Void
-    let onCenterDragEnd: (_ dx: CGFloat, _ dy: CGFloat, _ upwardVelocityPxPerSec: CGFloat, _ wasQuickTap: Bool) -> Void
+    let onCenterDragEnd: (_ dx: CGFloat, _ dy: CGFloat, _ velX: CGFloat, _ upwardVelocityPxPerSec: CGFloat, _ wasQuickTap: Bool) -> Void
 
     private enum WheelDragZone {
         case none
@@ -1772,7 +1867,7 @@ struct RadialBettingWheelView: View {
             maxTravelThresholdPx: Float(quickTapSlop)
         )
         let upwardVel = -value.velocity.height
-        onCenterDragEnd(value.translation.width, value.translation.height, upwardVel, wasQuickTap)
+        onCenterDragEnd(value.translation.width, value.translation.height, value.velocity.width, upwardVel, wasQuickTap)
     }
 
     private func handleRingChanged(_ value: DragGesture.Value) {
@@ -1943,7 +2038,7 @@ private struct PreActionCasinoChipView: View {
     let enabled: Bool
     let coordinateSpaceName: String
     let onCenterDragMove: (_ dx: CGFloat, _ dy: CGFloat, _ isMoving: Bool) -> Void
-    let onCenterDragEnd: (_ dx: CGFloat, _ dy: CGFloat, _ upwardVelocityPxPerSec: CGFloat, _ wasQuickTap: Bool) -> Void
+    let onCenterDragEnd: (_ dx: CGFloat, _ dy: CGFloat, _ velX: CGFloat, _ upwardVelocityPxPerSec: CGFloat, _ wasQuickTap: Bool) -> Void
 
     @State private var isDragging: Bool = false
     @State private var downDate: Date = Date()
@@ -2156,7 +2251,7 @@ private struct PreActionCasinoChipView: View {
                         maxTravelThresholdPx: Float(quickTapSlop)
                     )
                     let upwardVel = -value.velocity.height
-                    onCenterDragEnd(value.translation.width, value.translation.height, upwardVel, wasQuickTap)
+                    onCenterDragEnd(value.translation.width, value.translation.height, value.velocity.width, upwardVel, wasQuickTap)
                 }
         )
     }
@@ -2172,6 +2267,7 @@ struct HeroZoneView: View {
     let onShowCards: (ShowMask, Int) -> Void
     let onRabbitHunt: () -> Void
     let onFoldByMuck: () -> Void
+    var onFoldByMuckKinematics: ((FoldGestureKinematics) -> Void)? = nil
     let onOpenTopUp: () -> Void
     let onSitBackIn: () -> Void
     var maskHoleCardsForScreenCapture: Bool = false
@@ -2187,13 +2283,17 @@ struct HeroZoneView: View {
             let heroMucked = state.street == .showdown &&
                 state.showMuckDecidedHandId == state.handId &&
                 state.showMuckChoice == .muck
-            let showRebuy = hero.stack == 0 &&
-                !state.isTournamentMode &&
-                !state.isHeroTurn &&
-                !state.isPaused &&
-                !state.tableTerminated &&
-                (state.street == .waiting || state.street == .showdown)
-            let showSittingOut = hero.status == .sittingOut && !state.isHeroTurn
+            let showRebuy = computeShowCashRebuyCta(
+                inTournamentMode: state.isTournamentMode,
+                isQuickSeat: state.isQuickSeat,
+                heroStack: hero.stack,
+                heroStatus: hero.status,
+                isHeroTurn: state.isHeroTurn,
+                isPaused: state.isPaused,
+                tableTerminated: state.tableTerminated,
+                street: state.street
+            )
+            let showSittingOut = hero.status == .sittingOut && !showRebuy && !state.isHeroTurn
             let isPloCards = hero.holeCards.count > 2
 
             VStack(spacing: 6) {
@@ -2232,6 +2332,7 @@ struct HeroZoneView: View {
                             .padding(.vertical, 8)
                             .background(PokerColors.gold, in: Capsule())
                     }
+                    .accessibilityIdentifier("cash_rebuy_cta")
                 }
 
                 if !hero.holeCards.isEmpty {
@@ -2275,6 +2376,7 @@ struct HeroZoneView: View {
                         feedback: feedback,
                         canDragToFold: canDragToFold,
                         onFoldByMuck: onFoldByMuck,
+                        onFoldByMuckKinematics: onFoldByMuckKinematics,
                         highlightedCards: heroWinningCards,
                         forcedRevealedIndices: maskHoleCardsForScreenCapture ? [] : visibility.shownIndices,
                         cardWidth: isPloCards ? 44 : 62,

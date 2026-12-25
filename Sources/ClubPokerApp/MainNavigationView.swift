@@ -1319,7 +1319,7 @@ struct MainNavigationView: View {
                         onDismiss: { coordinator.activeGameInvite = nil }
                     )
                     .presentationDetents([.medium])
-                    .presentationDragIndicator(.visible)
+                    .pokerSheetChrome()
                 }
                 .sheet(isPresented: $coordinator.showNotificationsSheet) {
                     NotificationsSheetView(
@@ -1697,29 +1697,29 @@ private struct ReturnToTableBannerView: View {
             Button(action: onReturn) {
                 HStack(spacing: 10) {
                     ZStack {
-                        RoundedRectangle(cornerRadius: 8)
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
                             .fill(banner.isHeroTurn ? PokerColors.gold.opacity(0.24) : PokerColors.feltCenter)
                             .frame(width: 32, height: 32)
                             .overlay(
-                                RoundedRectangle(cornerRadius: 8)
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
                                     .strokeBorder(
-                                        banner.isHeroTurn ? PokerColors.gold : PokerColors.emeraldAction.opacity(0.6),
+                                        banner.isHeroTurn ? PokerColors.borderGold : PokerColors.borderEmerald,
                                         lineWidth: 1
                                     )
                             )
                         Image(systemName: banner.isHeroTurn ? "bolt.fill" : "suit.spade.fill")
                             .font(.system(size: 14, weight: .bold))
-                            .foregroundColor(banner.isHeroTurn ? PokerColors.gold : PokerColors.signalGood)
+                            .foregroundColor(banner.isHeroTurn ? PokerColors.goldBright : PokerColors.signalGood)
                     }
 
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 6) {
                             Text(banner.isHeroTurn ? "Your Turn to Act" : "Seated at Table")
                                 .font(.system(size: 13, weight: .bold))
-                                .foregroundColor(banner.isHeroTurn ? PokerColors.gold : PokerColors.textPrimary)
+                                .foregroundColor(banner.isHeroTurn ? PokerColors.goldBright : PokerColors.textPrimary)
                             if let remainingSecs = banner.turnRemainingSecs {
                                 Text("\(remainingSecs)s")
-                                    .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                    .font(.system(size: 11, weight: .bold, design: .monospaced).monospacedDigit())
                                     .foregroundColor(PokerColors.onGold)
                                     .padding(.horizontal, 6)
                                     .padding(.vertical, 1.5)
@@ -1761,22 +1761,31 @@ private struct ReturnToTableBannerView: View {
                         .foregroundColor(PokerColors.textMuted)
                         .frame(width: 28, height: 28)
                         .background(Color.white.opacity(0.08), in: Circle())
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Dismiss")
             }
         }
-        .padding(.horizontal, 12)
+        .padding(.leading, 12)
+        .padding(.trailing, onDismiss == nil ? 12 : 4)
         .padding(.vertical, 10)
         .background(
-            RoundedRectangle(cornerRadius: 14)
-                .fill(PokerColors.surfaceElevated)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(
+                    LinearGradient(
+                        colors: [PokerColors.cardGradientTop, PokerColors.cardGradientBottom],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
                 .shadow(color: Color.black.opacity(0.45), radius: 10, x: 0, y: 4)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 14)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .strokeBorder(
-                    banner.isHeroTurn ? PokerColors.gold : PokerColors.emeraldAction.opacity(0.55),
+                    banner.isHeroTurn ? PokerColors.borderGold : PokerColors.borderEmerald,
                     lineWidth: banner.isHeroTurn ? 1.5 : 1
                 )
         )
@@ -1833,17 +1842,21 @@ private struct GameInviteSheetView: View {
                         .foregroundColor(PokerColors.textMuted)
                         .frame(width: 30, height: 30)
                         .background(Color.white.opacity(0.08), in: Circle())
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
 
+            PokerHairlineDivider()
+
             VStack(alignment: .leading, spacing: 4) {
                 Text("\(detail.clubName) • \(sched.variant) \(sched.smallBlind)/\(sched.bigBlind) • \(sched.maxSeats)-Max")
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.system(size: 14, weight: .semibold).monospacedDigit())
                     .foregroundColor(PokerColors.textPrimary)
                 Text("\(formattedTime) • \(sched.inCount)/\(sched.maxSeats) In · \(sched.maybeCount) Maybe")
-                    .font(.system(size: 13))
-                    .foregroundColor(PokerColors.gold)
+                    .font(.system(size: 13).monospacedDigit())
+                    .foregroundColor(PokerColors.goldBright)
             }
 
             Text(admissionNote)
@@ -1864,14 +1877,19 @@ private struct GameInviteSheetView: View {
                     } label: {
                         Text(label)
                             .font(.system(size: 13.5, weight: .bold))
-                            .foregroundColor(isSelected ? PokerColors.gold : PokerColors.textPrimary)
+                            .foregroundColor(isSelected ? PokerColors.goldBright : PokerColors.textPrimary)
                             .frame(maxWidth: .infinity)
-                            .frame(height: 42)
-                            .background(isSelected ? PokerColors.gold.opacity(0.18) : PokerColors.surfaceElevated)
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                            .frame(minHeight: 44)
+                            .background(
+                                isSelected ? PokerColors.gold.opacity(0.16) : PokerColors.surfaceElevated,
+                                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            )
                             .overlay(
-                                RoundedRectangle(cornerRadius: 10)
-                                    .strokeBorder(isSelected ? PokerColors.gold : PokerColors.textMuted.opacity(0.3), lineWidth: 1)
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .strokeBorder(
+                                        isSelected ? PokerColors.borderGold : PokerColors.borderSubtle,
+                                        lineWidth: 1
+                                    )
                             )
                     }
                     .buttonStyle(.plain)
@@ -1880,18 +1898,9 @@ private struct GameInviteSheetView: View {
             }
 
             if detail.clubMembershipStatus == "Active" {
-                Button {
+                PokerPrimaryButton("Open \(detail.clubName)") {
                     onOpenClub(detail.clubId, detail.clubName)
-                } label: {
-                    Text("Open \(detail.clubName)")
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundColor(PokerColors.onGold)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 46)
-                        .background(PokerColors.gold)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
                 }
-                .buttonStyle(.plain)
             }
 
             Text("18+ • Virtual Play Chips Only • No Cash Value")
@@ -1901,7 +1910,7 @@ private struct GameInviteSheetView: View {
             Spacer(minLength: 0)
         }
         .padding(20)
-        .background(PokerColors.surfaceDark.ignoresSafeArea())
+        .background(PokerColors.sheetBg.ignoresSafeArea())
     }
 
     private func submitRsvp(status: String, label: String) {

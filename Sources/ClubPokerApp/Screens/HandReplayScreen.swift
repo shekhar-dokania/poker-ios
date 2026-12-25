@@ -27,7 +27,7 @@ private struct HandStoryCardPreviewView: View {
                             .font(.system(size: 18, weight: .bold))
                             .foregroundColor(PokerColors.textPrimary)
                         Text("Hand #\(preview.handId) • 9:16 Preview")
-                            .font(.system(size: 12, weight: .medium))
+                            .font(.system(size: 12, weight: .medium).monospacedDigit())
                             .foregroundColor(PokerColors.gold)
                     }
                     Spacer()
@@ -37,7 +37,9 @@ private struct HandStoryCardPreviewView: View {
                             .foregroundColor(PokerColors.textPrimary)
                             .frame(width: 36, height: 36)
                             .background(PokerColors.surfaceElevated, in: Circle())
-                            .overlay(Circle().strokeBorder(Color.white.opacity(0.14), lineWidth: 1))
+                            .overlay(Circle().strokeBorder(PokerColors.borderSubtle, lineWidth: 1))
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
                     }
                     .accessibilityIdentifier("story_preview_close_btn")
                     .accessibilityLabel("Close story card preview")
@@ -51,7 +53,7 @@ private struct HandStoryCardPreviewView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                     .overlay(
                         RoundedRectangle(cornerRadius: 18, style: .continuous)
-                            .strokeBorder(PokerColors.goldSoft, lineWidth: 1.2)
+                            .strokeBorder(PokerColors.borderGold, lineWidth: 1.2)
                     )
                     .shadow(color: Color.black.opacity(0.55), radius: 18, x: 0, y: 10)
                     .padding(.horizontal, 16)
@@ -59,7 +61,11 @@ private struct HandStoryCardPreviewView: View {
                     .accessibilityIdentifier("story_preview_image")
 
                 HStack(spacing: 12) {
-                    Button {
+                    PokerSecondaryButton(
+                        copied ? "Copied!" : "Copy",
+                        systemImage: copied ? "checkmark" : "doc.on.doc",
+                        accentColor: copied ? PokerColors.signalGood : PokerColors.textPrimary
+                    ) {
                         UIPasteboard.general.image = preview.image
                         withAnimation(.easeInOut(duration: 0.16)) {
                             copied = true
@@ -69,37 +75,14 @@ private struct HandStoryCardPreviewView: View {
                                 copied = false
                             }
                         }
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: copied ? "checkmark" : "doc.on.doc")
-                                .font(.system(size: 14, weight: .bold))
-                            Text(copied ? "Copied!" : "Copy")
-                                .font(.system(size: 15, weight: .bold))
-                        }
-                        .foregroundColor(copied ? PokerColors.signalGood : PokerColors.textPrimary)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 50)
-                        .background(PokerColors.surfaceElevated, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .strokeBorder(copied ? PokerColors.signalGood.opacity(0.7) : Color.white.opacity(0.14), lineWidth: 1)
-                        )
                     }
                     .accessibilityIdentifier("story_preview_copy_btn")
 
-                    Button {
+                    PokerPrimaryButton(
+                        "Share",
+                        systemImage: "square.and.arrow.up"
+                    ) {
                         showShareSheet = true
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: "square.and.arrow.up")
-                                .font(.system(size: 14, weight: .bold))
-                            Text("Share")
-                                .font(.system(size: 15, weight: .heavy))
-                        }
-                        .foregroundColor(PokerColors.deepBg)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 50)
-                        .background(PokerColors.gold, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     }
                     .accessibilityIdentifier("story_preview_share_btn")
                 }
@@ -164,7 +147,7 @@ struct HandReplayScreen: View {
     var body: some View {
         VStack(spacing: 0) {
             topHeaderBar
-            Divider().overlay(PokerColors.surfaceElevated)
+            PokerHairlineDivider()
 
             if let errorMessage {
                 TopMessageBannerView(
@@ -281,6 +264,7 @@ struct HandReplayScreen: View {
                     handId: shareHandId,
                     onDismiss: { showShareSheet = false }
                 )
+                .pokerSheetChrome()
             }
         }
         .fullScreenCover(item: $storyPreview) { preview in
@@ -292,12 +276,13 @@ struct HandReplayScreen: View {
     }
 
     private var topHeaderBar: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 4) {
             Button(action: onBack) {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundColor(PokerColors.textPrimary)
-                    .frame(width: 34, height: 34)
+                    .frame(width: 38, height: 44)
+                    .contentShape(Rectangle())
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(isSharedReplay ? "Shared Hand Replay" : "Hand Replay")
@@ -307,8 +292,8 @@ struct HandReplayScreen: View {
                     .minimumScaleFactor(0.85)
                 if let r = replay {
                     Text("\(r.variant.uppercased()) • \(r.smallBlind)/\(r.bigBlind) • Pot \(r.totalPot)")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundColor(PokerColors.gold)
+                        .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                        .foregroundColor(PokerColors.goldBright)
                         .lineLimit(1)
                 } else {
                     Text("Loading hand...")
@@ -329,11 +314,13 @@ struct HandReplayScreen: View {
                             .font(.system(size: 11, weight: .bold))
                             .lineLimit(1)
                     }
-                    .foregroundColor(PokerColors.gold)
+                    .foregroundColor(PokerColors.goldBright)
                     .padding(.horizontal, 9)
-                    .padding(.vertical, 6)
+                    .frame(minHeight: 32)
                     .background(PokerColors.gold.opacity(0.14), in: Capsule())
-                    .overlay(Capsule().strokeBorder(PokerColors.goldSoft, lineWidth: 1))
+                    .overlay(Capsule().strokeBorder(PokerColors.borderGold, lineWidth: 1))
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 }
                 .accessibilityIdentifier("replay_share_story_btn")
                 .accessibilityLabel("Share story card")
@@ -344,8 +331,9 @@ struct HandReplayScreen: View {
                     } label: {
                         Image(systemName: bookmarked ? "bookmark.fill" : "bookmark")
                             .font(.system(size: 15, weight: .semibold))
-                            .foregroundColor(bookmarked ? PokerColors.gold : PokerColors.textMuted)
-                            .frame(width: 32, height: 32)
+                            .foregroundColor(bookmarked ? PokerColors.goldBright : PokerColors.textMuted)
+                            .frame(width: 34, height: 44)
+                            .contentShape(Rectangle())
                     }
                     .disabled(bookmarkBusy)
                     .accessibilityIdentifier("replay_bookmark_btn")
@@ -358,7 +346,8 @@ struct HandReplayScreen: View {
                     Image(systemName: "square.and.arrow.up")
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundColor(PokerColors.gold)
-                        .frame(width: 32, height: 32)
+                        .frame(width: 34, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .accessibilityLabel("Share hand")
             }
@@ -368,12 +357,13 @@ struct HandReplayScreen: View {
                 Image(systemName: "arrow.clockwise")
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundColor(PokerColors.textMuted)
-                    .frame(width: 32, height: 32)
+                    .frame(width: 34, height: 44)
+                    .contentShape(Rectangle())
             }
             .disabled(loading)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
         .background(PokerColors.surfaceDark)
     }
 
@@ -488,262 +478,286 @@ struct HandReplayScreen: View {
         let tileCardW: CGFloat = compactTileCards ? 24 : 28
         let tileCardH: CGFloat = compactTileCards ? 34 : 40
 
-        VStack(alignment: .leading, spacing: 10) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(winnerHeadline)
-                    .font(.system(size: 17, weight: .heavy))
-                    .foregroundColor(PokerColors.gold)
-                    .lineLimit(1)
+        PokerSurfaceCard(accentBorder: true, cornerRadius: 16, padding: 14) {
+            VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(winnerHeadline)
+                        .font(.system(size: 17, weight: .heavy).monospacedDigit())
+                        .foregroundColor(PokerColors.goldBright)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
 
-                HStack(spacing: 8) {
-                    if isRunItTwice {
-                        Text("RUN IT TWICE")
-                            .font(.system(size: 10, weight: .heavy))
-                            .foregroundColor(PokerColors.gold)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 2)
-                            .background(PokerColors.gold.opacity(0.2))
-                            .clipShape(RoundedRectangle(cornerRadius: 6))
-                    } else {
-                        Text(winningHandLabel)
-                            .font(.system(size: 11, weight: .bold))
-                            .foregroundColor(PokerColors.signalGood)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 2)
-                            .background(PokerColors.emeraldAction.opacity(0.22))
-                            .clipShape(RoundedRectangle(cornerRadius: 6))
-                            .lineLimit(2)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    Text("\(r.variant.uppercased()) • \(r.smallBlind)/\(r.bigBlind)")
-                        .font(.system(size: 11))
-                        .foregroundColor(PokerColors.textMuted)
-                        .fixedSize(horizontal: true, vertical: false)
-                }
-            }
-
-            if isRunItTwice {
-                let run1Title = run1WinnerNames.isEmpty ? (run1Winner?.displayName ?? "Winner") : run1WinnerNames.joined(separator: " & ")
-                let run2Title = run2WinnerNames.isEmpty ? (run2Winner?.displayName ?? "Winner") : run2WinnerNames.joined(separator: " & ")
-                ReplayBoardComboStrip(
-                    runTag: "RUN 1",
-                    runWinnerLabel: run1Title,
-                    runHandLabel: winningHandLabel,
-                    handOwnerLabel: (run1Winner?.displayName ?? "HAND").uppercased(),
-                    holeCards: run1HoleCards,
-                    boardCards: r.boardA,
-                    winningCards: r.winningCards,
-                    cardW: tileCardW,
-                    cardH: tileCardH,
-                    fourColorDeck: fourColorDeck
-                )
-                Divider().overlay(PokerColors.surfaceElevated.opacity(0.7))
-                ReplayBoardComboStrip(
-                    runTag: "RUN 2",
-                    runWinnerLabel: run2Title,
-                    runHandLabel: winningHandBLabel,
-                    handOwnerLabel: (run2Winner?.displayName ?? "HAND").uppercased(),
-                    holeCards: run2HoleCards,
-                    boardCards: r.boardB ?? [],
-                    winningCards: r.winningCardsB,
-                    cardW: tileCardW,
-                    cardH: tileCardH,
-                    fourColorDeck: fourColorDeck
-                )
-            } else if !run1HoleCards.isEmpty || !r.boardA.isEmpty {
-                let tileOwnerName = r.participants.first(where: { $0.seat == run1OwnerSeat })?.displayName
-                let ownerLabel = (!otherVisibleHands.isEmpty && !(tileOwnerName ?? "").isEmpty) ? tileOwnerName!.uppercased() : "HAND"
-                ReplayBoardComboStrip(
-                    runTag: nil,
-                    runWinnerLabel: nil,
-                    runHandLabel: nil,
-                    handOwnerLabel: ownerLabel,
-                    holeCards: run1HoleCards,
-                    boardCards: r.boardA,
-                    winningCards: r.winningCards,
-                    cardW: tileCardW,
-                    cardH: tileCardH,
-                    fourColorDeck: fourColorDeck
-                )
-            }
-
-            if !otherVisibleHands.isEmpty {
-                Divider().overlay(PokerColors.surfaceElevated.opacity(0.7))
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("OTHER HANDS")
-                        .font(.system(size: 9, weight: .bold))
-                        .foregroundColor(PokerColors.textMuted)
-
-                    ForEach(otherVisibleHands, id: \.seat) { loser in
-                        let loserValidHole = loser.holeCards.compactMap { $0 }.filter { (0...51).contains($0) }
-                        let loserEvalLabel: String? = (loserValidHole.count >= 2 && replayBoardA.count >= 3)
-                            ? PokerHandEvaluator.evaluateLabel(
-                                holeCards: loserValidHole.map { PokerCard($0) },
-                                boardA: replayBoardA,
-                                variant: replayVariant
+                    HStack(spacing: 8) {
+                        if isRunItTwice {
+                            PokerStatusPill(
+                                text: "RUN IT TWICE",
+                                tone: .gold,
+                                systemImage: "repeat"
                             )
-                            : nil
-                        let handCat = (loserEvalLabel.flatMap { $0.isEmpty ? nil : $0 }) ?? seatShowdownCategory[loser.seat]
-                        let isWinnerShare = loser.netDelta > 0
-                        let deltaText = loser.netDelta > 0 ? "+\(loser.netDelta)" : "\(loser.netDelta)"
-                        let deltaColor: Color = loser.netDelta > 0 ? PokerColors.signalGood : (loser.netDelta < 0 ? PokerColors.errorTint : PokerColors.textMuted)
-                        let subtitle: String = {
-                            if let handCat { return handCat }
-                            if isWinnerShare { return "Split pot" }
-                            if loser.revealedMask != 0 { return "Shown" }
-                            if loser.userId == session.userId { return "Your hand" }
-                            return "Shown"
-                        }()
+                        } else {
+                            PokerStatusPill(
+                                text: winningHandLabel,
+                                tone: .live,
+                                systemImage: "trophy.fill"
+                            )
+                        }
+                        Text("\(r.variant.uppercased()) • \(r.smallBlind)/\(r.bigBlind)")
+                            .font(.system(size: 11, weight: .medium).monospacedDigit())
+                            .foregroundColor(PokerColors.textMuted)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                }
 
-                        HStack {
-                            HStack(spacing: 8) {
-                                HStack(spacing: 2) {
-                                    ForEach(Array(loser.holeCards.enumerated()), id: \.offset) { _, raw in
-                                        let card = raw.flatMap { (0...51).contains($0) ? PokerCard($0) : nil }
-                                        PlayingCardView(
-                                            card: card,
-                                            width: 22,
-                                            height: 31,
-                                            fourColorDeck: fourColorDeck
-                                        )
+                if isRunItTwice {
+                    let run1Title = run1WinnerNames.isEmpty ? (run1Winner?.displayName ?? "Winner") : run1WinnerNames.joined(separator: " & ")
+                    let run2Title = run2WinnerNames.isEmpty ? (run2Winner?.displayName ?? "Winner") : run2WinnerNames.joined(separator: " & ")
+                    ReplayBoardComboStrip(
+                        runTag: "RUN 1",
+                        runWinnerLabel: run1Title,
+                        runHandLabel: winningHandLabel,
+                        handOwnerLabel: (run1Winner?.displayName ?? "HAND").uppercased(),
+                        holeCards: run1HoleCards,
+                        boardCards: r.boardA,
+                        winningCards: r.winningCards,
+                        cardW: tileCardW,
+                        cardH: tileCardH,
+                        fourColorDeck: fourColorDeck
+                    )
+                    PokerHairlineDivider()
+                    ReplayBoardComboStrip(
+                        runTag: "RUN 2",
+                        runWinnerLabel: run2Title,
+                        runHandLabel: winningHandBLabel,
+                        handOwnerLabel: (run2Winner?.displayName ?? "HAND").uppercased(),
+                        holeCards: run2HoleCards,
+                        boardCards: r.boardB ?? [],
+                        winningCards: r.winningCardsB,
+                        cardW: tileCardW,
+                        cardH: tileCardH,
+                        fourColorDeck: fourColorDeck
+                    )
+                } else if !run1HoleCards.isEmpty || !r.boardA.isEmpty {
+                    let tileOwnerName = r.participants.first(where: { $0.seat == run1OwnerSeat })?.displayName
+                    let ownerLabel = (!otherVisibleHands.isEmpty && !(tileOwnerName ?? "").isEmpty) ? tileOwnerName!.uppercased() : "HAND"
+                    ReplayBoardComboStrip(
+                        runTag: nil,
+                        runWinnerLabel: nil,
+                        runHandLabel: nil,
+                        handOwnerLabel: ownerLabel,
+                        holeCards: run1HoleCards,
+                        boardCards: r.boardA,
+                        winningCards: r.winningCards,
+                        cardW: tileCardW,
+                        cardH: tileCardH,
+                        fourColorDeck: fourColorDeck
+                    )
+                }
+
+                if !otherVisibleHands.isEmpty {
+                    PokerHairlineDivider()
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("OTHER HANDS")
+                            .font(.system(size: 9.5, weight: .bold))
+                            .foregroundColor(PokerColors.textMuted)
+
+                        ForEach(otherVisibleHands, id: \.seat) { loser in
+                            let loserValidHole = loser.holeCards.compactMap { $0 }.filter { (0...51).contains($0) }
+                            let loserEvalLabel: String? = (loserValidHole.count >= 2 && replayBoardA.count >= 3)
+                                ? PokerHandEvaluator.evaluateLabel(
+                                    holeCards: loserValidHole.map { PokerCard($0) },
+                                    boardA: replayBoardA,
+                                    variant: replayVariant
+                                )
+                                : nil
+                            let handCat = (loserEvalLabel.flatMap { $0.isEmpty ? nil : $0 }) ?? seatShowdownCategory[loser.seat]
+                            let isWinnerShare = loser.netDelta > 0
+                            let deltaText = loser.netDelta > 0 ? "+\(loser.netDelta)" : "\(loser.netDelta)"
+                            let deltaColor: Color = loser.netDelta > 0 ? PokerColors.signalGood : (loser.netDelta < 0 ? PokerColors.errorTint : PokerColors.textMuted)
+                            let subtitle: String = {
+                                if let handCat { return handCat }
+                                if isWinnerShare { return "Split pot" }
+                                if loser.revealedMask != 0 { return "Shown" }
+                                if loser.userId == session.userId { return "Your hand" }
+                                return "Shown"
+                            }()
+
+                            HStack {
+                                HStack(spacing: 8) {
+                                    HStack(spacing: 2) {
+                                        ForEach(Array(loser.holeCards.enumerated()), id: \.offset) { _, raw in
+                                            let card = raw.flatMap { (0...51).contains($0) ? PokerCard($0) : nil }
+                                            PlayingCardView(
+                                                card: card,
+                                                width: 22,
+                                                height: 31,
+                                                fourColorDeck: fourColorDeck
+                                            )
+                                        }
+                                    }
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(loser.displayName)
+                                            .font(.system(size: 12, weight: .semibold))
+                                            .foregroundColor(PokerColors.textPrimary)
+                                            .lineLimit(1)
+                                        Text(subtitle)
+                                            .font(.system(size: 10))
+                                            .foregroundColor(PokerColors.textMuted)
+                                            .lineLimit(1)
                                     }
                                 }
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text(loser.displayName)
-                                        .font(.system(size: 12, weight: .semibold))
-                                        .foregroundColor(PokerColors.textPrimary)
-                                        .lineLimit(1)
-                                    Text(subtitle)
-                                        .font(.system(size: 10))
-                                        .foregroundColor(PokerColors.textMuted)
-                                        .lineLimit(1)
-                                }
+                                Spacer()
+                                Text(deltaText)
+                                    .font(.system(size: 12, weight: .bold).monospacedDigit())
+                                    .foregroundColor(deltaColor)
+                                    .lineLimit(1)
                             }
-                            Spacer()
-                            Text(deltaText)
-                                .font(.system(size: 12, weight: .bold, design: .monospaced))
-                                .foregroundColor(deltaColor)
                         }
                     }
                 }
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .background(PokerColors.feltEdge)
-        .clipShape(RoundedRectangle(cornerRadius: 16))
-        .overlay(
-            RoundedRectangle(cornerRadius: 16)
-                .strokeBorder(PokerColors.goldSoft, lineWidth: 1)
-        )
     }
 
     private func transportBar(frame: ReplayFrame) -> some View {
-        VStack(spacing: 8) {
-            HStack {
-                Text(totalSteps == 0 ? "Summary only (no action steps)" : "\(frame.streetLabel) • \(frame.caption)")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundColor(PokerColors.textPrimary)
-                    .lineLimit(1)
-                Spacer()
-                Text("\(stepIndex) / \(totalSteps)")
-                    .font(.system(size: 11, design: .monospaced))
-                    .foregroundColor(PokerColors.gold)
-            }
-
-            if totalSteps > 0 {
-                Slider(
-                    value: Binding(
-                        get: { Double(min(totalSteps, max(0, stepIndex))) },
-                        set: { newVal in
-                            isPlaying = false
-                            stepIndex = min(totalSteps, max(0, Int(newVal.rounded())))
-                        }
-                    ),
-                    in: 0...Double(totalSteps),
-                    step: 1
-                )
-                .tint(PokerColors.gold)
-            }
-
-            HStack {
-                Button {
-                    isPlaying = false
-                    stepIndex = 0
-                } label: {
-                    Image(systemName: "backward.end.fill")
-                        .font(.system(size: 16))
-                        .foregroundColor(totalSteps > 0 ? PokerColors.textPrimary : PokerColors.textMuted)
-                        .frame(width: 40, height: 40)
+        PokerSurfaceCard(accentBorder: false, cornerRadius: 16, padding: 12) {
+            VStack(spacing: 10) {
+                HStack(spacing: 8) {
+                    if totalSteps > 0 {
+                        PokerStatusPill(
+                            text: frame.streetLabel.uppercased(),
+                            tone: .gold
+                        )
+                    }
+                    Text(totalSteps == 0 ? "Summary only (no action steps)" : frame.caption)
+                        .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                        .foregroundColor(PokerColors.textPrimary)
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    Text("\(stepIndex) / \(totalSteps)")
+                        .font(.system(size: 11.5, weight: .bold).monospacedDigit())
+                        .foregroundColor(PokerColors.goldBright)
+                        .lineLimit(1)
                 }
-                .disabled(totalSteps == 0)
 
-                Spacer()
-
-                Button {
-                    isPlaying = false
-                    stepIndex = max(0, stepIndex - 1)
-                } label: {
-                    Image(systemName: "chevron.left.to.line")
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundColor(stepIndex > 0 ? PokerColors.textPrimary : PokerColors.textMuted.opacity(0.4))
-                        .frame(width: 40, height: 40)
+                if totalSteps > 0 {
+                    Slider(
+                        value: Binding(
+                            get: { Double(min(totalSteps, max(0, stepIndex))) },
+                            set: { newVal in
+                                isPlaying = false
+                                stepIndex = min(totalSteps, max(0, Int(newVal.rounded())))
+                            }
+                        ),
+                        in: 0...Double(totalSteps),
+                        step: 1
+                    )
+                    .tint(PokerColors.gold)
                 }
-                .disabled(stepIndex <= 0)
 
-                Spacer()
-
-                Button {
-                    if isPlaying {
+                HStack {
+                    Button {
                         isPlaying = false
-                    } else {
-                        if stepIndex >= totalSteps {
-                            stepIndex = 0
+                        stepIndex = 0
+                    } label: {
+                        Image(systemName: "backward.end.fill")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundColor(totalSteps > 0 ? PokerColors.textPrimary : PokerColors.textMuted.opacity(0.4))
+                            .frame(width: 44, height: 44)
+                            .background(PokerColors.surfaceElevated.opacity(0.6), in: Circle())
+                            .overlay(Circle().strokeBorder(PokerColors.borderSubtle, lineWidth: 1))
+                            .contentShape(Circle())
+                    }
+                    .disabled(totalSteps == 0)
+
+                    Spacer()
+
+                    Button {
+                        isPlaying = false
+                        stepIndex = max(0, stepIndex - 1)
+                    } label: {
+                        Image(systemName: "chevron.left.to.line")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundColor(stepIndex > 0 ? PokerColors.textPrimary : PokerColors.textMuted.opacity(0.4))
+                            .frame(width: 44, height: 44)
+                            .background(PokerColors.surfaceElevated.opacity(0.6), in: Circle())
+                            .overlay(Circle().strokeBorder(PokerColors.borderSubtle, lineWidth: 1))
+                            .contentShape(Circle())
+                    }
+                    .disabled(stepIndex <= 0)
+
+                    Spacer()
+
+                    Button {
+                        if isPlaying {
+                            isPlaying = false
+                        } else {
+                            if stepIndex >= totalSteps {
+                                stepIndex = 0
+                            }
+                            isPlaying = true
                         }
-                        isPlaying = true
+                    } label: {
+                        ZStack {
+                            Circle()
+                                .fill(
+                                    LinearGradient(
+                                        colors: [PokerColors.goldBright, PokerColors.gold],
+                                        startPoint: .top,
+                                        endPoint: .bottom
+                                    )
+                                )
+                                .frame(width: 54, height: 54)
+                                .shadow(color: PokerColors.gold.opacity(totalSteps > 0 ? 0.34 : 0), radius: 8, y: 2)
+                            Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                                .font(.system(size: 21, weight: .bold))
+                                .foregroundColor(PokerColors.onGold)
+                                .offset(x: isPlaying ? 0 : 1.5)
+                        }
+                        .contentShape(Circle())
                     }
-                } label: {
-                    ZStack {
-                        Circle()
-                            .fill(PokerColors.gold)
-                            .frame(width: 48, height: 48)
-                        Image(systemName: isPlaying ? "pause.fill" : "play.fill")
-                            .font(.system(size: 20, weight: .bold))
-                            .foregroundColor(PokerColors.onGold)
+                    .disabled(totalSteps == 0)
+                    .opacity(totalSteps > 0 ? 1.0 : 0.45)
+
+                    Spacer()
+
+                    Button {
+                        isPlaying = false
+                        stepIndex = min(totalSteps, stepIndex + 1)
+                    } label: {
+                        Image(systemName: "chevron.right.to.line")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundColor(stepIndex < totalSteps ? PokerColors.textPrimary : PokerColors.textMuted.opacity(0.4))
+                            .frame(width: 44, height: 44)
+                            .background(PokerColors.surfaceElevated.opacity(0.6), in: Circle())
+                            .overlay(Circle().strokeBorder(PokerColors.borderSubtle, lineWidth: 1))
+                            .contentShape(Circle())
                     }
-                }
-                .disabled(totalSteps == 0)
-                .opacity(totalSteps > 0 ? 1.0 : 0.45)
+                    .disabled(stepIndex >= totalSteps)
 
-                Spacer()
+                    Spacer()
 
-                Button {
-                    isPlaying = false
-                    stepIndex = min(totalSteps, stepIndex + 1)
-                } label: {
-                    Image(systemName: "chevron.right.to.line")
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundColor(stepIndex < totalSteps ? PokerColors.textPrimary : PokerColors.textMuted.opacity(0.4))
-                        .frame(width: 40, height: 40)
-                }
-                .disabled(stepIndex >= totalSteps)
-
-                Spacer()
-
-                Button {
-                    fastSpeed.toggle()
-                } label: {
-                    Text(fastSpeed ? "2x" : "1x")
-                        .font(.system(size: 14, weight: .heavy))
-                        .foregroundColor(PokerColors.gold)
-                        .frame(width: 40, height: 40)
+                    Button {
+                        fastSpeed.toggle()
+                    } label: {
+                        Text(fastSpeed ? "2x" : "1x")
+                            .font(.system(size: 13.5, weight: .heavy).monospacedDigit())
+                            .foregroundColor(PokerColors.goldBright)
+                            .frame(width: 44, height: 44)
+                            .background(
+                                fastSpeed ? PokerColors.gold.opacity(0.20) : PokerColors.surfaceElevated.opacity(0.6),
+                                in: Circle()
+                            )
+                            .overlay(
+                                Circle().strokeBorder(
+                                    fastSpeed ? PokerColors.borderGold : PokerColors.borderSubtle,
+                                    lineWidth: 1
+                                )
+                            )
+                            .contentShape(Circle())
+                    }
                 }
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .background(PokerColors.surfaceDark)
-        .clipShape(RoundedRectangle(cornerRadius: 16))
     }
 
     @ViewBuilder
@@ -825,11 +839,11 @@ struct HandReplayScreen: View {
                                 stepIndex = chip.stepIndex
                             } label: {
                                 Text("\(chip.playerName) \(chip.label)")
-                                    .font(.system(size: 10.5, weight: isChipSelected ? .bold : .medium))
-                                    .foregroundColor(isChipSelected ? PokerColors.gold : PokerColors.textPrimary)
+                                    .font(.system(size: 10.5, weight: isChipSelected ? .bold : .medium).monospacedDigit())
+                                    .foregroundColor(isChipSelected ? PokerColors.goldBright : PokerColors.textPrimary)
                                     .lineLimit(1)
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 3.5)
+                                    .padding(.horizontal, 9)
+                                    .padding(.vertical, 4)
                                     .background(
                                         Capsule().fill(
                                             isChipSelected
@@ -839,7 +853,7 @@ struct HandReplayScreen: View {
                                     )
                                     .overlay(
                                         Capsule().strokeBorder(
-                                            isChipSelected ? PokerColors.gold : accent.opacity(0.75),
+                                            isChipSelected ? PokerColors.borderGold : accent.opacity(0.75),
                                             lineWidth: isChipSelected ? 1.25 : 0.75
                                         )
                                     )
@@ -1644,9 +1658,7 @@ private struct ReplayBoardComboStrip: View {
         VStack(alignment: .leading, spacing: 6) {
             if let runTag {
                 HStack(spacing: 6) {
-                    Text(runTag)
-                        .font(.system(size: 10, weight: .heavy))
-                        .foregroundColor(PokerColors.gold)
+                    PokerStatusPill(text: runTag, tone: .gold)
                     if let runWinnerLabel, !runWinnerLabel.isEmpty {
                         Text(runWinnerLabel)
                             .font(.system(size: 11, weight: .bold))
@@ -1654,14 +1666,7 @@ private struct ReplayBoardComboStrip: View {
                             .lineLimit(1)
                     }
                     if let runHandLabel, !runHandLabel.isEmpty {
-                        Text(runHandLabel)
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundColor(PokerColors.signalGood)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 1)
-                            .background(PokerColors.emeraldAction.opacity(0.22))
-                            .clipShape(RoundedRectangle(cornerRadius: 6))
-                            .lineLimit(1)
+                        PokerStatusPill(text: runHandLabel, tone: .live)
                     }
                 }
             }
@@ -1695,8 +1700,8 @@ private struct ReplayBoardComboStrip: View {
 
                     if !holeCards.isEmpty && !boardCards.isEmpty {
                         Rectangle()
-                            .fill(PokerColors.surfaceElevated)
-                            .frame(width: 1, height: cardH)
+                            .fill(PokerColors.borderSubtle)
+                            .frame(width: 0.75, height: cardH)
                     }
 
                     if !boardCards.isEmpty {
@@ -1775,53 +1780,36 @@ struct ShareHandSheet: View {
                         .foregroundColor(PokerColors.errorTint)
                 }
 
-                Button {
-                    createShareLink()
-                } label: {
-                    HStack {
-                        if generating { ProgressView().tint(PokerColors.onGold) }
-                        Text(generating ? "Generating Link..." : "Create Share Link")
-                            .font(.system(size: 15, weight: .bold))
-                    }
-                    .foregroundColor(PokerColors.onGold)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 48)
-                    .background(PokerColors.gold)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                }
-                .disabled(generating)
+                PokerPrimaryButton(
+                    generating ? "Generating Link..." : "Create Share Link",
+                    systemImage: "link.badge.plus",
+                    isLoading: generating,
+                    isDisabled: generating,
+                    action: createShareLink
+                )
 
                 if let shareUrl {
-                    Divider().overlay(PokerColors.surfaceElevated)
+                    PokerHairlineDivider()
 
                     Text(shareUrl)
                         .font(.system(size: 12, design: .monospaced))
-                        .foregroundColor(PokerColors.gold)
+                        .foregroundColor(PokerColors.goldBright)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(12)
-                        .background(PokerColors.deepBg)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .background(PokerColors.deepBg, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                         .overlay(
-                            RoundedRectangle(cornerRadius: 12)
-                                .strokeBorder(PokerColors.goldSoft, lineWidth: 1)
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .strokeBorder(PokerColors.borderGold, lineWidth: 1)
                         )
 
                     HStack(spacing: 10) {
-                        Button {
+                        PokerSecondaryButton(
+                            copied ? "Copied!" : "Copy Link",
+                            systemImage: copied ? "checkmark" : "doc.on.doc",
+                            accentColor: copied ? PokerColors.signalGood : PokerColors.gold
+                        ) {
                             UIPasteboard.general.string = shareUrl
                             copied = true
-                        } label: {
-                            HStack(spacing: 6) {
-                                Image(systemName: "doc.on.doc")
-                                    .foregroundColor(PokerColors.gold)
-                                Text(copied ? "Copied!" : "Copy Link")
-                                    .foregroundColor(PokerColors.textPrimary)
-                            }
-                            .font(.system(size: 14, weight: .semibold))
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 46)
-                            .background(PokerColors.surfaceElevated)
-                            .clipShape(RoundedRectangle(cornerRadius: 12))
                         }
 
                         if let urlObj = URL(string: shareUrl) {
@@ -1834,9 +1822,8 @@ struct ShareHandSheet: View {
                                 .font(.system(size: 14))
                                 .foregroundColor(.white)
                                 .frame(maxWidth: .infinity)
-                                .frame(height: 46)
-                                .background(PokerColors.emeraldAction)
-                                .clipShape(RoundedRectangle(cornerRadius: 12))
+                                .frame(minHeight: 48)
+                                .background(PokerColors.emeraldAction, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                             }
                         }
                     }
@@ -1848,8 +1835,9 @@ struct ShareHandSheet: View {
             .padding(.top, 18)
             .padding(.bottom, 20)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .background(PokerColors.surfaceDark.ignoresSafeArea())
+            .background(PokerColors.sheetBg.ignoresSafeArea())
         .presentationDetents([.medium, .large])
+        .pokerSheetChrome()
     }
 
     private func createShareLink() {
@@ -1993,7 +1981,7 @@ private struct ReplayFairnessCardView: View {
             .buttonStyle(.plain)
 
             if expanded {
-                Divider().overlay(PokerColors.surfaceElevated)
+                PokerHairlineDivider()
 
                 // Plain-English verification checklist
                 VStack(alignment: .leading, spacing: 5) {
@@ -2052,7 +2040,7 @@ private struct ReplayFairnessCardView: View {
                     .buttonStyle(.plain)
 
                     if showTechnical {
-                        Divider().overlay(PokerColors.surfaceElevated)
+                        PokerHairlineDivider()
                         VStack(alignment: .leading, spacing: 8) {
                             if let proof {
                                 fairnessMonoBlock(title: "SHA-256 Hash", value: proof.hash, color: PokerColors.gold)
@@ -2098,7 +2086,7 @@ private struct ReplayFairnessCardView: View {
 
                             if let seedProof, let seedResult {
                                 if proof != nil {
-                                    Divider().overlay(PokerColors.surfaceElevated)
+                                    PokerHairlineDivider()
                                 }
                                 Text(
                                     seedVerified

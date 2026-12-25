@@ -72,7 +72,7 @@ struct LobbyScreen: View {
     var body: some View {
         VStack(spacing: 0) {
             topHeaderBar
-            Divider().overlay(PokerColors.surfaceElevated)
+            PokerHairlineDivider()
 
             if (infoNotice ?? lobbyNotice) != nil || statusError != nil {
                 VStack(spacing: 6) {
@@ -197,7 +197,7 @@ struct LobbyScreen: View {
                 onDismiss: { showAccountMenu = false }
             )
             .presentationDetents([.height(remoteConfig.stats.enabled ? 544 : 480), .medium])
-            .presentationDragIndicator(.visible)
+            .pokerSheetChrome()
         }
         .sheet(isPresented: $showFairDealGuide) {
             FairDealSecuritySheetView(
@@ -222,7 +222,7 @@ struct LobbyScreen: View {
         .sheet(isPresented: $showQuickSeatSheet) {
             quickSeatSheetView
                 .presentationDetents([.height(activeTables.contains(where: { $0.isQuickSeat }) ? 420 : 335)])
-                .presentationDragIndicator(.visible)
+                .pokerSheetChrome()
         }
         .sheet(isPresented: $showCreateSheet) {
             CreateStandaloneTableSheet(
@@ -364,8 +364,8 @@ struct LobbyScreen: View {
                     #endif
                 Button(action: onOpenBilling) {
                     Text(formatLobbyWalletLabel(walletCenti))
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(PokerColors.gold)
+                        .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                        .foregroundColor(PokerColors.goldBright)
                         .lineLimit(1)
                         .minimumScaleFactor(0.85)
                 }
@@ -397,39 +397,22 @@ struct LobbyScreen: View {
                 Image(systemName: "ellipsis.circle")
                     .font(.system(size: 19, weight: .medium))
                     .foregroundColor(PokerColors.textPrimary)
-                    .frame(width: 34, height: 34)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
             .accessibilityLabel("Account Menu")
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.leading, 14)
+        .padding(.trailing, 4)
+        .padding(.vertical, 6)
         .background(PokerColors.surfaceDark)
     }
 
     private var myStatsSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Divider()
-                .overlay(PokerColors.surfaceElevated.opacity(0.75))
-            HStack {
-                HStack(spacing: 8) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 9)
-                            .fill(PokerColors.gold.opacity(0.14))
-                            .frame(width: 30, height: 30)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 9)
-                                    .strokeBorder(PokerColors.gold.opacity(0.35), lineWidth: 1)
-                            )
-                        Image(systemName: "chart.bar.xaxis")
-                            .font(.system(size: 13.5, weight: .semibold))
-                            .foregroundColor(PokerColors.gold)
-                    }
-                    Text("Stats")
-                        .font(.system(size: 18, weight: .bold))
-                        .tracking(-0.2)
-                        .foregroundColor(PokerColors.textPrimary)
-                }
-                Spacer()
+            PokerHairlineDivider()
+            HStack(spacing: 8) {
+                PokerSectionHeader(title: "Stats", systemImage: "chart.bar.xaxis")
                 Button(action: onOpenStats) {
                     HStack(spacing: 2) {
                         Text("Open")
@@ -437,65 +420,47 @@ struct LobbyScreen: View {
                         Image(systemName: "chevron.right")
                             .font(.system(size: 10, weight: .bold))
                     }
-                    .foregroundColor(PokerColors.gold)
+                    .foregroundColor(PokerColors.goldBright)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
-                    .background(PokerColors.gold.opacity(0.12))
-                    .clipShape(Capsule())
-                    .overlay(
-                        Capsule()
-                            .strokeBorder(PokerColors.gold.opacity(0.35), lineWidth: 1)
-                    )
+                    .background(PokerColors.gold.opacity(0.12), in: Capsule())
+                    .overlay(Capsule().strokeBorder(PokerColors.borderGold, lineWidth: 1))
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("lobby_stats_open_btn")
             }
             Button(action: onOpenStats) {
-                if let st = myStats, st.handsDealt > 0 {
-                    HStack(spacing: 8) {
-                        lobbyStatKpi(label: "HANDS", value: "\(st.handsDealt)", valueColor: PokerColors.textPrimary)
-                        lobbyStatKpi(
-                            label: "VPIP",
-                            value: String(format: "%.0f%%", st.basics.vpip),
-                            valueColor: PokerColors.textPrimary
-                        )
-                        lobbyStatKpi(
-                            label: "PFR",
-                            value: String(format: "%.0f%%", st.basics.pfr),
-                            valueColor: PokerColors.textPrimary
-                        )
-                        let bb = st.basics.bbPer100
-                        let bbText = String(format: "%@%.1f", bb > 0.05 ? "+" : "", bb)
-                        let bbColor: Color = bb > 0.05 ? PokerColors.signalGood : (bb < -0.05 ? PokerColors.signalPoor : PokerColors.textPrimary)
-                        lobbyStatKpi(label: "BB/100", value: bbText, valueColor: bbColor)
+                PokerSurfaceCard(accentBorder: false, cornerRadius: 14, padding: 12) {
+                    if let st = myStats, st.handsDealt > 0 {
+                        HStack(spacing: 8) {
+                            lobbyStatKpi(label: "HANDS", value: "\(st.handsDealt)", valueColor: PokerColors.textPrimary)
+                            lobbyStatKpi(
+                                label: "VPIP",
+                                value: String(format: "%.0f%%", st.basics.vpip),
+                                valueColor: PokerColors.textPrimary
+                            )
+                            lobbyStatKpi(
+                                label: "PFR",
+                                value: String(format: "%.0f%%", st.basics.pfr),
+                                valueColor: PokerColors.textPrimary
+                            )
+                            let bb = st.basics.bbPer100
+                            let bbText = String(format: "%@%.1f", bb > 0.05 ? "+" : "", bb)
+                            let bbColor: Color = bb > 0.05 ? PokerColors.signalGood : (bb < -0.05 ? PokerColors.signalPoor : PokerColors.textPrimary)
+                            lobbyStatKpi(label: "BB/100", value: bbText, valueColor: bbColor)
+                        }
+                    } else {
+                        HStack(spacing: 12) {
+                            Text(myStats == nil ? "Loading VPIP, PFR & BB/100…" : "Play hands to unlock VPIP, PFR & BB/100")
+                                .font(.system(size: 12))
+                                .foregroundColor(PokerColors.textMuted)
+                                .lineLimit(1)
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundColor(PokerColors.textMuted)
+                        }
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 12)
-                    .frame(maxWidth: .infinity)
-                    .background(PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 14))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 14)
-                            .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
-                    )
-                } else {
-                    HStack(spacing: 12) {
-                        Text(myStats == nil ? "Loading VPIP, PFR & BB/100…" : "Play hands to unlock VPIP, PFR & BB/100")
-                            .font(.system(size: 12))
-                            .foregroundColor(PokerColors.textMuted)
-                            .lineLimit(1)
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 11, weight: .bold))
-                            .foregroundColor(PokerColors.textMuted)
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 12)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 14))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 14)
-                            .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
-                    )
                 }
             }
             .buttonStyle(.plain)
@@ -507,7 +472,7 @@ struct LobbyScreen: View {
     private func lobbyStatKpi(label: String, value: String, valueColor: Color) -> some View {
         VStack(spacing: 2) {
             Text(value)
-                .font(.system(size: 15, weight: .heavy))
+                .font(.system(size: 15, weight: .heavy).monospacedDigit())
                 .foregroundColor(valueColor)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
@@ -520,66 +485,42 @@ struct LobbyScreen: View {
         .frame(maxWidth: .infinity)
         .padding(.horizontal, 6)
         .padding(.vertical, 8)
-        .background(Color(hex: 0x0E1B16), in: RoundedRectangle(cornerRadius: 10))
+        .background(PokerColors.deepBg.opacity(0.65), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(PokerColors.borderSubtle.opacity(0.6), lineWidth: 0.75)
+        )
     }
 
     private var savedHandsSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Divider()
-                .overlay(PokerColors.surfaceElevated.opacity(0.75))
-            HStack {
-                HStack(spacing: 8) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 9)
-                            .fill(PokerColors.gold.opacity(0.14))
-                            .frame(width: 30, height: 30)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 9)
-                                    .strokeBorder(PokerColors.gold.opacity(0.35), lineWidth: 1)
-                            )
-                        Image(systemName: "bookmark.fill")
-                            .font(.system(size: 13.5, weight: .semibold))
-                            .foregroundColor(PokerColors.gold)
-                    }
-                    Text("Saved Hands")
-                        .font(.system(size: 18, weight: .bold))
-                        .tracking(-0.2)
-                        .foregroundColor(PokerColors.textPrimary)
-                }
-                Spacer()
+            PokerHairlineDivider()
+            HStack(spacing: 8) {
+                PokerSectionHeader(title: "Saved Hands", systemImage: "bookmark.fill")
                 Button(action: onOpenSavedHands) {
                     HStack(spacing: 2) {
                         Text(savedHands.count > 3 ? "Show All (\(savedHands.count))" : "Open")
-                            .font(.system(size: 12, weight: .semibold))
+                            .font(.system(size: 12, weight: .semibold).monospacedDigit())
                         Image(systemName: "chevron.right")
                             .font(.system(size: 10, weight: .bold))
                     }
-                    .foregroundColor(PokerColors.gold)
+                    .foregroundColor(PokerColors.goldBright)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
-                    .background(PokerColors.gold.opacity(0.12))
-                    .clipShape(Capsule())
-                    .overlay(
-                        Capsule()
-                            .strokeBorder(PokerColors.gold.opacity(0.35), lineWidth: 1)
-                    )
+                    .background(PokerColors.gold.opacity(0.12), in: Capsule())
+                    .overlay(Capsule().strokeBorder(PokerColors.borderGold, lineWidth: 1))
+                    .lineLimit(1)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("lobby_saved_hands_open_btn")
             }
             if savedHands.isEmpty {
                 Button(action: onOpenSavedHands) {
-                    Text("No saved hands yet. Bookmark hands during replay to revisit them here.")
-                        .font(.system(size: 12))
-                        .foregroundColor(PokerColors.textMuted)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 14)
-                        .background(PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 14))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 14)
-                                .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
-                        )
+                    PokerSurfaceCard(accentBorder: false, cornerRadius: 14, padding: 14) {
+                        Text("No saved hands yet. Bookmark hands during replay to revisit them here.")
+                            .font(.system(size: 12))
+                            .foregroundColor(PokerColors.textMuted)
+                    }
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("lobby_saved_hands_card")
@@ -613,40 +554,35 @@ struct LobbyScreen: View {
         return Button {
             onOpenHandReplay(hand.handId)
         } label: {
-            HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .font(.system(size: 13.5, weight: .bold))
-                        .foregroundColor(PokerColors.textPrimary)
-                        .lineLimit(1)
-                    if !subtitle.isEmpty {
-                        Text(subtitle)
-                            .font(.system(size: 11))
-                            .foregroundColor(PokerColors.textMuted)
+            PokerSurfaceCard(accentBorder: false, cornerRadius: 12, padding: 12) {
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(title)
+                            .font(.system(size: 13.5, weight: .bold).monospacedDigit())
+                            .foregroundColor(PokerColors.textPrimary)
                             .lineLimit(1)
+                        if !subtitle.isEmpty {
+                            Text(subtitle)
+                                .font(.system(size: 11).monospacedDigit())
+                                .foregroundColor(PokerColors.textMuted)
+                                .lineLimit(1)
+                        }
+                    }
+                    Spacer(minLength: 8)
+                    if let delta = hand.viewerNetDelta {
+                        let deltaText = delta > 0 ? "+\(delta.formatted())" : delta.formatted()
+                        let deltaColor: Color = delta > 0 ? PokerColors.signalGood : (delta < 0 ? PokerColors.signalPoor : PokerColors.textMuted)
+                        Text(deltaText)
+                            .font(.system(size: 12.5, weight: .bold).monospacedDigit())
+                            .foregroundColor(deltaColor)
+                            .lineLimit(1)
+                    } else {
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundColor(PokerColors.textMuted)
                     }
                 }
-                Spacer(minLength: 8)
-                if let delta = hand.viewerNetDelta {
-                    let deltaText = delta > 0 ? "+\(delta.formatted())" : delta.formatted()
-                    let deltaColor: Color = delta > 0 ? PokerColors.signalGood : (delta < 0 ? PokerColors.signalPoor : PokerColors.textMuted)
-                    Text(deltaText)
-                        .font(.system(size: 12.5, weight: .bold))
-                        .foregroundColor(deltaColor)
-                } else {
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundColor(PokerColors.textMuted)
-                }
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 12))
-            .overlay(
-                RoundedRectangle(cornerRadius: 12)
-                    .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
-            )
         }
         .buttonStyle(.plain)
     }
@@ -684,28 +620,9 @@ struct LobbyScreen: View {
 
     private var myClubsSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Divider()
-                .overlay(PokerColors.surfaceElevated.opacity(0.75))
-            HStack {
-                HStack(spacing: 8) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 9)
-                            .fill(PokerColors.gold.opacity(0.14))
-                            .frame(width: 30, height: 30)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 9)
-                                    .strokeBorder(PokerColors.gold.opacity(0.35), lineWidth: 1)
-                            )
-                        Image(systemName: "person.3.fill")
-                            .font(.system(size: 13.5, weight: .semibold))
-                            .foregroundColor(PokerColors.gold)
-                    }
-                    Text("Clubs")
-                        .font(.system(size: 18, weight: .bold))
-                        .tracking(-0.2)
-                        .foregroundColor(PokerColors.textPrimary)
-                }
-                Spacer()
+            PokerHairlineDivider()
+            HStack(spacing: 8) {
+                PokerSectionHeader(title: "Clubs", systemImage: "person.3.fill")
                 Button(action: onOpenClubs) {
                     HStack(spacing: 3) {
                         Text(myClubs.isEmpty ? "Create / Join" : "Manage / Join")
@@ -713,49 +630,42 @@ struct LobbyScreen: View {
                         Image(systemName: "chevron.right")
                             .font(.system(size: 10, weight: .bold))
                     }
-                    .foregroundColor(PokerColors.gold)
+                    .foregroundColor(PokerColors.goldBright)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
-                    .background(PokerColors.gold.opacity(0.12))
-                    .clipShape(Capsule())
-                    .overlay(
-                        Capsule()
-                            .strokeBorder(PokerColors.gold.opacity(0.35), lineWidth: 1)
-                    )
+                    .background(PokerColors.gold.opacity(0.12), in: Capsule())
+                    .overlay(Capsule().strokeBorder(PokerColors.borderGold, lineWidth: 1))
+                    .lineLimit(1)
                 }
                 .buttonStyle(.plain)
             }
 
             if myClubs.isEmpty {
                 Button(action: onOpenClubs) {
-                    HStack(spacing: 12) {
-                        Image(systemName: "person.3.fill")
-                            .font(.system(size: 20))
-                            .foregroundColor(PokerColors.gold)
-                            .frame(width: 40, height: 40)
-                            .background(PokerColors.goldSoft)
-                            .clipShape(RoundedRectangle(cornerRadius: 12))
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Create or Join a Club")
-                                .font(.system(size: 14, weight: .bold))
-                                .foregroundColor(PokerColors.textPrimary)
-                            Text("Host private club games with persistent ledgers")
-                                .font(.system(size: 11.5))
+                    PokerSurfaceCard(accentBorder: false, cornerRadius: 14, padding: 12) {
+                        HStack(spacing: 12) {
+                            Image(systemName: "person.3.fill")
+                                .font(.system(size: 20))
+                                .foregroundColor(PokerColors.gold)
+                                .frame(width: 40, height: 40)
+                                .background(PokerColors.gold.opacity(0.14), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(PokerColors.borderGold.opacity(0.6), lineWidth: 1))
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Create or Join a Club")
+                                    .font(.system(size: 14, weight: .bold))
+                                    .foregroundColor(PokerColors.textPrimary)
+                                    .lineLimit(1)
+                                Text("Host private club games with persistent ledgers")
+                                    .font(.system(size: 11.5))
+                                    .foregroundColor(PokerColors.textMuted)
+                                    .lineLimit(1)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 12, weight: .semibold))
                                 .foregroundColor(PokerColors.textMuted)
-                                .lineLimit(1)
                         }
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundColor(PokerColors.textMuted)
                     }
-                    .padding(12)
-                    .background(PokerColors.surfaceDark)
-                    .clipShape(RoundedRectangle(cornerRadius: 14))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 14)
-                            .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
-                    )
                 }
                 .buttonStyle(.plain)
             } else {
@@ -807,26 +717,9 @@ struct LobbyScreen: View {
 
     private var myTournamentsSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Divider()
-                .overlay(PokerColors.surfaceElevated.opacity(0.75))
+            PokerHairlineDivider()
             HStack(spacing: 8) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 9)
-                        .fill(PokerColors.gold.opacity(0.14))
-                        .frame(width: 30, height: 30)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 9)
-                                .strokeBorder(PokerColors.gold.opacity(0.35), lineWidth: 1)
-                        )
-                    Image(systemName: "trophy.fill")
-                        .font(.system(size: 13.5, weight: .semibold))
-                        .foregroundColor(PokerColors.gold)
-                }
-                Text("Tournaments")
-                    .font(.system(size: 18, weight: .bold))
-                    .tracking(-0.2)
-                    .foregroundColor(PokerColors.textPrimary)
-                Spacer()
+                PokerSectionHeader(title: "Tournaments", systemImage: "trophy.fill")
                 if myTournaments.count > 3 {
                     Button {
                         withAnimation(.easeInOut(duration: 0.2)) {
@@ -834,12 +727,13 @@ struct LobbyScreen: View {
                         }
                     } label: {
                         Text(showAllTournaments ? "Show Less" : "Show All (\(myTournaments.count))")
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundColor(PokerColors.gold)
+                            .font(.system(size: 12, weight: .bold).monospacedDigit())
+                            .foregroundColor(PokerColors.goldBright)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 5)
                             .background(PokerColors.gold.opacity(0.12), in: Capsule())
-                            .overlay(Capsule().strokeBorder(PokerColors.gold.opacity(0.35), lineWidth: 1))
+                            .overlay(Capsule().strokeBorder(PokerColors.borderGold, lineWidth: 1))
+                            .lineLimit(1)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("lobby_tournaments_toggle")
@@ -855,33 +749,31 @@ struct LobbyScreen: View {
                             mt.inviteCode.isEmpty ? nil : mt.inviteCode
                         )
                     } label: {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(mt.name)
-                                    .font(.system(size: 13.5, weight: .bold))
-                                    .foregroundColor(PokerColors.textPrimary)
-                                    .lineLimit(1)
-                                let guestSuffix = mt.clubMembershipStatus == "active" ? "" : " • Guest"
-                                Text("\(mt.clubName) • \(mt.status.displayLabel)\(guestSuffix)")
-                                    .font(.system(size: 11))
-                                    .foregroundColor(PokerColors.gold)
-                                    .lineLimit(1)
+                        PokerSurfaceCard(accentBorder: true, cornerRadius: 12, padding: 12) {
+                            HStack(spacing: 8) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(mt.name)
+                                        .font(.system(size: 13.5, weight: .bold))
+                                        .foregroundColor(PokerColors.textPrimary)
+                                        .lineLimit(1)
+                                    let guestSuffix = mt.clubMembershipStatus == "active" ? "" : " • Guest"
+                                    Text("\(mt.clubName) • \(mt.status.displayLabel)\(guestSuffix)")
+                                        .font(.system(size: 11))
+                                        .foregroundColor(PokerColors.goldBright)
+                                        .lineLimit(1)
+                                }
+                                Spacer(minLength: 4)
+                                PokerStatusPill(
+                                    text: (mt.myStatus == .seated && mt.tableId != nil) ? "Play" : "Open",
+                                    tone: (mt.myStatus == .seated && mt.tableId != nil) ? .live : .gold
+                                )
                             }
-                            Spacer()
-                            Text((mt.myStatus == .seated && mt.tableId != nil) ? "Play →" : "Open →")
-                                .font(.system(size: 12, weight: .bold))
-                                .foregroundColor(PokerColors.gold)
                         }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 10)
-                        .background(Color(hex: 0x10261F), in: RoundedRectangle(cornerRadius: 12))
-                        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(PokerColors.gold.opacity(0.45), lineWidth: 1))
                     }
                     .buttonStyle(.plain)
                 }
             }
-            Divider()
-                .overlay(PokerColors.surfaceElevated.opacity(0.75))
+            PokerHairlineDivider()
                 .padding(.top, 4)
         }
     }
@@ -896,63 +788,50 @@ struct LobbyScreen: View {
                 onOpenClubs()
             }
         } label: {
-            VStack(alignment: .leading, spacing: 9) {
-                HStack(spacing: 8) {
-                    Text(initial.isEmpty ? "C" : initial)
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundColor(PokerColors.gold)
-                        .frame(width: 28, height: 28)
-                        .background(PokerColors.feltCenter)
-                        .clipShape(Circle())
-                        .overlay(
-                            Circle()
-                                .strokeBorder(PokerColors.gold.opacity(0.45), lineWidth: 1)
-                        )
-                    Text(club.name)
-                        .font(.system(size: 14.5, weight: .bold))
-                        .foregroundColor(PokerColors.textPrimary)
-                        .lineLimit(1)
-                    Spacer(minLength: 4)
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundColor(PokerColors.textMuted)
-                }
-                HStack(spacing: 6) {
-                    Text(club.isPending ? "Pending" : (club.role.isEmpty ? "Member" : club.role))
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundColor(club.isPending ? PokerColors.signalFair : PokerColors.gold)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 2.5)
-                        .background(club.isPending ? PokerColors.signalFair.opacity(0.16) : PokerColors.goldSoft)
-                        .clipShape(Capsule())
-                    if liveCount > 0 {
-                        HStack(spacing: 4) {
-                            Circle()
-                                .fill(PokerColors.signalGood)
-                                .frame(width: 6, height: 6)
-                            Text("\(liveCount) live")
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundColor(PokerColors.signalGood)
-                        }
-                    } else {
-                        Text("Idle")
-                            .font(.system(size: 11))
+            PokerSurfaceCard(accentBorder: false, cornerRadius: 14, padding: 12) {
+                VStack(alignment: .leading, spacing: 9) {
+                    HStack(spacing: 8) {
+                        Text(initial.isEmpty ? "C" : initial)
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundColor(PokerColors.goldBright)
+                            .frame(width: 28, height: 28)
+                            .background(PokerColors.feltCenter)
+                            .clipShape(Circle())
+                            .overlay(
+                                Circle()
+                                    .strokeBorder(PokerColors.borderGold, lineWidth: 1)
+                            )
+                        Text(club.name)
+                            .font(.system(size: 14.5, weight: .bold))
+                            .foregroundColor(PokerColors.textPrimary)
+                            .lineLimit(1)
+                        Spacer(minLength: 4)
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 11, weight: .bold))
                             .foregroundColor(PokerColors.textMuted)
                     }
-                    Spacer(minLength: 0)
+                    HStack(spacing: 6) {
+                        PokerStatusPill(
+                            text: club.isPending ? "Pending" : (club.role.isEmpty ? "Member" : club.role),
+                            tone: club.isPending ? .gold : .neutral
+                        )
+                        if liveCount > 0 {
+                            PokerStatusPill(text: "\(liveCount) live", tone: .live, leadingDot: true)
+                        } else {
+                            Text("Idle")
+                                .font(.system(size: 11))
+                                .foregroundColor(PokerColors.textMuted)
+                                .lineLimit(1)
+                        }
+                        Spacer(minLength: 0)
+                    }
                 }
             }
-            .padding(12)
             .frame(maxWidth: fixedWidth ?? .infinity, alignment: .leading)
             .frame(width: fixedWidth)
-            .background(PokerColors.surfaceDark)
-            .clipShape(RoundedRectangle(cornerRadius: 14))
             .overlay(
-                RoundedRectangle(cornerRadius: 14)
-                    .strokeBorder(
-                        liveCount > 0 ? PokerColors.emeraldAction.opacity(0.55) : PokerColors.surfaceElevated,
-                        lineWidth: 1
-                    )
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(liveCount > 0 ? PokerColors.borderEmerald : Color.clear, lineWidth: 1)
             )
         }
         .buttonStyle(.plain)
@@ -961,23 +840,23 @@ struct LobbyScreen: View {
     private var tablesSectionHeader: some View {
         let displayedTableCount = showTerminatedTab ? terminatedTables.count : activeTables.count
         return VStack(alignment: .leading, spacing: 10) {
-            HStack {
+            HStack(spacing: 8) {
                 HStack(spacing: 8) {
                     ZStack {
-                        RoundedRectangle(cornerRadius: 9)
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
                             .fill(PokerColors.gold.opacity(0.14))
-                            .frame(width: 30, height: 30)
+                            .frame(width: 28, height: 28)
                             .overlay(
-                                RoundedRectangle(cornerRadius: 9)
-                                    .strokeBorder(PokerColors.gold.opacity(0.35), lineWidth: 1)
+                                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                    .strokeBorder(PokerColors.borderGold.opacity(0.6), lineWidth: 1)
                             )
                         PokerTableIcon()
-                            .frame(width: 20, height: 14)
+                            .frame(width: 19, height: 13)
                     }
                     Text("Tables")
-                        .font(.system(size: 18, weight: .bold))
-                        .tracking(-0.2)
+                        .font(.system(size: 14, weight: .bold))
                         .foregroundColor(PokerColors.textPrimary)
+                        .lineLimit(1)
                 }
                 Spacer()
                 if displayedTableCount > 3 {
@@ -987,12 +866,13 @@ struct LobbyScreen: View {
                         }
                     } label: {
                         Text(showAllTables ? "Show Less" : "Show All (\(displayedTableCount))")
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundColor(PokerColors.gold)
+                            .font(.system(size: 12, weight: .bold).monospacedDigit())
+                            .foregroundColor(PokerColors.goldBright)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 5)
                             .background(PokerColors.gold.opacity(0.12), in: Capsule())
-                            .overlay(Capsule().strokeBorder(PokerColors.gold.opacity(0.35), lineWidth: 1))
+                            .overlay(Capsule().strokeBorder(PokerColors.borderGold, lineWidth: 1))
+                            .lineLimit(1)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("lobby_tables_toggle")
@@ -1009,8 +889,8 @@ struct LobbyScreen: View {
                     .font(.system(size: 20, weight: .heavy))
                     .foregroundColor(PokerColors.textPrimary)
                 Text("Jump straight into a 10/20 table — no invite needed")
-                    .font(.system(size: 12.5))
-                    .foregroundColor(PokerColors.gold)
+                    .font(.system(size: 12.5).monospacedDigit())
+                    .foregroundColor(PokerColors.goldBright)
             }
             quickSeatSelectors
             Button {
@@ -1086,7 +966,7 @@ struct LobbyScreen: View {
         }
         .padding(20)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(PokerColors.surfaceDark.ignoresSafeArea())
+        .background(PokerColors.sheetBg.ignoresSafeArea())
     }
 
     private var quickSeatSelectors: some View {
@@ -1406,15 +1286,14 @@ struct LobbyScreen: View {
     private func tabChip(title: String, selected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 13, weight: .semibold))
+                .font(.system(size: 13, weight: .semibold).monospacedDigit())
                 .foregroundColor(selected ? PokerColors.onGold : PokerColors.textPrimary)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 7)
-                .background(selected ? PokerColors.gold : PokerColors.surfaceDark)
-                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .background(selected ? PokerColors.gold : PokerColors.cardGradientBottom, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 10)
-                        .strokeBorder(selected ? PokerColors.gold : PokerColors.surfaceElevated, lineWidth: 1)
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(selected ? PokerColors.goldBright.opacity(0.65) : PokerColors.borderSubtle, lineWidth: 1)
                 )
         }
         .buttonStyle(.plain)
@@ -1442,13 +1321,11 @@ struct LobbyScreen: View {
     }
 
     private func emptyCard(_ text: String) -> some View {
-        Text(text)
-            .font(.system(size: 13))
-            .foregroundColor(PokerColors.textMuted)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(16)
-            .background(PokerColors.surfaceDark)
-            .clipShape(RoundedRectangle(cornerRadius: 14))
+        PokerSurfaceCard(accentBorder: false, cornerRadius: 14, padding: 16) {
+            Text(text)
+                .font(.system(size: 13))
+                .foregroundColor(PokerColors.textMuted)
+        }
     }
 
     private func activeTableRow(_ table: ActiveTableView) -> some View {
@@ -1460,178 +1337,32 @@ struct LobbyScreen: View {
                 table.tableId
             )
         }
-        return VStack(alignment: .leading, spacing: 8) {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 8) {
-                    if table.tournamentId != nil {
-                        HStack(spacing: 6) {
-                            Text("TOURNAMENT")
-                                .font(.system(size: 9.5, weight: .heavy))
-                                .foregroundColor(PokerColors.onGold)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(PokerColors.gold, in: Capsule())
-                            let tTitle = table.tournamentName?.trimmingCharacters(in: .whitespacesAndNewlines)
-                            let clubTitle = table.clubName?.trimmingCharacters(in: .whitespacesAndNewlines)
-                            let label = (tTitle?.isEmpty == false)
-                                ? tTitle!
-                                : ((clubTitle?.isEmpty == false) ? clubTitle! : "Tournament")
-                            Text(label)
-                                .font(.system(size: 11.5, weight: .bold))
-                                .foregroundColor(PokerColors.gold)
-                                .lineLimit(1)
-                        }
-                    } else if let clubId = table.clubId {
-                        let cleanClub = table.clubName?.trimmingCharacters(in: .whitespacesAndNewlines)
-                        let clubLabel = (cleanClub?.isEmpty == false) ? cleanClub! : (clubNameById[clubId] ?? "Club")
-                        Text(clubLabel)
-                            .font(.system(size: 11.5, weight: .bold))
-                            .foregroundColor(PokerColors.gold)
-                            .lineLimit(1)
-                    } else if table.isQuickSeat {
-                        Text("Quick Seat")
-                            .font(.system(size: 11.5, weight: .bold))
-                            .foregroundColor(PokerColors.gold)
-                            .lineLimit(1)
-                    } else {
-                        Text("Private Table")
-                            .font(.system(size: 11.5, weight: .semibold))
-                            .foregroundColor(PokerColors.textMuted)
-                    }
-                    Spacer(minLength: 4)
-                    HStack(spacing: 4) {
-                        if table.seatedPlayers > 0 {
-                            Circle()
-                                .fill(PokerColors.signalGood)
-                                .frame(width: 6, height: 6)
-                        } else {
-                            Image(systemName: "person.2.fill")
-                                .font(.system(size: 10))
-                                .foregroundColor(PokerColors.textMuted)
-                        }
-                        Text("\(table.seatedPlayers)/\(table.maxSeats)")
-                            .font(.system(size: 11.5, weight: .bold))
-                            .foregroundColor(table.seatedPlayers > 0 ? PokerColors.signalGood : PokerColors.textMuted)
-                    }
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(PokerColors.surfaceElevated.opacity(0.65))
-                    .clipShape(Capsule())
-                }
-
-                HStack(spacing: 6) {
-                    Text(table.tableName)
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundColor(PokerColors.textPrimary)
-                        .lineLimit(1)
-                    if table.terminating {
-                        Text("Closing")
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundColor(PokerColors.signalPoor)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(PokerColors.crimsonFold.opacity(0.22))
-                            .clipShape(RoundedRectangle(cornerRadius: 6))
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            HStack(spacing: 8) {
-                if table.tournamentId != nil {
-                    Text("\(table.variant.uppercased()) • Blinds \(table.smallBlind)/\(table.bigBlind)")
-                        .font(.system(size: 12))
-                        .foregroundColor(PokerColors.textMuted)
-                        .lineLimit(1)
-
-                    Spacer(minLength: 4)
-
-                    Button {
-                        openTable()
-                    } label: {
-                        Text("Play")
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundColor(PokerColors.onGold)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 5)
-                            .background(PokerColors.gold, in: RoundedRectangle(cornerRadius: 9))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Play Tournament Table")
-                } else {
-                    let hostSuffix: String = {
-                        if table.isQuickSeat { return "" }
-                        guard let host = table.launchedByName?.trimmingCharacters(in: .whitespacesAndNewlines), !host.isEmpty else {
-                            return ""
-                        }
-                        return " • Host: \(host)"
-                    }()
-                    Text("\(table.variant.uppercased()) • \(table.smallBlind)/\(table.bigBlind) • Buy-in \(table.minBuyin.formatted())–\(table.maxBuyin.formatted())\(hostSuffix)")
-                        .font(.system(size: 12))
-                        .foregroundColor(PokerColors.textMuted)
-                        .lineLimit(1)
-
-                    Spacer(minLength: 4)
-
-                    Button {
-                        onOpenTableLedger(String(table.tableId), table.tableName)
-                    } label: {
-                        Text("Ledger")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundColor(PokerColors.gold)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 9)
-                                    .strokeBorder(PokerColors.gold.opacity(0.65), lineWidth: 1)
-                            )
-                    }
-                    .buttonStyle(.plain)
-
-                    if table.canTerminate && !table.terminating {
-                        Button {
-                            terminateTarget = table
-                        } label: {
-                            Text(table.isQuickSeat ? "Leave" : "End")
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundColor(PokerColors.errorTint)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 5)
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 9)
-                                        .strokeBorder(PokerColors.crimsonFold.opacity(0.75), lineWidth: 1)
-                                )
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(table.isQuickSeat ? "Leave Quick Seat Table" : "End Table")
-                    }
-                }
-            }
-        }
-        .padding(14)
-        .background(PokerColors.surfaceDark)
-        .clipShape(RoundedRectangle(cornerRadius: 14))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14)
-                .strokeBorder(PokerColors.surfaceElevated.opacity(0.8), lineWidth: 1)
-        )
-        .contentShape(Rectangle())
-        .onTapGesture {
-            openTable()
-        }
-    }
-
-    private func terminatedTableRow(_ table: TerminatedTableView) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Button {
-                onOpenTableLedger(String(table.tableId), table.tableName)
-            } label: {
+        return PokerSurfaceCard(accentBorder: table.tournamentId != nil, cornerRadius: 14, padding: 14) {
+            VStack(alignment: .leading, spacing: 8) {
                 VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        if let clubId = table.clubId {
+                    HStack(spacing: 8) {
+                        if table.tournamentId != nil {
+                            HStack(spacing: 6) {
+                                PokerStatusPill(text: "TOURNAMENT", tone: .gold)
+                                let tTitle = table.tournamentName?.trimmingCharacters(in: .whitespacesAndNewlines)
+                                let clubTitle = table.clubName?.trimmingCharacters(in: .whitespacesAndNewlines)
+                                let label = (tTitle?.isEmpty == false)
+                                    ? tTitle!
+                                    : ((clubTitle?.isEmpty == false) ? clubTitle! : "Tournament")
+                                Text(label)
+                                    .font(.system(size: 11.5, weight: .bold))
+                                    .foregroundColor(PokerColors.goldBright)
+                                    .lineLimit(1)
+                            }
+                        } else if let clubId = table.clubId {
                             let cleanClub = table.clubName?.trimmingCharacters(in: .whitespacesAndNewlines)
                             let clubLabel = (cleanClub?.isEmpty == false) ? cleanClub! : (clubNameById[clubId] ?? "Club")
                             Text(clubLabel)
+                                .font(.system(size: 11.5, weight: .bold))
+                                .foregroundColor(PokerColors.gold)
+                                .lineLimit(1)
+                        } else if table.isQuickSeat {
+                            Text("Quick Seat")
                                 .font(.system(size: 11.5, weight: .bold))
                                 .foregroundColor(PokerColors.gold)
                                 .lineLimit(1)
@@ -1639,73 +1370,183 @@ struct LobbyScreen: View {
                             Text("Private Table")
                                 .font(.system(size: 11.5, weight: .semibold))
                                 .foregroundColor(PokerColors.textMuted)
+                                .lineLimit(1)
                         }
-                        Spacer()
-                        Text("Ended")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundColor(PokerColors.textMuted)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(PokerColors.surfaceElevated.opacity(0.55))
-                            .clipShape(Capsule())
-                    }
-                    Text(table.tableName)
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundColor(PokerColors.textPrimary)
-                        .lineLimit(1)
-                }
-            }
-            .buttonStyle(.plain)
-
-            HStack(spacing: 8) {
-                Text("\(table.variant.uppercased()) • \(table.smallBlind)/\(table.bigBlind)")
-                    .font(.system(size: 12))
-                    .foregroundColor(PokerColors.textMuted)
-
-                Spacer(minLength: 4)
-
-                HStack(spacing: 6) {
-                    Button {
-                        onOpenHandHistory(String(table.tableId), table.tableName)
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "clock.arrow.circlepath")
-                                .font(.system(size: 11))
-                            Text("Hands")
-                                .font(.system(size: 12, weight: .semibold))
-                        }
-                        .foregroundColor(PokerColors.textPrimary)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 9)
-                                .strokeBorder(Color.white.opacity(0.25), lineWidth: 1)
+                        Spacer(minLength: 4)
+                        PokerStatusPill(
+                            text: "\(table.seatedPlayers)/\(table.maxSeats)",
+                            tone: table.seatedPlayers > 0 ? .live : .neutral,
+                            leadingDot: table.seatedPlayers > 0,
+                            systemImage: table.seatedPlayers > 0 ? nil : "person.2.fill"
                         )
                     }
 
-                    Button {
-                        onOpenTableLedger(String(table.tableId), table.tableName)
-                    } label: {
-                        Text("Ledger")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundColor(PokerColors.gold)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 9)
-                                    .strokeBorder(PokerColors.gold.opacity(0.65), lineWidth: 1)
-                            )
+                    HStack(spacing: 6) {
+                        Text(table.tableName)
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundColor(PokerColors.textPrimary)
+                            .lineLimit(1)
+                        if table.terminating {
+                            PokerStatusPill(text: "Closing", tone: .danger)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                HStack(spacing: 8) {
+                    if table.tournamentId != nil {
+                        Text("\(table.variant.uppercased()) • Blinds \(table.smallBlind)/\(table.bigBlind)")
+                            .font(.system(size: 12).monospacedDigit())
+                            .foregroundColor(PokerColors.textMuted)
+                            .lineLimit(1)
+
+                        Spacer(minLength: 4)
+
+                        Button {
+                            openTable()
+                        } label: {
+                            Text("Play")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundColor(PokerColors.onGold)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 5)
+                                .background(PokerColors.gold, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Play Tournament Table")
+                    } else {
+                        let hostSuffix: String = {
+                            if table.isQuickSeat { return "" }
+                            guard let host = table.launchedByName?.trimmingCharacters(in: .whitespacesAndNewlines), !host.isEmpty else {
+                                return ""
+                            }
+                            return " • Host: \(host)"
+                        }()
+                        Text("\(table.variant.uppercased()) • \(table.smallBlind)/\(table.bigBlind) • Buy-in \(table.minBuyin.formatted())–\(table.maxBuyin.formatted())\(hostSuffix)")
+                            .font(.system(size: 12).monospacedDigit())
+                            .foregroundColor(PokerColors.textMuted)
+                            .lineLimit(1)
+
+                        Spacer(minLength: 4)
+
+                        Button {
+                            onOpenTableLedger(String(table.tableId), table.tableName)
+                        } label: {
+                            Text("Ledger")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundColor(PokerColors.gold)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                        .strokeBorder(PokerColors.borderGold, lineWidth: 1)
+                                )
+                        }
+                        .buttonStyle(.plain)
+
+                        if table.canTerminate && !table.terminating {
+                            Button {
+                                terminateTarget = table
+                            } label: {
+                                Text(table.isQuickSeat ? "Leave" : "End")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundColor(PokerColors.errorTint)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 5)
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                            .strokeBorder(PokerColors.crimsonFold.opacity(0.75), lineWidth: 1)
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(table.isQuickSeat ? "Leave Quick Seat Table" : "End Table")
+                        }
                     }
                 }
             }
         }
-        .padding(14)
-        .background(PokerColors.surfaceDark)
-        .clipShape(RoundedRectangle(cornerRadius: 14))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14)
-                .strokeBorder(PokerColors.surfaceElevated.opacity(0.8), lineWidth: 1)
-        )
+        .contentShape(Rectangle())
+        .onTapGesture {
+            openTable()
+        }
+    }
+
+    private func terminatedTableRow(_ table: TerminatedTableView) -> some View {
+        PokerSurfaceCard(accentBorder: false, cornerRadius: 14, padding: 14) {
+            VStack(alignment: .leading, spacing: 8) {
+                Button {
+                    onOpenTableLedger(String(table.tableId), table.tableName)
+                } label: {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            if let clubId = table.clubId {
+                                let cleanClub = table.clubName?.trimmingCharacters(in: .whitespacesAndNewlines)
+                                let clubLabel = (cleanClub?.isEmpty == false) ? cleanClub! : (clubNameById[clubId] ?? "Club")
+                                Text(clubLabel)
+                                    .font(.system(size: 11.5, weight: .bold))
+                                    .foregroundColor(PokerColors.gold)
+                                    .lineLimit(1)
+                            } else {
+                                Text("Private Table")
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .foregroundColor(PokerColors.textMuted)
+                                    .lineLimit(1)
+                            }
+                            Spacer()
+                            PokerStatusPill(text: "Ended", tone: .neutral)
+                        }
+                        Text(table.tableName)
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundColor(PokerColors.textPrimary)
+                            .lineLimit(1)
+                    }
+                }
+                .buttonStyle(.plain)
+
+                HStack(spacing: 8) {
+                    Text("\(table.variant.uppercased()) • \(table.smallBlind)/\(table.bigBlind)")
+                        .font(.system(size: 12).monospacedDigit())
+                        .foregroundColor(PokerColors.textMuted)
+                        .lineLimit(1)
+
+                    Spacer(minLength: 4)
+
+                    HStack(spacing: 6) {
+                        Button {
+                            onOpenHandHistory(String(table.tableId), table.tableName)
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "clock.arrow.circlepath")
+                                    .font(.system(size: 11))
+                                Text("Hands")
+                                    .font(.system(size: 12, weight: .semibold))
+                            }
+                            .foregroundColor(PokerColors.textPrimary)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                    .strokeBorder(PokerColors.borderSubtle, lineWidth: 1)
+                            )
+                        }
+
+                        Button {
+                            onOpenTableLedger(String(table.tableId), table.tableName)
+                        } label: {
+                            Text("Ledger")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundColor(PokerColors.gold)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                        .strokeBorder(PokerColors.borderGold, lineWidth: 1)
+                                )
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private var joinByCodeSheet: some View {
@@ -1720,16 +1561,7 @@ struct LobbyScreen: View {
                     .autocorrectionDisabled()
                     .font(.system(size: 16, design: .monospaced))
                     .foregroundColor(PokerColors.textPrimary)
-                    .padding(12)
-                    .background(PokerColors.deepBg)
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 10)
-                            .strokeBorder(
-                                joinError != nil ? PokerColors.crimsonFold : PokerColors.surfaceElevated,
-                                lineWidth: 1
-                            )
-                    )
+                    .pokerTextFieldChrome(isError: joinError != nil)
                     .onChange(of: joinCode) { _, newValue in
                         let sanitized = LobbyInputValidator.sanitizeRoomOrTableId(newValue)
                         if sanitized != newValue {
@@ -1792,7 +1624,7 @@ struct LobbyScreen: View {
                 .disabled(joinCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || joining)
             }
             .padding(20)
-            .background(PokerColors.surfaceDark.ignoresSafeArea())
+            .background(PokerColors.sheetBg.ignoresSafeArea())
             .navigationTitle("Join Table")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -1805,6 +1637,7 @@ struct LobbyScreen: View {
             }
         }
         .presentationDetents([.height(280), .medium])
+        .pokerSheetChrome()
         .interactiveDismissDisabled(joining)
     }
 
@@ -2083,13 +1916,7 @@ private struct CreateStandaloneTableSheet: View {
                                 .accessibilityLabel("Clear table name")
                             }
                         }
-                        .padding(11)
-                        .background(PokerColors.deepBg)
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 10)
-                                .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
-                        )
+                        .pokerTextFieldChrome()
                     }
 
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -2317,7 +2144,7 @@ private struct CreateStandaloneTableSheet: View {
             }
             .scrollDismissesKeyboard(.immediately)
             .keyboardDoneToolbar()
-            .background(PokerColors.surfaceDark.ignoresSafeArea())
+            .background(PokerColors.sheetBg.ignoresSafeArea())
             .navigationTitle("Create Private Table")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -2329,6 +2156,7 @@ private struct CreateStandaloneTableSheet: View {
                 }
             }
         }
+        .pokerSheetChrome()
         .interactiveDismissDisabled(creating)
     }
 
@@ -2355,15 +2183,9 @@ private struct CreateStandaloneTableSheet: View {
                 .foregroundColor(PokerColors.textMuted)
             TextField(title, text: text)
                 .keyboardType(.numberPad)
-                .font(.system(size: 14, design: .monospaced))
+                .font(.system(size: 14, design: .monospaced).monospacedDigit())
                 .foregroundColor(PokerColors.textPrimary)
-                .padding(11)
-                .background(PokerColors.deepBg)
-                .clipShape(RoundedRectangle(cornerRadius: 10))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10)
-                        .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
-                )
+                .pokerTextFieldChrome()
                 .onChange(of: text.wrappedValue) { _, newValue in
                     let digits = newValue.filter(\.isNumber)
                     if digits != newValue {
@@ -2550,7 +2372,7 @@ private struct LobbyAccountMenuSheet: View {
                 tint: PokerColors.textPrimary,
                 action: onOpenSupport
             )
-            Divider().overlay(PokerColors.surfaceElevated)
+            PokerHairlineDivider()
             menuRow(
                 title: "Sign Out",
                 subtitle: nil,
@@ -2565,7 +2387,7 @@ private struct LobbyAccountMenuSheet: View {
         .padding(.top, 18)
         .padding(.bottom, 16)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(PokerColors.surfaceDark.ignoresSafeArea())
+        .background(PokerColors.sheetBg.ignoresSafeArea())
     }
 
     private func menuRow(
@@ -2588,7 +2410,7 @@ private struct LobbyAccountMenuSheet: View {
                         .foregroundStyle(destructive ? PokerColors.errorTint : PokerColors.textPrimary)
                     if let subtitle, !subtitle.isEmpty {
                         Text(subtitle)
-                            .font(.system(size: 11.5))
+                            .font(.system(size: 11.5).monospacedDigit())
                             .foregroundStyle(PokerColors.textMuted)
                             .lineLimit(1)
                     }
@@ -2599,13 +2421,16 @@ private struct LobbyAccountMenuSheet: View {
                     .foregroundStyle(PokerColors.textMuted.opacity(0.6))
             }
             .padding(.horizontal, 14)
-            .padding(.vertical, 12)
-            .background(destructive ? PokerColors.crimsonFold.opacity(0.14) : PokerColors.deepBg)
-            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .frame(minHeight: 48)
+            .padding(.vertical, 6)
+            .background(
+                destructive ? PokerColors.crimsonFold.opacity(0.14) : PokerColors.cardGradientBottom,
+                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+            )
             .overlay(
-                RoundedRectangle(cornerRadius: 12)
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .strokeBorder(
-                        destructive ? PokerColors.crimsonFold.opacity(0.45) : PokerColors.surfaceElevated,
+                        destructive ? PokerColors.crimsonFold.opacity(0.45) : PokerColors.borderSubtle,
                         lineWidth: 1
                     )
             )

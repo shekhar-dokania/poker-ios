@@ -77,20 +77,21 @@ struct ReplayPokerTableView: View {
                 VStack(spacing: isCompactPreview ? 3 : (frame.hasBoardB ? 5 : 7)) {
                     if frame.potTotal > 0 || frame.boardA.contains(where: { $0 != nil }) {
                         Text("POT \(formatChipAmount(chips: frame.potTotal, bigBlind: effectiveBb, displayInBigBlinds: displayInBigBlinds))")
-                            .font(.system(size: isCompactPreview ? 10 : (frame.hasBoardB ? 12.5 : 14), weight: .heavy))
-                            .foregroundStyle(PokerColors.gold)
+                            .font(.system(size: isCompactPreview ? 10 : (frame.hasBoardB ? 12.5 : 14), weight: .heavy).monospacedDigit())
+                            .foregroundStyle(PokerColors.goldBright)
                             .lineLimit(1)
                             .padding(.horizontal, isCompactPreview ? 9 : 14)
-                            .padding(.vertical, isCompactPreview ? 2 : 4)
-                            .background(Color.black.opacity(0.60), in: Capsule())
-                            .overlay(Capsule().strokeBorder(PokerColors.goldSoft, lineWidth: 1))
+                            .padding(.vertical, isCompactPreview ? 2.5 : 4.5)
+                            .background(Color(hex: 0x05100D).opacity(0.80), in: Capsule())
+                            .overlay(Capsule().strokeBorder(PokerColors.borderGold, lineWidth: 1.2))
+                            .shadow(color: Color.black.opacity(0.35), radius: 4, y: 2)
                     }
 
                     HStack(spacing: boardCardSpacing) {
                         if frame.hasBoardB {
                             Text("R1")
                                 .font(.system(size: isCompactPreview ? 8.5 : 9, weight: .heavy))
-                                .foregroundStyle(PokerColors.gold)
+                                .foregroundStyle(PokerColors.goldBright)
                                 .frame(width: isCompactPreview ? 14 : 15)
                         }
                         ForEach(0..<5, id: \.self) { i in
@@ -110,6 +111,7 @@ struct ReplayPokerTableView: View {
                                     fourColorDeck: fourColorDeck,
                                     isWinningHighlight: inCombo
                                 )
+                                .shadow(color: inCombo ? PokerColors.goldBright.opacity(0.50) : .clear, radius: inCombo ? 6 : 0)
                                 .offset(y: inCombo ? -4 : 0)
                                 .opacity(comboDimmed ? 0.45 : 1.0)
                             } else if let rabbit {
@@ -132,7 +134,7 @@ struct ReplayPokerTableView: View {
                         HStack(spacing: boardCardSpacing) {
                             Text("R2")
                                 .font(.system(size: isCompactPreview ? 8.5 : 9, weight: .heavy))
-                                .foregroundStyle(PokerColors.gold)
+                                .foregroundStyle(PokerColors.goldBright)
                                 .frame(width: isCompactPreview ? 14 : 15)
                             ForEach(0..<5, id: \.self) { i in
                                 let card = i < frame.boardB.count ? frame.boardB[i] : nil
@@ -147,6 +149,7 @@ struct ReplayPokerTableView: View {
                                         fourColorDeck: fourColorDeck,
                                         isWinningHighlight: inCombo
                                     )
+                                    .shadow(color: inCombo ? PokerColors.goldBright.opacity(0.50) : .clear, radius: inCombo ? 6 : 0)
                                     .offset(y: inCombo ? -4 : 0)
                                     .opacity(comboDimmed ? 0.45 : 1.0)
                                 } else {
@@ -159,10 +162,11 @@ struct ReplayPokerTableView: View {
                     if !frame.rabbitHunt.isEmpty {
                         Text("RABBIT HUNT")
                             .font(.system(size: isCompactPreview ? 8.5 : 10, weight: .bold))
-                            .foregroundStyle(PokerColors.gold)
+                            .foregroundStyle(PokerColors.goldBright)
                             .padding(.horizontal, 8)
                             .padding(.vertical, 2)
-                            .background(Color.black.opacity(0.60), in: Capsule())
+                            .background(Color(hex: 0x05100D).opacity(0.75), in: Capsule())
+                            .overlay(Capsule().strokeBorder(PokerColors.borderGold.opacity(0.65), lineWidth: 1))
                     }
                 }
                 .position(x: w / 2, y: h / 2 + (isCompactPreview ? 0 : -8))
@@ -294,8 +298,8 @@ struct ReplayPokerTableView: View {
             let trimRect = CGRect(x: padX - 2, y: padTop - 2, width: ovalW + 4, height: ovalH + 4)
             context.stroke(
                 Path(roundedRect: trimRect, cornerRadius: corner + 2),
-                with: .color(PokerColors.goldSoft),
-                lineWidth: 1.5
+                with: .color(PokerColors.borderGold),
+                lineWidth: 1.6
             )
 
             // Radial felt fill
@@ -321,7 +325,7 @@ struct ReplayPokerTableView: View {
                 )
                 context.stroke(
                     Path(roundedRect: innerRect, cornerRadius: max(10, corner - inset)),
-                    with: .color(Color(hex: 0xD9B25F).opacity(0.10)),
+                    with: .color(PokerColors.borderGold.opacity(0.32)),
                     lineWidth: 1.0
                 )
             }
@@ -375,7 +379,7 @@ struct ReplayPokerTableView: View {
         let cardsOffsetX: CGFloat = (isSideMidSeat && isLeftSide) ? -6 : ((isSideMidSeat && isRightSide) ? 6 : 0)
         let avatarBorder: Color? = {
             if isActing { return nil }
-            if st.wonAmount > 0 { return PokerColors.gold }
+            if st.wonAmount > 0 { return PokerColors.goldBright }
             if isHeroSeat { return PokerColors.emeraldAction }
             if st.folded { return Color(hex: 0x666666).opacity(0.35) }
             return Color.white.opacity(0.60)
@@ -430,7 +434,7 @@ struct ReplayPokerTableView: View {
                                 .foregroundStyle(Color(hex: 0x1A1304))
                                 .frame(width: dealerSize, height: dealerSize)
                                 .background(Color(hex: 0xFAF8F2), in: Circle())
-                                .overlay(Circle().strokeBorder(PokerColors.gold, lineWidth: 1.5))
+                                .overlay(Circle().strokeBorder(PokerColors.goldBright, lineWidth: 1.5))
                                 .offset(x: isCompactPreview ? 6 : 9)
                         }
                     }
@@ -458,8 +462,8 @@ struct ReplayPokerTableView: View {
                         .lineLimit(1)
                         .truncationMode(.tail)
                     Text(formatChipAmount(chips: st.stack, bigBlind: bigBlind, displayInBigBlinds: displayInBigBlinds))
-                        .font(.system(size: isCompactPreview ? 9 : (compact ? 10 : 11.5), weight: .heavy))
-                        .foregroundStyle(st.wonAmount > 0 ? PokerColors.signalGood : PokerColors.gold)
+                        .font(.system(size: isCompactPreview ? 9 : (compact ? 10 : 11.5), weight: .heavy).monospacedDigit())
+                        .foregroundStyle(st.wonAmount > 0 ? PokerColors.signalGood : PokerColors.goldBright)
                         .lineLimit(1)
                 }
                 .frame(minWidth: nameplateMinW, maxWidth: nameplateMaxW)
@@ -477,12 +481,12 @@ struct ReplayPokerTableView: View {
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
                         .strokeBorder(
                             st.wonAmount > 0
-                                ? PokerColors.gold
-                                : (isActing ? PokerColors.signalGood : Color.white.opacity(0.20)),
+                                ? PokerColors.goldBright
+                                : (isActing ? PokerColors.signalGood : PokerColors.borderSubtle),
                             lineWidth: (st.wonAmount > 0 || isActing) ? 1.5 : 1
                         )
                 )
-                .shadow(color: isActing ? PokerColors.signalGood.opacity(0.42) : .clear, radius: isActing ? 6 : 0)
+                .shadow(color: isActing ? PokerColors.signalGood.opacity(0.42) : (st.wonAmount > 0 ? PokerColors.gold.opacity(0.30) : .clear), radius: (isActing || st.wonAmount > 0) ? 6 : 0)
                 .offset(x: nameplateOffsetX, y: -4)
             }
 
@@ -497,6 +501,7 @@ struct ReplayPokerTableView: View {
                             fourColorDeck: fourColorDeck,
                             isWinningHighlight: isWinHole
                         )
+                        .shadow(color: isWinHole ? PokerColors.goldBright.opacity(0.50) : .clear, radius: isWinHole ? 5 : 0)
                         .offset(y: isWinHole ? -3 : 0)
                     }
                 }
@@ -513,13 +518,13 @@ struct ReplayPokerTableView: View {
     private func seatActionBadge(st: ReplaySeatState, hasAnyWinner: Bool, bigBlind: Int64) -> some View {
         if st.wonAmount > 0 {
             Text("+\(formatChipAmount(chips: st.wonAmount, bigBlind: bigBlind, displayInBigBlinds: displayInBigBlinds))")
-                .font(.system(size: 9.5, weight: .heavy))
+                .font(.system(size: 9.5, weight: .heavy).monospacedDigit())
                 .foregroundStyle(.white)
                 .lineLimit(1)
                 .padding(.horizontal, 7)
                 .padding(.vertical, 1.5)
                 .background(PokerColors.emeraldAction, in: Capsule())
-                .overlay(Capsule().strokeBorder(PokerColors.gold, lineWidth: 1))
+                .overlay(Capsule().strokeBorder(PokerColors.goldBright, lineWidth: 1))
         } else if !hasAnyWinner, let actionLabel = st.actionLabel {
             let badgeColor: Color = {
                 if actionLabel.hasPrefix("FOLD") || actionLabel.hasPrefix("AUTO FOLD") { return PokerColors.crimsonFold }
@@ -584,15 +589,15 @@ struct ReplayPokerTableView: View {
             .frame(width: chipWidth, height: chipHeight)
 
             Text(formatChipAmount(chips: amount, bigBlind: bigBlind, displayInBigBlinds: displayInBigBlinds))
-                .font(.system(size: compact ? 9.5 : 10.5, weight: .heavy))
+                .font(.system(size: compact ? 9.5 : 10.5, weight: .heavy).monospacedDigit())
                 .foregroundStyle(.white)
                 .lineLimit(1)
         }
         .padding(.leading, 4)
         .padding(.trailing, 7)
         .padding(.vertical, 2)
-        .background(Color(hex: 0x071310).opacity(0.85), in: Capsule())
-        .overlay(Capsule().strokeBorder(PokerColors.gold.opacity(0.70), lineWidth: 1))
+        .background(PokerColors.deepBg.opacity(0.88), in: Capsule())
+        .overlay(Capsule().strokeBorder(PokerColors.borderGold, lineWidth: 1))
     }
 }
 

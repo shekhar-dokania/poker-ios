@@ -4787,6 +4787,11 @@ public struct ClubGameSchedule: Codable, Sendable, Equatable, Identifiable {
     public var canManage: Bool
     public var inviteCode: String?
     public var inviteUrl: String?
+    public var launchedTableId: Int64?
+
+    public var isLive: Bool {
+        (launchedTableId ?? 0) > 0
+    }
 
     public var resolvedInviteUrl: String? {
         if let url = inviteUrl?.trimmingCharacters(in: .whitespacesAndNewlines), !url.isEmpty {
@@ -4816,6 +4821,7 @@ public struct ClubGameSchedule: Codable, Sendable, Equatable, Identifiable {
         case canManage = "can_manage"
         case inviteCode = "invite_code"
         case inviteUrl = "invite_url"
+        case launchedTableId = "launched_table_id"
     }
 
     public init(
@@ -4835,7 +4841,8 @@ public struct ClubGameSchedule: Codable, Sendable, Equatable, Identifiable {
         viewerRsvp: String? = nil,
         canManage: Bool = false,
         inviteCode: String? = nil,
-        inviteUrl: String? = nil
+        inviteUrl: String? = nil,
+        launchedTableId: Int64? = nil
     ) {
         self.id = id
         self.clubId = clubId
@@ -4854,6 +4861,7 @@ public struct ClubGameSchedule: Codable, Sendable, Equatable, Identifiable {
         self.canManage = canManage
         self.inviteCode = inviteCode
         self.inviteUrl = inviteUrl
+        self.launchedTableId = launchedTableId
     }
 
     public init(from decoder: Decoder) throws {
@@ -4875,6 +4883,20 @@ public struct ClubGameSchedule: Codable, Sendable, Equatable, Identifiable {
         canManage = try c.decodeIfPresent(Bool.self, forKey: .canManage) ?? false
         inviteCode = try c.decodeIfPresent(String.self, forKey: .inviteCode)?.uppercased()
         inviteUrl = try c.decodeIfPresent(String.self, forKey: .inviteUrl)
+        let rawLaunched = try c.decodeIfPresent(Int64.self, forKey: .launchedTableId)
+        launchedTableId = (rawLaunched ?? 0) > 0 ? rawLaunched : nil
+    }
+}
+
+public let clubScheduleExpiryGraceMs: Int64 = 2 * 3_600_000
+
+public func filterVisibleClubSchedules(
+    _ schedules: [ClubGameSchedule],
+    nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)
+) -> [ClubGameSchedule] {
+    let cutoff = nowMs - clubScheduleExpiryGraceMs
+    return schedules.filter { s in
+        s.isLive || s.recurrence.lowercased() == "weekly" || s.scheduledStartMs >= cutoff
     }
 }
 

@@ -12,21 +12,22 @@ struct NotificationBellButtonView: View {
                 Image(systemName: "bell.fill")
                     .font(.system(size: 16, weight: .medium))
                     .foregroundColor(PokerColors.gold)
-                    .frame(width: 32, height: 32)
+                    .frame(width: 44, height: 44)
 
                 if unreadCount > 0 {
                     let label = unreadCount > 9 ? "9+" : "\(unreadCount)"
                     Text(label)
-                        .font(.system(size: 9, weight: .heavy))
+                        .font(.system(size: 9, weight: .heavy).monospacedDigit())
                         .foregroundColor(.white)
                         .padding(.horizontal, 4)
                         .frame(minWidth: 16, minHeight: 16)
                         .background(PokerColors.crimsonFold, in: Capsule())
-                        .overlay(Capsule().strokeBorder(PokerColors.gold, lineWidth: 1))
-                        .offset(x: 3, y: -2)
+                        .overlay(Capsule().strokeBorder(PokerColors.goldBright, lineWidth: 1))
+                        .offset(x: -5, y: 4)
                         .accessibilityIdentifier("lobby_notif_badge")
                 }
             }
+            .contentShape(Rectangle())
         }
         .accessibilityLabel("Notifications")
         .accessibilityIdentifier("lobby_notif_bell")
@@ -94,6 +95,8 @@ struct NotificationsSheetView: View {
                         }
                         .font(.system(size: 12.5, weight: .semibold))
                         .foregroundColor(PokerColors.gold)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                         .accessibilityIdentifier("notif_mark_all_read_btn")
                     }
                     Button {
@@ -101,11 +104,15 @@ struct NotificationsSheetView: View {
                     } label: {
                         Image(systemName: "gearshape.fill")
                             .foregroundColor(showingPrefs ? PokerColors.gold : PokerColors.textMuted)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
                     }
                     .accessibilityLabel(showingPrefs ? "Back to feed" : "Notification settings")
                 }
             }
             .padding(.bottom, 2)
+
+            PokerHairlineDivider()
 
             if let errorMessage {
                 Text(errorMessage)
@@ -113,7 +120,11 @@ struct NotificationsSheetView: View {
                     .foregroundColor(PokerColors.errorTint)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(10)
-                    .background(PokerColors.crimsonFold.opacity(0.2), in: RoundedRectangle(cornerRadius: 10))
+                    .background(PokerColors.crimsonFold.opacity(0.2), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(PokerColors.crimsonFold.opacity(0.45), lineWidth: 1)
+                    )
             }
 
             if showingPrefs {
@@ -127,7 +138,7 @@ struct NotificationsSheetView: View {
         .padding(.top, 18)
         .padding(.bottom, 12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(PokerColors.surfaceDark.ignoresSafeArea())
+        .background(PokerColors.sheetBg.ignoresSafeArea())
         .task(id: "\(session.userId)|\(session.serverUrl)") {
             await loadAll()
         }
@@ -135,6 +146,7 @@ struct NotificationsSheetView: View {
             markFyiReadOnceOnClose()
         }
         .presentationDetents([.medium, .large])
+        .pokerSheetChrome()
     }
 
     @ViewBuilder
@@ -153,10 +165,10 @@ struct NotificationsSheetView: View {
                     selectedFilter = filter
                 } label: {
                     Text(label)
-                        .font(PokerTypography.labelMedium.weight(.bold))
+                        .font(PokerTypography.labelMedium.weight(.bold).monospacedDigit())
                         .foregroundColor(isSelected ? PokerColors.onGold : PokerColors.textPrimary)
                         .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
+                        .frame(minHeight: 34)
                         .background(
                             isSelected ? PokerColors.gold : PokerColors.surfaceElevated,
                             in: Capsule()
@@ -164,10 +176,12 @@ struct NotificationsSheetView: View {
                         .overlay(
                             Capsule()
                                 .strokeBorder(
-                                    isSelected ? PokerColors.gold : Color.white.opacity(0.1),
+                                    isSelected ? PokerColors.goldBright.opacity(0.7) : PokerColors.borderSubtle,
                                     lineWidth: 1
                                 )
                         )
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier(
@@ -200,14 +214,30 @@ struct NotificationsSheetView: View {
             Spacer()
         } else if filteredNotifications.isEmpty {
             Spacer()
-            PokerStateCardView(
-                kind: .empty,
-                title: selectedFilter == .all ? "No Notifications Yet" : "No Matching Notifications",
-                message: selectedFilter == .all
-                    ? "Club invites, game alerts, and requests will appear here."
-                    : "Try switching filters to see all notifications.",
-                systemImage: "bell.slash"
-            )
+            PokerSurfaceCard(accentBorder: false, cornerRadius: 16, padding: 20) {
+                VStack(spacing: 12) {
+                    Image(systemName: "bell.slash")
+                        .font(.title2.weight(.semibold))
+                        .foregroundColor(PokerColors.gold)
+                        .frame(width: 48, height: 48)
+                        .background(PokerColors.gold.opacity(0.12), in: Circle())
+                        .overlay(Circle().strokeBorder(PokerColors.borderGold.opacity(0.55), lineWidth: 1))
+                        .accessibilityHidden(true)
+                    Text(selectedFilter == .all ? "No Notifications Yet" : "No Matching Notifications")
+                        .font(PokerTypography.titleMedium)
+                        .foregroundColor(PokerColors.textPrimary)
+                        .multilineTextAlignment(.center)
+                    Text(selectedFilter == .all
+                        ? "Club invites, game alerts, and requests will appear here."
+                        : "Try switching filters to see all notifications.")
+                        .font(PokerTypography.bodyMedium)
+                        .foregroundColor(PokerColors.textMuted)
+                        .multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier(PokerScreenStateKind.empty.accessibilityId)
             Spacer()
         } else {
             ScrollView {
@@ -286,7 +316,7 @@ struct NotificationsSheetView: View {
                 )
 
                 if !clubs.isEmpty {
-                    Divider().overlay(PokerColors.surfaceElevated)
+                    PokerHairlineDivider()
                     Text("Mute Specific Clubs")
                         .font(.system(size: 13, weight: .bold))
                         .foregroundColor(PokerColors.gold)
@@ -360,10 +390,11 @@ struct NotificationsSheetView: View {
                     }
                 }
                 .font(.system(size: 12, weight: .bold))
-                .foregroundColor(PokerColors.gold)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(PokerColors.gold.opacity(0.15), in: Capsule())
+                .foregroundColor(PokerColors.goldBright)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 44)
+                .background(PokerColors.gold.opacity(0.14), in: Capsule())
+                .overlay(Capsule().strokeBorder(PokerColors.borderGold, lineWidth: 1))
             } else {
                 Button("Sync Push") {
                     pushCoordinator.requestPermissionAndSync(
@@ -373,14 +404,26 @@ struct NotificationsSheetView: View {
                     )
                 }
                 .font(.system(size: 12, weight: .bold))
-                .foregroundColor(PokerColors.gold)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(PokerColors.gold.opacity(0.15), in: Capsule())
+                .foregroundColor(PokerColors.goldBright)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 44)
+                .background(PokerColors.gold.opacity(0.14), in: Capsule())
+                .overlay(Capsule().strokeBorder(PokerColors.borderGold, lineWidth: 1))
             }
         }
         .padding(12)
-        .background(PokerColors.surfaceElevated, in: RoundedRectangle(cornerRadius: 12))
+        .background(
+            LinearGradient(
+                colors: [PokerColors.cardGradientTop, PokerColors.cardGradientBottom],
+                startPoint: .top,
+                endPoint: .bottom
+            ),
+            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(PokerColors.borderSubtle, lineWidth: 1)
+        )
     }
 
     private func canInlineDecide(_ item: NotificationItem) -> Bool {
@@ -403,13 +446,13 @@ struct NotificationsSheetView: View {
         let isBusy = busyActionIds.contains(item.notificationId)
         let borderColor: Color = {
             if highlightedAction { return PokerColors.signalFair.opacity(0.75) }
-            if !item.isRead { return PokerColors.gold.opacity(0.55) }
-            return Color.clear
+            if !item.isRead { return PokerColors.borderGold }
+            return PokerColors.borderSubtle
         }()
         let bgColor: Color = {
             if highlightedAction { return Color(hex: 0x261E0F).opacity(0.88) }
             if !item.isRead { return Color(hex: 0x153429) }
-            return PokerColors.surfaceElevated.opacity(0.72)
+            return PokerColors.cardGradientBottom
         }()
 
         VStack(alignment: .leading, spacing: 8) {
@@ -434,12 +477,20 @@ struct NotificationsSheetView: View {
                                 .lineLimit(1)
                             Spacer()
                             Text(formatRelativeSecs(item.createdAtSecs))
-                                .font(PokerTypography.labelSmall)
+                                .font(PokerTypography.labelSmall.monospacedDigit())
                                 .foregroundColor(PokerColors.textMuted)
                             if !item.isRead {
                                 Circle()
-                                    .fill(highlightedAction ? PokerColors.signalFair : PokerColors.gold)
+                                    .fill(highlightedAction ? PokerColors.signalFair : PokerColors.goldBright)
                                     .frame(width: 8, height: 8)
+                                    .overlay(
+                                        Circle()
+                                            .strokeBorder(
+                                                (highlightedAction ? PokerColors.signalFair : PokerColors.gold).opacity(0.35),
+                                                lineWidth: 2
+                                            )
+                                            .padding(-2)
+                                    )
                             }
                         }
                         Text(item.body)
@@ -449,17 +500,13 @@ struct NotificationsSheetView: View {
                             .multilineTextAlignment(.leading)
 
                         if let resLabel = item.resolutionLabel, !resLabel.isEmpty {
-                            Text(resLabel)
-                                .font(.system(size: 10.5, weight: .bold))
-                                .foregroundColor(PokerColors.textMuted)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 2)
-                                .background(PokerColors.deepBg.opacity(0.85), in: Capsule())
-                                .overlay(Capsule().strokeBorder(Color.white.opacity(0.12), lineWidth: 0.75))
+                            PokerStatusPill(text: resLabel, tone: .neutral)
                                 .padding(.top, 2)
                         }
                     }
                 }
+                .frame(minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
 
@@ -473,12 +520,12 @@ struct NotificationsSheetView: View {
                                 ProgressView().scaleEffect(0.7).tint(PokerColors.onGold)
                             }
                             Text("Approve")
-                                .font(.system(size: 12, weight: .heavy))
+                                .font(.system(size: 13, weight: .heavy))
                                 .foregroundColor(PokerColors.onGold)
                         }
                         .frame(maxWidth: .infinity)
-                        .frame(height: 32)
-                        .background(PokerColors.gold, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .frame(minHeight: 44)
+                        .background(PokerColors.gold, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     }
                     .buttonStyle(.plain)
                     .disabled(isBusy)
@@ -487,13 +534,13 @@ struct NotificationsSheetView: View {
                         Task { await handleInlineDecision(item, approve: false) }
                     } label: {
                         Text("Reject")
-                            .font(.system(size: 12, weight: .bold))
+                            .font(.system(size: 13, weight: .bold))
                             .foregroundColor(PokerColors.errorTint)
                             .frame(maxWidth: .infinity)
-                            .frame(height: 32)
-                            .background(PokerColors.crimsonFold.opacity(0.26), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            .frame(minHeight: 44)
+                            .background(PokerColors.crimsonFold.opacity(0.24), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                             .overlay(
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
                                     .strokeBorder(PokerColors.crimsonFold.opacity(0.55), lineWidth: 1)
                             )
                     }
@@ -526,7 +573,18 @@ struct NotificationsSheetView: View {
         .tint(PokerColors.gold)
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
-        .background(PokerColors.surfaceElevated, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(
+            LinearGradient(
+                colors: [PokerColors.cardGradientTop, PokerColors.cardGradientBottom],
+                startPoint: .top,
+                endPoint: .bottom
+            ),
+            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(PokerColors.borderSubtle, lineWidth: 1)
+        )
     }
 
     private func updatePrefs(_ mutate: @escaping (inout NotificationPreferences, Bool) -> Void) -> (Bool) -> Void {
