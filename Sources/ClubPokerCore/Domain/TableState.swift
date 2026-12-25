@@ -1974,3 +1974,13 @@ public func formatYourTurnAlertCopy(
 public func encodeLiveActivityCardCodes(_ cards: [PokerCard], maxCount: Int = 5) -> [String] {
     cards.prefix(maxCount).map(\.canonicalCode)
 }
+
+public func shouldKeepTableScreenAwake(
+    isForegroundActive: Bool,
+    tableTerminated: Bool,
+    takenOverByOtherDevice: Bool,
+    hasTableLoadError: Bool,
+    biometricLocked: Bool = false
+) -> Bool {
+    isForegroundActive && !tableTerminated && !takenOverByOtherDevice && !hasTableLoadError && !biometricLocked
+}

@@ -1,6 +1,7 @@
 import ClubPokerCore
 import Sentry
 import SwiftUI
+import UIKit
 
 @main
 struct ClubPokerApp: App {
@@ -33,15 +34,43 @@ struct ClubPokerApp: App {
         WindowGroup {
             ZStack {
                 MainNavigationView(coordinator: coordinator)
+                    .allowsHitTesting(!coordinator.biometricLock.state.isBlocking)
+                    .accessibilityHidden(coordinator.biometricLock.state.isBlocking)
+
+                if coordinator.isAuthenticated && coordinator.biometricLock.state.isBlocking {
+                    BiometricLockOverlayView(
+                        controller: coordinator.biometricLock,
+                        onSignOut: {
+                            coordinator.performSignOutAndSwitchServer(targetServerUrl: nil)
+                        }
+                    )
+                    .zIndex(90)
+
+                    if !showSplash {
+                        BiometricLockWindowOverlay(
+                            controller: coordinator.biometricLock,
+                            onSignOut: {
+                                coordinator.performSignOutAndSwitchServer(targetServerUrl: nil)
+                            }
+                        )
+                        .frame(width: 0, height: 0)
+                        .allowsHitTesting(false)
+                        .zIndex(91)
+                    }
+                }
 
                 if showSplash {
                     AnimatedSplashOverlay {
                         showSplash = false
+                        coordinator.biometricLock.setSplashVisible(false)
                     }
                     .zIndex(100)
                 }
             }
             .preferredColorScheme(.dark)
+            .onChange(of: showSplash, initial: true) { _, visible in
+                coordinator.biometricLock.setSplashVisible(visible)
+            }
             .onOpenURL { url in
                 coordinator.handleIncomingURL(url)
             }
@@ -49,6 +78,339 @@ struct ClubPokerApp: App {
                 if let url = activity.webpageURL {
                     coordinator.handleIncomingURL(url)
                 }
+            }
+        }
+    }
+}
+
+private struct BiometricLockOverlayView: View {
+    @ObservedObject var controller: BiometricLockController
+    let onSignOut: () -> Void
+
+    private var status: BiometricLockStatus {
+        controller.state.status
+    }
+
+    private var isDeviceUnsecured: Bool {
+        status == .deviceUnsecured
+    }
+
+    private var isAuthenticating: Bool {
+        status == .authenticating
+    }
+
+    private var iconName: String {
+        switch status {
+        case .deviceUnsecured:
+            return "exclamationmark.lock.fill"
+        case .failed:
+            return "lock.shield.fill"
+        case .locked, .authenticating, .unlocked:
+            return "faceid"
+        }
+    }
+
+    private var iconColor: Color {
+        switch status {
+        case .deviceUnsecured:
+            return PokerColors.signalFair
+        case .failed:
+            return PokerColors.errorTint
+        case .locked, .authenticating, .unlocked:
+            return PokerColors.gold
+        }
+    }
+
+    private var iconAccessibilityLabel: String {
+        switch status {
+        case .deviceUnsecured:
+            return "Device lock required"
+        case .failed:
+            return "Authentication needed"
+        case .authenticating:
+            return "Verifying identity"
+        case .locked, .unlocked:
+            return "Biometric lock active"
+        }
+    }
+
+    private var titleText: String {
+        switch status {
+        case .deviceUnsecured:
+            return "Device Lock Required"
+        case .authenticating:
+            return "Verifying Identity"
+        case .locked, .failed, .unlocked:
+            return "Ace Kicker Locked"
+        }
+    }
+
+    private var subtitleText: String {
+        switch status {
+        case .deviceUnsecured:
+            return "Set a device passcode or biometric lock in Settings to protect your Ace Kicker session."
+        case .authenticating:
+            return "Confirm with Face ID, Touch ID, or your device passcode."
+        case .locked, .failed, .unlocked:
+            return "Unlock with Face ID, Touch ID, or your device passcode to continue."
+        }
+    }
+
+    var body: some View {
+        ZStack {
+            LinearGradient(
+                colors: [PokerColors.feltEdge, PokerColors.deepBg, Color(hex: 0x040A08)],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .ignoresSafeArea()
+
+            RadialGradient(
+                colors: [
+                    PokerColors.gold.opacity(0.14),
+                    PokerColors.feltCenter.opacity(0.28),
+                    Color.clear
+                ],
+                center: UnitPoint(x: 0.5, y: 0.3),
+                startRadius: 16,
+                endRadius: 280
+            )
+            .ignoresSafeArea()
+
+            GeometryReader { geo in
+                ScrollView(showsIndicators: false) {
+                    VStack(spacing: 22) {
+                        Spacer(minLength: 24)
+
+                        ZStack {
+                            Circle()
+                                .fill(PokerColors.surfaceDark)
+                                .frame(width: 88, height: 88)
+                                .overlay(
+                                    Circle()
+                                        .strokeBorder(iconColor.opacity(0.45), lineWidth: 1.5)
+                                )
+                                .shadow(color: Color.black.opacity(0.4), radius: 12, x: 0, y: 6)
+
+                            Image(systemName: iconName)
+                                .font(.system(size: 36, weight: .semibold))
+                                .foregroundStyle(iconColor)
+                        }
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(iconAccessibilityLabel)
+
+                        VStack(spacing: 8) {
+                            Text(titleText)
+                                .font(.title2.bold())
+                                .foregroundStyle(PokerColors.textPrimary)
+                                .multilineTextAlignment(.center)
+
+                            Text(subtitleText)
+                                .font(.subheadline)
+                                .foregroundStyle(PokerColors.textMuted)
+                                .multilineTextAlignment(.center)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(.horizontal, 12)
+
+                        if let errorMsg = controller.state.errorMessage,
+                           !errorMsg.isEmpty,
+                           status == .failed
+                        {
+                            HStack(spacing: 10) {
+                                Image(systemName: "exclamationmark.triangle.fill")
+                                    .font(.system(size: 14, weight: .bold))
+                                    .foregroundStyle(PokerColors.errorTint)
+                                Text(errorMsg)
+                                    .font(.footnote.weight(.medium))
+                                    .foregroundStyle(PokerColors.errorTint)
+                                    .multilineTextAlignment(.leading)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 12)
+                            .background(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .fill(PokerColors.crimsonFold.opacity(0.22))
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .strokeBorder(PokerColors.crimsonFold.opacity(0.55), lineWidth: 1)
+                            )
+                            .accessibilityIdentifier("biometric_lock_error")
+                        }
+
+                        VStack(spacing: 12) {
+                            if isDeviceUnsecured {
+                                PokerPrimaryButton("Open Settings", systemImage: "gearshape.fill") {
+                                    if let url = URL(string: UIApplication.openSettingsURLString) {
+                                        UIApplication.shared.open(url)
+                                    }
+                                }
+                                .accessibilityIdentifier("biometric_settings_btn")
+
+                                PokerSecondaryButton("Try Again", systemImage: "lock.open.fill") {
+                                    controller.retryUnlock()
+                                }
+                                .accessibilityIdentifier("biometric_unlock_btn")
+                            } else {
+                                PokerPrimaryButton(
+                                    isAuthenticating ? "Verifying…" : "Unlock",
+                                    systemImage: isAuthenticating ? nil : "faceid",
+                                    isLoading: isAuthenticating,
+                                    isDisabled: isAuthenticating
+                                ) {
+                                    controller.retryUnlock()
+                                }
+                                .accessibilityIdentifier("biometric_unlock_btn")
+                            }
+
+                            PokerSecondaryButton(
+                                "Sign Out",
+                                systemImage: "rectangle.portrait.and.arrow.right",
+                                accentColor: PokerColors.errorTint
+                            ) {
+                                onSignOut()
+                            }
+                            .accessibilityIdentifier("biometric_signout_btn")
+                        }
+
+                        Spacer(minLength: 24)
+                    }
+                    .frame(maxWidth: 420)
+                    .frame(minHeight: geo.size.height)
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 24)
+                }
+            }
+        }
+        .preferredColorScheme(.dark)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("biometric_lock_overlay")
+    }
+}
+
+private struct BiometricLockWindowOverlay: UIViewRepresentable {
+    @ObservedObject var controller: BiometricLockController
+    let onSignOut: () -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
+
+    func makeUIView(context: Context) -> AnchorView {
+        let view = AnchorView()
+        view.isHidden = true
+        view.isUserInteractionEnabled = false
+        view.onMovedToWindow = { [weak view, weak coordinator = context.coordinator] in
+            guard let view, let coordinator else { return }
+            coordinator.syncWindow(
+                from: view,
+                controller: controller,
+                onSignOut: onSignOut
+            )
+        }
+        return view
+    }
+
+    func updateUIView(_ uiView: AnchorView, context: Context) {
+        uiView.onMovedToWindow = { [weak uiView, weak coordinator = context.coordinator] in
+            guard let uiView, let coordinator else { return }
+            coordinator.syncWindow(
+                from: uiView,
+                controller: controller,
+                onSignOut: onSignOut
+            )
+        }
+        context.coordinator.syncWindow(
+            from: uiView,
+            controller: controller,
+            onSignOut: onSignOut
+        )
+    }
+
+    static func dismantleUIView(_ uiView: AnchorView, coordinator: Coordinator) {
+        uiView.onMovedToWindow = nil
+        coordinator.teardownWindow()
+    }
+
+    final class AnchorView: UIView {
+        var onMovedToWindow: (() -> Void)?
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            onMovedToWindow?()
+        }
+    }
+
+    @MainActor
+    final class Coordinator {
+        var overlayWindow: UIWindow?
+        private var hostingController: UIHostingController<AnyView>?
+
+        func syncWindow(
+            from anchor: UIView,
+            controller: BiometricLockController,
+            onSignOut: @escaping () -> Void
+        ) {
+            guard controller.state.isBlocking else {
+                teardownWindow()
+                return
+            }
+
+            let rootView = AnyView(
+                BiometricLockOverlayView(controller: controller, onSignOut: onSignOut)
+                    .preferredColorScheme(.dark)
+            )
+
+            if let existing = overlayWindow {
+                hostingController?.rootView = rootView
+                if existing.isHidden {
+                    existing.isHidden = false
+                }
+                return
+            }
+
+            let activeScene = anchor.window?.windowScene
+                ?? UIApplication.shared.connectedScenes
+                    .compactMap { $0 as? UIWindowScene }
+                    .first(where: { $0.activationState == .foregroundActive })
+                ?? UIApplication.shared.connectedScenes
+                    .compactMap { $0 as? UIWindowScene }
+                    .first
+
+            guard let scene = activeScene else { return }
+
+            let win = UIWindow(windowScene: scene)
+            win.windowLevel = .normal + 50
+            win.backgroundColor = .clear
+            win.overrideUserInterfaceStyle = .dark
+
+            let host = UIHostingController(rootView: rootView)
+            host.view.backgroundColor = .clear
+            win.rootViewController = host
+            win.isHidden = false
+
+            overlayWindow = win
+            hostingController = host
+        }
+
+        func teardownWindow() {
+            if let win = overlayWindow {
+                win.isHidden = true
+                win.rootViewController = nil
+            }
+            overlayWindow = nil
+            hostingController = nil
+        }
+
+        deinit {
+            let win = overlayWindow
+            Task { @MainActor in
+                win?.isHidden = true
+                win?.rootViewController = nil
             }
         }
     }

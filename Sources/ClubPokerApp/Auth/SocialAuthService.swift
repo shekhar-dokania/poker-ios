@@ -2,6 +2,7 @@ import AuthenticationServices
 import ClubPokerCore
 import CryptoKit
 import Foundation
+import LocalAuthentication
 import Security
 import UIKit
 
@@ -449,5 +450,63 @@ final class SocialAuthService {
             redirectUri: req.redirectUri
         )
         return try res.get()
+    }
+}
+
+final class LAContextBiometricAuthenticator: BiometricAuthenticating, @unchecked Sendable {
+    init() {}
+
+    func checkAvailability() -> BiometricAvailability {
+        let context = LAContext()
+        var err: NSError?
+        if context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &err) {
+            return .available
+        }
+        guard let laError = err as? LAError else {
+            return .temporarilyUnavailable
+        }
+        switch laError.code {
+        case .passcodeNotSet, .biometryNotEnrolled, .biometryNotAvailable:
+            return .noCredentialEnrolled
+        case .biometryLockout:
+            return .temporarilyUnavailable
+        default:
+            return .temporarilyUnavailable
+        }
+    }
+
+    func authenticate(reason: String) async -> BiometricAuthResult {
+        let context = LAContext()
+        var err: NSError?
+        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &err) else {
+            return Self.mapError(err)
+        }
+        do {
+            let ok = try await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)
+            return ok ? .succeeded : .failed("Authentication failed. Tap Unlock to try again.", isLockout: false)
+        } catch {
+            return Self.mapError(error as NSError)
+        }
+    }
+
+    private static func mapError(_ error: NSError?) -> BiometricAuthResult {
+        guard let error else {
+            return .failed("Authentication unavailable. Tap Unlock to try again.", isLockout: false)
+        }
+        if let laError = error as? LAError {
+            switch laError.code {
+            case .userCancel, .appCancel, .systemCancel:
+                return .cancelled
+            case .passcodeNotSet, .biometryNotEnrolled, .biometryNotAvailable:
+                return .deviceUnsecured
+            case .biometryLockout:
+                return .failed("Biometrics locked. Tap Unlock to enter your device passcode.", isLockout: true)
+            case .authenticationFailed:
+                return .failed("Authentication failed. Tap Unlock to try again.", isLockout: false)
+            default:
+                return .failed("Authentication unavailable. Tap Unlock to try again.", isLockout: false)
+            }
+        }
+        return .failed("Authentication unavailable. Tap Unlock to try again.", isLockout: false)
     }
 }

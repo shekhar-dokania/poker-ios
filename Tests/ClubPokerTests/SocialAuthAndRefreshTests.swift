@@ -1424,3 +1424,535 @@ private final class SocialLoopbackWebSocketServer: @unchecked Sendable {
         listener.cancel()
     }
 }
+
+// MARK: - 7. Native Biometric Authentication Gate (BiometricLockController)
+
+@MainActor
+final class BiometricLockControllerTests: XCTestCase {
+
+    private final class MockClock: @unchecked Sendable {
+        private let lock = NSLock()
+        private var currentSeconds: TimeInterval
+
+        init(_ initialSeconds: TimeInterval = 1_000.0) {
+            self.currentSeconds = initialSeconds
+        }
+
+        func now() -> TimeInterval {
+            lock.lock()
+            defer { lock.unlock() }
+            return currentSeconds
+        }
+
+        func advance(by deltaSeconds: TimeInterval) {
+            lock.lock()
+            currentSeconds += deltaSeconds
+            lock.unlock()
+        }
+    }
+
+    private final class MockBiometricAuthenticator: BiometricAuthenticating, @unchecked Sendable {
+        private let lock = NSLock()
+        private var _availability: BiometricAvailability
+        private var _authenticateCallCount: Int = 0
+        private var _suspendPrompts: Bool
+        private var _queuedResults: [BiometricAuthResult] = []
+        private var _continuations: [CheckedContinuation<BiometricAuthResult, Never>] = []
+
+        init(
+            availability: BiometricAvailability = .available,
+            suspendPrompts: Bool = false
+        ) {
+            self._availability = availability
+            self._suspendPrompts = suspendPrompts
+        }
+
+        var availability: BiometricAvailability {
+            get { lock.withLock { _availability } }
+            set { lock.withLock { _availability = newValue } }
+        }
+
+        var suspendPrompts: Bool {
+            get { lock.withLock { _suspendPrompts } }
+            set { lock.withLock { _suspendPrompts = newValue } }
+        }
+
+        var authenticateCallCount: Int {
+            lock.withLock { _authenticateCallCount }
+        }
+
+        var pendingPromptCount: Int {
+            lock.withLock { _continuations.count }
+        }
+
+        func enqueueResult(_ result: BiometricAuthResult) {
+            lock.withLock {
+                _queuedResults.append(result)
+            }
+        }
+
+        func checkAvailability() -> BiometricAvailability {
+            lock.withLock { _availability }
+        }
+
+        func authenticate(reason: String) async -> BiometricAuthResult {
+            let immediate: BiometricAuthResult? = lock.withLock {
+                _authenticateCallCount += 1
+                if !_suspendPrompts, !_queuedResults.isEmpty {
+                    return _queuedResults.removeFirst()
+                }
+                return nil
+            }
+            if let immediate {
+                return immediate
+            }
+            return await withCheckedContinuation { continuation in
+                lock.withLock {
+                    _continuations.append(continuation)
+                }
+            }
+        }
+
+        func resumeOldest(with result: BiometricAuthResult) {
+            let cont: CheckedContinuation<BiometricAuthResult, Never>? = lock.withLock {
+                guard !_continuations.isEmpty else { return nil }
+                return _continuations.removeFirst()
+            }
+            cont?.resume(returning: result)
+        }
+
+        func resumeLatest(with result: BiometricAuthResult) {
+            let cont: CheckedContinuation<BiometricAuthResult, Never>? = lock.withLock {
+                guard !_continuations.isEmpty else { return nil }
+                return _continuations.removeLast()
+            }
+            cont?.resume(returning: result)
+        }
+    }
+
+    private func makeController(
+        initialAuthenticated: Bool,
+        authenticator: MockBiometricAuthenticator = MockBiometricAuthenticator(suspendPrompts: true),
+        clock: MockClock = MockClock(),
+        lockTimeoutSeconds: TimeInterval = 60.0
+    ) -> BiometricLockController {
+        BiometricLockController(
+            authenticator: authenticator,
+            initialAuthenticated: initialAuthenticated,
+            lockTimeoutSeconds: lockTimeoutSeconds,
+            nowSeconds: { clock.now() }
+        )
+    }
+
+    private func waitUntil(
+        timeoutSeconds: TimeInterval = 2.0,
+        condition: @escaping @MainActor () -> Bool
+    ) async throws {
+        let deadline = Date().addingTimeInterval(timeoutSeconds)
+        while !condition() {
+            if Date() >= deadline {
+                XCTFail("Timed out waiting for condition")
+                throw CancellationError()
+            }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+    }
+
+    // 1. Cold launch while logged in
+
+    func testColdLaunchLoggedInWaitsForSplashAndForegroundThenPromptsOnceAndUnlocks() async throws {
+        let auth = MockBiometricAuthenticator(suspendPrompts: true)
+        let controller = makeController(initialAuthenticated: true, authenticator: auth)
+
+        XCTAssertTrue(controller.state.isAuthenticated)
+        XCTAssertEqual(.locked, controller.state.status)
+        XCTAssertTrue(controller.state.isBlocking)
+        XCTAssertEqual(0, auth.authenticateCallCount)
+
+        // Foregrounded while splash is still visible -> must NOT prompt yet
+        controller.onAppForegrounded()
+        XCTAssertEqual(.locked, controller.state.status)
+        XCTAssertEqual(0, auth.authenticateCallCount)
+
+        // Splash completes while in foreground -> prompts once
+        controller.setSplashVisible(false)
+        try await waitUntil { auth.authenticateCallCount == 1 && auth.pendingPromptCount == 1 }
+        XCTAssertEqual(.authenticating, controller.state.status)
+        XCTAssertTrue(controller.state.isBlocking)
+
+        auth.resumeLatest(with: .succeeded)
+        try await waitUntil { controller.state.status == .unlocked }
+        XCTAssertFalse(controller.state.isBlocking)
+        XCTAssertNil(controller.state.errorMessage)
+    }
+
+    func testColdLaunchLoggedInWithSplashAlreadyHiddenPromptsCleanlyOnForeground() async throws {
+        let auth = MockBiometricAuthenticator(suspendPrompts: true)
+        let controller = makeController(initialAuthenticated: true, authenticator: auth)
+
+        controller.setSplashVisible(false)
+        XCTAssertEqual(.locked, controller.state.status)
+        XCTAssertEqual(0, auth.authenticateCallCount)
+
+        controller.onAppForegrounded()
+        try await waitUntil { auth.authenticateCallCount == 1 && auth.pendingPromptCount == 1 }
+        XCTAssertEqual(.authenticating, controller.state.status)
+
+        auth.resumeLatest(with: .succeeded)
+        try await waitUntil { controller.state.status == .unlocked }
+        XCTAssertFalse(controller.state.isBlocking)
+    }
+
+    // 2. Cold launch while logged out / !ageVerified
+
+    func testColdLaunchLoggedOutOrAgeUnverifiedNeverBlocksOrPrompts() async throws {
+        let auth = MockBiometricAuthenticator(suspendPrompts: true)
+        let clock = MockClock()
+        let controller = makeController(initialAuthenticated: false, authenticator: auth, clock: clock)
+
+        XCTAssertFalse(controller.state.isAuthenticated)
+        XCTAssertEqual(.unlocked, controller.state.status)
+        XCTAssertFalse(controller.state.isBlocking)
+
+        controller.setSplashVisible(false)
+        controller.onAppForegrounded()
+        controller.onAppBackgrounded()
+        clock.advance(by: 120.0)
+        controller.onAppForegrounded()
+        controller.retryUnlock()
+
+        try await Task.sleep(nanoseconds: 20_000_000)
+        XCTAssertEqual(.unlocked, controller.state.status)
+        XCTAssertFalse(controller.state.isBlocking)
+        XCTAssertEqual(0, auth.authenticateCallCount)
+    }
+
+    // 3. Background < 60.0 s boundary
+
+    func testBackgroundBelow60SecondsStaysUnlockedWithZeroReprompts() async throws {
+        let auth = MockBiometricAuthenticator(suspendPrompts: true)
+        let clock = MockClock()
+        let controller = makeController(initialAuthenticated: true, authenticator: auth, clock: clock)
+
+        controller.setSplashVisible(false)
+        controller.onAppForegrounded()
+        try await waitUntil { auth.pendingPromptCount == 1 }
+        auth.resumeLatest(with: .succeeded)
+        try await waitUntil { controller.state.status == .unlocked }
+        XCTAssertEqual(1, auth.authenticateCallCount)
+
+        // 0 s elapsed
+        controller.onAppBackgrounded()
+        controller.onAppForegrounded()
+        XCTAssertEqual(.unlocked, controller.state.status)
+        XCTAssertFalse(controller.state.isBlocking)
+        XCTAssertEqual(1, auth.authenticateCallCount)
+
+        // 59.999 s elapsed
+        controller.onAppBackgrounded()
+        clock.advance(by: 59.999)
+        controller.onAppForegrounded()
+        XCTAssertEqual(.unlocked, controller.state.status)
+        XCTAssertFalse(controller.state.isBlocking)
+        XCTAssertEqual(1, auth.authenticateCallCount)
+
+        // Foreground without prior background (e.g. Control Center / .inactive) is a no-op
+        clock.advance(by: 120.0)
+        controller.onAppForegrounded()
+        XCTAssertEqual(.unlocked, controller.state.status)
+        XCTAssertEqual(1, auth.authenticateCallCount)
+    }
+
+    // 4. Background >= 60.0 s boundary
+
+    func testBackgroundAtOrAbove60SecondsLocksAndPromptsOnForegroundReturn() async throws {
+        let auth = MockBiometricAuthenticator(suspendPrompts: true)
+        let clock = MockClock()
+        let controller = makeController(initialAuthenticated: true, authenticator: auth, clock: clock)
+
+        controller.setSplashVisible(false)
+        controller.onAppForegrounded()
+        try await waitUntil { auth.pendingPromptCount == 1 }
+        auth.resumeLatest(with: .succeeded)
+        try await waitUntil { controller.state.status == .unlocked }
+        XCTAssertEqual(1, auth.authenticateCallCount)
+
+        // Exactly 60.0 s
+        controller.onAppBackgrounded()
+        clock.advance(by: 60.0)
+        controller.onAppForegrounded()
+        try await waitUntil { auth.authenticateCallCount == 2 && auth.pendingPromptCount == 1 }
+        XCTAssertEqual(.authenticating, controller.state.status)
+        XCTAssertTrue(controller.state.isBlocking)
+
+        auth.resumeLatest(with: .succeeded)
+        try await waitUntil { controller.state.status == .unlocked }
+        XCTAssertFalse(controller.state.isBlocking)
+
+        // 120.0 s
+        controller.onAppBackgrounded()
+        clock.advance(by: 120.0)
+        controller.onAppForegrounded()
+        try await waitUntil { auth.authenticateCallCount == 3 && auth.pendingPromptCount == 1 }
+        XCTAssertEqual(.authenticating, controller.state.status)
+        XCTAssertTrue(controller.state.isBlocking)
+
+        auth.resumeLatest(with: .succeeded)
+        try await waitUntil { controller.state.status == .unlocked }
+        XCTAssertFalse(controller.state.isBlocking)
+    }
+
+    // 5. Interactive login transition (false -> true)
+
+    func testInteractiveLoginKeepsUnlockedWithoutImmediatePromptThenLocksAfter60Seconds() async throws {
+        let auth = MockBiometricAuthenticator(suspendPrompts: true)
+        let clock = MockClock()
+        let controller = makeController(initialAuthenticated: false, authenticator: auth, clock: clock)
+
+        controller.setSplashVisible(false)
+        controller.onAppForegrounded()
+        controller.onInteractiveLoginCompleted()
+
+        XCTAssertTrue(controller.state.isAuthenticated)
+        XCTAssertEqual(.unlocked, controller.state.status)
+        XCTAssertFalse(controller.state.isBlocking)
+        XCTAssertEqual(0, auth.authenticateCallCount)
+
+        // Short background stays unlocked
+        controller.onAppBackgrounded()
+        clock.advance(by: 30.0)
+        controller.onAppForegrounded()
+        XCTAssertEqual(.unlocked, controller.state.status)
+        XCTAssertEqual(0, auth.authenticateCallCount)
+
+        // >= 60.0 s background locks and prompts
+        controller.onAppBackgrounded()
+        clock.advance(by: 60.0)
+        controller.onAppForegrounded()
+        try await waitUntil { auth.authenticateCallCount == 1 && auth.pendingPromptCount == 1 }
+        XCTAssertEqual(.authenticating, controller.state.status)
+
+        auth.resumeLatest(with: .succeeded)
+        try await waitUntil { controller.state.status == .unlocked }
+    }
+
+    // 6. Logout / session invalidation / account deletion (true -> false) & stale callbacks
+
+    func testLogoutClearsEveryNonUnlockedStateAndDiscardsStaleAuthCallbacks() async throws {
+        let auth = MockBiometricAuthenticator(suspendPrompts: true)
+        let clock = MockClock()
+
+        // Clear from .locked
+        let lockedController = makeController(initialAuthenticated: true, authenticator: auth, clock: clock)
+        XCTAssertEqual(.locked, lockedController.state.status)
+        XCTAssertTrue(lockedController.state.isBlocking)
+        lockedController.onLoggedOut()
+        XCTAssertFalse(lockedController.state.isAuthenticated)
+        XCTAssertEqual(.unlocked, lockedController.state.status)
+        XCTAssertFalse(lockedController.state.isBlocking)
+        XCTAssertNil(lockedController.state.errorMessage)
+
+        // Clear from .failed
+        let failedController = makeController(initialAuthenticated: true, authenticator: auth, clock: clock)
+        failedController.setSplashVisible(false)
+        failedController.onAppForegrounded()
+        try await waitUntil { auth.pendingPromptCount == 1 }
+        auth.resumeLatest(with: .cancelled)
+        try await waitUntil { failedController.state.status == .failed }
+        XCTAssertTrue(failedController.state.isBlocking)
+        failedController.onLoggedOut()
+        XCTAssertFalse(failedController.state.isAuthenticated)
+        XCTAssertEqual(.unlocked, failedController.state.status)
+        XCTAssertFalse(failedController.state.isBlocking)
+        XCTAssertNil(failedController.state.errorMessage)
+
+        // Clear from .deviceUnsecured
+        let unsecuredAuth = MockBiometricAuthenticator(availability: .noCredentialEnrolled, suspendPrompts: true)
+        let unsecuredController = makeController(initialAuthenticated: true, authenticator: unsecuredAuth, clock: clock)
+        unsecuredController.setSplashVisible(false)
+        unsecuredController.onAppForegrounded()
+        XCTAssertEqual(.deviceUnsecured, unsecuredController.state.status)
+        XCTAssertTrue(unsecuredController.state.isBlocking)
+        unsecuredController.onLoggedOut()
+        XCTAssertFalse(unsecuredController.state.isAuthenticated)
+        XCTAssertEqual(.unlocked, unsecuredController.state.status)
+        XCTAssertFalse(unsecuredController.state.isBlocking)
+        XCTAssertNil(unsecuredController.state.errorMessage)
+
+        // Clear from .authenticating and discard stale in-flight callback captured before onLoggedOut()
+        let auth2 = MockBiometricAuthenticator(suspendPrompts: true)
+        let controller2 = makeController(initialAuthenticated: true, authenticator: auth2, clock: clock)
+        controller2.setSplashVisible(false)
+        controller2.onAppForegrounded()
+        try await waitUntil { auth2.authenticateCallCount == 1 && auth2.pendingPromptCount == 1 }
+        XCTAssertEqual(.authenticating, controller2.state.status)
+
+        controller2.onLoggedOut()
+        XCTAssertFalse(controller2.state.isAuthenticated)
+        XCTAssertEqual(.unlocked, controller2.state.status)
+        XCTAssertFalse(controller2.state.isBlocking)
+
+        auth2.resumeOldest(with: .failed("late error", isLockout: false))
+        try await Task.sleep(nanoseconds: 25_000_000)
+        XCTAssertFalse(controller2.state.isAuthenticated)
+        XCTAssertEqual(.unlocked, controller2.state.status)
+        XCTAssertNil(controller2.state.errorMessage)
+
+        // Logging back in works normally and ignores stale callback captured before onInteractiveLoginCompleted()
+        controller2.onInteractiveLoginCompleted()
+        XCTAssertTrue(controller2.state.isAuthenticated)
+        XCTAssertEqual(.unlocked, controller2.state.status)
+
+        controller2.onAppBackgrounded()
+        clock.advance(by: 60.0)
+        controller2.onAppForegrounded()
+        try await waitUntil { auth2.authenticateCallCount == 2 && auth2.pendingPromptCount == 1 }
+        XCTAssertEqual(.authenticating, controller2.state.status)
+
+        controller2.onInteractiveLoginCompleted()
+        XCTAssertEqual(.unlocked, controller2.state.status)
+        auth2.resumeLatest(with: .cancelled)
+        try await Task.sleep(nanoseconds: 25_000_000)
+        XCTAssertEqual(.unlocked, controller2.state.status)
+        XCTAssertNil(controller2.state.errorMessage)
+        XCTAssertEqual(2, auth2.authenticateCallCount)
+    }
+
+    // 7. Self-triggering & concurrent prompt guard
+
+    func testLifecycleTransitionsAndDuplicateTriggersWhileAuthenticatingAreIgnored() async throws {
+        let auth = MockBiometricAuthenticator(suspendPrompts: true)
+        let clock = MockClock()
+        let controller = makeController(initialAuthenticated: true, authenticator: auth, clock: clock)
+
+        controller.setSplashVisible(false)
+        controller.onAppForegrounded()
+        try await waitUntil { auth.authenticateCallCount == 1 && auth.pendingPromptCount == 1 }
+        XCTAssertEqual(.authenticating, controller.state.status)
+
+        // Simulate .inactive/.background -> .active triggered by Face ID or Passcode sheet
+        controller.onAppBackgrounded()
+        clock.advance(by: 120.0)
+        controller.onAppForegrounded()
+        controller.triggerAuthenticationIfNeeded()
+        controller.retryUnlock()
+
+        try await Task.sleep(nanoseconds: 20_000_000)
+        XCTAssertEqual(.authenticating, controller.state.status)
+        XCTAssertEqual(1, auth.authenticateCallCount)
+
+        // Completing prompt unlocks cleanly without applying spurious background timestamp
+        auth.resumeLatest(with: .succeeded)
+        try await waitUntil { controller.state.status == .unlocked }
+        XCTAssertFalse(controller.state.isBlocking)
+
+        // Stray foreground right after unlocking must not re-lock
+        controller.onAppForegrounded()
+        XCTAssertEqual(.unlocked, controller.state.status)
+        XCTAssertEqual(1, auth.authenticateCallCount)
+    }
+
+    // 8. Passcode fallback & failure/cancel recovery
+
+    func testUserCancelEntersFailedWithoutAutoLoopAndRetryUnlocks() async throws {
+        let auth = MockBiometricAuthenticator(suspendPrompts: true)
+        let controller = makeController(initialAuthenticated: true, authenticator: auth)
+
+        controller.setSplashVisible(false)
+        controller.onAppForegrounded()
+        try await waitUntil { auth.authenticateCallCount == 1 && auth.pendingPromptCount == 1 }
+
+        auth.resumeLatest(with: .cancelled)
+        try await waitUntil { controller.state.status == .failed }
+        XCTAssertTrue(controller.state.isBlocking)
+        XCTAssertNotNil(controller.state.errorMessage)
+
+        // Returning to foreground in .failed must NOT auto-loop
+        controller.onAppBackgrounded()
+        controller.onAppForegrounded()
+        try await Task.sleep(nanoseconds: 20_000_000)
+        XCTAssertEqual(.failed, controller.state.status)
+        XCTAssertEqual(1, auth.authenticateCallCount)
+
+        // User taps Unlock -> re-prompts and succeeds
+        controller.retryUnlock()
+        try await waitUntil { auth.authenticateCallCount == 2 && auth.pendingPromptCount == 1 }
+        XCTAssertEqual(.authenticating, controller.state.status)
+
+        auth.resumeLatest(with: .succeeded)
+        try await waitUntil { controller.state.status == .unlocked }
+        XCTAssertFalse(controller.state.isBlocking)
+        XCTAssertNil(controller.state.errorMessage)
+    }
+
+    func testBiometricLockoutShowsGuidanceAndRetryWithPasscodeFallbackUnlocks() async throws {
+        let auth = MockBiometricAuthenticator(suspendPrompts: true)
+        let controller = makeController(initialAuthenticated: true, authenticator: auth)
+
+        controller.setSplashVisible(false)
+        controller.onAppForegrounded()
+        try await waitUntil { auth.authenticateCallCount == 1 && auth.pendingPromptCount == 1 }
+
+        let lockoutMsg = "Biometrics locked. Tap Unlock to enter your device passcode."
+        auth.resumeLatest(with: .failed(lockoutMsg, isLockout: true))
+        try await waitUntil { controller.state.status == .failed }
+        XCTAssertTrue(controller.state.isBlocking)
+        XCTAssertEqual(lockoutMsg, controller.state.errorMessage)
+
+        controller.retryUnlock()
+        try await waitUntil { auth.authenticateCallCount == 2 && auth.pendingPromptCount == 1 }
+        XCTAssertEqual(.authenticating, controller.state.status)
+
+        auth.resumeLatest(with: .succeeded)
+        try await waitUntil { controller.state.status == .unlocked }
+        XCTAssertFalse(controller.state.isBlocking)
+        XCTAssertNil(controller.state.errorMessage)
+    }
+
+    // 9. Device unsecured (noCredentialEnrolled / .deviceUnsecured)
+
+    func testDeviceUnsecuredBlocksReChecksOnForegroundAndClearsOnLogout() async throws {
+        let auth = MockBiometricAuthenticator(availability: .noCredentialEnrolled, suspendPrompts: true)
+        let controller = makeController(initialAuthenticated: true, authenticator: auth)
+
+        controller.setSplashVisible(false)
+        controller.onAppForegrounded()
+        XCTAssertEqual(.deviceUnsecured, controller.state.status)
+        XCTAssertTrue(controller.state.isBlocking)
+        XCTAssertNotNil(controller.state.errorMessage)
+        XCTAssertEqual(0, auth.authenticateCallCount)
+
+        // Foreground return while still unsecured stays .deviceUnsecured
+        controller.onAppBackgrounded()
+        controller.onAppForegrounded()
+        XCTAssertEqual(.deviceUnsecured, controller.state.status)
+        XCTAssertEqual(0, auth.authenticateCallCount)
+
+        // User enrolls device passcode/Face ID in Settings and returns to foreground
+        auth.availability = .available
+        controller.onAppForegrounded()
+        try await waitUntil { auth.authenticateCallCount == 1 && auth.pendingPromptCount == 1 }
+        XCTAssertEqual(.authenticating, controller.state.status)
+
+        auth.resumeLatest(with: .succeeded)
+        try await waitUntil { controller.state.status == .unlocked }
+        XCTAssertFalse(controller.state.isBlocking)
+        XCTAssertNil(controller.state.errorMessage)
+
+        // Also verify .deviceUnsecured result from authenticate() and onLoggedOut() clearing
+        let auth2 = MockBiometricAuthenticator(availability: .available, suspendPrompts: true)
+        let controller2 = makeController(initialAuthenticated: true, authenticator: auth2)
+        controller2.setSplashVisible(false)
+        controller2.onAppForegrounded()
+        try await waitUntil { auth2.pendingPromptCount == 1 }
+        auth2.resumeLatest(with: .deviceUnsecured)
+        try await waitUntil { controller2.state.status == .deviceUnsecured }
+        XCTAssertTrue(controller2.state.isBlocking)
+
+        controller2.onLoggedOut()
+        XCTAssertFalse(controller2.state.isAuthenticated)
+        XCTAssertEqual(.unlocked, controller2.state.status)
+        XCTAssertFalse(controller2.state.isBlocking)
+        XCTAssertNil(controller2.state.errorMessage)
+    }
+}

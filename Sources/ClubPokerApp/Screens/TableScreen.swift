@@ -15,6 +15,7 @@ public struct TableScreen: View {
     private let onOpenStats: (() -> Void)?
     private let onTableEndedNotice: (String) -> Void
     private let onOpenTournamentLobby: (_ clubId: Int64, _ clubName: String, _ tournamentId: Int64, _ isAdminOrManager: Bool) -> Void
+    private let isBiometricLocked: Bool
     private let onLeaveTable: () -> Void
     private let remoteConfig: RemoteConfig
 
@@ -71,6 +72,7 @@ public struct TableScreen: View {
         onTableEndedNotice: @escaping (String) -> Void = { _ in },
         remoteConfig: RemoteConfig = .default,
         onOpenTournamentLobby: @escaping (_ clubId: Int64, _ clubName: String, _ tournamentId: Int64, _ isAdminOrManager: Bool) -> Void = { _, _, _, _ in },
+        isBiometricLocked: Bool = false,
         onLeaveTable: @escaping () -> Void
     ) {
         self.viewModel = viewModel
@@ -86,6 +88,7 @@ public struct TableScreen: View {
         self.onTableEndedNotice = onTableEndedNotice
         self.remoteConfig = remoteConfig
         self.onOpenTournamentLobby = onOpenTournamentLobby
+        self.isBiometricLocked = isBiometricLocked
         self.onLeaveTable = onLeaveTable
         _displayPrefs = State(initialValue: UserPreferencesStore().loadDisplayPrefs())
     }
@@ -97,6 +100,16 @@ public struct TableScreen: View {
 
     private var useFloatingChat: Bool {
         horizontalSizeClass == .regular && displayPrefs.chatFloatingEnabled
+    }
+
+    private var keepTableScreenAwake: Bool {
+        shouldKeepTableScreenAwake(
+            isForegroundActive: scenePhase == .active,
+            tableTerminated: state.tableTerminated,
+            takenOverByOtherDevice: state.takenOverByOtherDevice,
+            hasTableLoadError: state.tableLoadError != nil,
+            biometricLocked: isBiometricLocked
+        )
     }
 
     private var state: TableUiState {
@@ -463,9 +476,14 @@ public struct TableScreen: View {
         }
         .onAppear {
             feedback.setForegroundActive(scenePhase == .active)
+            UIApplication.shared.isIdleTimerDisabled = keepTableScreenAwake
             syncLiveActivity()
         }
+        .onChange(of: keepTableScreenAwake) { _, keepAwake in
+            UIApplication.shared.isIdleTimerDisabled = keepAwake
+        }
         .onDisappear {
+            UIApplication.shared.isIdleTimerDisabled = false
             cancelLocalTurnAlertAndReset()
             endLiveActivity()
         }

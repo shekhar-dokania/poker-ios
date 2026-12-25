@@ -4,6 +4,59 @@ import XCTest
 
 final class UiLogicAndValidationTests: XCTestCase {
 
+    func testShouldKeepTableScreenAwakeRespectsLifecycleAndLocks() {
+        XCTAssertTrue(
+            shouldKeepTableScreenAwake(
+                isForegroundActive: true,
+                tableTerminated: false,
+                takenOverByOtherDevice: false,
+                hasTableLoadError: false,
+                biometricLocked: false
+            )
+        )
+        XCTAssertFalse(
+            shouldKeepTableScreenAwake(
+                isForegroundActive: false,
+                tableTerminated: false,
+                takenOverByOtherDevice: false,
+                hasTableLoadError: false
+            )
+        )
+        XCTAssertFalse(
+            shouldKeepTableScreenAwake(
+                isForegroundActive: true,
+                tableTerminated: true,
+                takenOverByOtherDevice: false,
+                hasTableLoadError: false
+            )
+        )
+        XCTAssertFalse(
+            shouldKeepTableScreenAwake(
+                isForegroundActive: true,
+                tableTerminated: false,
+                takenOverByOtherDevice: true,
+                hasTableLoadError: false
+            )
+        )
+        XCTAssertFalse(
+            shouldKeepTableScreenAwake(
+                isForegroundActive: true,
+                tableTerminated: false,
+                takenOverByOtherDevice: false,
+                hasTableLoadError: true
+            )
+        )
+        XCTAssertFalse(
+            shouldKeepTableScreenAwake(
+                isForegroundActive: true,
+                tableTerminated: false,
+                takenOverByOtherDevice: false,
+                hasTableLoadError: false,
+                biometricLocked: true
+            )
+        )
+    }
+
     @MainActor
     func testFormatFriendlyErrorMapsBackendEngineVariants() {
         XCTAssertEqual(

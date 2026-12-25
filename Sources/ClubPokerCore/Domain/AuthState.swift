@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 
 public struct AuthGateState: Sendable, Equatable {
@@ -549,5 +550,258 @@ public enum PhoneAuthReducer {
         next.loading = false
         next.errorMessage = nil
         return next
+    }
+}
+
+// MARK: - Native Biometric Authentication Gate
+
+public enum BiometricLockStatus: Equatable, Sendable {
+    case unlocked
+    case locked
+    case authenticating
+    case failed
+    case deviceUnsecured
+}
+
+public enum BiometricAvailability: Equatable, Sendable {
+    case available
+    case noCredentialEnrolled
+    case temporarilyUnavailable
+}
+
+public enum BiometricAuthResult: Equatable, Sendable {
+    case succeeded
+    case cancelled
+    case failed(String, isLockout: Bool)
+    case deviceUnsecured
+}
+
+public protocol BiometricAuthenticating: Sendable {
+    func checkAvailability() -> BiometricAvailability
+    func authenticate(reason: String) async -> BiometricAuthResult
+}
+
+public struct BiometricLockState: Equatable, Sendable {
+    public var isAuthenticated: Bool
+    public var status: BiometricLockStatus
+    public var errorMessage: String?
+
+    public init(
+        isAuthenticated: Bool = false,
+        status: BiometricLockStatus = .unlocked,
+        errorMessage: String? = nil
+    ) {
+        self.isAuthenticated = isAuthenticated
+        self.status = status
+        self.errorMessage = errorMessage
+    }
+
+    public var isBlocking: Bool {
+        isAuthenticated && status != .unlocked
+    }
+}
+
+@MainActor
+public final class BiometricLockController: ObservableObject {
+    @Published public private(set) var state: BiometricLockState
+
+    private let authenticator: any BiometricAuthenticating
+    private let lockTimeoutSeconds: TimeInterval
+    private let nowSeconds: @Sendable () -> TimeInterval
+
+    private var isSplashVisible: Bool
+    private var isInForeground: Bool = false
+    private var backgroundedAtSeconds: TimeInterval?
+    private var authAttemptToken: UInt64 = 0
+
+    private static let authReason = "Unlock Ace Kicker to access your account."
+    private static let deviceUnsecuredMessage =
+        "Set a device passcode or biometric lock in Settings to protect your Ace Kicker session."
+
+    public init(
+        authenticator: any BiometricAuthenticating,
+        initialAuthenticated: Bool,
+        lockTimeoutSeconds: TimeInterval = 60.0,
+        nowSeconds: @escaping @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
+    ) {
+        self.authenticator = authenticator
+        self.lockTimeoutSeconds = lockTimeoutSeconds
+        self.nowSeconds = nowSeconds
+        self.isSplashVisible = initialAuthenticated
+        self.state = BiometricLockState(
+            isAuthenticated: initialAuthenticated,
+            status: initialAuthenticated ? .locked : .unlocked,
+            errorMessage: nil
+        )
+    }
+
+    public func setSplashVisible(_ visible: Bool) {
+        isSplashVisible = visible
+        if !visible {
+            triggerAuthenticationIfNeeded()
+        }
+    }
+
+    public func onAppBackgrounded() {
+        if state.status == .authenticating {
+            return
+        }
+        isInForeground = false
+        guard state.isAuthenticated, state.status == .unlocked else {
+            return
+        }
+        if backgroundedAtSeconds == nil {
+            backgroundedAtSeconds = nowSeconds()
+        }
+    }
+
+    public func onAppForegrounded() {
+        if state.status == .authenticating {
+            return
+        }
+        isInForeground = true
+        guard state.isAuthenticated else {
+            return
+        }
+        switch state.status {
+        case .unlocked:
+            guard let bgAt = backgroundedAtSeconds else {
+                return
+            }
+            backgroundedAtSeconds = nil
+            let elapsed = max(0.0, nowSeconds() - bgAt)
+            if elapsed >= lockTimeoutSeconds {
+                state = BiometricLockState(
+                    isAuthenticated: true,
+                    status: .locked,
+                    errorMessage: nil
+                )
+                triggerAuthenticationIfNeeded()
+            }
+        case .locked:
+            triggerAuthenticationIfNeeded()
+        case .deviceUnsecured:
+            if authenticator.checkAvailability() == .available {
+                state = BiometricLockState(
+                    isAuthenticated: true,
+                    status: .locked,
+                    errorMessage: nil
+                )
+                triggerAuthenticationIfNeeded()
+            }
+        case .failed, .authenticating:
+            break
+        }
+    }
+
+    public func onInteractiveLoginCompleted() {
+        authAttemptToken &+= 1
+        isSplashVisible = false
+        backgroundedAtSeconds = nil
+        state = BiometricLockState(
+            isAuthenticated: true,
+            status: .unlocked,
+            errorMessage: nil
+        )
+    }
+
+    public func onLoggedOut() {
+        authAttemptToken &+= 1
+        backgroundedAtSeconds = nil
+        state = BiometricLockState(
+            isAuthenticated: false,
+            status: .unlocked,
+            errorMessage: nil
+        )
+    }
+
+    public func triggerAuthenticationIfNeeded() {
+        guard state.isAuthenticated,
+              !isSplashVisible,
+              isInForeground,
+              state.status == .locked
+        else { return }
+        startAuthentication()
+    }
+
+    public func retryUnlock() {
+        guard state.isAuthenticated else { return }
+        switch state.status {
+        case .locked, .failed, .deviceUnsecured:
+            startAuthentication()
+        case .unlocked, .authenticating:
+            return
+        }
+    }
+
+    private func startAuthentication() {
+        guard state.isAuthenticated, state.status != .authenticating, state.status != .unlocked else {
+            return
+        }
+        switch authenticator.checkAvailability() {
+        case .noCredentialEnrolled:
+            state = BiometricLockState(
+                isAuthenticated: true,
+                status: .deviceUnsecured,
+                errorMessage: Self.deviceUnsecuredMessage
+            )
+            return
+        case .temporarilyUnavailable:
+            state = BiometricLockState(
+                isAuthenticated: true,
+                status: .failed,
+                errorMessage: "Authentication is temporarily unavailable. Tap Unlock to try again."
+            )
+            return
+        case .available:
+            break
+        }
+
+        authAttemptToken &+= 1
+        let attemptToken = authAttemptToken
+        state = BiometricLockState(
+            isAuthenticated: true,
+            status: .authenticating,
+            errorMessage: nil
+        )
+
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let result = await self.authenticator.authenticate(reason: Self.authReason)
+            guard self.authAttemptToken == attemptToken,
+                  self.state.isAuthenticated,
+                  self.state.status == .authenticating
+            else {
+                return
+            }
+            switch result {
+            case .succeeded:
+                self.backgroundedAtSeconds = nil
+                self.state = BiometricLockState(
+                    isAuthenticated: true,
+                    status: .unlocked,
+                    errorMessage: nil
+                )
+            case .cancelled:
+                self.state = BiometricLockState(
+                    isAuthenticated: true,
+                    status: .failed,
+                    errorMessage: "Unlock cancelled. Tap Unlock to verify your identity."
+                )
+            case let .failed(message, _):
+                let clean = message.trimmingCharacters(in: .whitespacesAndNewlines)
+                self.state = BiometricLockState(
+                    isAuthenticated: true,
+                    status: .failed,
+                    errorMessage: clean.isEmpty ? "Authentication failed. Tap Unlock to try again." : clean
+                )
+            case .deviceUnsecured:
+                self.state = BiometricLockState(
+                    isAuthenticated: true,
+                    status: .deviceUnsecured,
+                    errorMessage: Self.deviceUnsecuredMessage
+                )
+            }
+        }
     }
 }

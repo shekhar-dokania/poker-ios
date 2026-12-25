@@ -76,6 +76,11 @@ This document tracks client-side security controls for the Ace Kicker iOS app (`
 - Retained across normal sign-out (`SessionStore.clearAuth()`) and rotated on account deletion (`DELETE /v1/users/me` success path in `MainNavigationView.deleteMyAccount()`).
 - Sent as the `X-Device-Id` HTTP header on `PokerApiClient` requests (`/v1/*` and `/v1/config`) and on `PokerWebSocketClient` / `TournamentLobbyWebSocketClient` upgrade handshakes.
 
+### 9. Native Biometric Authentication Gate
+- `BiometricLockController` (`Sources/ClubPokerCore/Domain/AuthState.swift`) gates authenticated sessions (`isSignedIn && ageVerified`) on cold launch and on returning from true `.background` after `>= 60.0s` measured via monotonic `ProcessInfo.processInfo.systemUptime`, bypassing re-prompts when backgrounded `< 60.0s` and never blocking logged-out users or the 18+ age gate.
+- `LAContextBiometricAuthenticator` (`Sources/ClubPokerApp/Auth/SocialAuthService.swift`) creates a fresh `LAContext()` per call and evaluates `LAPolicy.deviceOwnerAuthentication` (Face ID / Touch ID / Optic ID with native device passcode fallback), declaring `NSFaceIDUsageDescription` in `Sources/ClubPokerApp/Info.plist`.
+- Fails closed in `deviceUnsecured` when neither biometrics nor a device passcode is enrolled (offering Open Settings, Try Again, and Sign Out), guards against `.authenticating` self-trigger loops and stale async completions via `authAttemptToken`, defers cold-launch notification permissions/deep-links/resume actions until unlock, and renders `BiometricLockOverlayView` in a dedicated dark `UIWindow` (`windowLevel = .normal + 50`) without displacing the main key window.
+
 ## Deferred Wave 2 Hardening (Planned)
 - Apple App Attest device integrity attestation for sensitive endpoints.
 - TLS SPKI public-key pinning for `api.acekicker.app` (with safe backup pins and rotation runbook).

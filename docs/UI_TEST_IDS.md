@@ -11,7 +11,7 @@ Canonical UI test identifiers in **iOS** (SwiftUI `.accessibilityIdentifier(...)
 
 | Category | Identifiers |
 | --- | ---: |
-| Auth | 13 |
+| Auth | 18 |
 | Lobby | 10 |
 | Table | 12 |
 | Tournament | 5 |
@@ -36,6 +36,11 @@ Canonical UI test identifiers in **iOS** (SwiftUI `.accessibilityIdentifier(...)
 | `auth_dev_name_input` | `Sources/ClubPokerApp/Screens/AuthScreen.swift` | Sandbox quick login nickname field (`DEBUG` / dev login enabled). |
 | `auth_dev_signin_btn` | `Sources/ClubPokerApp/Screens/AuthScreen.swift` | Sandbox quick login submit button. |
 | `auth_age_confirm_btn` | `Sources/ClubPokerApp/Screens/AuthScreen.swift` | Mandatory 18+ age gate confirm button. |
+| `biometric_lock_overlay` | `Sources/ClubPokerApp/ClubPokerApp.swift` | Root biometric lock gate overlay container. |
+| `biometric_unlock_btn` | `Sources/ClubPokerApp/ClubPokerApp.swift` | Unlock / Try Again action button (`>= 44pt` touch target). |
+| `biometric_settings_btn` | `Sources/ClubPokerApp/ClubPokerApp.swift` | Open Settings button shown when device has no passcode/biometrics enrolled. |
+| `biometric_signout_btn` | `Sources/ClubPokerApp/ClubPokerApp.swift` | Sign Out escape-hatch button on biometric lock overlay. |
+| `biometric_lock_error` | `Sources/ClubPokerApp/ClubPokerApp.swift` | Error banner shown on biometric cancellation/failure/lockout. |
 
 ## Lobby
 

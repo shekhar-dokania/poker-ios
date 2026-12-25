@@ -27,6 +27,7 @@ final class AppCoordinator: ObservableObject {
     let userPrefs: UserPreferencesStore
     let storeBilling: StoreKitBillingService
     let remoteConfigStore: RemoteConfigStore
+    let biometricLock: BiometricLockController
 
     @Published var session: UserSession
     @Published var remoteConfig: RemoteConfig = .default
@@ -85,12 +86,14 @@ final class AppCoordinator: ObservableObject {
     private var unavailableTableInstanceIds: Set<String> = []
     private var lastPersistedTableInstanceId: String?
     private var autoResumedTableInstanceId: String?
+    private var biometricLockCancellable: AnyCancellable?
 
     init(
         api: PokerApiClient = PokerApiClient(),
         sessionStore: SessionStore = SessionStore(),
         userPrefs: UserPreferencesStore = UserPreferencesStore(),
-        storeBilling: StoreKitBillingService? = nil
+        storeBilling: StoreKitBillingService? = nil,
+        biometricAuthenticator: (any BiometricAuthenticating)? = nil
     ) {
         self.api = api
         self.sessionStore = sessionStore
@@ -116,6 +119,10 @@ final class AppCoordinator: ObservableObject {
         loaded = sessionStore.load()
         #endif
         self.session = loaded
+        self.biometricLock = BiometricLockController(
+            authenticator: biometricAuthenticator ?? LAContextBiometricAuthenticator(),
+            initialAuthenticated: loaded.isSignedIn && loaded.ageVerified
+        )
         let initialRemoteConfig = self.remoteConfigStore.loadForServer(loaded.serverUrl)
         self.remoteConfig = initialRemoteConfig
         self.recentCodes = sessionStore.recentRoomCodes(serverUrl: loaded.serverUrl)
@@ -137,6 +144,9 @@ final class AppCoordinator: ObservableObject {
             self.autoResumedTableInstanceId = resumedInstanceId
         }
 
+        self.biometricLockCancellable = self.biometricLock.objectWillChange.sink { [weak self] _ in
+            self?.objectWillChange.send()
+        }
         self.applyRemoteConfigSentryTags(initialRemoteConfig)
         self.api.attachSessionCoordinator(self.sessionCoordinator)
         weak let weakSelf = self
@@ -150,10 +160,12 @@ final class AppCoordinator: ObservableObject {
                           currentStored.accessToken == updated.accessToken
                     else { return }
                     strongSelf.session = updated
-                    PushNotificationCoordinator.shared.requestPermissionAndSync(
-                        api: strongSelf.api,
-                        session: updated
-                    )
+                    if !strongSelf.biometricLock.state.isBlocking {
+                        PushNotificationCoordinator.shared.requestPermissionAndSync(
+                            api: strongSelf.api,
+                            session: updated
+                        )
+                    }
                 }
             },
             onSessionInvalidated: {
@@ -171,7 +183,9 @@ final class AppCoordinator: ObservableObject {
         }
         if isAuthenticated {
             startBillingRecoveryIfAuthenticated()
-            PushNotificationCoordinator.shared.requestPermissionAndSync(api: api, session: session)
+            if !biometricLock.state.isBlocking {
+                PushNotificationCoordinator.shared.requestPermissionAndSync(api: api, session: session)
+            }
             refreshNotificationsBadge()
         }
         Task { [weak self] in
@@ -276,12 +290,16 @@ final class AppCoordinator: ObservableObject {
         session.isSignedIn && session.ageVerified
     }
 
+    private var canProcessInteractiveRoutes: Bool {
+        isAuthenticated && !biometricLock.state.isBlocking
+    }
+
     func handleIncomingURL(_ url: URL) {
         if url.scheme?.lowercased() == "clubpoker", url.host?.lowercased() == "auth" {
             return
         }
         if let slug = extractSharedHandSlug(url.absoluteString), !slug.isEmpty {
-            if isAuthenticated {
+            if canProcessInteractiveRoutes {
                 pendingHandShareSlug = nil
                 dismissAutoResumedTableIfSoleRoute()
                 push(.handReplay(handId: nil, shareSlug: slug))
@@ -291,7 +309,7 @@ final class AppCoordinator: ObservableObject {
             return
         }
         if let tourneyCode = extractTournamentInviteCode(url.absoluteString), !tourneyCode.isEmpty {
-            if isAuthenticated {
+            if canProcessInteractiveRoutes {
                 pendingTournamentCode = nil
                 dismissAutoResumedTableIfSoleRoute()
                 openTournamentByInviteCode(tourneyCode)
@@ -301,7 +319,7 @@ final class AppCoordinator: ObservableObject {
             return
         }
         if let gameCode = extractGameScheduleInviteCode(url.absoluteString), !gameCode.isEmpty {
-            if isAuthenticated {
+            if canProcessInteractiveRoutes {
                 pendingGameScheduleCode = nil
                 openGameScheduleByInviteCode(gameCode)
             } else {
@@ -310,7 +328,7 @@ final class AppCoordinator: ObservableObject {
             return
         }
         if let tableCode = extractTableRoomCode(url.absoluteString), !tableCode.isEmpty {
-            if isAuthenticated {
+            if canProcessInteractiveRoutes {
                 pendingTableCode = nil
                 if case let .table(existingIdOrCode, existingRoomCode, _, existingNumericId, _) = path.last,
                    existingIdOrCode.caseInsensitiveCompare(tableCode) == .orderedSame ||
@@ -334,7 +352,7 @@ final class AppCoordinator: ObservableObject {
         }
         guard let code = extractClubInviteCode(url.absoluteString), !code.isEmpty else { return }
         pendingInviteCode = code
-        if isAuthenticated && path.last != .clubs {
+        if canProcessInteractiveRoutes && path.last != .clubs {
             dismissAutoResumedTableIfSoleRoute()
             path.append(.clubs)
         }
@@ -396,29 +414,51 @@ final class AppCoordinator: ObservableObject {
         recentCodes = sessionStore.recentRoomCodes(serverUrl: authed.serverUrl)
         recentTables = sessionStore.recentTableIds(serverUrl: authed.serverUrl)
         path.removeAll()
+        biometricLock.onInteractiveLoginCompleted()
+        consumePendingDeepLinksIfReady()
+        startBillingRecoveryIfAuthenticated()
+        PushNotificationCoordinator.shared.requestPermissionAndSync(api: api, session: authed)
+        refreshNotificationsBadge()
+    }
+
+    func handleUnlocked() {
+        guard isAuthenticated, !biometricLock.state.isBlocking else { return }
+        handleAppBecameActive()
+        refreshSeatedTableFromServer()
+        refreshRemoteConfig(force: false)
+        if let target = pendingNotificationTarget {
+            pendingNotificationTarget = nil
+            handleNotificationDeepLink(target)
+        }
+        consumePendingDeepLinksIfReady()
+    }
+
+    private func consumePendingDeepLinksIfReady() {
+        guard canProcessInteractiveRoutes else { return }
         if let pendingSlug = pendingHandShareSlug, !pendingSlug.isEmpty {
             pendingHandShareSlug = nil
+            dismissAutoResumedTableIfSoleRoute()
             push(.handReplay(handId: nil, shareSlug: pendingSlug))
         } else if let pendingTourney = pendingTournamentCode, !pendingTourney.isEmpty {
             pendingTournamentCode = nil
+            dismissAutoResumedTableIfSoleRoute()
             openTournamentByInviteCode(pendingTourney)
         } else if let pendingGame = pendingGameScheduleCode, !pendingGame.isEmpty {
             pendingGameScheduleCode = nil
             openGameScheduleByInviteCode(pendingGame)
         } else if let pendingTable = pendingTableCode, !pendingTable.isEmpty {
             pendingTableCode = nil
+            dismissAutoResumedTableIfSoleRoute()
             openTable(
                 idOrCode: pendingTable,
                 roomCode: pendingTable,
                 tableName: nil,
                 numericTableId: Int64(pendingTable)
             )
-        } else if let pending = pendingInviteCode, !pending.isEmpty {
+        } else if let pending = pendingInviteCode, !pending.isEmpty, path.last != .clubs {
+            dismissAutoResumedTableIfSoleRoute()
             path.append(.clubs)
         }
-        startBillingRecoveryIfAuthenticated()
-        PushNotificationCoordinator.shared.requestPermissionAndSync(api: api, session: authed)
-        refreshNotificationsBadge()
     }
 
     func updateAvatarId(_ avatarId: String?) {
@@ -573,6 +613,7 @@ final class AppCoordinator: ObservableObject {
 
     func handleSessionInvalidated() {
         let prevServerUrl = session.serverUrl
+        biometricLock.onLoggedOut()
         resetSessionState(serverUrl: prevServerUrl)
         sessionStore.clearActiveTable(serverUrl: prevServerUrl)
         let next = sessionStore.load()
@@ -587,6 +628,7 @@ final class AppCoordinator: ObservableObject {
         let prevRefreshToken = session.refreshToken?.trimmingCharacters(in: .whitespacesAndNewlines)
         let apiClient = self.api
 
+        biometricLock.onLoggedOut()
         resetSessionState(
             serverUrl: prevServerUrl,
             pushUnregisterAccessToken: prevAccessToken.isEmpty ? nil : prevAccessToken
@@ -618,6 +660,7 @@ final class AppCoordinator: ObservableObject {
         let current = session
         let res = await api.deleteMyAccount(baseUrl: current.serverUrl, authJwt: current.accessToken)
         if case .success = res {
+            biometricLock.onLoggedOut()
             resetSessionState(serverUrl: current.serverUrl)
             sessionStore.clearActiveTable(serverUrl: current.serverUrl)
             sessionStore.clearAuth()
@@ -1359,12 +1402,18 @@ struct MainNavigationView: View {
                     coordinator.pruneStaleTableViewModels()
                 }
                 .onChange(of: coordinator.pendingNotificationTarget) { _, target in
-                    guard let target, coordinator.isAuthenticated else { return }
+                    guard let target,
+                          coordinator.isAuthenticated,
+                          !coordinator.biometricLock.state.isBlocking
+                    else { return }
                     coordinator.pendingNotificationTarget = nil
                     coordinator.handleNotificationDeepLink(target)
                 }
                 .onAppear {
-                    if let target = coordinator.pendingNotificationTarget, coordinator.isAuthenticated {
+                    if let target = coordinator.pendingNotificationTarget,
+                       coordinator.isAuthenticated,
+                       !coordinator.biometricLock.state.isBlocking
+                    {
                         coordinator.pendingNotificationTarget = nil
                         coordinator.handleNotificationDeepLink(target)
                     }
@@ -1413,16 +1462,25 @@ struct MainNavigationView: View {
                 }
             )
         }
+        .onChange(of: coordinator.biometricLock.state.isBlocking) { wasBlocking, isBlocking in
+            if wasBlocking && !isBlocking && coordinator.isAuthenticated {
+                coordinator.handleUnlocked()
+            }
+        }
         .onChange(of: scenePhase, initial: true) { _, newPhase in
             if newPhase == .active {
                 if backgroundKeepaliveTaskId != .invalid {
                     UIApplication.shared.endBackgroundTask(backgroundKeepaliveTaskId)
                     backgroundKeepaliveTaskId = .invalid
                 }
-                coordinator.handleAppBecameActive()
-                coordinator.refreshSeatedTableFromServer()
-                coordinator.refreshRemoteConfig(force: false)
+                coordinator.biometricLock.onAppForegrounded()
+                if !coordinator.biometricLock.state.isBlocking {
+                    coordinator.handleAppBecameActive()
+                    coordinator.refreshSeatedTableFromServer()
+                    coordinator.refreshRemoteConfig(force: false)
+                }
             } else if newPhase == .background {
+                coordinator.biometricLock.onAppBackgrounded()
                 if backgroundKeepaliveTaskId == .invalid {
                     backgroundKeepaliveTaskId = UIApplication.shared.beginBackgroundTask(withName: "PokerKeepalive") {
                         if backgroundKeepaliveTaskId != .invalid {
@@ -1615,6 +1673,7 @@ struct MainNavigationView: View {
                         )
                     )
                 },
+                isBiometricLocked: coordinator.biometricLock.state.isBlocking,
                 onLeaveTable: {
                     coordinator.pop()
                 }
