@@ -796,7 +796,7 @@ public struct RemoteQuickSeatConfig: Sendable, Equatable, Codable {
 
     public init(
         enabled: Bool = true,
-        variants: [String] = ["NLH", "PLO4", "ROE"],
+        variants: [String] = ["NLH", "PLO4", "PLO5", "ROE"],
         defaultVariant: String = "NLH",
         allowedSeatCounts: [Int] = [9],
         defaultMaxSeats: Int = 9,
@@ -836,12 +836,20 @@ public struct RemoteQuickSeatConfig: Sendable, Equatable, Codable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let d = RemoteQuickSeatConfig()
+        let supportedVariants = Set(["NLH", "PLO4", "PLO5", "ROE"])
         enabled = (try? c.decodeIfPresent(Bool.self, forKey: .enabled)) ?? d.enabled
         let v = ((try? c.decodeIfPresent([String].self, forKey: .variants)) ?? d.variants)
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() }
-            .filter { !$0.isEmpty }
+            .filter { supportedVariants.contains($0) }
         variants = v.isEmpty ? d.variants : v
-        defaultVariant = nonEmptyOr(try? c.decodeIfPresent(String.self, forKey: .defaultVariant), fallback: variants[0])
+        let rawDefault = (try? c.decodeIfPresent(String.self, forKey: .defaultVariant))?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .uppercased()
+        if let rawDefault, variants.contains(rawDefault) {
+            defaultVariant = rawDefault
+        } else {
+            defaultVariant = variants[0]
+        }
         let sc = ((try? c.decodeIfPresent([Int].self, forKey: .allowedSeatCounts)) ?? d.allowedSeatCounts).filter { (2...9).contains($0) }
         allowedSeatCounts = sc.isEmpty ? d.allowedSeatCounts : sc
         defaultMaxSeats = min(9, max(2, (try? c.decodeIfPresent(Int.self, forKey: .defaultMaxSeats)) ?? allowedSeatCounts[0]))
@@ -1334,6 +1342,7 @@ public let statsVariantFilterOptions: [(id: String, label: String)] = [
     ("all", "All"),
     ("Nlh", "NLH"),
     ("Plo4", "PLO4"),
+    ("Plo5", "PLO5"),
 ]
 
 public extension UserPreferencesStore {

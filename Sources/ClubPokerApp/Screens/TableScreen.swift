@@ -745,7 +745,7 @@ public struct TableScreen: View {
         let heroBet = state.heroSeat?.streetBet ?? 0
         let toCall = max(0, state.currentBet - heroBet)
         let holeKey = displayPrefs.showLiveActivityCards
-            ? encodeLiveActivityCardCodes(state.heroSeat?.holeCards ?? [], maxCount: 4).joined()
+            ? encodeLiveActivityCardCodes(state.heroSeat?.holeCards ?? [], maxCount: 5).joined()
             : "hidden"
         let holeCount = state.heroSeat.map { max($0.holeCards.count, Int($0.holeCardCount)) } ?? 0
         let boardKey = encodeLiveActivityCardCodes(state.boardA, maxCount: 5).joined()
@@ -763,7 +763,7 @@ public struct TableScreen: View {
         let toCall = max(0, state.currentBet - hero.streetBet)
         let remSecs = max(0, (state.turnRemainingMs + 999) / 1000)
         let showCards = displayPrefs.showLiveActivityCards
-        let holeCodes = showCards ? encodeLiveActivityCardCodes(hero.holeCards, maxCount: 4) : []
+        let holeCodes = showCards ? encodeLiveActivityCardCodes(hero.holeCards, maxCount: 5) : []
         let holeCount = max(hero.holeCards.count, Int(hero.holeCardCount))
         let boardCodes = encodeLiveActivityCardCodes(state.boardA, maxCount: 5)
         PokerLiveActivityManager.shared.upsertTableActivity(
@@ -1107,7 +1107,7 @@ public struct TableScreen: View {
         content
         .sheet(isPresented: $gameSettingsOpen) {
             TableGameSettingsSheet(
-                initialVariant: state.isRoe ? "roe" : (state.variant == .plo4 ? "plo4" : "nlh"),
+                initialVariant: state.isRoe ? "roe" : state.variant.label.lowercased(),
                 initialSmallBlind: state.smallBlind,
                 initialBigBlind: state.bigBlind,
                 initialAnte: state.ante,
@@ -2928,7 +2928,7 @@ private struct SeatNodeView: View {
             let hasRevealedOpponentCards = (!isHero && !seat.holeCards.isEmpty) || hasShownHeroCards
             let visibleCardCount = hasRevealedOpponentCards
                 ? cardsToShow.count
-                : min(4, max(0, seat.holeCardCount))
+                : min(5, max(0, seat.holeCardCount))
             let hasBottomStatusLine = seatStatusBadge(seat.status) != nil
             let hasFloatingPill = reactionText != nil || ritChoice != nil || seat.equityBps != nil
             let cardLayout = computeOpponentCardOverlayLayout(
@@ -3141,9 +3141,13 @@ private struct SeatNodeView: View {
                                 .opacity(comboDimmed ? 0.45 : 1.0)
                             }
                         } else {
-                            let count = min(4, max(0, seat.holeCardCount))
-                            let fanAngles: [Double] = count > 2 ? [-9, -3, 3, 9] : [0, 0]
-                            let fanArchY: [CGFloat] = count > 2 ? [1, 0, 0, 1] : [0, 0]
+                            let count = min(5, max(0, seat.holeCardCount))
+                            let fanAngles: [Double] = count >= 5
+                                ? [-12, -6, 0, 6, 12]
+                                : (count > 2 ? [-9, -3, 3, 9] : [0, 0])
+                            let fanArchY: [CGFloat] = count >= 5
+                                ? [2, 0.5, 0, 0.5, 2]
+                                : (count > 2 ? [1, 0, 0, 1] : [0, 0])
                             ForEach(0..<count, id: \.self) { idx in
                                 PlayingCardView(
                                     card: nil,
@@ -5440,22 +5444,23 @@ private struct OpponentIntelSheetView: View {
     }
 
     private var variantFilterRow: some View {
-        HStack(spacing: 6) {
-            ForEach(variantOptions, id: \.id) { opt in
-                let active = selectedVariant == opt.id
-                Button {
-                    selectedVariant = opt.id
-                } label: {
-                    Text(opt.label)
-                        .font(.system(size: 11.5, weight: .bold))
-                        .foregroundStyle(active ? PokerColors.onGold : PokerColors.textPrimary)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(active ? PokerColors.gold : PokerColors.deepBg, in: Capsule())
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(variantOptions, id: \.id) { opt in
+                    let active = selectedVariant == opt.id
+                    Button {
+                        selectedVariant = opt.id
+                    } label: {
+                        Text(opt.label)
+                            .font(.system(size: 11.5, weight: .bold))
+                            .foregroundStyle(active ? PokerColors.onGold : PokerColors.textPrimary)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(active ? PokerColors.gold : PokerColors.deepBg, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
             }
-            Spacer()
         }
     }
 
@@ -6345,6 +6350,7 @@ private struct TableGameSettingsSheet: View {
                     Picker("Variant", selection: $variant) {
                         Text("NLH").tag("nlh")
                         Text("PLO4").tag("plo4")
+                        Text("PLO5").tag("plo5")
                         Text("ROE").tag("roe")
                     }
                     .pickerStyle(.segmented)

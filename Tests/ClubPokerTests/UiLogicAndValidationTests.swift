@@ -1093,8 +1093,8 @@ final class UiLogicAndValidationTests: XCTestCase {
     }
 
     func testStatsVariantFilterOptionsExcludeRoe() {
-        XCTAssertEqual(["all", "Nlh", "Plo4"], statsVariantFilterOptions.map(\.id))
-        XCTAssertEqual(["All", "NLH", "PLO4"], statsVariantFilterOptions.map(\.label))
+        XCTAssertEqual(["all", "Nlh", "Plo4", "Plo5"], statsVariantFilterOptions.map(\.id))
+        XCTAssertEqual(["All", "NLH", "PLO4", "PLO5"], statsVariantFilterOptions.map(\.label))
         XCTAssertFalse(statsVariantFilterOptions.contains {
             $0.id.caseInsensitiveCompare("roe") == .orderedSame ||
                 $0.label.caseInsensitiveCompare("roe") == .orderedSame
@@ -2199,5 +2199,37 @@ final class UiLogicAndValidationTests: XCTestCase {
 
         let visible = filterVisibleClubSchedules([live, unlaunchedRecent, unlaunchedExpired, weeklyOld], nowMs: now)
         XCTAssertEqual(visible.map(\.id), [10, 11, 13])
+
+        XCTAssertEqual(
+            "Friday Night PLO5",
+            formatAutoScheduleTitle(
+                date: Date(timeIntervalSince1970: 1_798_261_200),
+                variant: "plo5",
+                calendar: {
+                    var cal = Calendar(identifier: .gregorian)
+                    cal.timeZone = TimeZone(identifier: "America/Los_Angeles")!
+                    return cal
+                }(),
+                locale: Locale(identifier: "en_US_POSIX")
+            )
+        )
+        XCTAssertEqual(["NLH", "PLO4", "PLO5", "ROE"], RemoteQuickSeatConfig().variants)
+        XCTAssertTrue(TableLaunchVariant.allCases.contains(.plo5))
+
+        // Unknown future Remote Config variants (e.g. PLO6) are filtered out cleanly
+        let futureVariantsJson = Data("""
+        {"variants":["nlh","plo5","plo6","short_deck"],"default_variant":"plo6"}
+        """.utf8)
+        let filteredCfg = try JSONDecoder().decode(RemoteQuickSeatConfig.self, from: futureVariantsJson)
+        XCTAssertEqual(["NLH", "PLO5"], filteredCfg.variants)
+        XCTAssertEqual("NLH", filteredCfg.defaultVariant)
+
+        // When all decoded variants are unknown, fall back to client-supported defaults
+        let onlyUnknownJson = Data("""
+        {"variants":["plo6"],"default_variant":"plo6"}
+        """.utf8)
+        let fallbackCfg = try JSONDecoder().decode(RemoteQuickSeatConfig.self, from: onlyUnknownJson)
+        XCTAssertEqual(["NLH", "PLO4", "PLO5", "ROE"], fallbackCfg.variants)
+        XCTAssertEqual("NLH", fallbackCfg.defaultVariant)
     }
 }

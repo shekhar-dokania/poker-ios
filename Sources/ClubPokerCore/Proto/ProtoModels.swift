@@ -17,11 +17,17 @@ public enum SignalQuality: UInt32, Sendable, Equatable, Hashable, CaseIterable {
 public enum GameVariant: UInt32, Sendable, Equatable, Hashable, CaseIterable {
     case nlh = 0
     case plo4 = 1
+    case plo5 = 2
+
+    public var isOmaha: Bool {
+        self == .plo4 || self == .plo5
+    }
 
     public var label: String {
         switch self {
         case .nlh: return "NLH"
         case .plo4: return "PLO4"
+        case .plo5: return "PLO5"
         }
     }
 

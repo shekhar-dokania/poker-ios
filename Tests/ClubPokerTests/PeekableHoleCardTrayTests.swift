@@ -338,4 +338,45 @@ final class PeekableHoleCardTrayTests: XCTestCase {
         XCTAssertEqual(2000, resolveQuickReloadAmount(lastBuyInAmount: nil, minBuyin: 400, maxBuyin: 4000, fallbackAmount: 2000))
         XCTAssertEqual(2000, resolveQuickReloadAmount(lastBuyInAmount: 0, minBuyin: 400, maxBuyin: 4000, fallbackAmount: 2000))
     }
+
+    func testPlo5CustomShowMaskAndFiveCardOrdering() {
+        // 5th card custom mask (bit 4 = 0b10000) reveals index 4
+        let show5 = resolveHeroShowdownCardVisibility(
+            hideByDefaultPref: true,
+            heroAlreadyShown: false,
+            showMuckChoice: .custom,
+            decidedThisHand: true,
+            hasWinningCombo: false,
+            showMuckCustomMask: 0b10000
+        )
+        XCTAssertTrue(show5.hideByDefault)
+        XCTAssertEqual(Set([4]), show5.shownIndices)
+
+        let qS = PokerCard(3 * 13 + 10)
+        let jH = PokerCard(2 * 13 + 9)
+        let tD = PokerCard(1 * 13 + 8)
+        let nineC = PokerCard(0 * 13 + 7)
+        let eightS = PokerCard(3 * 13 + 6)
+        let rundown5 = orderHoleCardsForDisplay([eightS, qS, nineC, tD, jH])
+        XCTAssertEqual(rundown5.map(\.card), [qS, jH, tD, nineC, eightS])
+        XCTAssertEqual(Set(rundown5.map(\.originalIndex)), Set(0..<5))
+
+        // 5-card wheel rundown: A♠ 5♥ 4♦ 3♣ 2♠
+        let aS = PokerCard(3 * 13 + 12)
+        let fiveH = PokerCard(2 * 13 + 3)
+        let fourD = PokerCard(1 * 13 + 2)
+        let threeC = PokerCard(0 * 13 + 1)
+        let twoS = PokerCard(3 * 13 + 0)
+        let wheel5 = orderHoleCardsForDisplay([twoS, aS, threeC, fourD, fiveH])
+        XCTAssertEqual(wheel5.map(\.card), [aS, fiveH, fourD, threeC, twoS])
+
+        // Paired 5-card hand keeps pair contiguous and preserves original indices
+        let aH = PokerCard(2 * 13 + 12)
+        let kS = PokerCard(3 * 13 + 11)
+        let paired5 = orderHoleCardsForDisplay([twoS, aS, kS, aH, fourD])
+        let acePositions = paired5.enumerated().filter { $0.element.card.rankIndex == 12 }.map(\.offset)
+        XCTAssertEqual(2, acePositions.count)
+        XCTAssertEqual(1, abs(acePositions[1] - acePositions[0]))
+        XCTAssertEqual(Set(paired5.map(\.originalIndex)), Set(0..<5))
+    }
 }

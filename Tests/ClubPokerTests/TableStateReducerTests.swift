@@ -1305,4 +1305,135 @@ final class TableStateReducerTests: XCTestCase {
         XCTAssertEqual(afterNextHand.serverSeedCommitHex, "")
         XCTAssertEqual(afterNextHand.heroClientCommitHex, "")
     }
+
+    func testPlo5DealReductionBombPotInvariantShowdownExplainerAndFiveCardOverlayBounds() {
+        let initial = TableUiState(
+            variant: .plo5,
+            maxSeats: 6,
+            smallBlind: 25,
+            bigBlind: 50,
+            seats: [
+                SeatView(seat: 0, userId: 1, displayName: "Hero", stack: 2000, status: .active),
+                SeatView(seat: 1, userId: 2, displayName: "Villain", stack: 2000, status: .active),
+            ],
+            heroUserId: 1
+        )
+        let heroFive = [51, 50, 49, 48, 47].map(PokerCard.init)
+        let afterPlo5Deal = TableStateReducer.reduce(
+            initial,
+            ServerEnvelope(
+                serverSeq: 1,
+                payload: .delta(
+                    TableDelta(
+                        handId: 200,
+                        kind: .deal(
+                            DealEvent(
+                                street: .preflop,
+                                viewerHoleCards: heroFive,
+                                dealerSeat: 0,
+                                nextActorSeat: 1,
+                                turnRemainingMs: 20_000,
+                                turnToken: 1,
+                                isBombPot: false,
+                                potTotal: 75
+                            )
+                        )
+                    )
+                )
+            )
+        )
+        XCTAssertEqual(5, afterPlo5Deal.heroSeat?.holeCards.count)
+        XCTAssertEqual(5, afterPlo5Deal.heroSeat?.holeCardCount)
+        XCTAssertEqual(5, afterPlo5Deal.seats[1].holeCardCount)
+        XCTAssertEqual(["As", "Ks", "Qs", "Js", "Ts"], encodeLiveActivityCardCodes(afterPlo5Deal.heroSeat?.holeCards ?? []))
+
+        // Double-board Bomb Pot on a PLO5 table still deals 4 cards per engine invariant
+        let afterBombDeal = TableStateReducer.reduce(
+            afterPlo5Deal,
+            ServerEnvelope(
+                serverSeq: 2,
+                payload: .delta(
+                    TableDelta(
+                        handId: 201,
+                        kind: .deal(
+                            DealEvent(
+                                street: .flop,
+                                boardACards: [0, 1, 2].map(PokerCard.init),
+                                boardBCards: [3, 4, 5].map(PokerCard.init),
+                                viewerHoleCards: [51, 50, 49, 48].map(PokerCard.init),
+                                dealerSeat: 1,
+                                nextActorSeat: 0,
+                                turnRemainingMs: 20_000,
+                                turnToken: 2,
+                                isBombPot: true,
+                                isDoubleBoard: true,
+                                potTotal: 200
+                            )
+                        )
+                    )
+                )
+            )
+        )
+        XCTAssertEqual(4, afterBombDeal.seats[1].holeCardCount)
+
+        // Show/muck pending checks all 5 bits (0b11111 = 31)
+        var showdownState = afterPlo5Deal
+        showdownState.street = .showdown
+        showdownState.showMuckDecidedHandId = 200
+        showdownState.showMuckChoice = .custom
+        showdownState.showMuckCustomMask = 0b01111
+        XCTAssertTrue(computeShowMuckPending(state: showdownState, hero: showdownState.heroSeat))
+        showdownState.showMuckCustomMask = 0b11111
+        XCTAssertFalse(computeShowMuckPending(state: showdownState, hero: showdownState.heroSeat))
+
+        // Showdown explainer copy for PLO5 single and double board
+        let singleAward = [BoardPotAward(boardIndex: 0, potIndex: 0, winnerSeats: [0], amountEach: 500)]
+        XCTAssertEqual(
+            "PLO5 rule: every player must use exactly 2 hole cards + 3 board cards (highlighted in gold).",
+            explainShowdownWin(awards: singleAward, variant: .plo5, isDoubleBoard: false)
+        )
+        let dualAward = [
+            BoardPotAward(boardIndex: 0, potIndex: 0, winnerSeats: [0], amountEach: 250),
+            BoardPotAward(boardIndex: 1, potIndex: 0, winnerSeats: [1], amountEach: 250),
+        ]
+        XCTAssertEqual(
+            "Double-board PLO5: each board awards half the pot using exactly 2 hole + 3 board cards.",
+            explainShowdownWin(awards: dualAward, variant: .plo5, isDoubleBoard: true)
+        )
+        XCTAssertEqual(
+            "Double-board PLO4: each board awards half the pot using exactly 2 hole + 3 board cards.",
+            explainShowdownWin(awards: dualAward, variant: .plo5, isDoubleBoard: true, isBombPot: true)
+        )
+
+        // 5-card opponent card overlay bounds stay inside 6-max and 9-max arenas
+        let arenaW: CGFloat = 375
+        let arenaH: CGFloat = 355
+        for totalSeats in [6, 9] {
+            let geom = computeSeatRingGeometry(
+                widthDp: Float(arenaW),
+                heightDp: Float(arenaH),
+                totalSeats: totalSeats,
+                edgeMarginDp: 14,
+                bottomMarginDp: 18
+            )
+            for pos in geom.seats where pos.visualSlot != 0 {
+                let layout = computeOpponentCardOverlayLayout(
+                    seatCenterX: CGFloat(pos.centerX),
+                    seatTopY: CGFloat(pos.top),
+                    arenaWidth: arenaW,
+                    cardCount: 5,
+                    isRevealed: true,
+                    hasOpponentCards: true,
+                    compact: geom.compact,
+                    hasFloatingPill: true,
+                    hasStatusTag: true
+                )
+                let rowWidth = 5 * layout.cardWidth + 4 * layout.cardSpacing
+                let leftEdge = CGFloat(pos.centerX) + layout.cardsOffsetX - rowWidth / 2
+                let rightEdge = CGFloat(pos.centerX) + layout.cardsOffsetX + rowWidth / 2
+                XCTAssertGreaterThanOrEqual(leftEdge, 6 - 0.01, "seat \(pos.visualSlot) clipped left in \(totalSeats)-max PLO5")
+                XCTAssertLessThanOrEqual(rightEdge, arenaW - 6 + 0.01, "seat \(pos.visualSlot) clipped right in \(totalSeats)-max PLO5")
+            }
+        }
+    }
 }

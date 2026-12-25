@@ -100,7 +100,7 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                 playerStreetBet: hero?.streetBet ?? 0
             )
             : []
-        let isPlo4 = state.variant == .plo4
+        let isPlo4 = state.variant.isOmaha
         let potRaiseAmount = computePotRaiseAmount(
             currentBet: state.currentBet,
             potTotal: state.potTotal,
@@ -1437,7 +1437,10 @@ struct ContextualTablePromptsView: View {
             }
 
             if showMuckPending {
-                let cardCount = max(2, min(4, hero?.holeCards.count ?? Int(hero?.holeCardCount ?? 2)))
+                let rawCardCount = !(hero?.holeCards.isEmpty ?? true)
+                    ? (hero?.holeCards.count ?? 2)
+                    : Int(hero?.holeCardCount ?? 2)
+                let cardCount = max(2, min(5, rawCardCount))
                 let allMask = (1 << cardCount) - 1
                 let unshownMask = allMask & ~alreadyShownMask
                 let effectiveSelection = selectedShowMask & unshownMask
@@ -2342,9 +2345,9 @@ struct HeroZoneView: View {
                         onFoldByMuckKinematics: onFoldByMuckKinematics,
                         highlightedCards: heroWinningCards,
                         forcedRevealedIndices: maskHoleCardsForScreenCapture ? [] : visibility.shownIndices,
-                        cardWidth: isPloCards ? 44 : 62,
-                        cardHeight: isPloCards ? 62 : 88,
-                        cardSpacing: isPloCards ? 4 : 8,
+                        cardWidth: hero.holeCards.count >= 5 ? 38 : (isPloCards ? 44 : 62),
+                        cardHeight: hero.holeCards.count >= 5 ? 54 : (isPloCards ? 62 : 88),
+                        cardSpacing: hero.holeCards.count >= 5 ? 2 : (isPloCards ? 4 : 8),
                         handStrengthLabel: heroHandStrength,
                         selectableForShow: showMuckPending,
                         selectedShowMask: selectedShowMask,
@@ -2849,15 +2852,16 @@ func computeRealWorldTier2Geometry(
     _ = targetCardSize
     let safeW = max(240, totalWidth)
     let safeTier2H = max(64, tier2Height)
-    let safeCards = min(4, max(1, cardCount))
+    let safeCards = min(5, max(1, cardCount))
     let isTwoCard = safeCards <= 2
+    let isFivePlusCard = safeCards >= 5
 
     let padX: CGFloat = 8
     let padTop: CGFloat = 4
     let padBottom: CGFloat = 4
     let trimForPlo = avoidWheelOverlap && !isTwoCard
-    let maxCap: CGFloat = trimForPlo ? 166 : 176
-    let widthRatio: CGFloat = trimForPlo ? 0.41 : 0.45
+    let maxCap: CGFloat = trimForPlo ? (isFivePlusCard ? 156 : 166) : 176
+    let widthRatio: CGFloat = trimForPlo ? (isFivePlusCard ? 0.39 : 0.41) : 0.45
     let rawWheelSize = min(maxCap, min(max(72, safeTier2H - (padTop + padBottom)), safeW * widthRatio))
     let wheelSize = min(maxCap, max(72, rawWheelSize))
 
@@ -2874,12 +2878,12 @@ func computeRealWorldTier2Geometry(
     let maxCardH = max(46, safeTier2H - (safeTier2H < 120 ? 18 : 22))
 
     if !wheelActive || !avoidWheelOverlap {
-        let cardSpacing: CGFloat = isTwoCard ? -4 : 4
+        let cardSpacing: CGFloat = isTwoCard ? -4 : (isFivePlusCard ? 1 : 4)
         let fanSlack: CGFloat = 12
         let availableW = max(80, safeW - 16 - fanSlack)
         let maxWByZone = (availableW - CGFloat(safeCards - 1) * cardSpacing) / CGFloat(safeCards)
         let maxWByH = maxCardH * aspect
-        let cardW = max(isTwoCard ? 46 : 36, min(maxWByH, maxWByZone))
+        let cardW = max(isTwoCard ? 46 : (isFivePlusCard ? 32 : 36), min(maxWByH, maxWByZone))
         let cardH = min(maxCardH, cardW / aspect)
         let totalW = CGFloat(safeCards) * cardW + CGFloat(safeCards - 1) * cardSpacing + fanSlack
 
@@ -2916,9 +2920,9 @@ func computeRealWorldTier2Geometry(
 
     let fanSlack: CGFloat = isTwoCard ? 8 : 4
     let usableW = max(56, zoneW - fanSlack)
-    let idealSpacing: CGFloat = isTwoCard ? -6 : 2
-    let maxOverlapFrac: CGFloat = isTwoCard ? 0.14 : 0.36
-    let minCardW: CGFloat = isTwoCard ? 44 : 34
+    let idealSpacing: CGFloat = isTwoCard ? -6 : (isFivePlusCard ? -2 : 2)
+    let maxOverlapFrac: CGFloat = isTwoCard ? 0.14 : (isFivePlusCard ? 0.44 : 0.36)
+    let minCardW: CGFloat = isTwoCard ? 44 : (isFivePlusCard ? 30 : 34)
     let effectiveFactor: CGFloat = 1 + CGFloat(safeCards - 1) * (1 - maxOverlapFrac)
 
     let cardW = max(minCardW, min(maxCardH * aspect, usableW / effectiveFactor))

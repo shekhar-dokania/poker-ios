@@ -970,26 +970,33 @@ struct LobbyScreen: View {
     }
 
     private var quickSeatSelectors: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                ForEach(["NLH", "PLO4", "ROE"], id: \.self) { v in
-                    let selected = quickSeatVariant == v
-                    Button {
-                        quickSeatVariant = v
-                    } label: {
-                        Text(v)
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundColor(selected ? PokerColors.onGold : PokerColors.textPrimary)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 8)
-                            .background(selected ? PokerColors.gold : PokerColors.deepBg)
-                            .clipShape(Capsule())
-                            .overlay(
-                                Capsule()
-                                    .strokeBorder(selected ? PokerColors.gold : PokerColors.surfaceElevated, lineWidth: 1)
-                            )
+        let supportedVariants = Set(["NLH", "PLO4", "PLO5", "ROE"])
+        let filteredVariants = remoteConfig.quickSeat.variants
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() }
+            .filter { supportedVariants.contains($0) }
+        let variants = filteredVariants.isEmpty ? ["NLH", "PLO4", "PLO5", "ROE"] : filteredVariants
+        return VStack(alignment: .leading, spacing: 8) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(variants, id: \.self) { v in
+                        let selected = quickSeatVariant == v
+                        Button {
+                            quickSeatVariant = v
+                        } label: {
+                            Text(v)
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundColor(selected ? PokerColors.onGold : PokerColors.textPrimary)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 8)
+                                .background(selected ? PokerColors.gold : PokerColors.deepBg)
+                                .clipShape(Capsule())
+                                .overlay(
+                                    Capsule()
+                                        .strokeBorder(selected ? PokerColors.gold : PokerColors.surfaceElevated, lineWidth: 1)
+                                )
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
                 }
             }
             HStack(spacing: 8) {
@@ -2477,6 +2484,7 @@ private struct QuickSeatLookupView: View {
         let v: String
         switch variant.lowercased() {
         case "plo4": v = "PLO4"
+        case "plo5": v = "PLO5"
         case "roe": v = "ROE"
         default: v = "NLH"
         }
@@ -2920,11 +2928,12 @@ struct StatsShowdownRowView: View {
     let sample: ShowdownSampleView
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        let isFiveCard = sample.holeCards.count >= 5
+        return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
-                HStack(spacing: 3) {
-                    ForEach(Array(sample.holeCards.prefix(4).enumerated()), id: \.offset) { _, code in
-                        miniCard(code)
+                HStack(spacing: isFiveCard ? 2 : 3) {
+                    ForEach(Array(sample.holeCards.prefix(5).enumerated()), id: \.offset) { _, code in
+                        miniCard(code, width: isFiveCard ? 21 : 24, height: isFiveCard ? 30 : 34)
                     }
                 }
                 VStack(alignment: .leading, spacing: 2) {
@@ -4816,13 +4825,14 @@ struct PlayerStatsScreen: View {
                 }
                 Spacer()
             }
-            HStack(spacing: 6) {
-                ForEach(variantOptions, id: \.id) { opt in
-                    filterChip(title: opt.label, selected: selectedVariant == opt.id) {
-                        selectedVariant = opt.id
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(variantOptions, id: \.id) { opt in
+                        filterChip(title: opt.label, selected: selectedVariant == opt.id) {
+                            selectedVariant = opt.id
+                        }
                     }
                 }
-                Spacer()
             }
             if !myClubs.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {

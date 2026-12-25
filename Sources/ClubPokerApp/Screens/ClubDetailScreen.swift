@@ -2465,6 +2465,7 @@ struct CreateTournamentSheet: View {
             Picker("Game", selection: $variant) {
                 Text("NLH").tag("Nlh")
                 Text("PLO4").tag("Plo4")
+                Text("PLO5").tag("Plo5")
             }
             .pickerStyle(.segmented)
 
@@ -3666,7 +3667,9 @@ struct TournamentLobbyScreen: View {
                        let calUrl = URL(string: "https://acekicker.app/tourney/\(code)/calendar.ics") {
                         openURL(calUrl)
                     } else {
-                        let desc = "\(l.config.variant) \(l.config.tableSize)-Max • \(l.config.startingStack.formatted()) starting chips"
+                        let trimmedVariant = l.config.variant.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                        let variantLabel = trimmedVariant == "plo5" ? "PLO5" : (trimmedVariant == "plo4" ? "PLO4" : "NLH")
+                        let desc = "\(variantLabel) \(l.config.tableSize)-Max • \(l.config.startingStack.formatted()) starting chips"
                         let ics = buildCalendarIcsString(
                             uid: "tourney-\(l.id)@acekicker.app",
                             title: l.name,
@@ -3692,7 +3695,12 @@ struct TournamentLobbyScreen: View {
             if let l = lobby, l.allowGuestLink, let url = l.inviteUrl, !url.isEmpty, (isDirector || l.myEntry != nil) {
                 Button {
                     let hostClub = l.clubName ?? clubName
-                    let variantLabel = l.config.variant.caseInsensitiveCompare("Plo4") == .orderedSame ? "PLO4" : "NLH"
+                    let variantLabel: String = {
+                        let trimmed = l.config.variant.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                        if trimmed == "plo5" { return "PLO5" }
+                        if trimmed == "plo4" { return "PLO4" }
+                        return "NLH"
+                    }()
                     var timeLine = ""
                     if let startMs = l.config.scheduledStartMs, startMs > 0 {
                         let smart = formatSmartEventTime(scheduledStartMs: startMs, eventTimeZoneId: l.config.timezone)

@@ -353,20 +353,25 @@ struct ReplayPokerTableView: View {
         bigBlind: Int64,
         avatarId: String?
     ) -> some View {
+        let isFivePlusCards = st.holeCards.count >= 5
         let isFourPlusCards = st.holeCards.count >= 4
         let cardW: CGFloat = {
             if isCompactPreview {
+                if isFivePlusCards { return compact ? 13.5 : 15 }
                 if isFourPlusCards { return compact ? 15 : 17 }
                 return compact ? 18 : 21
             }
+            if isFivePlusCards { return compact ? 14.5 : 17 }
             if isFourPlusCards { return compact ? 16 : 19 }
             return compact ? 20 : 24
         }()
         let cardH: CGFloat = {
             if isCompactPreview {
+                if isFivePlusCards { return compact ? 19 : 21 }
                 if isFourPlusCards { return compact ? 21 : 24 }
                 return compact ? 25 : 30
             }
+            if isFivePlusCards { return compact ? 21 : 24 }
             if isFourPlusCards { return compact ? 23 : 27 }
             return compact ? 28 : 34
         }()
@@ -491,8 +496,8 @@ struct ReplayPokerTableView: View {
             }
 
             if showCards {
-                HStack(spacing: isFourPlusCards ? 1 : 2) {
-                    ForEach(Array(st.holeCards.prefix(4).enumerated()), id: \.offset) { _, card in
+                HStack(spacing: isFivePlusCards ? -1 : (isFourPlusCards ? 1 : 2)) {
+                    ForEach(Array(st.holeCards.prefix(5).enumerated()), id: \.offset) { _, card in
                         let isWinHole = hasAnyWinner && st.wonAmount > 0 && card != nil && winCardsAll.contains(card!.raw)
                         PlayingCardView(
                             card: card,

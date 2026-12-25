@@ -332,7 +332,7 @@ public func resolveHeroShowdownCardVisibility(
     case .second:
         return (hideByDefaultPref, [1])
     case .custom:
-        let revealed = Set((0..<4).filter { (showMuckCustomMask & (1 << $0)) != 0 })
+        let revealed = Set((0..<5).filter { (showMuckCustomMask & (1 << $0)) != 0 })
         return (hideByDefaultPref, revealed)
     default:
         return (hideByDefaultPref, [])
@@ -399,12 +399,14 @@ public func orderHoleCardsForDisplay(_ cards: [PokerCard]) -> [OrderedHoleCard] 
 }
 
 private func isConnectedRundown(_ cards: [PokerCard]) -> Bool {
-    guard cards.count == 4 else { return false }
+    let n = cards.count
+    guard n == 4 || n == 5 else { return false }
     let ranks = cards.map(\.rankIndex).sorted(by: >)
-    guard Set(ranks).count == 4 else { return false }
-    if ranks[0] - ranks[3] <= 4 { return true }
-    // Wheel rundown: Ace (12) + 3 cards within 2..5 (indices 0..3)
-    if ranks[0] == 12 && ranks[1] <= 3 { return true }
+    guard Set(ranks).count == n else { return false }
+    if ranks[0] - ranks[n - 1] <= n { return true }
+    // Wheel rundown: Ace (12) + low cards within 2..6 (indices 0..4 for 5 cards, 0..3 for 4 cards)
+    let maxWheelLow = n == 5 ? 4 : 3
+    if ranks[0] == 12 && ranks[1] <= maxWheelLow { return true }
     return false
 }
 

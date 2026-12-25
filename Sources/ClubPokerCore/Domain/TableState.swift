@@ -1056,7 +1056,7 @@ public func computeShowMuckPending(state: TableUiState, hero: SeatView?) -> Bool
     if state.showMuckDecidedHandId == state.handId && state.showMuckChoice == .muck {
         return false
     }
-    let allMask = (1 << min(cardCount, 4)) - 1
+    let allMask = (1 << min(cardCount, 5)) - 1
     let revealedMask = computeShowMuckRevealedMask(state: state)
     return (revealedMask & allMask) != allMask
 }
@@ -1546,7 +1546,13 @@ public enum TableStateReducer {
                     copy.holeCards = []
                 }
                 if isNewHand && seat.status != .empty && seat.status != .sittingOut {
-                    copy.holeCardCount = (state.variant == .plo4) ? 4 : 2
+                    if d.isBombPot {
+                        copy.holeCardCount = 4
+                    } else if seat.userId == state.heroUserId && !d.viewerHoleCards.isEmpty {
+                        copy.holeCardCount = d.viewerHoleCards.count
+                    } else {
+                        copy.holeCardCount = state.variant == .plo5 ? 5 : (state.variant == .plo4 ? 4 : 2)
+                    }
                 }
                 if isNewHand && copy.status == .folded {
                     copy.status = .active
@@ -1870,7 +1876,8 @@ public enum TableStateReducer {
 public func explainShowdownWin(
     awards: [BoardPotAward],
     variant: GameVariant,
-    isDoubleBoard: Bool
+    isDoubleBoard: Bool,
+    isBombPot: Bool = false
 ) -> String? {
     guard !awards.isEmpty else { return nil }
     if awards.contains(where: { $0.winnerSeats.count > 1 }) {
@@ -1881,10 +1888,16 @@ public func explainShowdownWin(
         awards.contains(where: { $0.boardIndex == 1 })
     )
     if hasDualBoards {
-        if variant == .plo4 {
+        if isBombPot || variant == .plo4 {
             return "Double-board PLO4: each board awards half the pot using exactly 2 hole + 3 board cards."
         }
+        if variant == .plo5 {
+            return "Double-board PLO5: each board awards half the pot using exactly 2 hole + 3 board cards."
+        }
         return "Double-board pot: each board awards half the pot to its best 5-card hand."
+    }
+    if variant == .plo5 {
+        return "PLO5 rule: every player must use exactly 2 hole cards + 3 board cards (highlighted in gold)."
     }
     if variant == .plo4 {
         return "PLO4 rule: every player must use exactly 2 hole cards + 3 board cards (highlighted in gold)."

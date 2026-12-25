@@ -166,7 +166,7 @@ struct AuthScreen: View {
                                         .font(.system(size: 34, weight: .heavy))
                                         .tracking(0.3)
                                         .foregroundColor(PokerColors.textPrimary)
-                                    Text("Private home games • Low-latency NLH & PLO4")
+                                    Text("Private home games • Low-latency NLH, PLO4 & PLO5")
                                         .font(PokerTypography.bodyMedium)
                                         .foregroundColor(PokerColors.textMuted)
                                         .multilineTextAlignment(.center)

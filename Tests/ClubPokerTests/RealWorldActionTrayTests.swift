@@ -1014,4 +1014,48 @@ final class RealWorldActionTrayTests: XCTestCase {
             XCTAssertNotEqual(unarmed.medallionColors, armed.medallionColors)
         }
     }
+
+    func testPlo5FeltMatAndTier2FiveCardGeometryAvoidOverlapAndClipping() {
+        let narrowMat = computeFeltMatCardSize(matWidthDp: 360, matHeightDp: 180, cardCount: 5, hasContextualPrompt: false)
+        XCTAssertGreaterThanOrEqual(narrowMat.width, 52)
+        XCTAssertGreaterThan(narrowMat.height, narrowMat.width)
+
+        let roomyMat = computeFeltMatCardSize(matWidthDp: 393, matHeightDp: 210, cardCount: 5, hasContextualPrompt: false)
+        XCTAssertGreaterThanOrEqual(roomyMat.width, 52)
+
+        for width: CGFloat in [375, 393] {
+            let geo = computeRealWorldTier2Geometry(
+                totalWidth: width,
+                tier2Height: 200,
+                tier2TopY: 320,
+                tier2BottomY: 520,
+                normX: 0.04,
+                normY: 0.5,
+                cardCount: 5,
+                wheelActive: true,
+                avoidWheelOverlap: true,
+                targetCardSize: roomyMat
+            )
+            let cardsLeftEdge = geo.cardsCenterX - geo.totalCardsWidth / 2
+            let cardsRightEdge = geo.cardsCenterX + geo.totalCardsWidth / 2
+            let wheelRightEdge = geo.restingWheelX + geo.wheelSize
+            XCTAssertGreaterThanOrEqual(cardsLeftEdge, wheelRightEdge + 4, "5 cards overlapped wheel on \(width)pt")
+            XCTAssertLessThanOrEqual(cardsRightEdge, width - 6, "5 cards clipped right edge on \(width)pt")
+            XCTAssertGreaterThanOrEqual(geo.cardWidth + geo.cardSpacing, 20, "Exposed 5-card index strip too narrow on \(width)pt")
+
+            let hiddenGeo = computeRealWorldTier2Geometry(
+                totalWidth: width,
+                tier2Height: 200,
+                tier2TopY: 320,
+                tier2BottomY: 520,
+                normX: 0.04,
+                normY: 0.5,
+                cardCount: 5,
+                wheelActive: false,
+                avoidWheelOverlap: false,
+                targetCardSize: roomyMat
+            )
+            XCTAssertLessThanOrEqual(hiddenGeo.totalCardsWidth, width - 12)
+        }
+    }
 }

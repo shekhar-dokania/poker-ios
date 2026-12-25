@@ -1078,7 +1078,7 @@ public final class TableViewModel: ObservableObject {
     public func showCards(mask: ShowMask, customMask: Int = 0) {
         let currentHandId = uiState.handId
         ws.sendShowCards(handId: currentHandId, mask: mask, customMask: UInt32(max(0, customMask)))
-        let cardCount = max(2, min(4, uiState.heroSeat?.holeCards.count ?? 2))
+        let cardCount = max(2, min(5, uiState.heroSeat?.holeCards.count ?? 2))
         let allMask = (1 << cardCount) - 1
         let existingMask = (uiState.showMuckDecidedHandId == currentHandId) ? uiState.showMuckCustomMask : 0
         let addedBits: Int = switch mask {

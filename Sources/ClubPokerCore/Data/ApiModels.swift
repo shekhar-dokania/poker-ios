@@ -590,6 +590,7 @@ public struct CreatedClubTable: Sendable, Equatable {
 public enum TableLaunchVariant: String, CaseIterable, Sendable, Equatable, Hashable {
     case nlh = "NLH"
     case plo4 = "PLO4"
+    case plo5 = "PLO5"
     case roe = "ROE"
 
     public var label: String { rawValue }
@@ -598,6 +599,7 @@ public enum TableLaunchVariant: String, CaseIterable, Sendable, Equatable, Hasha
         switch self {
         case .nlh: return "Texas Hold'em (NLH)"
         case .plo4: return "Omaha (PLO4)"
+        case .plo5: return "5-Card Omaha (PLO5)"
         case .roe: return "Round of Each (ROE)"
         }
     }
@@ -605,7 +607,9 @@ public enum TableLaunchVariant: String, CaseIterable, Sendable, Equatable, Hasha
     public static func fromWire(_ raw: String?) -> TableLaunchVariant {
         guard let raw else { return .nlh }
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.caseInsensitiveCompare("PLO4") == .orderedSame { return .plo4 }
+        if trimmed.caseInsensitiveCompare("PLO5") == .orderedSame { return .plo5 }
+        if trimmed.caseInsensitiveCompare("PLO4") == .orderedSame ||
+            trimmed.caseInsensitiveCompare("PLO") == .orderedSame { return .plo4 }
         if trimmed.caseInsensitiveCompare("ROE") == .orderedSame { return .roe }
         return .nlh
     }
@@ -3169,6 +3173,7 @@ public struct TournamentConfig: Sendable, Equatable {
     public var variantWireValue: String {
         switch variant.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
         case "plo4": return "Plo4"
+        case "plo5": return "Plo5"
         default: return "Nlh"
         }
     }
@@ -5292,11 +5297,23 @@ public struct HandStoryCardData: Sendable, Equatable {
         let runnerUpName: String? = rawRunnerName.isEmpty ? nil : String(rawRunnerName.prefix(18))
         let extraShowdownOpponents = max(otherRevealed.count - 1, 0)
 
-        let evalVariant: GameVariant = (
-            replay.variant.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare("PLO4") == .orderedSame ||
+        let trimmedStoryVariant = replay.variant.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let evalVariant: GameVariant = {
+            if trimmedStoryVariant == "PLO5" ||
+                featuredHoleCards.count >= 5 ||
+                runnerUpHoleCards.count >= 5
+            {
+                return .plo5
+            }
+            if trimmedStoryVariant == "PLO4" ||
+                trimmedStoryVariant == "PLO" ||
                 featuredHoleCards.count >= 4 ||
                 runnerUpHoleCards.count >= 4
-        ) ? .plo4 : .nlh
+            {
+                return .plo4
+            }
+            return .nlh
+        }()
 
         let runnerUpHandLabel: String
         if let runnerUp, runnerUpHoleCards.count >= 2 {

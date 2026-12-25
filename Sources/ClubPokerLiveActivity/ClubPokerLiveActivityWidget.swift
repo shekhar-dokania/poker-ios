@@ -121,21 +121,25 @@ private struct LiveCardsStripView: View {
         let hasBoard = !state.boardCards.isEmpty
         let showBackCount = !hasHoleCards && state.holeCardCount > 0
         if hasHoleCards || showBackCount || hasBoard {
-            let isFourCardHero = (hasHoleCards ? state.holeCards.count : state.holeCardCount) >= 4
-            let cardW: CGFloat = (isFourCardHero || compactHeight) ? 19 : 22
-            let cardH: CGFloat = (isFourCardHero || compactHeight) ? 26 : 30
+            let resolvedHoleCount = hasHoleCards ? state.holeCards.count : state.holeCardCount
+            let isFiveCardHero = resolvedHoleCount >= 5
+            let isFourCardHero = resolvedHoleCount >= 4
+            let cardW: CGFloat = isFiveCardHero ? 16 : ((isFourCardHero || compactHeight) ? 19 : 22)
+            let cardH: CGFloat = isFiveCardHero ? 23 : ((isFourCardHero || compactHeight) ? 26 : 30)
+            let cardGap: CGFloat = isFiveCardHero ? 1.5 : 2
+            let groupGap: CGFloat = isFiveCardHero ? 4 : 6
 
-            HStack(spacing: 6) {
+            HStack(spacing: groupGap) {
                 if hasHoleCards {
-                    HStack(spacing: 2) {
-                        ForEach(Array(state.holeCards.prefix(4).enumerated()), id: \.offset) { _, code in
+                    HStack(spacing: cardGap) {
+                        ForEach(Array(state.holeCards.prefix(5).enumerated()), id: \.offset) { _, code in
                             MiniLiveCardView(code: code, fourColorDeck: state.fourColorDeck, width: cardW, height: cardH)
                         }
                     }
                     .privacySensitive()
                 } else if showBackCount {
-                    HStack(spacing: 2) {
-                        ForEach(0..<min(4, state.holeCardCount), id: \.self) { _ in
+                    HStack(spacing: cardGap) {
+                        ForEach(0..<min(5, state.holeCardCount), id: \.self) { _ in
                             MiniLiveCardView(code: nil, fourColorDeck: state.fourColorDeck, width: cardW, height: cardH)
                         }
                     }
@@ -148,7 +152,7 @@ private struct LiveCardsStripView: View {
                 }
 
                 if hasBoard {
-                    HStack(spacing: 2) {
+                    HStack(spacing: cardGap) {
                         ForEach(Array(state.boardCards.prefix(5).enumerated()), id: \.offset) { _, code in
                             MiniLiveCardView(code: code, fourColorDeck: state.fourColorDeck, width: cardW, height: cardH)
                         }

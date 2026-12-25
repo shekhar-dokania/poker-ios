@@ -34,7 +34,7 @@ public func formatChipAmount(
     return "\(whole).\(frac) BB"
 }
 
-/// Exact Pot-Limit Omaha (PLO4) maximum legal street bet total, mirroring `poker_eval::plo_max_street_bet`.
+/// Exact Pot-Limit Omaha (PLO4 / PLO5) maximum legal street bet total, mirroring `poker_eval::plo_max_street_bet`.
 public func computePloMaxStreetBet(
     currentBet: Int64,
     playerStreetBet: Int64,
@@ -47,7 +47,7 @@ public func computePloMaxStreetBet(
 
 /// Maximum legal street bet total for the given `variant`:
 /// - NLH: entire stack (`heroStack + playerStreetBet`).
-/// - PLO4: Pot-Limit max capped by Hero's stack.
+/// - PLO4 / PLO5: Pot-Limit max capped by Hero's stack.
 public func computeMaxLegalStreetBet(
     variant: GameVariant,
     currentBet: Int64,
@@ -59,7 +59,7 @@ public func computeMaxLegalStreetBet(
     switch variant {
     case .nlh:
         return maxStackTotal
-    case .plo4:
+    case .plo4, .plo5:
         return min(
             maxStackTotal,
             computePloMaxStreetBet(
@@ -111,7 +111,7 @@ public func computeBetSizingPresets(
     let safePot = max(safeBb, potTotal)
 
     var raw: [(String, Int64)] = []
-    if variant == .plo4 {
+    if variant.isOmaha {
         let callAmt = max(0, currentBet - playerStreetBet)
         let potAfterCall = max(safeBb, safePot + callAmt)
         if callAmt > 0 {
@@ -170,7 +170,7 @@ public func computeBetSizingPresets(
         return BetSizingPreset(label: label, amount: clamped)
     }
 
-    if allowAllIn && variant != .plo4 {
+    if allowAllIn && !variant.isOmaha {
         return mapped
     }
 
@@ -651,6 +651,7 @@ public func formatCompactTableCode(roomCode: String?, tableIdOrCode: String) -> 
 
 public func formatReadableVariantName(_ variant: String) -> String {
     switch variant.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() {
+    case "PLO5": return "5-Card Omaha"
     case "PLO4", "OMAHA": return "Omaha"
     case "ROE", "MIXED": return "Mixed"
     default: return "Hold'em"
@@ -744,13 +745,18 @@ public func computeOpponentCardOverlayLayout(
     hasFloatingPill: Bool,
     hasStatusTag: Bool
 ) -> OpponentCardOverlayLayout {
-    let clampedCount = max(0, min(4, cardCount))
+    let clampedCount = max(0, min(5, cardCount))
     let isMultiCard = clampedCount > 2
+    let isFiveCard = clampedCount >= 5
     let cardSpacing: CGFloat
     let cardWidth: CGFloat
     let cardHeight: CGFloat
     if isRevealed {
-        if isMultiCard {
+        if isFiveCard {
+            cardSpacing = compact ? -10 : -11
+            cardWidth = compact ? 23 : 27
+            cardHeight = compact ? 33 : 38
+        } else if isMultiCard {
             cardSpacing = compact ? -7 : -8
             cardWidth = compact ? 26 : 30
             cardHeight = compact ? 37 : 42
@@ -759,6 +765,10 @@ public func computeOpponentCardOverlayLayout(
             cardWidth = compact ? 36 : 44
             cardHeight = compact ? 50 : 62
         }
+    } else if isFiveCard {
+        cardSpacing = compact ? -11 : -12
+        cardWidth = compact ? 17 : 19
+        cardHeight = compact ? 24 : 27
     } else if isMultiCard {
         cardSpacing = compact ? -10 : -11
         cardWidth = compact ? 18 : 20
@@ -1083,7 +1093,8 @@ public enum PokerHandEvaluator {
 
         var best: Evaluation? = nil
         var bestHoleRanks: [Int] = []
-        if variant == .plo4 {
+        let isOmaha = variant.isOmaha || validHole.count >= 4
+        if isOmaha {
             guard validHole.count >= 2 else { return nil }
             let hCount = validHole.count
             let bCount = validBoard.count
@@ -1284,7 +1295,8 @@ public enum PokerHandEvaluator {
 
     private static func evaluatePreflopLabel(holeCards: [PokerCard], variant: GameVariant) -> String? {
         guard !holeCards.isEmpty else { return nil }
-        if variant == .plo4 && holeCards.count >= 2 {
+        let isOmaha = variant.isOmaha || holeCards.count >= 4
+        if isOmaha && holeCards.count >= 2 {
             var bestPairRank = -1
             var highestRank = -1
             for i in 0..<holeCards.count {

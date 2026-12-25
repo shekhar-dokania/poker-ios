@@ -346,7 +346,7 @@ final class PokerLiveActivityManager {
             ? Date().addingTimeInterval(TimeInterval(remainingSeconds))
             : nil
         let deadlineBucket = turnDeadline.map { Int(($0.timeIntervalSince1970 / 3.0).rounded()) }
-        let safeHole = Array(holeCards.prefix(4))
+        let safeHole = Array(holeCards.prefix(5))
         let safeBoard = Array(boardCards.prefix(5))
         let snapshot = LastSnapshot(
             isHeroTurn: isHeroTurn && !isPaused,
@@ -356,7 +356,7 @@ final class PokerLiveActivityManager {
             handNumber: max(0, handNumber),
             deadlineBucket: deadlineBucket,
             holeCards: safeHole,
-            holeCardCount: max(0, min(4, holeCardCount)),
+            holeCardCount: max(0, min(5, holeCardCount)),
             boardCards: safeBoard,
             isDoubleBoard: isDoubleBoard,
             fourColorDeck: fourColorDeck

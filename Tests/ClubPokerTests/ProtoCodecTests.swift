@@ -791,5 +791,51 @@ final class ProtoCodecTests: XCTestCase {
             ],
             seed.clientCommits
         )
+
+        // 8. server_table_snapshot_plo5.bin
+        let plo5Env = try ProtoCodec.decodeServerEnvelope(try loadProtoGolden("server_table_snapshot_plo5.bin"))
+        XCTAssertEqual(62, plo5Env.serverSeq)
+        XCTAssertEqual(UInt64(fixedNowMs + 7_000), plo5Env.serverTimeMs)
+        guard case let .snapshot(plo5Snap) = plo5Env.payload else {
+            return XCTFail("Expected Snapshot payload in server_table_snapshot_plo5.bin")
+        }
+        XCTAssertEqual("tbl-7005", plo5Snap.tableId)
+        XCTAssertEqual("PLO5 High Society", plo5Snap.tableName)
+        XCTAssertEqual(.plo5, plo5Snap.variant)
+        XCTAssertEqual("PLO5", plo5Snap.variant.label)
+        XCTAssertTrue(plo5Snap.variant.isOmaha)
+        XCTAssertEqual(6, plo5Snap.maxSeats)
+        XCTAssertEqual(25, plo5Snap.smallBlind)
+        XCTAssertEqual(50, plo5Snap.bigBlind)
+        XCTAssertEqual(0, plo5Snap.ante)
+        XCTAssertEqual(1004, plo5Snap.handId)
+        XCTAssertEqual(.flop, plo5Snap.street)
+        XCTAssertEqual(0, plo5Snap.dealerSeat)
+        XCTAssertEqual(2, plo5Snap.actingSeat)
+        XCTAssertEqual(25, plo5Snap.turnToken)
+        XCTAssertEqual(15_000, plo5Snap.turnRemainingMs)
+        XCTAssertEqual([PokerCard(12), PokerCard(24), PokerCard(36)], plo5Snap.boardA)
+        XCTAssertTrue(plo5Snap.boardB.isEmpty)
+        XCTAssertEqual(2, plo5Snap.seats.count)
+        XCTAssertEqual([51, 50, 49, 48, 47].map(PokerCard.init), plo5Snap.seats[0].holeCards)
+        XCTAssertEqual(5, plo5Snap.seats[0].holeCardCount)
+        XCTAssertTrue(plo5Snap.seats[1].holeCards.isEmpty, "Opponent PLO5 hole cards must stay redacted")
+        XCTAssertEqual(5, plo5Snap.seats[1].holeCardCount)
+        XCTAssertEqual(300, plo5Snap.currentBet)
+        XCTAssertEqual(600, plo5Snap.minRaiseTo)
+        XCTAssertTrue(plo5Snap.allowUtgStraddle)
+        XCTAssertFalse(plo5Snap.isRoe)
+        XCTAssertEqual(expectedFairnessHash, plo5Snap.fairnessHash)
+    }
+
+    func testGameVariantPlo5WireMappingAndIsOmaha() {
+        XCTAssertEqual(.nlh, GameVariant.fromWire(0))
+        XCTAssertEqual(.plo4, GameVariant.fromWire(1))
+        XCTAssertEqual(.plo5, GameVariant.fromWire(2))
+        XCTAssertEqual(.nlh, GameVariant.fromWire(99))
+        XCTAssertFalse(GameVariant.nlh.isOmaha)
+        XCTAssertTrue(GameVariant.plo4.isOmaha)
+        XCTAssertTrue(GameVariant.plo5.isOmaha)
+        XCTAssertEqual("PLO5", GameVariant.plo5.label)
     }
 }

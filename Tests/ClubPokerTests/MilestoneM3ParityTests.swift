@@ -695,4 +695,39 @@ final class MilestoneM3ParityTests: XCTestCase {
         XCTAssertFalse(ws.sendActivateTimebank(handId: 10, turnToken: 2))
         XCTAssertEqual("https://api.acekicker.app", ServerEnvironment.flyUrl)
     }
+
+    @MainActor
+    func testPlo5ShowCardsMaskSupportsFiveHoleCards() {
+        let vm = TableViewModel(
+            api: PokerApiClient(),
+            session: UserSession(serverUrl: "http://127.0.0.1:8443", accessToken: "t", userId: 1, displayName: "Hero", ageVerified: true),
+            tableIdOrCode: "1",
+            roomCode: nil,
+            autoConnect: false
+        )
+        defer { vm.cleanup() }
+
+        let fiveCards = [51, 50, 49, 48, 47].map(PokerCard.init)
+        let st = TableUiState(
+            variant: .plo5,
+            handId: 99,
+            street: .showdown,
+            seats: [
+                SeatView(seat: 0, userId: 1, displayName: "Hero", stack: 1000, status: .active, holeCards: fiveCards, holeCardCount: 5),
+                SeatView(seat: 1, userId: 2, displayName: "Opp", stack: 1000, status: .active, holeCardCount: 5),
+            ],
+            heroUserId: 1
+        )
+        vm.setUiStateForTesting(st)
+
+        vm.showCards(mask: .custom, customMask: 0b10000)
+        XCTAssertEqual(0b10000, vm.uiState.showMuckCustomMask)
+        XCTAssertEqual(.custom, vm.uiState.showMuckChoice)
+        XCTAssertTrue(computeShowMuckPending(state: vm.uiState, hero: vm.uiState.heroSeat))
+
+        vm.showCards(mask: .both)
+        XCTAssertEqual(0b11111, vm.uiState.showMuckCustomMask)
+        XCTAssertEqual(.both, vm.uiState.showMuckChoice)
+        XCTAssertFalse(computeShowMuckPending(state: vm.uiState, hero: vm.uiState.heroSeat))
+    }
 }

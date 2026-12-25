@@ -1360,14 +1360,14 @@ final class ApiAndWsContractTests: XCTestCase {
         return try Data(contentsOf: url)
     }
 
-    func testContractManifestChecksumsMatchAll17Goldens() throws {
+    func testContractManifestChecksumsMatchAll18Goldens() throws {
         let manifestData = try loadContractFile("manifest.json")
         let manifestObj = try MiniJson.parseObject(String(decoding: manifestData, as: UTF8.self))
         XCTAssertEqual(1, manifestObj.optInt("schema_version"))
         XCTAssertEqual(1_766_500_000, manifestObj.optInt64("generated_at_secs"))
 
         let files = manifestObj.optObjList("files")
-        XCTAssertEqual(17, files.count, "Expected 17 contract golden files in manifest.json")
+        XCTAssertEqual(18, files.count, "Expected 18 contract golden files in manifest.json")
 
         for entry in files {
             let relPath = try entry.reqString("path")
@@ -1414,7 +1414,7 @@ final class ApiAndWsContractTests: XCTestCase {
         XCTAssertEqual(100, cfg.billing.rates.preflightMinCentiCredits)
         XCTAssertEqual(30, cfg.billing.historyPageSize)
         XCTAssertTrue(cfg.quickSeat.enabled)
-        XCTAssertEqual(["NLH", "PLO4", "ROE"], cfg.quickSeat.variants)
+        XCTAssertEqual(["NLH", "PLO4", "PLO5", "ROE"], cfg.quickSeat.variants)
         XCTAssertEqual("NLH", cfg.quickSeat.defaultVariant)
         XCTAssertEqual([9], cfg.quickSeat.allowedSeatCounts)
         XCTAssertEqual(10, cfg.quickSeat.smallBlind)
@@ -1946,6 +1946,49 @@ final class ApiAndWsContractTests: XCTestCase {
             XCTAssertNotNil(lower["x-app-build"])
             XCTAssertFalse((lower["x-app-build"] ?? "").isEmpty)
         }
+    }
+
+    func testPlo5ApiModelsStoryCardAndStatsFilterContracts() {
+        XCTAssertEqual(.plo5, TableLaunchVariant.fromWire("plo5"))
+        XCTAssertEqual("PLO5", TableLaunchVariant.plo5.rawValue)
+        XCTAssertEqual("5-Card Omaha (PLO5)", TableLaunchVariant.plo5.displayName)
+        XCTAssertEqual("Plo5", TournamentConfig(variant: "Plo5").variantWireValue)
+        XCTAssertEqual("Plo5", TournamentConfig(variant: "plo5").variantWireValue)
+        XCTAssertTrue(statsVariantFilterOptions.contains { $0.id == "Plo5" && $0.label == "PLO5" })
+
+        // Story card evaluates PLO5 using exact 2-of-5 + 3-of-5 rule (4 spades in hand + 2 spades on board is NOT a flush)
+        let replay = HandReplayView(
+            handId: 901,
+            tableId: 7,
+            variant: "PLO5",
+            smallBlind: 25,
+            bigBlind: 50,
+            totalPot: 1200,
+            winnerNames: ["Alice"],
+            winningHand: "",
+            boardA: [39 + 8, 39 + 7, 13 + 0, 26 + 1, 0 + 2], // Ts, 9s, 2d, 3h, 4c
+            boardB: nil,
+            rabbitHuntCards: [],
+            participants: [
+                ReplayParticipant(
+                    seat: 0,
+                    userId: 1,
+                    displayName: "Alice",
+                    avatarId: nil,
+                    startingStack: 2000,
+                    endingStack: 2600,
+                    netDelta: 600,
+                    holeCards: [39 + 12, 39 + 11, 39 + 10, 39 + 9, 12], // As Ks Qs Js Ac
+                    revealedMask: 31
+                ),
+            ],
+            anonymized: false,
+            textSummary: ""
+        )
+        let story = HandStoryCardData.from(replay: replay, heroUserId: 1)
+        XCTAssertEqual(5, story.featuredHoleCards.count)
+        XCTAssertFalse(story.handRankLabel.localizedCaseInsensitiveContains("Flush"))
+        XCTAssertTrue(story.handRankLabel.localizedCaseInsensitiveContains("Pocket Aces"))
     }
 
     // MARK: - Helpers

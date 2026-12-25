@@ -383,10 +383,21 @@ struct HandReplayScreen: View {
         let revealedCount = r.participants.filter { $0.holeCards.contains(where: { $0 != nil }) }.count
         let trimmedHand = r.winningHand.trimmingCharacters(in: .whitespacesAndNewlines)
         let isShowdown = trimmedHand.caseInsensitiveCompare("Won without showdown") != .orderedSame || revealedCount >= 2
-        let replayVariant: GameVariant = (
-            r.variant.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare("PLO4") == .orderedSame ||
-                r.participants.contains { p in p.holeCards.compactMap { $0 }.filter { (0...51).contains($0) }.count >= 4 }
-        ) ? .plo4 : .nlh
+        let replayVariant: GameVariant = {
+            let trimmed = r.variant.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            if trimmed == "PLO5" ||
+                r.participants.contains(where: { p in p.holeCards.compactMap { $0 }.filter { (0...51).contains($0) }.count >= 5 })
+            {
+                return .plo5
+            }
+            if trimmed == "PLO4" ||
+                trimmed == "PLO" ||
+                r.participants.contains(where: { p in p.holeCards.compactMap { $0 }.filter { (0...51).contains($0) }.count >= 4 })
+            {
+                return .plo4
+            }
+            return .nlh
+        }()
         let replayBoardA = r.boardA.filter { (0...51).contains($0) }.map { PokerCard($0) }
         let replayBoardB = (r.boardB ?? []).filter { (0...51).contains($0) }.map { PokerCard($0) }
 
@@ -1132,10 +1143,11 @@ private struct HandStoryCardView: View {
                 // 4. Fanned Winner Hole Cards
                 if !data.featuredHoleCards.isEmpty {
                     let count = data.featuredHoleCards.count
+                    let isFiveCard = count >= 5
                     let mid = Double(count - 1) / 2.0
-                    let cardW: CGFloat = isRit ? (isPlo ? 68 : 78) : (isPlo ? 80 : 96)
-                    let cardH: CGFloat = isRit ? (isPlo ? 96 : 110) : (isPlo ? 114 : 136)
-                    let gap: CGFloat = isPlo ? 10 : 14
+                    let cardW: CGFloat = isRit ? (isFiveCard ? 60 : (isPlo ? 68 : 78)) : (isFiveCard ? 70 : (isPlo ? 80 : 96))
+                    let cardH: CGFloat = isRit ? (isFiveCard ? 85 : (isPlo ? 96 : 110)) : (isFiveCard ? 100 : (isPlo ? 114 : 136))
+                    let gap: CGFloat = isFiveCard ? 6 : (isPlo ? 10 : 14)
                     let hasWin = !winAll.isEmpty
                     HStack(spacing: gap) {
                         ForEach(Array(data.featuredHoleCards.enumerated()), id: \.offset) { idx, raw in
@@ -1161,6 +1173,7 @@ private struct HandStoryCardView: View {
 
                 // Runner-Up VS Showdown Dock
                 if hasRunnerUp, let runnerName = data.runnerUpName {
+                    let isRunnerFive = data.runnerUpHoleCards.count >= 5
                     let isRunnerPlo = data.runnerUpHoleCards.count >= 4
                     HStack(spacing: 10) {
                         Text("VS")
@@ -1169,12 +1182,12 @@ private struct HandStoryCardView: View {
                             .frame(width: 34, height: 26)
                             .background(Color(hex: 0xD9B25F), in: Capsule())
 
-                        HStack(spacing: 4) {
+                        HStack(spacing: isRunnerFive ? 2.5 : 4) {
                             ForEach(Array(data.runnerUpHoleCards.enumerated()), id: \.offset) { _, raw in
                                 MiniStoryPlayingCardView(
                                     card: PokerCard(raw),
-                                    width: isRunnerPlo ? 24 : 28,
-                                    height: isRunnerPlo ? 34 : 40,
+                                    width: isRunnerFive ? 21 : (isRunnerPlo ? 24 : 28),
+                                    height: isRunnerFive ? 30 : (isRunnerPlo ? 34 : 40),
                                     fourColorDeck: fourColorDeck
                                 )
                             }

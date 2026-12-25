@@ -71,6 +71,14 @@ public func computeFeltMatCardSize(
         let targetW = max(78, min(targetH * 0.72, maxWByMat))
         let finalH = min(targetH, targetW / 0.72)
         return (targetW, finalH)
+    } else if cardCount >= 5 {
+        let targetH: Float = hasContextualPrompt
+            ? min(152, max(106, safeH - 90))
+            : min(210, max(148, safeH - 36))
+        let maxWByMat = (safeW - 16) / 4.45
+        let targetW = max(52, min(targetH * 0.62, maxWByMat))
+        let finalH = min(targetH, targetW / 0.50)
+        return (targetW, finalH)
     } else {
         let targetH: Float = hasContextualPrompt
             ? min(162, max(112, safeH - 90))
