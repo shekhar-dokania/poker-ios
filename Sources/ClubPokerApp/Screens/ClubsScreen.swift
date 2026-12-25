@@ -695,7 +695,6 @@ private struct JoinClubSheet: View {
     let onJoined: (ClubSummary) -> Void
 
     @State private var codeOrIdInput: String
-    @State private var nickname: String
     @State private var submitting: Bool = false
     @State private var errorMessage: String?
 
@@ -712,7 +711,6 @@ private struct JoinClubSheet: View {
         self.onDismiss = onDismiss
         self.onJoined = onJoined
         _codeOrIdInput = State(initialValue: initialCode ?? "")
-        _nickname = State(initialValue: String(session.displayName.prefix(24)))
     }
 
     var body: some View {
@@ -735,19 +733,6 @@ private struct JoinClubSheet: View {
                         .onChange(of: codeOrIdInput) { _, newValue in
                             if newValue.count > 128 { codeOrIdInput = String(newValue.prefix(128)) }
                             errorMessage = nil
-                        }
-                }
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Club Nickname (optional)")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundColor(PokerColors.textMuted)
-                    TextField("Club Nickname", text: $nickname)
-                        .font(.system(size: 14))
-                        .foregroundColor(PokerColors.textPrimary)
-                        .pokerTextFieldChrome()
-                        .onChange(of: nickname) { _, newValue in
-                            if newValue.count > 24 { nickname = String(newValue.prefix(24)) }
                         }
                 }
 
@@ -796,9 +781,6 @@ private struct JoinClubSheet: View {
             return
         }
 
-        let cleanNick = nickname.trimmingCharacters(in: .whitespacesAndNewlines)
-        let nickArg = cleanNick.isEmpty ? nil : cleanNick
-
         Task {
             submitting = true
             errorMessage = nil
@@ -808,14 +790,14 @@ private struct JoinClubSheet: View {
                     serverUrl: session.serverUrl,
                     token: session.accessToken,
                     code: inviteCode,
-                    nickname: nickArg
+                    nickname: nil
                 )
             } else {
                 res = await api.joinClub(
                     serverUrl: session.serverUrl,
                     token: session.accessToken,
                     clubId: numericId!,
-                    nickname: nickArg
+                    nickname: nil
                 )
             }
             submitting = false

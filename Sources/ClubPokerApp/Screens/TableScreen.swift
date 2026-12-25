@@ -984,7 +984,7 @@ public struct TableScreen: View {
                 straddleSubtitle: straddleSubtitleText,
                 heroStraddleOptIn: state.heroStraddleOptIn,
                 statsEnabled: remoteConfig.stats.enabled,
-                isFundingOwner: state.isFundingOwner,
+                isFundingOwner: state.isFundingOwner && !state.isQuickSeat,
                 canManageFloor: canManage,
                 canEndTable: state.canEndTable,
                 isTournamentMode: state.isTournamentMode,
@@ -1188,7 +1188,7 @@ public struct TableScreen: View {
             }
         }
         .sheet(isPresented: Binding(
-            get: { state.refillSheetOpen && state.isFundingOwner },
+            get: { state.refillSheetOpen && state.isFundingOwner && !state.isQuickSeat },
             set: { if !$0 { viewModel.closeRefillSheet() } }
         )) {
             InTableRefillSheet(
@@ -1762,7 +1762,7 @@ public struct TableScreen: View {
                     .background(PokerColors.gold, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .transition(.move(edge: .top).combined(with: .opacity))
                 }
-                if state.showLowCreditsAlertPill, let alert = state.lowCreditsAlert {
+                if state.showLowCreditsAlertPill && !state.isQuickSeat, let alert = state.lowCreditsAlert {
                     LowCreditsAlertPillView(
                         alert: alert,
                         onRefill: { viewModel.openRefillSheet() },
