@@ -581,7 +581,8 @@ public struct TableScreen: View {
                         potTotal: priorPot,
                         bigBlind: bb,
                         isAllIn: isAllIn
-                    )
+                    ),
+                    smallBlind: state.smallBlind
                 )
                 let defaultKin: ChipGestureKinematics
                 switch event.kind {
@@ -2183,7 +2184,8 @@ private struct PortraitPokerFeltView: View {
                                 potTotal: pillPriorPot,
                                 bigBlind: pillBb,
                                 isAllIn: seat.status == .allIn
-                            )
+                            ),
+                            smallBlind: state.smallBlind
                         )
                         .position(x: CGFloat(betCenter.x), y: CGFloat(betCenter.y))
                         .zIndex(11)
@@ -3502,15 +3504,17 @@ private struct PokerBetChipPillView: View {
     var minBuyin: Int64 = 0
     var maxBuyin: Int64 = 0
     var isOversizedAllIn: Bool = false
+    var smallBlind: Int64 = 0
 
     var body: some View {
-        let thresholds = computeTableChipThresholds(bigBlind: bigBlind, minBuyin: minBuyin, maxBuyin: maxBuyin)
+        let thresholds = computeTableChipThresholds(bigBlind: bigBlind, minBuyin: minBuyin, maxBuyin: maxBuyin, smallBlind: smallBlind)
         let chipColor = pokerBetChipColor(
             amount: amount,
             bigBlind: bigBlind,
             minBuyin: minBuyin,
             maxBuyin: maxBuyin,
-            isOversizedAllIn: isOversizedAllIn
+            isOversizedAllIn: isOversizedAllIn,
+            smallBlind: smallBlind
         )
         let stacked = amount >= thresholds.crimsonMin
 

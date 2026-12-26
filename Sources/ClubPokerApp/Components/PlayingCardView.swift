@@ -358,6 +358,96 @@ struct SweatCardBackSlotView: View {
     }
 }
 
+struct ProPlayingCardFaceView: View {
+    let card: PokerCard
+    let width: CGFloat
+    let height: CGFloat
+    var dimmed: Bool = false
+    var fourColorDeck: Bool = true
+    var cornerRadius: CGFloat = 8
+
+    var body: some View {
+        let metrics = computeProCardFaceMetrics(
+            width: width,
+            height: height,
+            isTen: card.rankText == "10"
+        )
+        let fg = cardForegroundColor(for: card, fourColorDeck: fourColorDeck)
+        let bgColors: [Color] = dimmed
+            ? [Color(hex: 0xD6D9DD), Color(hex: 0xC3C7CC)]
+            : [Color.white, Color(hex: 0xFAFBFD), Color(hex: 0xF1F3F6)]
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+
+        ZStack {
+            shape.fill(
+                LinearGradient(
+                    colors: bgColors,
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            )
+
+            if !dimmed {
+                VStack {
+                    Rectangle()
+                        .fill(Color.white.opacity(0.65))
+                        .frame(height: 0.75)
+                        .padding(.horizontal, cornerRadius * 0.5)
+                    Spacer(minLength: 0)
+                }
+            }
+
+            if metrics.isMiniCentered {
+                VStack(spacing: metrics.indexGapDp) {
+                    Text(card.rankText)
+                        .font(.system(size: metrics.rankFontSp, weight: .heavy))
+                        .tracking(metrics.rankFontSp * metrics.rankLetterSpacingEm)
+                        .foregroundStyle(fg)
+                        .lineLimit(1)
+                        .fixedSize()
+                    SuitIconView(suitIndex: card.suitIndex, color: fg, size: metrics.suitSizeDp)
+                }
+                .padding(.horizontal, metrics.padHorizontalDp)
+                .padding(.vertical, metrics.padVerticalDp)
+            } else {
+                let cornerIndex = VStack(alignment: .center, spacing: metrics.indexGapDp) {
+                    Text(card.rankText)
+                        .font(.system(size: metrics.rankFontSp, weight: .heavy))
+                        .tracking(metrics.rankFontSp * metrics.rankLetterSpacingEm)
+                        .foregroundStyle(fg)
+                        .lineLimit(1)
+                        .fixedSize()
+                    SuitIconView(suitIndex: card.suitIndex, color: fg, size: metrics.suitSizeDp)
+                }
+                .frame(minWidth: metrics.indexColumnWidthDp)
+
+                // Option 3: Uniform 3-suit layout with upright bottom-right corner index
+                cornerIndex
+                    .padding(.leading, metrics.padHorizontalDp)
+                    .padding(.top, metrics.padVerticalDp)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+
+                if metrics.showCenterSuit {
+                    SuitIconView(suitIndex: card.suitIndex, color: fg, size: metrics.suitSizeDp)
+                }
+
+                cornerIndex
+                    .padding(.trailing, metrics.padHorizontalDp)
+                    .padding(.bottom, metrics.padVerticalDp)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+            }
+        }
+        .frame(width: width, height: height)
+        .clipShape(shape)
+        .overlay(
+            shape.strokeBorder(
+                Color.black.opacity(dimmed ? 0.20 : 0.13),
+                lineWidth: 1.0
+            )
+        )
+    }
+}
+
 struct PlayingCardView: View {
     let card: PokerCard?
     var width: CGFloat = 46
@@ -367,59 +457,27 @@ struct PlayingCardView: View {
     var isWinningHighlight: Bool = false
 
     var body: some View {
-        let cornerRadius: CGFloat = width >= 34 ? 8 : 6
+        let cornerRadius = computeProCardFaceMetrics(
+            width: width,
+            height: height,
+            isTen: card?.rankText == "10"
+        ).cornerRadiusDp
 
         if let card {
-            let fg = cardForegroundColor(for: card, fourColorDeck: fourColorDeck)
-            let bgColors: [Color] = dimmed
-                ? [Color(hex: 0xDCDCDC), Color(hex: 0xC8C8C8)]
-                : [Color.white, Color(hex: 0xF2F3F5)]
-
-            let rankFontSize: CGFloat = {
-                if width >= 52 { return 18 }
-                if width >= 34 { return 14 }
-                if width >= 25 { return 11 }
-                return 10
-            }()
-            let suitSize: CGFloat = {
-                if width >= 52 { return 20 }
-                if width >= 34 { return 15 }
-                if width >= 25 { return 11 }
-                return 9
-            }()
-            let padH: CGFloat = width >= 34 ? 4 : 1.5
-            let padV: CGFloat = width >= 34 ? 3 : 1.5
-
-            ZStack {
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(
-                        LinearGradient(
-                            colors: bgColors,
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-
-                VStack(spacing: 2) {
-                    Text(card.rankText)
-                        .font(.system(size: rankFontSize, weight: .heavy))
-                        .foregroundStyle(fg)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.75)
-                    SuitIconView(suitIndex: card.suitIndex, color: fg, size: suitSize)
-                }
-                .padding(.horizontal, padH)
-                .padding(.vertical, padV)
-            }
-            .frame(width: width, height: height)
+            let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+            ProPlayingCardFaceView(
+                card: card,
+                width: width,
+                height: height,
+                dimmed: dimmed,
+                fourColorDeck: fourColorDeck,
+                cornerRadius: cornerRadius
+            )
             .overlay(
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .strokeBorder(
-                        isWinningHighlight
-                            ? PokerColors.gold
-                            : Color.black.opacity(dimmed ? 0.20 : 0.16),
-                        lineWidth: isWinningHighlight ? 2.0 : 1.0
-                    )
+                shape.strokeBorder(
+                    isWinningHighlight ? PokerColors.gold : Color.clear,
+                    lineWidth: isWinningHighlight ? 2.0 : 0
+                )
             )
             .shadow(
                 color: isWinningHighlight ? PokerColors.gold.opacity(0.60) : Color.black.opacity(dimmed ? 0.18 : 0.35),

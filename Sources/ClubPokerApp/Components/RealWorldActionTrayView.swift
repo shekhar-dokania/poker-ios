@@ -12,7 +12,7 @@ struct BottomControlsHeightPreferenceKey: PreferenceKey {
 private struct Tier1MatHeightPreferenceKey: PreferenceKey {
     static var defaultValue: CGFloat = 0
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = nextValue()
+        value = max(value, nextValue())
     }
 }
 
@@ -64,6 +64,7 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
     @State private var stackRecoilSeq: Int = 0
     @State private var stackGainSeq: Int = 0
     @State private var isHeroStackShuffling: Bool = false
+    @State private var externalShuffleHeld: Bool = false
     @State private var lastHeroAwardHandId: UInt64 = .max
     @State private var feltChipLaunches: [HeroFeltChipLaunch] = []
     @State private var nextFeltLaunchId: Int64 = 1
@@ -205,7 +206,14 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
             let tableHeight = max(0, totalHeight - matHeight - 2.5)
             let dividerY = tableHeight
             let tier3Height: CGFloat = 24
-            let effectiveTier1H = hasTier1 ? tier1Height : 0
+            let minTier1H = computeMinTier1HeightDp(
+                showSittingOutCta: showSittingOutCta,
+                showMuckPending: showMuckPending,
+                showRitPrompt: state.ritOffered && isRitEligible,
+                showRabbitHunt: state.rabbitHuntAvailable,
+                hasTier1: hasTier1
+            )
+            let effectiveTier1H: CGFloat = hasTier1 ? max(minTier1H, tier1Height) : 0
             let tier2TopY = dividerY + 2.5 + effectiveTier1H
             let tier2BottomY = totalHeight - tier3Height
             let rawTier2Height = max(72, tier2BottomY - tier2TopY)
@@ -241,11 +249,34 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
             let restingWheelY = tier2Geo.restingWheelY
             let stackPlacement = computeCurrentStackPlacement(
                 totalWidth: totalWidth,
-                tier2TopY: tier2TopY,
+                tier2TopY: tier2TopY + (showSittingOutCta ? 14 : (showMuckPending ? 8 : 0)),
                 tier2BottomY: tier2BottomY,
                 tier2Geo: tier2Geo,
                 wheelVisible: chipSpec != nil
             )
+            let isTourneyChips = state.isTournamentMode || state.tournamentHud != nil || state.tournamentId != nil
+            let chipMinBuyin: Int64 = isTourneyChips ? 0 : state.minBuyin
+            let chipMaxBuyin: Int64 = isTourneyChips ? 0 : state.maxBuyin
+            let isSizingOrDragging = hasActivelySizedBet || isScrubbingArc || wheelOverTable || wheelDragY < -12
+            let heroStackAmount: Int64 = hero?.stack ?? 0
+            let baseStackColumns = computeHeroChipStackColumns(
+                stack: heroStackAmount,
+                bigBlind: bbStep,
+                minBuyin: chipMinBuyin,
+                maxBuyin: chipMaxBuyin,
+                smallBlind: state.smallBlind
+            )
+            let stackSplit = computeHeroStackSplitForBet(
+                baseColumns: baseStackColumns,
+                heroStack: heroStackAmount,
+                isHeroTurn: state.isHeroTurn,
+                isSizingOrDragging: isSizingOrDragging,
+                previewCommitAmount: chipSpec?.chipsFromStack ?? 0,
+                smallBlind: state.smallBlind,
+                bigBlind: bbStep,
+                maxBuyin: chipMaxBuyin
+            )
+            let canShuffleHeroStack = hasHeroStack && !stackSplit.remainingColumns.isEmpty
 
             ZStack(alignment: .topLeading) {
                 VStack(spacing: 0) {
@@ -297,18 +328,10 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
 
                             // Disciplined 3-Tier Personal Felt Layout
                             VStack(spacing: 0) {
-                                // Tier 1 (Top Strip): Turn Timer / +TB / I'm Back / Contextual Prompts
+                                // Tier 1 (Top Strip): Reserved space; actual view is lifted above hero chip stack in outer ZStack
                                 if hasTier1 {
-                                    tier1PromptView(
-                                        hero: hero,
-                                        showTimerBar: showTimerBar,
-                                        showSittingOutCta: showSittingOutCta,
-                                        hasPrompt: hasPrompt,
-                                        hasQueuedPreAction: hasQueuedPreAction,
-                                        isRitEligible: isRitEligible,
-                                        showMuckPending: showMuckPending,
-                                        alreadyShownMask: alreadyShownMask
-                                    )
+                                    Color.clear
+                                        .frame(height: effectiveTier1H)
                                 }
 
                                 // Tier 2 (Middle Play Zone): Cards dynamically placed & sized outside resting wheel bounds
@@ -366,8 +389,26 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                     bbStep: bbStep,
                     chipSpec: chipSpec,
                     showRebuyCta: showRebuyCta,
-                    placement: stackPlacement
+                    placement: stackPlacement,
+                    externalShuffleHeld: externalShuffleHeld
                 )
+
+                // Tier 1 lifted into outer ZStack strictly above resting chip stacks (zIndex 28 > 22)
+                if hasTier1 {
+                    tier1PromptView(
+                        hero: hero,
+                        showTimerBar: showTimerBar,
+                        showSittingOutCta: showSittingOutCta,
+                        hasPrompt: hasPrompt,
+                        hasQueuedPreAction: hasQueuedPreAction,
+                        isRitEligible: isRitEligible,
+                        showMuckPending: showMuckPending,
+                        alreadyShownMask: alreadyShownMask
+                    )
+                    .frame(width: totalWidth, alignment: .top)
+                    .offset(y: dividerY + 2.5)
+                    .zIndex(28)
+                }
 
                 // 4. Movable Radial Casino Betting Wheel (or compact standalone Auto-Call casino chip off-turn)
                 if let spec = chipSpec {
@@ -397,7 +438,8 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                         totalWidth: totalWidth,
                         totalHeight: totalHeight,
                         dividerY: dividerY,
-                        stackPlacement: stackPlacement
+                        stackPlacement: stackPlacement,
+                        canShuffleHeroStack: canShuffleHeroStack
                     )
                 }
 
@@ -410,6 +452,21 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                     totalHeight: totalHeight,
                     dividerY: dividerY
                 )
+            }
+            .onPreferenceChange(Tier1MatHeightPreferenceKey.self) { h in
+                tier1Height = h
+            }
+            .onChange(of: hasTier1) { _, active in
+                if !active { tier1Height = 0 }
+            }
+            .onChange(of: state.handId) { _, _ in
+                externalShuffleHeld = false
+            }
+            .onChange(of: enabled) { _, isEnabled in
+                if !isEnabled { externalShuffleHeld = false }
+            }
+            .onDisappear {
+                externalShuffleHeld = false
             }
             .coordinateSpace(name: "RealWorldSplitSpace")
         }
@@ -431,7 +488,8 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                     potTotal: state.potTotal,
                     bigBlind: bbWin,
                     minBuyin: isTourney ? 0 : state.minBuyin,
-                    maxBuyin: isTourney ? 0 : state.maxBuyin
+                    maxBuyin: isTourney ? 0 : state.maxBuyin,
+                    smallBlind: state.smallBlind
                 )
                 let winCols = computeBetChipColumns(
                     amount: winnerAward,
@@ -656,7 +714,9 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                 displayInBigBlinds: displayPrefs.displayInBigBlinds,
                 potTotal: state.potTotal,
                 minBuyin: chipMinBuyin,
-                maxBuyin: chipMaxBuyin
+                maxBuyin: chipMaxBuyin,
+                smallBlind: state.smallBlind,
+                heroStreetBet: hero.streetBet
             )
         }
         if preActionActive && toCall > 0 {
@@ -673,7 +733,9 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                 displayInBigBlinds: displayPrefs.displayInBigBlinds,
                 potTotal: state.potTotal,
                 minBuyin: chipMinBuyin,
-                maxBuyin: chipMaxBuyin
+                maxBuyin: chipMaxBuyin,
+                smallBlind: state.smallBlind,
+                heroStreetBet: hero.streetBet
             )
         }
         return nil
@@ -1210,6 +1272,8 @@ struct RadialBettingWheelView: View {
     let onSelectWedge: (Int, RadialPresetWedge) -> Void
     let onCenterDragMove: (_ dx: CGFloat, _ dy: CGFloat, _ isMoving: Bool) -> Void
     let onCenterDragEnd: (_ dx: CGFloat, _ dy: CGFloat, _ velX: CGFloat, _ upwardVelocityPxPerSec: CGFloat, _ wasQuickTap: Bool) -> Void
+    var canShuffleHeroStack: Bool = false
+    var onShuffleHoldChanged: (Bool) -> Void = { _ in }
 
     private enum WheelDragZone {
         case none
@@ -1226,7 +1290,12 @@ struct RadialBettingWheelView: View {
     @State private var lastHapticBucket: Int = -1
     @State private var arcStartPos: CGPoint = .zero
     @State private var lastRimPos: CGPoint = .zero
+    @State private var rimStartPos: CGPoint = .zero
+    @State private var rimMaxTravel: CGFloat = 0
     @State private var activeDragFraction: Float? = nil
+    @State private var canShuffleState: Bool = false
+    @State private var holdShuffleTriggered: Bool = false
+    @State private var holdShuffleTask: Task<Void, Never>? = nil
 
     private let quickTapSlop: CGFloat = 14
 
@@ -1528,6 +1597,37 @@ struct RadialBettingWheelView: View {
                     )
             }
         )
+        .onAppear { canShuffleState = canShuffleHeroStack }
+        .onChange(of: canShuffleHeroStack) { _, val in canShuffleState = val }
+        .onDisappear {
+            holdShuffleTask?.cancel()
+            holdShuffleTask = nil
+            if holdShuffleTriggered {
+                holdShuffleTriggered = false
+                onShuffleHoldChanged(false)
+            }
+        }
+    }
+
+    private func startHoldShuffleTimer() {
+        holdShuffleTask?.cancel()
+        holdShuffleTriggered = false
+        holdShuffleTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: UInt64(WHEEL_HOLD_SHUFFLE_MS) * 1_000_000)
+            guard !Task.isCancelled else { return }
+            let travel: CGFloat = (activeZone == .rimButton) ? rimMaxTravel : maxTravel
+            let moving: Bool = (activeZone == .centerChip) ? centerMoving : false
+            if shouldTriggerWheelHoldShuffle(
+                holdDurationMs: WHEEL_HOLD_SHUFFLE_MS,
+                maxTravelPx: travel,
+                slopPx: quickTapSlop,
+                isMoving: moving,
+                canShuffle: canShuffleState
+            ) {
+                holdShuffleTriggered = true
+                onShuffleHoldChanged(true)
+            }
+        }
     }
 
     private func handleCenterChanged(_ value: DragGesture.Value) {
@@ -1536,6 +1636,7 @@ struct RadialBettingWheelView: View {
             downDate = value.time
             maxTravel = 0
             centerMoving = false
+            startHoldShuffleTimer()
             withAnimation(.easeOut(duration: 0.055)) {
                 centerScale = 0.93
             }
@@ -1546,19 +1647,30 @@ struct RadialBettingWheelView: View {
         let dy = value.translation.height
         let dist = hypot(dx, dy)
         maxTravel = max(maxTravel, dist)
-        if !centerMoving && dist > quickTapSlop {
-            centerMoving = true
-        }
-        if centerMoving {
-            onCenterDragMove(dx, dy, true)
+        if !holdShuffleTriggered {
+            if !centerMoving && dist > quickTapSlop {
+                centerMoving = true
+                holdShuffleTask?.cancel()
+                holdShuffleTask = nil
+            }
+            if centerMoving {
+                onCenterDragMove(dx, dy, true)
+            }
         }
     }
 
     private func handleCenterEnded(_ value: DragGesture.Value) {
         guard activeZone == .centerChip else { return }
         activeZone = .none
+        holdShuffleTask?.cancel()
+        holdShuffleTask = nil
         withAnimation(.spring(response: 0.28, dampingFraction: 0.65)) {
             centerScale = 1.0
+        }
+        if holdShuffleTriggered {
+            holdShuffleTriggered = false
+            onShuffleHoldChanged(false)
+            return
         }
         let durationMs = max(0, Int64(value.time.timeIntervalSince(downDate) * 1000.0))
         let wasQuickTap = isQuickTap(
@@ -1602,7 +1714,10 @@ struct RadialBettingWheelView: View {
                 lastHapticBucket = landmarkHapticBucket(for: initFrac)
             } else {
                 activeZone = .rimButton
+                rimStartPos = pos
+                rimMaxTravel = 0
                 lastRimPos = pos
+                startHoldShuffleTimer()
             }
         } else if activeZone == .arcSlider {
             let frac = computeContinuousArcDragFraction(angleDeg)
@@ -1615,6 +1730,12 @@ struct RadialBettingWheelView: View {
             }
         } else if activeZone == .rimButton {
             lastRimPos = pos
+            let travel = hypot(pos.x - rimStartPos.x, pos.y - rimStartPos.y)
+            rimMaxTravel = max(rimMaxTravel, travel)
+            if !holdShuffleTriggered && rimMaxTravel > quickTapSlop {
+                holdShuffleTask?.cancel()
+                holdShuffleTask = nil
+            }
         }
     }
 
@@ -1626,12 +1747,20 @@ struct RadialBettingWheelView: View {
     }
 
     private func handleRingEnded(_ value: DragGesture.Value) {
+        let wasHoldShuffle = holdShuffleTriggered
+        holdShuffleTask?.cancel()
+        holdShuffleTask = nil
+        holdShuffleTriggered = false
         defer {
             if activeZone == .arcSlider {
                 onArcDragStateChange(false)
             }
             activeZone = .none
             activeDragFraction = nil
+        }
+        if wasHoldShuffle {
+            onShuffleHoldChanged(false)
+            return
         }
         guard activeZone == .rimButton else { return }
         let cx = wheelSize / 2
@@ -1722,12 +1851,17 @@ private struct PreActionCasinoChipView: View {
     let coordinateSpaceName: String
     let onCenterDragMove: (_ dx: CGFloat, _ dy: CGFloat, _ isMoving: Bool) -> Void
     let onCenterDragEnd: (_ dx: CGFloat, _ dy: CGFloat, _ velX: CGFloat, _ upwardVelocityPxPerSec: CGFloat, _ wasQuickTap: Bool) -> Void
+    var canShuffleHeroStack: Bool = false
+    var onShuffleHoldChanged: (Bool) -> Void = { _ in }
 
     @State private var isDragging: Bool = false
     @State private var downDate: Date = Date()
     @State private var maxTravel: CGFloat = 0
     @State private var centerMoving: Bool = false
     @State private var centerScale: CGFloat = 1.0
+    @State private var canShuffleState: Bool = false
+    @State private var holdShuffleTriggered: Bool = false
+    @State private var holdShuffleTask: Task<Void, Never>? = nil
 
     private let quickTapSlop: CGFloat = 14
 
@@ -1790,6 +1924,22 @@ private struct PreActionCasinoChipView: View {
                         downDate = value.time
                         maxTravel = 0
                         centerMoving = false
+                        holdShuffleTriggered = false
+                        holdShuffleTask?.cancel()
+                        holdShuffleTask = Task { @MainActor in
+                            try? await Task.sleep(nanoseconds: UInt64(WHEEL_HOLD_SHUFFLE_MS) * 1_000_000)
+                            guard !Task.isCancelled else { return }
+                            if shouldTriggerWheelHoldShuffle(
+                                holdDurationMs: WHEEL_HOLD_SHUFFLE_MS,
+                                maxTravelPx: maxTravel,
+                                slopPx: quickTapSlop,
+                                isMoving: centerMoving,
+                                canShuffle: canShuffleState
+                            ) {
+                                holdShuffleTriggered = true
+                                onShuffleHoldChanged(true)
+                            }
+                        }
                         withAnimation(.easeOut(duration: 0.055)) {
                             centerScale = 0.93
                         }
@@ -1798,18 +1948,29 @@ private struct PreActionCasinoChipView: View {
                     let dy = value.translation.height
                     let dist = hypot(dx, dy)
                     maxTravel = max(maxTravel, dist)
-                    if !centerMoving && dist > quickTapSlop {
-                        centerMoving = true
-                    }
-                    if centerMoving {
-                        onCenterDragMove(dx, dy, true)
+                    if !holdShuffleTriggered {
+                        if !centerMoving && dist > quickTapSlop {
+                            centerMoving = true
+                            holdShuffleTask?.cancel()
+                            holdShuffleTask = nil
+                        }
+                        if centerMoving {
+                            onCenterDragMove(dx, dy, true)
+                        }
                     }
                 }
                 .onEnded { value in
                     guard isDragging else { return }
                     isDragging = false
+                    holdShuffleTask?.cancel()
+                    holdShuffleTask = nil
                     withAnimation(.spring(response: 0.28, dampingFraction: 0.65)) {
                         centerScale = 1.0
+                    }
+                    if holdShuffleTriggered {
+                        holdShuffleTriggered = false
+                        onShuffleHoldChanged(false)
+                        return
                     }
                     let durationMs = max(0, Int64(value.time.timeIntervalSince(downDate) * 1000.0))
                     let wasQuickTap = isQuickTap(
@@ -1821,6 +1982,16 @@ private struct PreActionCasinoChipView: View {
                     onCenterDragEnd(value.translation.width, value.translation.height, value.velocity.width, upwardVel, wasQuickTap)
                 }
         )
+        .onAppear { canShuffleState = canShuffleHeroStack }
+        .onChange(of: canShuffleHeroStack) { _, val in canShuffleState = val }
+        .onDisappear {
+            holdShuffleTask?.cancel()
+            holdShuffleTask = nil
+            if holdShuffleTriggered {
+                holdShuffleTriggered = false
+                onShuffleHoldChanged(false)
+            }
+        }
     }
 }
 
@@ -2423,7 +2594,8 @@ private extension RealWorldSplitTableLayout {
         totalWidth: CGFloat,
         totalHeight: CGFloat,
         dividerY: CGFloat,
-        stackPlacement: HeroChipStackPlacement
+        stackPlacement: HeroChipStackPlacement,
+        canShuffleHeroStack: Bool
     ) -> some View {
         let wheelFadeAlpha = CGFloat(
             computeWheelFadeAlpha(
@@ -2585,7 +2757,9 @@ private extension RealWorldSplitTableLayout {
                             stackPlacement: stackPlacement,
                             totalWidth: totalWidth
                         )
-                    }
+                    },
+                    canShuffleHeroStack: canShuffleHeroStack,
+                    onShuffleHoldChanged: { externalShuffleHeld = $0 }
                 )
                 .accessibilityIdentifier("action_bet_raise")
                 .accessibilityHint("Drag up to fold, tap to check or call, or rotate to size a bet or raise")
@@ -2635,7 +2809,9 @@ private extension RealWorldSplitTableLayout {
                             stackPlacement: stackPlacement,
                             totalWidth: totalWidth
                         )
-                    }
+                    },
+                    canShuffleHeroStack: canShuffleHeroStack,
+                    onShuffleHoldChanged: { externalShuffleHeld = $0 }
                 )
                 .transition(.opacity.combined(with: .scale(scale: 0.85)))
             }
@@ -2857,7 +3033,8 @@ private extension RealWorldSplitTableLayout {
         bbStep: Int64,
         chipSpec: RealWorldChipActionSpec?,
         showRebuyCta: Bool,
-        placement: HeroChipStackPlacement
+        placement: HeroChipStackPlacement,
+        externalShuffleHeld: Bool
     ) -> some View {
         let isTourneyChips = state.isTournamentMode || state.tournamentHud != nil || state.tournamentId != nil
         let chipMinBuyin: Int64 = isTourneyChips ? 0 : state.minBuyin
@@ -2876,7 +3053,7 @@ private extension RealWorldSplitTableLayout {
             heroStack: heroStackAmount,
             isHeroTurn: state.isHeroTurn,
             isSizingOrDragging: isSizingOrDragging,
-            previewCommitAmount: chipSpec?.commitAmount ?? 0,
+            previewCommitAmount: chipSpec?.chipsFromStack ?? 0,
             smallBlind: state.smallBlind,
             bigBlind: bbStep,
             maxBuyin: chipMaxBuyin
@@ -2897,10 +3074,11 @@ private extension RealWorldSplitTableLayout {
                 soundEnabled: displayPrefs.soundEffectsEnabled,
                 hapticsEnabled: displayPrefs.hapticsEnabled,
                 canDoubleTapCheck: canDoubleTapCheck,
+                externalShuffleHeld: externalShuffleHeld,
                 onDoubleTapCheck: { triggerDoubleTapCheck(at: nil, canDoubleTapCheck: canDoubleTapCheck) },
                 onShufflingChanged: { isHeroStackShuffling = $0 }
             )
-            .zIndex(isHeroStackShuffling ? 30 : 18)
+            .zIndex(isHeroStackShuffling ? 35 : 22)
             .onAppear { lastStackCenter = CGPoint(x: placement.centerX, y: placement.centerY) }
             .onChange(of: placement) { _, next in lastStackCenter = CGPoint(x: next.centerX, y: next.centerY) }
         }
@@ -2932,7 +3110,7 @@ private extension RealWorldSplitTableLayout {
             heroStack: heroStack,
             isHeroTurn: true,
             isSizingOrDragging: true,
-            previewCommitAmount: spec.commitAmount,
+            previewCommitAmount: spec.chipsFromStack,
             smallBlind: state.smallBlind,
             bigBlind: bbStep,
             maxBuyin: chipMaxBuyin
@@ -3064,6 +3242,7 @@ private struct HeroFeltChipStacksView: View {
     let soundEnabled: Bool
     let hapticsEnabled: Bool
     let canDoubleTapCheck: Bool
+    let externalShuffleHeld: Bool
     let onDoubleTapCheck: () -> Void
     let onShufflingChanged: (Bool) -> Void
 
@@ -3071,11 +3250,17 @@ private struct HeroFeltChipStacksView: View {
     @State private var recoilScale: CGFloat = 1.0
     @State private var gainScale: CGFloat = 1.0
     @State private var gainRingProgress: CGFloat = 0.0
-    @State private var isHoldingShuffle: Bool = false
+    @State private var isDirectHoldingShuffle: Bool = false
+    @State private var isExternalHoldingShuffle: Bool = false
     @State private var isShuffling: Bool = false
-    @State private var shuffleStartDate: Date = Date()
-    @State private var lastShuffleCueCycle: Int = -1
+    @State private var shuffleInPlace: Bool = false
+    @State private var shuffleCycleIndex: Int = 0
+    @State private var shuffleCycleStartDate: Date = Date()
     @State private var activeShuffleHand: ChipShuffleHand? = nil
+    @State private var shuffleLoopTask: Task<Void, Never>? = nil
+    @State private var shuffleAllowed: Bool = true
+
+    private var isHoldingAny: Bool { isDirectHoldingShuffle || isExternalHoldingShuffle }
 
     var body: some View {
         let canvasW: CGFloat = placement.isCompact ? 144 : 172
@@ -3087,8 +3272,8 @@ private struct HeroFeltChipStacksView: View {
         let ry = r * scaleY
         let edgeThick: CGFloat = placement.isCompact ? 3.2 : 3.8
         let stepY: CGFloat = placement.isCompact ? 3.1 : 3.6
-        let showShuffleOverlay = isShuffling && activeShuffleHand != nil && betOutColumns.isEmpty
-        let bgAlpha: CGFloat = showShuffleOverlay ? 0.38 : 1.0
+        let showShuffleOverlay = isShuffling && activeShuffleHand != nil
+        let bgAlpha: CGFloat = !showShuffleOverlay ? 1.0 : (shuffleInPlace ? 0.0 : 0.38)
 
         Canvas { context, size in
             let clusterCenterX = size.width / 2 + mainShiftX
@@ -3217,143 +3402,129 @@ private struct HeroFeltChipStacksView: View {
             }
         }
         .frame(width: canvasW, height: canvasH)
+        .overlay {
+            ChipStackTouchOverlayView(
+                onHoldStart: {
+                    isDirectHoldingShuffle = true
+                    startShuffleHold(inPlace: false)
+                },
+                onHoldEnd: { isDirectHoldingShuffle = false },
+                onDoubleTap: {
+                    if canDoubleTapCheck {
+                        onDoubleTapCheck()
+                    }
+                }
+            )
+        }
         .overlay(alignment: .bottom) {
-            // Unclipped elevated overlay stage so the popped-out riffle floats cleanly above the thumb
-            TimelineView(.animation(paused: !isShuffling)) { timeline in
-                let elapsed = max(0, timeline.date.timeIntervalSince(shuffleStartDate))
-                let cycleIndex = max(0, Int(elapsed / cycleDuration))
-                let cycleP = CGFloat((elapsed.truncatingRemainder(dividingBy: cycleDuration)) / cycleDuration)
+            if showShuffleOverlay, let hand = activeShuffleHand {
+                // Unclipped overlay stage (in-place from wheel/pre-bet; popped above thumb on direct stack hold)
+                TimelineView(.animation) { timeline in
+                    let elapsed = max(0, timeline.date.timeIntervalSince(shuffleCycleStartDate))
+                    let cycleP = CGFloat(min(1.0, elapsed / cycleDuration))
 
-                Canvas { context, size in
-                    guard showShuffleOverlay, let hand = activeShuffleHand else { return }
-                    let clusterCenterX = size.width / 2 + mainShiftX
-                    let baseRowY = size.height - ry - edgeThick - 4
-                    let popFactor = computeChipShufflePopFactor(
-                        cycleIndex: cycleIndex,
-                        cycleProgress: cycleP,
-                        isHolding: isHoldingShuffle
-                    )
-                    let popLift = popFactor * (placement.isCompact ? 48 : 58)
-                    let chipScale = 1.0 + 0.15 * popFactor
-                    let stageBaseY = baseRowY - popLift
-                    let rPop = r * chipScale
-                    let ryPop = rPop * scaleY
-                    let edgePop = edgeThick * chipScale
-                    let stepPop = stepY * 0.96 * chipScale
-
-                    let anchorShadow = CGRect(
-                        x: clusterCenterX - r * 1.90,
-                        y: baseRowY - ry * 0.95 + edgeThick,
-                        width: r * 3.80,
-                        height: ry * 2.10
-                    )
-                    context.fill(Path(ellipseIn: anchorShadow), with: .color(Color.black.opacity(Double(0.24 * popFactor))))
-
-                    let haloRect = CGRect(
-                        x: clusterCenterX - rPop * 2.28,
-                        y: stageBaseY - ryPop * 1.48 - stepPop * 2.2,
-                        width: rPop * 4.56,
-                        height: ryPop * 3.35 + stepPop * 2.2
-                    )
-                    context.fill(Path(ellipseIn: haloRect), with: .color(Color(hex: 0x0A1F16).opacity(Double(0.72 * popFactor))))
-                    context.stroke(
-                        Path(ellipseIn: haloRect),
-                        with: .color(PokerColors.gold.opacity(Double(0.34 * popFactor + 0.12))),
-                        lineWidth: 1.5
-                    )
-
-                    let poses = computeChipShuffleDiscPoses(
-                        hand: hand,
-                        cycleProgress: reduceMotion ? 0.5 : cycleP,
-                        chipRadius: rPop,
-                        stepY: stepPop
-                    )
-                    for pose in poses {
-                        let cx = clusterCenterX + pose.offsetX
-                        let loftSoft = 1.0 - max(0, min(0.45, pose.liftAmount / (rPop * 1.6)))
-                        let sRect = CGRect(
-                            x: cx - rPop * 0.98,
-                            y: stageBaseY - ryPop * 0.72 + edgePop + 1.5,
-                            width: rPop * 1.96,
-                            height: ryPop * 1.48
+                    Canvas { context, size in
+                        let clusterCenterX = size.width / 2 + mainShiftX
+                        let baseRowY = size.height - ry - edgeThick - 4
+                        let popFactor = computeChipShufflePopFactor(
+                            cycleIndex: shuffleCycleIndex,
+                            cycleProgress: cycleP,
+                            isHolding: isHoldingAny,
+                            inPlace: shuffleInPlace
                         )
-                        context.fill(Path(ellipseIn: sRect), with: .color(Color.black.opacity(Double(0.26 * loftSoft))))
-                    }
-                    for pose in poses {
-                        draw3DCasinoChip(
-                            in: &context,
-                            center: CGPoint(x: clusterCenterX + pose.offsetX, y: stageBaseY + pose.offsetY),
-                            radius: rPop,
-                            chipColor: pose.chip.chipColor,
-                            edgeThickness: edgePop,
-                            alpha: 1.0,
-                            inlayAngleRad: pose.inlayAngleRad,
-                            scaleY: pose.scaleY,
-                            denomLabel: pose.showDenomLabel ? pose.chip.denomLabel : nil
+                        let popLift = popFactor * (placement.isCompact ? 48 : 58)
+                        let chipScale = 1.0 + 0.15 * popFactor
+                        let stageBaseY = baseRowY - popLift
+                        let rPop = r * chipScale
+                        let ryPop = rPop * scaleY
+                        let edgePop = edgeThick * chipScale
+                        let stepPop = stepY * 0.96 * chipScale
+
+                        if popFactor > 0.01 {
+                            let anchorShadow = CGRect(
+                                x: clusterCenterX - r * 1.90,
+                                y: baseRowY - ry * 0.95 + edgeThick,
+                                width: r * 3.80,
+                                height: ry * 2.10
+                            )
+                            context.fill(Path(ellipseIn: anchorShadow), with: .color(Color.black.opacity(Double(0.24 * popFactor))))
+
+                            let haloRect = CGRect(
+                                x: clusterCenterX - rPop * 2.28,
+                                y: stageBaseY - ryPop * 1.48 - stepPop * 2.2,
+                                width: rPop * 4.56,
+                                height: ryPop * 3.35 + stepPop * 2.2
+                            )
+                            context.fill(Path(ellipseIn: haloRect), with: .color(Color(hex: 0x0A1F16).opacity(Double(0.72 * popFactor))))
+                            context.stroke(
+                                Path(ellipseIn: haloRect),
+                                with: .color(PokerColors.gold.opacity(Double(0.34 * popFactor + 0.12))),
+                                lineWidth: 1.5
+                            )
+                        }
+
+                        let poses = computeChipShuffleDiscPoses(
+                            hand: hand,
+                            cycleProgress: reduceMotion ? 0.5 : cycleP,
+                            chipRadius: rPop,
+                            stepY: stepPop
                         )
+                        for pose in poses {
+                            let cx = clusterCenterX + pose.offsetX
+                            let loftSoft = 1.0 - max(0, min(0.45, pose.liftAmount / (rPop * 1.6)))
+                            let sRect = CGRect(
+                                x: cx - rPop * 0.98,
+                                y: stageBaseY - ryPop * 0.72 + edgePop + 1.5,
+                                width: rPop * 1.96,
+                                height: ryPop * 1.48
+                            )
+                            context.fill(Path(ellipseIn: sRect), with: .color(Color.black.opacity(Double(0.26 * loftSoft))))
+                        }
+                        for pose in poses {
+                            draw3DCasinoChip(
+                                in: &context,
+                                center: CGPoint(x: clusterCenterX + pose.offsetX, y: stageBaseY + pose.offsetY),
+                                radius: rPop,
+                                chipColor: pose.chip.chipColor,
+                                edgeThickness: edgePop,
+                                alpha: 1.0,
+                                inlayAngleRad: pose.inlayAngleRad,
+                                scaleY: pose.scaleY,
+                                denomLabel: pose.showDenomLabel ? pose.chip.denomLabel : nil
+                            )
+                        }
                     }
+                    .frame(width: canvasW + 56, height: canvasH + 110)
                 }
-                .frame(width: canvasW + 56, height: canvasH + 110)
-                .onChange(of: timeline.date) { _, _ in
-                    guard isShuffling else { return }
-                    if betOutColumns.isEmpty == false || columns.isEmpty {
-                        isHoldingShuffle = false
-                        isShuffling = false
-                        activeShuffleHand = nil
-                        onShufflingChanged(false)
-                        return
-                    }
-                    if cycleP >= 0.39 && lastShuffleCueCycle < cycleIndex {
-                        lastShuffleCueCycle = cycleIndex
-                        feedback.play(.chipShuffle, playSound: soundEnabled, playHaptic: hapticsEnabled)
-                    }
-                    if !isHoldingShuffle && cycleIndex >= 1 {
-                        isShuffling = false
-                        activeShuffleHand = nil
-                        onShufflingChanged(false)
-                    }
-                }
-            }
-            .allowsHitTesting(false)
-        }
-        .contentShape(Rectangle())
-        .onTapGesture(count: 2) {
-            if canDoubleTapCheck {
-                onDoubleTapCheck()
+                .allowsHitTesting(false)
             }
         }
-        .onLongPressGesture(
-            minimumDuration: 0.24,
-            maximumDistance: 28,
-            pressing: { pressing in
-                if !pressing {
-                    isHoldingShuffle = false
-                }
-            },
-            perform: {
-                guard betOutColumns.isEmpty, !columns.isEmpty else { return }
-                activeShuffleHand = buildChipShuffleHand(columns: columns)
-                isHoldingShuffle = true
-                if !isShuffling {
-                    shuffleStartDate = Date()
-                    lastShuffleCueCycle = -1
-                    isShuffling = true
-                    onShufflingChanged(true)
-                    feedback.playDetent(playHaptic: hapticsEnabled)
-                }
-            }
-        )
         .scaleEffect(placement.scale * recoilScale * gainScale)
-        .position(x: placement.centerX, y: placement.centerY)
+        .offset(x: placement.centerX - canvasW / 2, y: placement.centerY - canvasH / 2)
         .animation(.spring(response: 0.34, dampingFraction: 0.78), value: placement)
         .animation(.spring(response: 0.32, dampingFraction: 0.78), value: betOutColumns.isEmpty)
-        .onChange(of: betOutColumns.isEmpty) { _, isEmpty in
-            if !isEmpty {
-                isHoldingShuffle = false
-                isShuffling = false
-                activeShuffleHand = nil
-                onShufflingChanged(false)
+        .onAppear {
+            isExternalHoldingShuffle = externalShuffleHeld
+            shuffleAllowed = !columns.isEmpty
+            if externalShuffleHeld && !columns.isEmpty {
+                startShuffleHold(inPlace: true)
             }
+        }
+        .onChange(of: externalShuffleHeld) { _, held in
+            isExternalHoldingShuffle = held
+            if held {
+                startShuffleHold(inPlace: true)
+            }
+        }
+        .onChange(of: columns.isEmpty) { _, isEmpty in
+            let allowed = !isEmpty
+            shuffleAllowed = allowed
+            if !allowed {
+                stopShuffleImmediately()
+            }
+        }
+        .onDisappear {
+            stopShuffleImmediately()
         }
         .onChange(of: recoilTrigger) { _, newVal in
             guard newVal > 0 else { return }
@@ -3375,6 +3546,163 @@ private struct HeroFeltChipStacksView: View {
                 gainRingProgress = 0.0
             }
         }
+    }
+
+    private func startShuffleHold(inPlace: Bool) {
+        guard !columns.isEmpty else { return }
+        shuffleAllowed = true
+        if isShuffling { return }
+        let hand = buildChipShuffleHand(columns: columns)
+        guard hand.totalCount > 0 else { return }
+        shuffleInPlace = inPlace
+        activeShuffleHand = hand
+        shuffleCycleIndex = 0
+        shuffleCycleStartDate = Date()
+        isShuffling = true
+        onShufflingChanged(true)
+        feedback.playDetent(playHaptic: hapticsEnabled)
+        shuffleLoopTask?.cancel()
+        shuffleLoopTask = Task { @MainActor in
+            var firstCycle = true
+            while !Task.isCancelled && shuffleAllowed && (isHoldingAny || firstCycle) {
+                firstCycle = false
+                shuffleCycleStartDate = Date()
+                try? await Task.sleep(nanoseconds: 305_000_000)
+                guard !Task.isCancelled, shuffleAllowed else { break }
+                feedback.play(.chipShuffle, playSound: soundEnabled, playHaptic: hapticsEnabled)
+                try? await Task.sleep(nanoseconds: 475_000_000)
+                guard !Task.isCancelled, shuffleAllowed, isHoldingAny else { break }
+                shuffleCycleIndex += 1
+            }
+            isShuffling = false
+            shuffleInPlace = false
+            shuffleCycleIndex = 0
+            activeShuffleHand = nil
+            onShufflingChanged(false)
+            shuffleLoopTask = nil
+        }
+    }
+
+    private func stopShuffleImmediately() {
+        shuffleAllowed = false
+        isDirectHoldingShuffle = false
+        isExternalHoldingShuffle = false
+        shuffleLoopTask?.cancel()
+        shuffleLoopTask = nil
+        isShuffling = false
+        shuffleInPlace = false
+        shuffleCycleIndex = 0
+        activeShuffleHand = nil
+        onShufflingChanged(false)
+    }
+}
+
+@MainActor
+private final class ChipStackTouchUIView: UIView {
+    var onHoldStart: (() -> Void)?
+    var onHoldEnd: (() -> Void)?
+    var onDoubleTap: (() -> Void)?
+
+    private var startPoint: CGPoint = .zero
+    private var maxMoveDist: CGFloat = 0
+    private var downTime: CFTimeInterval = 0
+    private var lastTapTime: CFTimeInterval = 0
+    private var touchActive: Bool = false
+    private var holdTriggered: Bool = false
+    private var movedTooFar: Bool = false
+    private var holdWorkItem: DispatchWorkItem?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+        isUserInteractionEnabled = true
+        isMultipleTouchEnabled = false
+        isExclusiveTouch = true
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard let touch = touches.first else { return }
+        startPoint = touch.location(in: self)
+        maxMoveDist = 0
+        downTime = CACurrentMediaTime()
+        touchActive = true
+        holdTriggered = false
+        movedTooFar = false
+        holdWorkItem?.cancel()
+        let item = DispatchWorkItem { [weak self] in
+            guard let self, self.touchActive, !self.movedTooFar else { return }
+            self.holdTriggered = true
+            self.onHoldStart?()
+        }
+        holdWorkItem = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.22, execute: item)
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard touchActive, let touch = touches.first else { return }
+        let pt = touch.location(in: self)
+        let dist = hypot(pt.x - startPoint.x, pt.y - startPoint.y)
+        if dist > maxMoveDist { maxMoveDist = dist }
+        if !holdTriggered && maxMoveDist > 26 {
+            movedTooFar = true
+            holdWorkItem?.cancel()
+            holdWorkItem = nil
+        }
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        finishTouch(cancelled: false)
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        finishTouch(cancelled: true)
+    }
+
+    private func finishTouch(cancelled: Bool) {
+        guard touchActive else { return }
+        touchActive = false
+        holdWorkItem?.cancel()
+        holdWorkItem = nil
+        if holdTriggered {
+            holdTriggered = false
+            onHoldEnd?()
+            return
+        }
+        if !cancelled {
+            let now = CACurrentMediaTime()
+            if now - downTime < 0.24 && maxMoveDist <= 18 {
+                if now - lastTapTime <= 0.30 {
+                    lastTapTime = 0
+                    onDoubleTap?()
+                } else {
+                    lastTapTime = now
+                }
+            }
+        }
+    }
+}
+
+private struct ChipStackTouchOverlayView: UIViewRepresentable {
+    let onHoldStart: () -> Void
+    let onHoldEnd: () -> Void
+    let onDoubleTap: () -> Void
+
+    func makeUIView(context: Context) -> ChipStackTouchUIView {
+        let view = ChipStackTouchUIView()
+        view.onHoldStart = onHoldStart
+        view.onHoldEnd = onHoldEnd
+        view.onDoubleTap = onDoubleTap
+        return view
+    }
+
+    func updateUIView(_ uiView: ChipStackTouchUIView, context: Context) {
+        uiView.onHoldStart = onHoldStart
+        uiView.onHoldEnd = onHoldEnd
+        uiView.onDoubleTap = onDoubleTap
     }
 }
 

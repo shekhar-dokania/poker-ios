@@ -151,19 +151,18 @@ public struct TableChipThresholds: Sendable, Equatable {
 public func computeTableChipThresholds(
     bigBlind: Int64,
     minBuyin: Int64 = 0,
-    maxBuyin: Int64 = 0
+    maxBuyin: Int64 = 0,
+    smallBlind: Int64 = 0
 ) -> TableChipThresholds {
-    let bb = max(1, bigBlind)
-    let effMin = minBuyin >= bb * 5 ? minBuyin : bb * 20
-    let effMax = maxBuyin >= effMin ? maxBuyin : max(effMin * 2, bb * 100)
-    let crimsonMin = max(bb * 3, min(effMin / 10, bb * 6))
-    let goldTarget = min(effMin, max(bb * 10, effMin / 2))
-    let goldMin = max(crimsonMin + bb, goldTarget)
-    let purpleMin = max(goldMin + bb, max(effMin, effMax / 2))
+    let denoms = computeTableChipDenominations(
+        smallBlind: smallBlind,
+        bigBlind: bigBlind,
+        maxBuyin: maxBuyin
+    )
     return TableChipThresholds(
-        crimsonMin: crimsonMin,
-        goldMin: goldMin,
-        purpleMin: purpleMin
+        crimsonMin: denoms.crimson,
+        goldMin: denoms.gold,
+        purpleMin: denoms.purple
     )
 }
 
@@ -172,9 +171,10 @@ public func pokerBetChipColor(
     bigBlind: Int64,
     minBuyin: Int64 = 0,
     maxBuyin: Int64 = 0,
-    isOversizedAllIn: Bool = false
+    isOversizedAllIn: Bool = false,
+    smallBlind: Int64 = 0
 ) -> Color {
-    let thresholds = computeTableChipThresholds(bigBlind: bigBlind, minBuyin: minBuyin, maxBuyin: maxBuyin)
+    let thresholds = computeTableChipThresholds(bigBlind: bigBlind, minBuyin: minBuyin, maxBuyin: maxBuyin, smallBlind: smallBlind)
     if isOversizedAllIn || amount >= thresholds.purpleMin { return pokerOversizedAllInChipColor }
     if amount >= thresholds.goldMin { return Color(hex: 0xD99B26) }
     if amount >= thresholds.crimsonMin { return Color(hex: 0xC62828) }
@@ -201,11 +201,12 @@ public func resolvePotSweepChipColor(
     potTotal: Int64,
     bigBlind: Int64,
     minBuyin: Int64 = 0,
-    maxBuyin: Int64 = 0
+    maxBuyin: Int64 = 0,
+    smallBlind: Int64 = 0
 ) -> Color {
     let bb = max(1, bigBlind)
     let amt = winnerAwardAmount > 0 ? winnerAwardAmount : max(bb, potTotal)
-    return pokerBetChipColor(amount: amt, bigBlind: bb, minBuyin: minBuyin, maxBuyin: maxBuyin)
+    return pokerBetChipColor(amount: amt, bigBlind: bb, minBuyin: minBuyin, maxBuyin: maxBuyin, smallBlind: smallBlind)
 }
 
 public struct TableChipDenominations: Sendable, Equatable {
@@ -766,11 +767,44 @@ public func computeChipShuffleDiscPoses(
     }
 }
 
+public let WHEEL_HOLD_SHUFFLE_MS: Int64 = 260
+
+public func shouldTriggerWheelHoldShuffle(
+    holdDurationMs: Int64,
+    maxTravelPx: CGFloat,
+    slopPx: CGFloat,
+    isMoving: Bool,
+    canShuffle: Bool
+) -> Bool {
+    canShuffle &&
+        !isMoving &&
+        holdDurationMs >= WHEEL_HOLD_SHUFFLE_MS &&
+        slopPx > 0 &&
+        maxTravelPx >= 0 &&
+        maxTravelPx <= slopPx
+}
+
+public func computeMinTier1HeightDp(
+    showSittingOutCta: Bool,
+    showMuckPending: Bool,
+    showRitPrompt: Bool,
+    showRabbitHunt: Bool,
+    hasTier1: Bool
+) -> CGFloat {
+    if showMuckPending && showRabbitHunt { return 108 }
+    if showMuckPending || showRitPrompt { return 74 }
+    if showSittingOutCta { return 52 }
+    if hasTier1 { return 44 }
+    return 0
+}
+
 public func computeChipShufflePopFactor(
     cycleIndex: Int,
     cycleProgress: CGFloat,
-    isHolding: Bool
+    isHolding: Bool,
+    inPlace: Bool = false
 ) -> CGFloat {
+    if inPlace { return 0 }
     let p = max(0, min(1, cycleProgress))
     if cycleIndex <= 0 && p < 0.16 {
         let t = max(0, min(1, p / 0.16))
@@ -795,6 +829,87 @@ public struct HeroChipStackPlacement: Sendable, Equatable {
         self.scale = scale
         self.isCompact = isCompact
     }
+}
+
+public struct ProCardFaceMetrics: Sendable, Equatable {
+    public let isMiniCentered: Bool
+    public let showCenterSuit: Bool
+    public let cornerRadiusDp: CGFloat
+    public let padHorizontalDp: CGFloat
+    public let padVerticalDp: CGFloat
+    public let rankFontSp: CGFloat
+    public let rankLetterSpacingEm: CGFloat
+    public let suitSizeDp: CGFloat
+    public let indexGapDp: CGFloat
+    public let indexColumnWidthDp: CGFloat
+
+    public init(
+        isMiniCentered: Bool,
+        showCenterSuit: Bool,
+        cornerRadiusDp: CGFloat,
+        padHorizontalDp: CGFloat,
+        padVerticalDp: CGFloat,
+        rankFontSp: CGFloat,
+        rankLetterSpacingEm: CGFloat,
+        suitSizeDp: CGFloat,
+        indexGapDp: CGFloat,
+        indexColumnWidthDp: CGFloat
+    ) {
+        self.isMiniCentered = isMiniCentered
+        self.showCenterSuit = showCenterSuit
+        self.cornerRadiusDp = cornerRadiusDp
+        self.padHorizontalDp = padHorizontalDp
+        self.padVerticalDp = padVerticalDp
+        self.rankFontSp = rankFontSp
+        self.rankLetterSpacingEm = rankLetterSpacingEm
+        self.suitSizeDp = suitSizeDp
+        self.indexGapDp = indexGapDp
+        self.indexColumnWidthDp = indexColumnWidthDp
+    }
+}
+
+public func computeProCardFaceMetrics(
+    width: CGFloat,
+    height: CGFloat,
+    isTen: Bool = false
+) -> ProCardFaceMetrics {
+    let w = max(16, width)
+    let h = max(22, height)
+    let cornerRadius = min(10, max(4.5, w * 0.125))
+    if w < 34 {
+        let baseRank = min(14, max(9.5, w * 0.44))
+        return ProCardFaceMetrics(
+            isMiniCentered: true,
+            showCenterSuit: false,
+            cornerRadiusDp: cornerRadius,
+            padHorizontalDp: 1.5,
+            padVerticalDp: 1.5,
+            rankFontSp: isTen ? baseRank * 0.88 : baseRank,
+            rankLetterSpacingEm: isTen ? -0.06 : 0,
+            suitSizeDp: min(12.5, max(8.5, w * 0.38)),
+            indexGapDp: 1.5,
+            indexColumnWidthDp: 0
+        )
+    }
+    let baseRank = min(26, max(13, w * 0.25))
+    let rankSp = isTen ? baseRank * 0.86 : baseRank
+    let suitSize = min(22, max(10, w * 0.21))
+    let padHorizontal = max(3.5, w * 0.08)
+    let padVertical = max(3.0, h * 0.055)
+    let indexGap = min(2.2, max(1.0, w * 0.022))
+    let indexColumnWidth = max(suitSize, baseRank * 1.02)
+    return ProCardFaceMetrics(
+        isMiniCentered: false,
+        showCenterSuit: w >= 54,
+        cornerRadiusDp: cornerRadius,
+        padHorizontalDp: padHorizontal,
+        padVerticalDp: padVertical,
+        rankFontSp: rankSp,
+        rankLetterSpacingEm: isTen ? -0.06 : -0.01,
+        suitSizeDp: suitSize,
+        indexGapDp: indexGap,
+        indexColumnWidthDp: indexColumnWidth
+    )
 }
 
 public func computeHeroChipStackAnchor(
@@ -829,11 +944,12 @@ public func computeHeroChipStackAnchor(
         }
         centerX = (seatLeft + seatRight) / 2
     }
-    let centerY = tier2TopY + chipZoneH / 2 + 2
     let isCompact = chipZoneH < 72
     let scale = !isCompact
         ? min(1.0, max(0.84, chipZoneH / 92))
         : min(0.85, max(0.68, chipZoneH / 68))
+    let halfBox: CGFloat = (isCompact ? 33 : 42) * scale
+    let centerY = max(tier2TopY + chipZoneH / 2 + 2, tier2TopY + halfBox + 3)
     return HeroChipStackPlacement(
         centerX: centerX,
         centerY: centerY,
@@ -946,6 +1062,7 @@ public struct RealWorldChipActionSpec: Sendable, Equatable {
     public let accentColor: Color
     public let stackLayers: Int
     public let commitCue: PokerCue
+    public let chipsFromStack: Int64
 
     public init(
         title: String,
@@ -955,7 +1072,8 @@ public struct RealWorldChipActionSpec: Sendable, Equatable {
         chipColor: Color,
         accentColor: Color,
         stackLayers: Int,
-        commitCue: PokerCue
+        commitCue: PokerCue,
+        chipsFromStack: Int64? = nil
     ) {
         self.title = title
         self.amountLabel = amountLabel
@@ -965,6 +1083,7 @@ public struct RealWorldChipActionSpec: Sendable, Equatable {
         self.accentColor = accentColor
         self.stackLayers = stackLayers
         self.commitCue = commitCue
+        self.chipsFromStack = chipsFromStack ?? commitAmount
     }
 }
 
@@ -993,11 +1112,13 @@ public func computeRealWorldChipSpec(
     displayInBigBlinds: Bool,
     potTotal: Int64 = 0,
     minBuyin: Int64 = 0,
-    maxBuyin: Int64 = 0
+    maxBuyin: Int64 = 0,
+    smallBlind: Int64 = 0,
+    heroStreetBet: Int64 = 0
 ) -> RealWorldChipActionSpec? {
     let effectiveMaxStack = maxStackTotal ?? maxTotal
     let bbStep = max(1, bigBlind)
-    let thresholds = computeTableChipThresholds(bigBlind: bbStep, minBuyin: minBuyin, maxBuyin: maxBuyin)
+    let thresholds = computeTableChipThresholds(bigBlind: bbStep, minBuyin: minBuyin, maxBuyin: maxBuyin, smallBlind: smallBlind)
 
     if toCall <= 0 {
         guard canRaise else { return nil }
@@ -1016,6 +1137,8 @@ public func computeRealWorldChipSpec(
             title = "Bet"
         }
         let amountLabel = formatChipAmount(chips: selectedRaise, bigBlind: bbStep, displayInBigBlinds: displayInBigBlinds)
+        let chipsFromStack = max(0, min(heroStack, selectedRaise - heroStreetBet))
+        let colorAmount = max(1, chipsFromStack)
         let oversizedAllIn = isOversizedAllIn(
             amount: selectedRaise,
             potTotal: potTotal,
@@ -1023,19 +1146,20 @@ public func computeRealWorldChipSpec(
             isAllIn: isAllIn
         )
         let chipColor = pokerBetChipColor(
-            amount: selectedRaise,
+            amount: colorAmount,
             bigBlind: bbStep,
             minBuyin: minBuyin,
             maxBuyin: maxBuyin,
-            isOversizedAllIn: oversizedAllIn
+            isOversizedAllIn: oversizedAllIn,
+            smallBlind: smallBlind
         )
         let accentColor = isAllIn ? PokerColors.gold : Color(hex: 0x4ADE80)
         let layers: Int
-        if isAllIn || selectedRaise >= thresholds.purpleMin {
+        if isAllIn || colorAmount >= thresholds.purpleMin {
             layers = 4
-        } else if selectedRaise >= thresholds.goldMin {
+        } else if colorAmount >= thresholds.goldMin {
             layers = 3
-        } else if selectedRaise >= thresholds.crimsonMin {
+        } else if colorAmount >= thresholds.crimsonMin {
             layers = 2
         } else {
             layers = 1
@@ -1048,7 +1172,8 @@ public func computeRealWorldChipSpec(
             chipColor: chipColor,
             accentColor: accentColor,
             stackLayers: layers,
-            commitCue: isAllIn ? .allIn : .chipBet
+            commitCue: isAllIn ? .allIn : .chipBet,
+            chipsFromStack: chipsFromStack
         )
     }
 
@@ -1069,7 +1194,8 @@ public func computeRealWorldChipSpec(
     }
     let commitAmt = isRaising ? selectedRaise : callAmt
     let amountLabel = formatChipAmount(chips: commitAmt, bigBlind: bbStep, displayInBigBlinds: displayInBigBlinds)
-    let colorAmount = isRaising ? selectedRaise : max(currentBet, callAmt)
+    let chipsFromStack = isRaising ? max(0, min(heroStack, selectedRaise - heroStreetBet)) : callAmt
+    let colorAmount = max(1, chipsFromStack)
     let oversizedAllIn = isOversizedAllIn(
         amount: colorAmount,
         potTotal: potTotal,
@@ -1081,7 +1207,8 @@ public func computeRealWorldChipSpec(
         bigBlind: bbStep,
         minBuyin: minBuyin,
         maxBuyin: maxBuyin,
-        isOversizedAllIn: oversizedAllIn
+        isOversizedAllIn: oversizedAllIn,
+        smallBlind: smallBlind
     )
     let accentColor: Color
     if isAllIn {
@@ -1092,11 +1219,11 @@ public func computeRealWorldChipSpec(
         accentColor = PokerColors.gold
     }
     let layers: Int
-    if isAllIn || commitAmt >= thresholds.purpleMin {
+    if isAllIn || colorAmount >= thresholds.purpleMin {
         layers = 4
-    } else if commitAmt >= thresholds.goldMin {
+    } else if colorAmount >= thresholds.goldMin {
         layers = 3
-    } else if commitAmt >= thresholds.crimsonMin {
+    } else if colorAmount >= thresholds.crimsonMin {
         layers = 2
     } else {
         layers = 1
@@ -1117,7 +1244,8 @@ public func computeRealWorldChipSpec(
         chipColor: chipColor,
         accentColor: accentColor,
         stackLayers: layers,
-        commitCue: commitCue
+        commitCue: commitCue,
+        chipsFromStack: chipsFromStack
     )
 }
 

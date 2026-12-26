@@ -740,12 +740,10 @@ private struct PeelableHoleCardView: View {
             if p >= 0.995 {
                 HeroCardFaceView(
                     card: card,
+                    width: width,
+                    height: height,
                     dimmed: dimmed,
-                    fourColorDeck: fourColorDeck,
-                    compact: width < 58,
-                    medium: width >= 68 && width <= 109,
-                    large: width >= 110,
-                    showTopRightIndex: showTopRightIndex
+                    fourColorDeck: fourColorDeck
                 )
             } else {
                 AnimatableCardPeelView(
@@ -796,69 +794,19 @@ private struct PeelableHoleCardView: View {
 
 private struct HeroCardFaceView: View {
     let card: PokerCard
+    let width: CGFloat
+    let height: CGFloat
     let dimmed: Bool
     let fourColorDeck: Bool
-    let compact: Bool
-    let medium: Bool
-    let large: Bool
-    var showTopRightIndex: Bool = false
 
     var body: some View {
-        let fg = cardForegroundColor(for: card, fourColorDeck: fourColorDeck)
-        let bgColors: [Color] = dimmed
-            ? [Color(hex: 0xDCDCDC), Color(hex: 0xC8C8C8)]
-            : [Color.white, Color(hex: 0xF3F4F6)]
-
-        let cornerRankSize: CGFloat = compact ? 12 : (large ? 24 : (medium ? 20 : 15))
-        let cornerSuitSize: CGFloat = compact ? 10 : (large ? 20 : (medium ? 16 : 13))
-        let centerSuitSize: CGFloat = compact ? 20 : (large ? 48 : (medium ? 36 : 26))
-        let padH: CGFloat = compact ? 4 : (large ? 10 : (medium ? 7 : 5))
-        let padV: CGFloat = compact ? 3 : (large ? 8 : (medium ? 6 : 4))
-
-        ZStack {
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(LinearGradient(colors: bgColors, startPoint: .top, endPoint: .bottom))
-
-            SuitIconView(suitIndex: card.suitIndex, color: fg, size: centerSuitSize)
-
-            VStack {
-                HStack {
-                    VStack(spacing: 1) {
-                        Text(card.rankText)
-                            .font(.system(size: cornerRankSize, weight: .heavy))
-                            .foregroundStyle(fg)
-                            .lineLimit(1)
-                        SuitIconView(suitIndex: card.suitIndex, color: fg, size: cornerSuitSize)
-                    }
-                    Spacer(minLength: 0)
-                    if showTopRightIndex {
-                        VStack(spacing: 1) {
-                            Text(card.rankText)
-                                .font(.system(size: cornerRankSize, weight: .heavy))
-                                .foregroundStyle(fg)
-                                .lineLimit(1)
-                            SuitIconView(suitIndex: card.suitIndex, color: fg, size: cornerSuitSize)
-                        }
-                    }
-                }
-                Spacer(minLength: 0)
-                HStack {
-                    Spacer(minLength: 0)
-                    VStack(spacing: 1) {
-                        Text(card.rankText)
-                            .font(.system(size: cornerRankSize, weight: .heavy))
-                            .foregroundStyle(fg)
-                            .lineLimit(1)
-                        SuitIconView(suitIndex: card.suitIndex, color: fg, size: cornerSuitSize)
-                    }
-                }
-            }
-            .padding(.horizontal, padH)
-            .padding(.vertical, padV)
-        }
-        .overlay(
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .strokeBorder(Color.black.opacity(dimmed ? 0.20 : 0.16), lineWidth: 1)
+        ProPlayingCardFaceView(
+            card: card,
+            width: width,
+            height: height,
+            dimmed: dimmed,
+            fourColorDeck: fourColorDeck,
+            cornerRadius: 9
         )
     }
 }

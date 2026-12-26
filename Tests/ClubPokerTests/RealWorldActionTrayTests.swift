@@ -391,22 +391,25 @@ final class RealWorldActionTrayTests: XCTestCase {
     }
 
     func testPokerBetChipColorMatchesCanonicalDenominationTiers() {
-        XCTAssertEqual(pokerBetChipColor(amount: 20, bigBlind: 20), Color(hex: 0x1E6BB8))
-        XCTAssertEqual(pokerBetChipColor(amount: 59, bigBlind: 20), Color(hex: 0x1E6BB8))
-        XCTAssertEqual(pokerBetChipColor(amount: 60, bigBlind: 20), Color(hex: 0xC62828))
-        XCTAssertEqual(pokerBetChipColor(amount: 199, bigBlind: 20), Color(hex: 0xC62828))
-        XCTAssertEqual(pokerBetChipColor(amount: 200, bigBlind: 20), Color(hex: 0xD99B26))
+        XCTAssertEqual(pokerBetChipColor(amount: 20, bigBlind: 20, smallBlind: 10), Color(hex: 0x1E6BB8))
+        XCTAssertEqual(pokerBetChipColor(amount: 40, bigBlind: 20, smallBlind: 10), Color(hex: 0x1E6BB8))
+        XCTAssertEqual(pokerBetChipColor(amount: 49, bigBlind: 20, smallBlind: 10), Color(hex: 0x1E6BB8))
+        XCTAssertEqual(pokerBetChipColor(amount: 50, bigBlind: 20, smallBlind: 10), Color(hex: 0xC62828))
+        XCTAssertEqual(pokerBetChipColor(amount: 199, bigBlind: 20, smallBlind: 10), Color(hex: 0xC62828))
+        XCTAssertEqual(pokerBetChipColor(amount: 200, bigBlind: 20, smallBlind: 10), Color(hex: 0xD99B26))
+        XCTAssertEqual(pokerBetChipColor(amount: 1000, bigBlind: 20, smallBlind: 10), pokerOversizedAllInChipColor)
 
         let betSpec = computeRealWorldChipSpec(
             toCall: 0,
             currentBet: 0,
             heroStack: 1000,
-            selectedRaise: 60,
+            selectedRaise: 50,
             maxTotal: 1000,
             bigBlind: 20,
             raiseMode: true,
             canRaise: true,
-            displayInBigBlinds: false
+            displayInBigBlinds: false,
+            smallBlind: 10
         )
         XCTAssertEqual(betSpec?.chipColor, Color(hex: 0xC62828))
 
@@ -1106,15 +1109,16 @@ final class RealWorldActionTrayTests: XCTestCase {
             toCall: 0,
             currentBet: 0,
             heroStack: 2000,
-            selectedRaise: 1000,
+            selectedRaise: 800,
             maxTotal: 2000,
             bigBlind: 20,
             raiseMode: true,
             canRaise: true,
             displayInBigBlinds: false,
             potTotal: 200,
-            minBuyin: 1000,
-            maxBuyin: 10000
+            minBuyin: 400,
+            maxBuyin: 2000,
+            smallBlind: 10
         )
         XCTAssertEqual(nonAllInOverbetSpec?.actionKind, .bet)
         XCTAssertEqual(nonAllInOverbetSpec?.chipColor, Color(hex: 0xD99B26))
@@ -1133,59 +1137,79 @@ final class RealWorldActionTrayTests: XCTestCase {
 
     func testTableChipThresholdsScaleWithBlindsAndBuyinRange() {
         XCTAssertEqual(
-            computeTableChipThresholds(bigBlind: 20, minBuyin: 400, maxBuyin: 2000),
-            TableChipThresholds(crimsonMin: 60, goldMin: 200, purpleMin: 1000)
+            computeTableChipThresholds(bigBlind: 20, minBuyin: 400, maxBuyin: 2000, smallBlind: 10),
+            TableChipThresholds(crimsonMin: 50, goldMin: 200, purpleMin: 1000)
         )
         XCTAssertEqual(
-            computeTableChipThresholds(bigBlind: 20, minBuyin: 1000, maxBuyin: 10000),
-            TableChipThresholds(crimsonMin: 100, goldMin: 500, purpleMin: 5000)
+            computeTableChipThresholds(bigBlind: 10, minBuyin: 200, maxBuyin: 1000, smallBlind: 5),
+            TableChipThresholds(crimsonMin: 25, goldMin: 100, purpleMin: 500)
         )
         XCTAssertEqual(
-            computeTableChipThresholds(bigBlind: 20, minBuyin: 200, maxBuyin: 600),
-            TableChipThresholds(crimsonMin: 60, goldMin: 200, purpleMin: 300)
+            computeTableChipThresholds(bigBlind: 50, minBuyin: 1000, maxBuyin: 5000, smallBlind: 25),
+            TableChipThresholds(crimsonMin: 100, goldMin: 500, purpleMin: 2500)
         )
         XCTAssertEqual(
-            computeTableChipThresholds(bigBlind: 20, minBuyin: 100, maxBuyin: 200),
-            TableChipThresholds(crimsonMin: 60, goldMin: 100, purpleMin: 120)
+            computeTableChipThresholds(bigBlind: 20, minBuyin: 1000, maxBuyin: 12000, smallBlind: 10),
+            TableChipThresholds(crimsonMin: 50, goldMin: 200, purpleMin: 5000)
         )
         XCTAssertEqual(
-            computeTableChipThresholds(bigBlind: 1000, minBuyin: 0, maxBuyin: 0),
-            TableChipThresholds(crimsonMin: 3000, goldMin: 10000, purpleMin: 50000)
+            computeTableChipThresholds(bigBlind: 1000, minBuyin: 0, maxBuyin: 0, smallBlind: 500),
+            TableChipThresholds(crimsonMin: 2500, goldMin: 10000, purpleMin: 50000)
         )
 
-        XCTAssertEqual(pokerBetChipColor(amount: 80, bigBlind: 20, minBuyin: 1000, maxBuyin: 10000), Color(hex: 0x1E6BB8))
-        XCTAssertEqual(pokerBetChipColor(amount: 100, bigBlind: 20, minBuyin: 1000, maxBuyin: 10000), Color(hex: 0xC62828))
-        XCTAssertEqual(pokerBetChipColor(amount: 500, bigBlind: 20, minBuyin: 1000, maxBuyin: 10000), Color(hex: 0xD99B26))
-        XCTAssertEqual(pokerBetChipColor(amount: 5000, bigBlind: 20, minBuyin: 1000, maxBuyin: 10000), pokerOversizedAllInChipColor)
+        XCTAssertEqual(pokerBetChipColor(amount: 40, bigBlind: 20, minBuyin: 400, maxBuyin: 2000, smallBlind: 10), Color(hex: 0x1E6BB8))
+        XCTAssertEqual(pokerBetChipColor(amount: 50, bigBlind: 20, minBuyin: 400, maxBuyin: 2000, smallBlind: 10), Color(hex: 0xC62828))
+        XCTAssertEqual(pokerBetChipColor(amount: 200, bigBlind: 20, minBuyin: 400, maxBuyin: 2000, smallBlind: 10), Color(hex: 0xD99B26))
+        XCTAssertEqual(pokerBetChipColor(amount: 1000, bigBlind: 20, minBuyin: 400, maxBuyin: 2000, smallBlind: 10), pokerOversizedAllInChipColor)
 
         XCTAssertEqual(
-            resolvePotSweepChipColor(winnerAwardAmount: 80, potTotal: 80, bigBlind: 20, minBuyin: 1000, maxBuyin: 10000),
+            resolvePotSweepChipColor(winnerAwardAmount: 40, potTotal: 40, bigBlind: 20, minBuyin: 400, maxBuyin: 2000, smallBlind: 10),
             Color(hex: 0x1E6BB8)
         )
         XCTAssertEqual(
-            resolvePotSweepChipColor(winnerAwardAmount: 500, potTotal: 500, bigBlind: 20, minBuyin: 1000, maxBuyin: 10000),
+            resolvePotSweepChipColor(winnerAwardAmount: 200, potTotal: 200, bigBlind: 20, minBuyin: 400, maxBuyin: 2000, smallBlind: 10),
             Color(hex: 0xD99B26)
         )
         XCTAssertEqual(
-            resolvePotSweepChipColor(winnerAwardAmount: 5000, potTotal: 5000, bigBlind: 20, minBuyin: 1000, maxBuyin: 10000),
+            resolvePotSweepChipColor(winnerAwardAmount: 5000, potTotal: 5000, bigBlind: 20, minBuyin: 1000, maxBuyin: 12000, smallBlind: 10),
             pokerOversizedAllInChipColor
         )
 
-        let deepBlueSpec = computeRealWorldChipSpec(
-            toCall: 0, currentBet: 0, heroStack: 10000, selectedRaise: 80, maxTotal: 10000,
-            bigBlind: 20, raiseMode: true, canRaise: true, displayInBigBlinds: false,
-            minBuyin: 1000, maxBuyin: 10000
-        )
-        XCTAssertEqual(deepBlueSpec?.stackLayers, 1)
-        XCTAssertEqual(deepBlueSpec?.chipColor, Color(hex: 0x1E6BB8))
+        let base2000 = computeHeroChipStackColumns(stack: 2000, bigBlind: 20, minBuyin: 400, maxBuyin: 2000, smallBlind: 10)
 
-        let deepGoldSpec = computeRealWorldChipSpec(
-            toCall: 0, currentBet: 0, heroStack: 10000, selectedRaise: 500, maxTotal: 10000,
+        let bet50Spec = computeRealWorldChipSpec(
+            toCall: 0, currentBet: 0, heroStack: 2000, selectedRaise: 50, maxTotal: 2000,
             bigBlind: 20, raiseMode: true, canRaise: true, displayInBigBlinds: false,
-            minBuyin: 1000, maxBuyin: 10000
+            minBuyin: 400, maxBuyin: 2000, smallBlind: 10, heroStreetBet: 0
         )
-        XCTAssertEqual(deepGoldSpec?.stackLayers, 3)
-        XCTAssertEqual(deepGoldSpec?.chipColor, Color(hex: 0xD99B26))
+        let bet50Split = computeHeroStackSplitForBet(baseColumns: base2000, heroStack: 2000, isHeroTurn: true, isSizingOrDragging: true, previewCommitAmount: bet50Spec!.chipsFromStack, smallBlind: 10, bigBlind: 20, maxBuyin: 2000)
+        XCTAssertEqual(bet50Spec?.chipColor, Color(hex: 0xC62828))
+        XCTAssertEqual(bet50Spec?.stackLayers, 2)
+        XCTAssertEqual(bet50Split.betOutColumns.first?.chipColor, Color(hex: 0xC62828))
+        XCTAssertEqual(bet50Split.betOutColumns.first?.discCount, 1)
+
+        let callBbSpec = computeRealWorldChipSpec(
+            toCall: 30, currentBet: 50, heroStack: 2000, selectedRaise: 80, maxTotal: 2000,
+            bigBlind: 20, raiseMode: false, canRaise: true, displayInBigBlinds: false,
+            minBuyin: 400, maxBuyin: 2000, smallBlind: 10, heroStreetBet: 20
+        )
+        let callBbSplit = computeHeroStackSplitForBet(baseColumns: base2000, heroStack: 2000, isHeroTurn: true, isSizingOrDragging: true, previewCommitAmount: callBbSpec!.chipsFromStack, smallBlind: 10, bigBlind: 20, maxBuyin: 2000)
+        XCTAssertEqual(callBbSpec?.chipsFromStack, 30)
+        XCTAssertEqual(callBbSpec?.chipColor, Color(hex: 0x1E6BB8))
+        XCTAssertEqual(callBbSpec?.stackLayers, 1)
+        XCTAssertEqual(callBbSplit.betOutColumns.first?.chipColor, Color(hex: 0x1E6BB8))
+        XCTAssertEqual(callBbSplit.betOutColumns.first?.discCount, 3)
+
+        let raiseSbSpec = computeRealWorldChipSpec(
+            toCall: 10, currentBet: 20, heroStack: 2000, selectedRaise: 60, maxTotal: 2000,
+            bigBlind: 20, raiseMode: true, canRaise: true, displayInBigBlinds: false,
+            minBuyin: 400, maxBuyin: 2000, smallBlind: 10, heroStreetBet: 10
+        )
+        let raiseSbSplit = computeHeroStackSplitForBet(baseColumns: base2000, heroStack: 2000, isHeroTurn: true, isSizingOrDragging: true, previewCommitAmount: raiseSbSpec!.chipsFromStack, smallBlind: 10, bigBlind: 20, maxBuyin: 2000)
+        XCTAssertEqual(raiseSbSpec?.chipsFromStack, 50)
+        XCTAssertEqual(raiseSbSpec?.chipColor, Color(hex: 0xC62828))
+        XCTAssertEqual(raiseSbSplit.betOutColumns.first?.chipColor, Color(hex: 0xC62828))
+        XCTAssertEqual(raiseSbSplit.betOutColumns.first?.discCount, 1)
     }
 
     func testHeroChipStackColumnsDisplayStackAndAnchorWorkAcrossTableTypes() {
@@ -1289,6 +1313,7 @@ final class RealWorldActionTrayTests: XCTestCase {
         XCTAssertEqual(fullAnchor.centerX, 196.5, accuracy: 0.1)
         XCTAssertGreaterThanOrEqual(fullAnchor.scale, 0.84)
         XCTAssertLessThanOrEqual(fullAnchor.scale, 1.0)
+        XCTAssertGreaterThanOrEqual(fullAnchor.centerY - 42 * fullAnchor.scale, 460)
 
         let wheelRightAnchor = computeHeroChipStackAnchor(
             totalWidth: 393,
@@ -1528,5 +1553,65 @@ final class RealWorldActionTrayTests: XCTestCase {
         XCTAssertEqual(computeChipShufflePopFactor(cycleIndex: 1, cycleProgress: 0.05, isHolding: true), 1, accuracy: 0.0001)
         XCTAssertLessThan(computeChipShufflePopFactor(cycleIndex: 0, cycleProgress: 0.90, isHolding: false), 1)
         XCTAssertEqual(computeChipShufflePopFactor(cycleIndex: 0, cycleProgress: 1.0, isHolding: false), 0, accuracy: 0.0001)
+
+        // In-place wheel/pre-bet hold shuffle never pops vertically
+        for p in [CGFloat(0), 0.5, 0.9, 1.0] {
+            XCTAssertEqual(computeChipShufflePopFactor(cycleIndex: 0, cycleProgress: p, isHolding: true, inPlace: true), 0, accuracy: 0.0001)
+            XCTAssertEqual(computeChipShufflePopFactor(cycleIndex: 1, cycleProgress: p, isHolding: false, inPlace: true), 0, accuracy: 0.0001)
+        }
+
+        // Hold-to-shuffle gate for betting wheel & pre-bet chip
+        XCTAssertFalse(shouldTriggerWheelHoldShuffle(holdDurationMs: WHEEL_HOLD_SHUFFLE_MS - 1, maxTravelPx: 0, slopPx: 14, isMoving: false, canShuffle: true))
+        XCTAssertTrue(shouldTriggerWheelHoldShuffle(holdDurationMs: WHEEL_HOLD_SHUFFLE_MS, maxTravelPx: 4, slopPx: 14, isMoving: false, canShuffle: true))
+        XCTAssertFalse(shouldTriggerWheelHoldShuffle(holdDurationMs: WHEEL_HOLD_SHUFFLE_MS, maxTravelPx: 15, slopPx: 14, isMoving: false, canShuffle: true))
+        XCTAssertFalse(shouldTriggerWheelHoldShuffle(holdDurationMs: WHEEL_HOLD_SHUFFLE_MS, maxTravelPx: 4, slopPx: 14, isMoving: true, canShuffle: true))
+        XCTAssertFalse(shouldTriggerWheelHoldShuffle(holdDurationMs: WHEEL_HOLD_SHUFFLE_MS, maxTravelPx: 4, slopPx: 14, isMoving: false, canShuffle: false))
+
+        // Tier 1 reserved floor ensures Muck / Show All, RIT, and Rabbit Hunt clear Hero's chip stacks
+        XCTAssertEqual(computeMinTier1HeightDp(showSittingOutCta: false, showMuckPending: false, showRitPrompt: false, showRabbitHunt: false, hasTier1: false), 0, accuracy: 0.0001)
+        XCTAssertEqual(computeMinTier1HeightDp(showSittingOutCta: false, showMuckPending: false, showRitPrompt: false, showRabbitHunt: false, hasTier1: true), 44, accuracy: 0.0001)
+        XCTAssertEqual(computeMinTier1HeightDp(showSittingOutCta: true, showMuckPending: false, showRitPrompt: false, showRabbitHunt: false, hasTier1: true), 52, accuracy: 0.0001)
+        XCTAssertEqual(computeMinTier1HeightDp(showSittingOutCta: false, showMuckPending: true, showRitPrompt: false, showRabbitHunt: false, hasTier1: true), 74, accuracy: 0.0001)
+        XCTAssertEqual(computeMinTier1HeightDp(showSittingOutCta: false, showMuckPending: false, showRitPrompt: true, showRabbitHunt: false, hasTier1: true), 74, accuracy: 0.0001)
+        XCTAssertEqual(computeMinTier1HeightDp(showSittingOutCta: false, showMuckPending: true, showRitPrompt: false, showRabbitHunt: true, hasTier1: true), 108, accuracy: 0.0001)
+    }
+
+    func testProCardFaceMetricsPreventOverlapAcrossAllCardSizes() {
+        let mini = computeProCardFaceMetrics(width: 24, height: 34, isTen: false)
+        XCTAssertTrue(mini.isMiniCentered)
+        XCTAssertFalse(mini.showCenterSuit)
+
+        for (w, h) in [(CGFloat(46), CGFloat(66)), (58, 84), (74, 106), (92, 122), (115, 156)] {
+            let ace = computeProCardFaceMetrics(width: w, height: h, isTen: false)
+            let ten = computeProCardFaceMetrics(width: w, height: h, isTen: true)
+            let expectCenter = w >= 54
+            XCTAssertFalse(ace.isMiniCentered)
+            XCTAssertFalse(ten.isMiniCentered)
+            XCTAssertEqual(ace.showCenterSuit, expectCenter, "Center suit visibility mismatch on \(w)x\(h)")
+            XCTAssertEqual(ten.showCenterSuit, expectCenter, "Center suit visibility mismatch on \(w)x\(h)")
+            XCTAssertLessThan(ten.rankFontSp, ace.rankFontSp)
+            XCTAssertLessThan(ten.rankLetterSpacingEm, ace.rankLetterSpacingEm)
+            XCTAssertEqual(ace.suitSizeDp, ten.suitSizeDp, accuracy: 0.0001, "Suit size must be uniform across ranks on \(w)x\(h)")
+            for m in [ace, ten] {
+                let cornerBlockHeight = m.rankFontSp + m.indexGapDp + m.suitSizeDp
+                let topIndexBottom = m.padVerticalDp + cornerBlockHeight
+                let bottomIndexTop = h - m.padVerticalDp - cornerBlockHeight
+                let leftColRight = m.padHorizontalDp + m.indexColumnWidthDp
+                let rightColLeft = w - m.padHorizontalDp - m.indexColumnWidthDp
+                XCTAssertLessThan(topIndexBottom, bottomIndexTop, "Vertical overlap on \(w)x\(h)")
+                XCTAssertLessThan(leftColRight, rightColLeft, "Horizontal overlap on \(w)x\(h)")
+
+                if m.showCenterSuit {
+                    let centerTop = (h - m.suitSizeDp) / 2
+                    let centerBottom = centerTop + m.suitSizeDp
+                    let centerLeft = (w - m.suitSizeDp) / 2
+                    let centerRight = centerLeft + m.suitSizeDp
+                    XCTAssertLessThan(topIndexBottom, centerTop, "Top index overlaps center suit on \(w)x\(h)")
+                    XCTAssertLessThan(centerBottom, bottomIndexTop, "Center suit overlaps bottom index on \(w)x\(h)")
+                    XCTAssertLessThan(leftColRight, centerLeft, "Left index overlaps center suit on \(w)x\(h)")
+                    XCTAssertLessThan(centerRight, rightColLeft, "Center suit overlaps right index on \(w)x\(h)")
+                }
+            }
+        }
     }
 }
