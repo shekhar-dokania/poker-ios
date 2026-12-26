@@ -17,6 +17,20 @@ public func clampWheelNormalizedPos(_ normX: Float, _ normY: Float) -> (x: Float
     (min(1, max(0, normX)), min(1, max(0, normY)))
 }
 
+public func snapWheelDockSide(_ normX: Float) -> (x: Float, y: Float) {
+    (normX >= 0.5 ? 1.0 : 0.0, 1.0)
+}
+
+public func computeHeroChipStackZoneHeightDp(
+    playHeightDp: CGFloat,
+    reserveChipStackSpace: Bool = true
+) -> CGFloat {
+    guard reserveChipStackSpace else { return 0 }
+    if playHeightDp >= 190 { return min(92, max(76, playHeightDp * 0.36)) }
+    if playHeightDp >= 140 { return min(74, max(54, playHeightDp * 0.34)) }
+    return min(52, max(40, playHeightDp * 0.32))
+}
+
 public func computeWheelFadeAlpha(peekProgress: Float, isFolding: Bool) -> Float {
     if isFolding { return 0 }
     if peekProgress <= 0.05 { return 1 }
@@ -108,11 +122,776 @@ public func computeBlindSeats(
     }
 }
 
-public func pokerBetChipColor(amount: Int64, bigBlind: Int64) -> Color {
+public let pokerOversizedAllInChipColor = Color(hex: 0x7B2CBF)
+
+public func isOversizedAllIn(
+    amount: Int64,
+    potTotal: Int64,
+    bigBlind: Int64,
+    isAllIn: Bool
+) -> Bool {
+    guard isAllIn, potTotal > 0 else { return false }
     let bb = max(1, bigBlind)
-    if amount >= bb * 10 { return Color(hex: 0xD99B26) }
-    if amount >= bb * 3 { return Color(hex: 0xC62828) }
+    let potBaseline = max(potTotal, bb * 2)
+    return amount >= potBaseline * 2
+}
+
+public struct TableChipThresholds: Sendable, Equatable {
+    public let crimsonMin: Int64
+    public let goldMin: Int64
+    public let purpleMin: Int64
+
+    public init(crimsonMin: Int64, goldMin: Int64, purpleMin: Int64) {
+        self.crimsonMin = crimsonMin
+        self.goldMin = goldMin
+        self.purpleMin = purpleMin
+    }
+}
+
+public func computeTableChipThresholds(
+    bigBlind: Int64,
+    minBuyin: Int64 = 0,
+    maxBuyin: Int64 = 0
+) -> TableChipThresholds {
+    let bb = max(1, bigBlind)
+    let effMin = minBuyin >= bb * 5 ? minBuyin : bb * 20
+    let effMax = maxBuyin >= effMin ? maxBuyin : max(effMin * 2, bb * 100)
+    let crimsonMin = max(bb * 3, min(effMin / 10, bb * 6))
+    let goldTarget = min(effMin, max(bb * 10, effMin / 2))
+    let goldMin = max(crimsonMin + bb, goldTarget)
+    let purpleMin = max(goldMin + bb, max(effMin, effMax / 2))
+    return TableChipThresholds(
+        crimsonMin: crimsonMin,
+        goldMin: goldMin,
+        purpleMin: purpleMin
+    )
+}
+
+public func pokerBetChipColor(
+    amount: Int64,
+    bigBlind: Int64,
+    minBuyin: Int64 = 0,
+    maxBuyin: Int64 = 0,
+    isOversizedAllIn: Bool = false
+) -> Color {
+    let thresholds = computeTableChipThresholds(bigBlind: bigBlind, minBuyin: minBuyin, maxBuyin: maxBuyin)
+    if isOversizedAllIn || amount >= thresholds.purpleMin { return pokerOversizedAllInChipColor }
+    if amount >= thresholds.goldMin { return Color(hex: 0xD99B26) }
+    if amount >= thresholds.crimsonMin { return Color(hex: 0xC62828) }
     return Color(hex: 0x1E6BB8)
+}
+
+public func resolveChipFlightAmount(
+    seatStreetBet: Int64,
+    actionAmount: Int64,
+    currentBet: Int64,
+    bigBlind: Int64,
+    isAllIn: Bool
+) -> Int64 {
+    let bb = max(1, bigBlind)
+    let direct = max(seatStreetBet, actionAmount)
+    if direct > 0 { return direct }
+    if currentBet > 0 { return currentBet }
+    if isAllIn { return bb * 10 }
+    return bb
+}
+
+public func resolvePotSweepChipColor(
+    winnerAwardAmount: Int64,
+    potTotal: Int64,
+    bigBlind: Int64,
+    minBuyin: Int64 = 0,
+    maxBuyin: Int64 = 0
+) -> Color {
+    let bb = max(1, bigBlind)
+    let amt = winnerAwardAmount > 0 ? winnerAwardAmount : max(bb, potTotal)
+    return pokerBetChipColor(amount: amt, bigBlind: bb, minBuyin: minBuyin, maxBuyin: maxBuyin)
+}
+
+public struct TableChipDenominations: Sendable, Equatable {
+    public let blue: Int64
+    public let crimson: Int64
+    public let gold: Int64
+    public let purple: Int64
+
+    public init(blue: Int64, crimson: Int64, gold: Int64, purple: Int64) {
+        self.blue = blue
+        self.crimson = crimson
+        self.gold = gold
+        self.purple = purple
+    }
+}
+
+public func computeTableChipDenominations(
+    smallBlind: Int64,
+    bigBlind: Int64,
+    maxBuyin: Int64 = 0
+) -> TableChipDenominations {
+    let u = computeTableChipUnit(smallBlind: smallBlind, bigBlind: bigBlind)
+    let blue: Int64
+    let crimson: Int64
+    let gold: Int64
+    var purple: Int64
+    if u == 25 {
+        blue = 25
+        crimson = 100
+        gold = 500
+        purple = 2500
+    } else {
+        blue = u
+        crimson = u * 5
+        gold = u * 20
+        purple = u * 100
+    }
+    if maxBuyin >= purple * 12 {
+        purple = u * 500
+    }
+    return TableChipDenominations(blue: blue, crimson: crimson, gold: gold, purple: purple)
+}
+
+public func formatChipDenomLabel(_ value: Int64) -> String {
+    if value >= 1_000_000 && value % 1_000_000 == 0 { return "\(value / 1_000_000)M" }
+    if value >= 1_000_000 && value % 500_000 == 0 { return "\(value / 1_000_000).5M" }
+    if value >= 1_000 && value % 1_000 == 0 { return "\(value / 1_000)K" }
+    if value >= 1_000 && value % 500 == 0 { return "\(value / 1_000).5K" }
+    return "\(value)"
+}
+
+public struct HeroChipStackColumn: Sendable, Equatable {
+    public let chipColor: Color
+    public let discCount: Int
+    public let denomValue: Int64
+
+    public init(chipColor: Color, discCount: Int, denomValue: Int64 = 0) {
+        self.chipColor = chipColor
+        self.discCount = discCount
+        self.denomValue = denomValue
+    }
+}
+
+public func computeHeroChipStackColumns(
+    stack: Int64,
+    bigBlind: Int64,
+    minBuyin: Int64 = 0,
+    maxBuyin: Int64 = 0,
+    smallBlind: Int64 = 0
+) -> [HeroChipStackColumn] {
+    guard stack > 0 else { return [] }
+    _ = minBuyin
+    let denoms = computeTableChipDenominations(smallBlind: smallBlind, bigBlind: bigBlind, maxBuyin: maxBuyin)
+    let tiers: [(Color, Int64)] = [
+        (pokerOversizedAllInChipColor, denoms.purple),
+        (Color(hex: 0xD99B26), denoms.gold),
+        (Color(hex: 0xC62828), denoms.crimson),
+        (Color(hex: 0x1E6BB8), denoms.blue),
+    ]
+    var remaining = stack
+    var out: [HeroChipStackColumn] = []
+    out.reserveCapacity(4)
+    for (idx, (color, unit)) in tiers.enumerated() {
+        guard unit > 0 else { continue }
+        let isBaseTier = idx == tiers.count - 1
+        let count: Int64
+        if isBaseTier {
+            count = remaining / unit
+        } else if remaining >= unit * 2 {
+            count = (remaining - unit) / unit
+        } else {
+            count = 0
+        }
+        if count > 0 {
+            out.append(HeroChipStackColumn(chipColor: color, discCount: max(1, Int(count)), denomValue: unit))
+            remaining -= count * unit
+        }
+    }
+    if out.isEmpty {
+        out.append(HeroChipStackColumn(chipColor: Color(hex: 0x1E6BB8), discCount: 1, denomValue: denoms.blue))
+    }
+    return out
+}
+
+public func computeHeroDisplayStack(
+    heroStack: Int64,
+    isHeroTurn: Bool,
+    isSizingOrDragging: Bool,
+    previewCommitAmount: Int64
+) -> Int64 {
+    let safeStack = max(0, heroStack)
+    guard isHeroTurn && isSizingOrDragging else { return safeStack }
+    return max(0, safeStack - max(0, previewCommitAmount))
+}
+
+public struct HeroStackBetPreviewSplit: Sendable, Equatable {
+    public let remainingColumns: [HeroChipStackColumn]
+    public let betOutColumns: [HeroChipStackColumn]
+
+    public init(remainingColumns: [HeroChipStackColumn], betOutColumns: [HeroChipStackColumn]) {
+        self.remainingColumns = remainingColumns
+        self.betOutColumns = betOutColumns
+    }
+}
+
+public func computeHeroStackSplitForBet(
+    baseColumns: [HeroChipStackColumn],
+    heroStack: Int64,
+    isHeroTurn: Bool,
+    isSizingOrDragging: Bool,
+    previewCommitAmount: Int64,
+    smallBlind: Int64 = 0,
+    bigBlind: Int64 = 1,
+    maxBuyin: Int64 = 0
+) -> HeroStackBetPreviewSplit {
+    guard !baseColumns.isEmpty, heroStack > 0, isHeroTurn, isSizingOrDragging, previewCommitAmount > 0 else {
+        return HeroStackBetPreviewSplit(remainingColumns: baseColumns, betOutColumns: [])
+    }
+    let denoms = computeTableChipDenominations(smallBlind: smallBlind, bigBlind: bigBlind, maxBuyin: maxBuyin)
+    let colors: [Color] = [
+        pokerOversizedAllInChipColor,
+        Color(hex: 0xD99B26),
+        Color(hex: 0xC62828),
+        Color(hex: 0x1E6BB8),
+    ]
+    let units: [Int64] = [denoms.purple, denoms.gold, denoms.crimson, denoms.blue]
+    var remCounts = [0, 0, 0, 0]
+    var betCounts = [0, 0, 0, 0]
+    for col in baseColumns {
+        let tierIdx = units.firstIndex(of: col.denomValue) ?? colors.firstIndex(of: col.chipColor)
+        if let idx = tierIdx {
+            remCounts[idx] += max(0, col.discCount)
+        }
+    }
+
+    let clampedCommit = min(heroStack, max(0, previewCommitAmount))
+    if clampedCommit >= heroStack {
+        for i in 0..<4 {
+            betCounts[i] = remCounts[i]
+            remCounts[i] = 0
+        }
+    } else {
+        var need = clampedCommit
+        for i in 0..<4 {
+            let u = units[i]
+            guard u > 0, need >= u, remCounts[i] > 0 else { continue }
+            let take = Int(min(Int64(remCounts[i]), need / u))
+            if take > 0 {
+                remCounts[i] -= take
+                betCounts[i] += take
+                need -= Int64(take) * u
+            }
+        }
+        if need > 0 {
+            if let breakIdx = (0..<4).reversed().first(where: { remCounts[$0] > 0 && units[$0] > need }) {
+                remCounts[breakIdx] -= 1
+                let changeTotal = units[breakIdx] - need
+                var betNeed = need
+                for i in (breakIdx + 1)..<4 {
+                    let u = units[i]
+                    guard u > 0, betNeed >= u else { continue }
+                    let take = Int(betNeed / u)
+                    betCounts[i] += take
+                    betNeed -= Int64(take) * u
+                }
+                var changeNeed = changeTotal
+                for i in (breakIdx + 1)..<4 {
+                    let u = units[i]
+                    guard u > 0, changeNeed >= u else { continue }
+                    let put = Int(changeNeed / u)
+                    remCounts[i] += put
+                    changeNeed -= Int64(put) * u
+                }
+            }
+        }
+    }
+
+    var usedTiers = [false, false, false, false]
+    var remainingCols: [HeroChipStackColumn] = []
+    remainingCols.reserveCapacity(4)
+    for col in baseColumns {
+        if let idx = units.firstIndex(of: col.denomValue) ?? colors.firstIndex(of: col.chipColor), !usedTiers[idx] {
+            usedTiers[idx] = true
+            remainingCols.append(HeroChipStackColumn(chipColor: colors[idx], discCount: remCounts[idx], denomValue: units[idx]))
+        }
+    }
+    for i in 0..<4 where !usedTiers[i] && remCounts[i] > 0 {
+        remainingCols.append(HeroChipStackColumn(chipColor: colors[i], discCount: remCounts[i], denomValue: units[i]))
+    }
+    var betOutCols: [HeroChipStackColumn] = []
+    betOutCols.reserveCapacity(4)
+    for i in 0..<4 where betCounts[i] > 0 {
+        betOutCols.append(HeroChipStackColumn(chipColor: colors[i], discCount: betCounts[i], denomValue: units[i]))
+    }
+    return HeroStackBetPreviewSplit(remainingColumns: remainingCols, betOutColumns: betOutCols)
+}
+
+public struct BetLaunchChipItem: Sendable, Equatable {
+    public let chipColor: Color
+    public let denomLabel: String?
+
+    public init(chipColor: Color, denomLabel: String? = nil) {
+        self.chipColor = chipColor
+        self.denomLabel = denomLabel
+    }
+}
+
+public struct ChipTrainTiming: Sendable, Equatable {
+    public let totalDurationMs: Int
+    public let singleFlightMs: Int
+    public let perChipMs: CGFloat
+
+    public init(totalDurationMs: Int, singleFlightMs: Int, perChipMs: CGFloat) {
+        self.totalDurationMs = totalDurationMs
+        self.singleFlightMs = singleFlightMs
+        self.perChipMs = perChipMs
+    }
+
+    public func chipDelayFraction(index: Int) -> CGFloat {
+        guard totalDurationMs > 0 else { return 0 }
+        return (CGFloat(index) * perChipMs) / CGFloat(totalDurationMs)
+    }
+
+    public var flightSpanFraction: CGFloat {
+        guard totalDurationMs > 0 else { return 1 }
+        return max(0.15, min(1.0, CGFloat(singleFlightMs) / CGFloat(totalDurationMs)))
+    }
+}
+
+public func computeChipTrainTiming(
+    chipCount: Int,
+    baseSingleFlightMs: Int = 270,
+    intensity: Float = 0
+) -> ChipTrainTiming {
+    let n = max(1, chipCount)
+    let clampedIntensity = max(0, min(1, intensity))
+    let singleRaw = Int((Float(baseSingleFlightMs) * (1 - 0.12 * clampedIntensity)).rounded())
+    let singleMs = max(220, min(320, singleRaw))
+    let perChip: CGFloat
+    if n <= 1 {
+        perChip = 0
+    } else if n <= 5 {
+        perChip = 38
+    } else if n <= 10 {
+        perChip = 28
+    } else {
+        perChip = max(14, 240 / CGFloat(n - 1))
+    }
+    let totalRaw = Int((CGFloat(singleMs) + CGFloat(n - 1) * perChip).rounded())
+    let totalMs = max(240, min(560, totalRaw))
+    return ChipTrainTiming(
+        totalDurationMs: totalMs,
+        singleFlightMs: singleMs,
+        perChipMs: perChip
+    )
+}
+
+public func computeBetChipColumns(
+    amount: Int64,
+    smallBlind: Int64 = 0,
+    bigBlind: Int64 = 1,
+    maxBuyin: Int64 = 0
+) -> [HeroChipStackColumn] {
+    guard amount > 0 else { return [] }
+    let denoms = computeTableChipDenominations(smallBlind: smallBlind, bigBlind: bigBlind, maxBuyin: maxBuyin)
+    let tiers: [(Color, Int64)] = [
+        (pokerOversizedAllInChipColor, denoms.purple),
+        (Color(hex: 0xD99B26), denoms.gold),
+        (Color(hex: 0xC62828), denoms.crimson),
+        (Color(hex: 0x1E6BB8), denoms.blue),
+    ]
+    var remaining = amount
+    var out: [HeroChipStackColumn] = []
+    out.reserveCapacity(4)
+    for (color, unit) in tiers {
+        guard unit > 0, remaining >= unit else { continue }
+        let count = remaining / unit
+        if count > 0 {
+            out.append(HeroChipStackColumn(chipColor: color, discCount: max(1, Int(count)), denomValue: unit))
+            remaining -= count * unit
+        }
+    }
+    if out.isEmpty {
+        out.append(HeroChipStackColumn(chipColor: Color(hex: 0x1E6BB8), discCount: 1, denomValue: denoms.blue))
+    }
+    return out
+}
+
+public func buildBetLaunchChipTrain(
+    betOutColumns: [HeroChipStackColumn],
+    fallbackColor: Color,
+    fallbackDenomLabel: String? = nil,
+    maxChipsPerColumn: Int = 10,
+    maxTotalChips: Int? = nil
+) -> [BetLaunchChipItem] {
+    var out: [BetLaunchChipItem] = []
+    for col in betOutColumns {
+        let label: String? = col.denomValue > 0 ? formatChipDenomLabel(col.denomValue) : nil
+        let discs = max(1, min(maxChipsPerColumn, col.discCount))
+        for _ in 0..<discs {
+            if let maxTotalChips, out.count >= maxTotalChips { break }
+            out.append(BetLaunchChipItem(chipColor: col.chipColor, denomLabel: label))
+        }
+    }
+    if out.isEmpty {
+        return [BetLaunchChipItem(chipColor: fallbackColor, denomLabel: fallbackDenomLabel)]
+    }
+    return out
+}
+
+public struct ChipShuffleHand: Sendable, Equatable {
+    public let left: [BetLaunchChipItem]
+    public let right: [BetLaunchChipItem]
+
+    public var totalCount: Int { left.count + right.count }
+    public var isSingleChipRoll: Bool { totalCount == 1 }
+
+    public init(left: [BetLaunchChipItem], right: [BetLaunchChipItem]) {
+        self.left = left
+        self.right = right
+    }
+}
+
+public struct ChipShuffleDiscPose: Sendable, Equatable {
+    public let chip: BetLaunchChipItem
+    public let offsetX: CGFloat
+    public let offsetY: CGFloat
+    public let liftAmount: CGFloat
+    public let inlayAngleRad: CGFloat
+    public let scaleY: CGFloat
+    public let showDenomLabel: Bool
+
+    public init(
+        chip: BetLaunchChipItem,
+        offsetX: CGFloat,
+        offsetY: CGFloat,
+        liftAmount: CGFloat,
+        inlayAngleRad: CGFloat,
+        scaleY: CGFloat,
+        showDenomLabel: Bool
+    ) {
+        self.chip = chip
+        self.offsetX = offsetX
+        self.offsetY = offsetY
+        self.liftAmount = liftAmount
+        self.inlayAngleRad = inlayAngleRad
+        self.scaleY = scaleY
+        self.showDenomLabel = showDenomLabel
+    }
+}
+
+public func buildChipShuffleHand(
+    columns: [HeroChipStackColumn],
+    maxPerHalf: Int = 5
+) -> ChipShuffleHand {
+    let valid = columns.filter { $0.discCount > 0 }
+    guard !valid.isEmpty else { return ChipShuffleHand(left: [], right: []) }
+
+    func toItem(_ col: HeroChipStackColumn) -> BetLaunchChipItem {
+        BetLaunchChipItem(
+            chipColor: col.chipColor,
+            denomLabel: col.denomValue > 0 ? formatChipDenomLabel(col.denomValue) : nil
+        )
+    }
+
+    if valid.count == 1 {
+        let item = toItem(valid[0])
+        let total = min(maxPerHalf * 2, valid[0].discCount)
+        if total == 1 {
+            return ChipShuffleHand(left: [item], right: [])
+        }
+        let leftCount = (total + 1) / 2
+        let rightCount = total / 2
+        return ChipShuffleHand(
+            left: Array(repeating: item, count: leftCount),
+            right: Array(repeating: item, count: rightCount)
+        )
+    }
+
+    let sorted = valid.sorted { $0.discCount > $1.discCount }
+    let leftItem = toItem(sorted[0])
+    let rightItem = toItem(sorted[1])
+    var leftList = Array(repeating: leftItem, count: min(maxPerHalf, sorted[0].discCount))
+    var rightList = Array(repeating: rightItem, count: min(maxPerHalf, sorted[1].discCount))
+
+    if rightList.count < leftList.count && sorted.count >= 3 {
+        for idx in 2..<sorted.count {
+            let extraItem = toItem(sorted[idx])
+            var avail = sorted[idx].discCount
+            while rightList.count < leftList.count && rightList.count < maxPerHalf && avail > 0 {
+                rightList.append(extraItem)
+                avail -= 1
+            }
+        }
+    }
+    while leftList.count - rightList.count > 1 && rightList.count < maxPerHalf {
+        rightList.append(leftList.removeLast())
+    }
+    return ChipShuffleHand(
+        left: Array(leftList.prefix(maxPerHalf)),
+        right: Array(rightList.prefix(maxPerHalf))
+    )
+}
+
+public func computeChipShuffleDiscPoses(
+    hand: ChipShuffleHand,
+    cycleProgress: CGFloat,
+    chipRadius: CGFloat,
+    stepY: CGFloat
+) -> [ChipShuffleDiscPose] {
+    let p = max(0, min(1, cycleProgress))
+    guard hand.totalCount > 0 else { return [] }
+
+    if hand.isSingleChipRoll {
+        let chip = hand.left.first ?? hand.right[0]
+        let arc = sin(.pi * p)
+        let offsetX = sin(2 * .pi * p) * chipRadius * 0.45
+        let lift = arc * chipRadius * 1.15
+        let scaleY = 0.54 + 0.22 * arc
+        let inlay = p * 2 * .pi
+        return [
+            ChipShuffleDiscPose(
+                chip: chip,
+                offsetX: offsetX,
+                offsetY: -lift,
+                liftAmount: lift,
+                inlayAngleRad: inlay,
+                scaleY: scaleY,
+                showDenomLabel: true
+            ),
+        ]
+    }
+
+    struct ShuffleEntry {
+        let chip: BetLaunchChipItem
+        let side: CGFloat
+        let slot: Int
+        let rawOrder: Int
+        var order: Int = 0
+    }
+
+    var rawEntries: [ShuffleEntry] = []
+    rawEntries.reserveCapacity(hand.totalCount)
+    for (idx, chip) in hand.left.enumerated() {
+        rawEntries.append(ShuffleEntry(chip: chip, side: -1, slot: idx, rawOrder: idx * 2))
+    }
+    for (idx, chip) in hand.right.enumerated() {
+        rawEntries.append(ShuffleEntry(chip: chip, side: 1, slot: idx, rawOrder: idx * 2 + 1))
+    }
+    var ordered = rawEntries.sorted { $0.rawOrder < $1.rawOrder }
+    for idx in ordered.indices {
+        ordered[idx].order = idx
+    }
+    let total = ordered.count
+
+    func smooth(_ x: CGFloat) -> CGFloat { x * x * (3 - 2 * x) }
+
+    let drawOrdered: [ShuffleEntry]
+    if p < 0.42 {
+        drawOrdered = ordered.sorted { a, b in
+            if a.slot != b.slot { return a.slot < b.slot }
+            return a.side < b.side
+        }
+    } else {
+        drawOrdered = ordered.sorted { $0.order < $1.order }
+    }
+
+    return drawOrdered.map { entry in
+        let side = entry.side
+        let slot = CGFloat(entry.slot)
+        let order = CGFloat(entry.order)
+        if p < 0.22 {
+            let u = smooth(max(0, min(1, p / 0.22)))
+            let ox = side * chipRadius * 1.06 * u
+            let lift = chipRadius * 0.14 * u
+            let oy = -slot * stepY - lift
+            let showLabel = (side < 0 && entry.slot == hand.left.count - 1) || (side > 0 && entry.slot == hand.right.count - 1)
+            return ChipShuffleDiscPose(
+                chip: entry.chip,
+                offsetX: ox,
+                offsetY: oy,
+                liftAmount: lift,
+                inlayAngleRad: side * 0.16 * u,
+                scaleY: 0.54,
+                showDenomLabel: showLabel
+            )
+        } else if p < 0.42 {
+            let t = max(0, min(1, (p - 0.22) / 0.20))
+            let u = 1 - pow(1 - t, 2)
+            let ox = side * chipRadius * (1.06 - 0.28 * u)
+            let lift = chipRadius * 0.14 + (chipRadius * 0.56 + slot * stepY * 0.35) * u
+            let oy = -slot * stepY - lift
+            let showLabel = (side < 0 && entry.slot == hand.left.count - 1) || (side > 0 && entry.slot == hand.right.count - 1)
+            return ChipShuffleDiscPose(
+                chip: entry.chip,
+                offsetX: ox,
+                offsetY: oy,
+                liftAmount: lift,
+                inlayAngleRad: side * (0.16 + 0.12 * u),
+                scaleY: 0.54 + 0.05 * u,
+                showDenomLabel: showLabel
+            )
+        } else if p < 0.80 {
+            let startX = side * chipRadius * 0.78
+            let startLift = chipRadius * 0.70 + slot * stepY * 0.35
+            let startY = -slot * stepY - startLift
+            let landY = -order * stepY
+            let chipStart = 0.42 + (order / CGFloat(max(1, total - 1))) * 0.22
+            let d = max(0, min(1, (p - chipStart) / 0.16))
+            let e = 1 - pow(1 - d, 2.4)
+            let lipArc = sin(.pi * d) * chipRadius * 0.14
+            let ox = startX * (1 - e)
+            let oy = startY + (landY - startY) * e - lipArc
+            let lift = max(0, startLift * (1 - e) + lipArc)
+            let targetInlay: CGFloat = entry.order % 2 == 0 ? 0 : 0.52
+            return ChipShuffleDiscPose(
+                chip: entry.chip,
+                offsetX: ox,
+                offsetY: oy,
+                liftAmount: lift,
+                inlayAngleRad: side * 0.28 * (1 - e) + targetInlay * e,
+                scaleY: 0.59 - 0.05 * e,
+                showDenomLabel: entry.order == total - 1
+            )
+        } else {
+            let u = max(0, min(1, (p - 0.80) / 0.20))
+            let bounce = sin(.pi * max(0, min(1, u / 0.55)))
+            return ChipShuffleDiscPose(
+                chip: entry.chip,
+                offsetX: 0,
+                offsetY: -order * stepY * (1 - 0.07 * bounce),
+                liftAmount: 0,
+                inlayAngleRad: entry.order % 2 == 0 ? 0 : 0.52,
+                scaleY: 0.54 - 0.03 * bounce,
+                showDenomLabel: entry.order == total - 1
+            )
+        }
+    }
+}
+
+public func computeChipShufflePopFactor(
+    cycleIndex: Int,
+    cycleProgress: CGFloat,
+    isHolding: Bool
+) -> CGFloat {
+    let p = max(0, min(1, cycleProgress))
+    if cycleIndex <= 0 && p < 0.16 {
+        let t = max(0, min(1, p / 0.16))
+        return 1 - (1 - t) * (1 - t)
+    }
+    if !isHolding && p > 0.82 {
+        let t = max(0, min(1, (p - 0.82) / 0.18))
+        return 1 - t * t
+    }
+    return 1
+}
+
+public struct HeroChipStackPlacement: Sendable, Equatable {
+    public let centerX: CGFloat
+    public let centerY: CGFloat
+    public let scale: CGFloat
+    public let isCompact: Bool
+
+    public init(centerX: CGFloat, centerY: CGFloat, scale: CGFloat, isCompact: Bool) {
+        self.centerX = centerX
+        self.centerY = centerY
+        self.scale = scale
+        self.isCompact = isCompact
+    }
+}
+
+public func computeHeroChipStackAnchor(
+    totalWidth: CGFloat,
+    tier2TopY: CGFloat,
+    tier2BottomY: CGFloat,
+    wheelCenterX: CGFloat,
+    wheelCenterY: CGFloat,
+    wheelSize: CGFloat,
+    isWheelOrPreActionVisible: Bool,
+    cardsLeftX: CGFloat,
+    cardsRightX: CGFloat
+) -> HeroChipStackPlacement {
+    _ = wheelCenterY
+    _ = cardsLeftX
+    _ = cardsRightX
+    let playH = max(64, tier2BottomY - tier2TopY)
+    let chipZoneH = computeHeroChipStackZoneHeightDp(playHeightDp: playH, reserveChipStackSpace: true)
+    let centerX: CGFloat
+    if !isWheelOrPreActionVisible {
+        centerX = totalWidth / 2
+    } else {
+        let wheelOnRight = wheelCenterX >= totalWidth / 2
+        let seatLeft: CGFloat
+        let seatRight: CGFloat
+        if wheelOnRight {
+            seatLeft = 8
+            seatRight = max(seatLeft + 76, wheelCenterX - wheelSize / 2 - 8)
+        } else {
+            seatLeft = min(max(8, totalWidth - 84), wheelCenterX + wheelSize / 2 + 8)
+            seatRight = max(seatLeft, totalWidth - 8)
+        }
+        centerX = (seatLeft + seatRight) / 2
+    }
+    let centerY = tier2TopY + chipZoneH / 2 + 2
+    let isCompact = chipZoneH < 72
+    let scale = !isCompact
+        ? min(1.0, max(0.84, chipZoneH / 92))
+        : min(0.85, max(0.68, chipZoneH / 68))
+    return HeroChipStackPlacement(
+        centerX: centerX,
+        centerY: centerY,
+        scale: scale,
+        isCompact: isCompact
+    )
+}
+
+public struct RadialWheelRingPalette: Sendable, Equatable {
+    public let casingColors: [Color]
+    public let pocketColor: Color
+    public let wedgeColor: Color
+    public let grooveColor: Color
+
+    public init(
+        casingColors: [Color],
+        pocketColor: Color,
+        wedgeColor: Color,
+        grooveColor: Color
+    ) {
+        self.casingColors = casingColors
+        self.pocketColor = pocketColor
+        self.wedgeColor = wedgeColor
+        self.grooveColor = grooveColor
+    }
+}
+
+public func radialWheelRingPalette(chipColor: Color) -> RadialWheelRingPalette {
+    if chipColor == pokerOversizedAllInChipColor {
+        return RadialWheelRingPalette(
+            casingColors: [Color(hex: 0x43176B), Color(hex: 0x290D42), Color(hex: 0x150624)],
+            pocketColor: Color(hex: 0x38125A),
+            wedgeColor: Color(hex: 0x2F0F4C),
+            grooveColor: Color(hex: 0x0E0418)
+        )
+    }
+    if chipColor == Color(hex: 0xD99B26) {
+        return RadialWheelRingPalette(
+            casingColors: [Color(hex: 0x4A3510), Color(hex: 0x2C1F09), Color(hex: 0x161004)],
+            pocketColor: Color(hex: 0x3D2C0D),
+            wedgeColor: Color(hex: 0x33240B),
+            grooveColor: Color(hex: 0x100B03)
+        )
+    }
+    if chipColor == Color(hex: 0xC62828) {
+        return RadialWheelRingPalette(
+            casingColors: [Color(hex: 0x52181B), Color(hex: 0x320E10), Color(hex: 0x1A0708)],
+            pocketColor: Color(hex: 0x451417),
+            wedgeColor: Color(hex: 0x3A1013),
+            grooveColor: Color(hex: 0x120506)
+        )
+    }
+    return RadialWheelRingPalette(
+        casingColors: [Color(hex: 0x16375E), Color(hex: 0x0D223C), Color(hex: 0x071324)],
+        pocketColor: Color(hex: 0x123054),
+        wedgeColor: Color(hex: 0x0F2847),
+        grooveColor: Color(hex: 0x050D17)
+    )
 }
 
 public struct PreActionCasinoChipPalette: Sendable, Equatable {
@@ -126,6 +905,14 @@ public struct PreActionCasinoChipPalette: Sendable, Equatable {
 }
 
 public func preActionCasinoChipPalette(chipColor: Color, isArmed: Bool) -> PreActionCasinoChipPalette {
+    if chipColor == pokerOversizedAllInChipColor {
+        return PreActionCasinoChipPalette(
+            bodyColors: [Color(hex: 0x9D4EDD), pokerOversizedAllInChipColor, Color(hex: 0x4A1578)],
+            medallionColors: isArmed
+                ? [Color(hex: 0x3B125E), Color(hex: 0x210936), Color(hex: 0x11041C)]
+                : [Color(hex: 0x2E0E4A), Color(hex: 0x190729), Color(hex: 0x0D0317)]
+        )
+    }
     if chipColor == Color(hex: 0xD99B26) {
         return PreActionCasinoChipPalette(
             bodyColors: [Color(hex: 0xF0BA4B), Color(hex: 0xD99B26), Color(hex: 0x80560D)],
@@ -203,10 +990,14 @@ public func computeRealWorldChipSpec(
     bigBlind: Int64,
     raiseMode: Bool,
     canRaise: Bool,
-    displayInBigBlinds: Bool
+    displayInBigBlinds: Bool,
+    potTotal: Int64 = 0,
+    minBuyin: Int64 = 0,
+    maxBuyin: Int64 = 0
 ) -> RealWorldChipActionSpec? {
     let effectiveMaxStack = maxStackTotal ?? maxTotal
     let bbStep = max(1, bigBlind)
+    let thresholds = computeTableChipThresholds(bigBlind: bbStep, minBuyin: minBuyin, maxBuyin: maxBuyin)
 
     if toCall <= 0 {
         guard canRaise else { return nil }
@@ -225,14 +1016,26 @@ public func computeRealWorldChipSpec(
             title = "Bet"
         }
         let amountLabel = formatChipAmount(chips: selectedRaise, bigBlind: bbStep, displayInBigBlinds: displayInBigBlinds)
-        let chipColor = pokerBetChipColor(amount: selectedRaise, bigBlind: bbStep)
+        let oversizedAllIn = isOversizedAllIn(
+            amount: selectedRaise,
+            potTotal: potTotal,
+            bigBlind: bbStep,
+            isAllIn: isAllIn
+        )
+        let chipColor = pokerBetChipColor(
+            amount: selectedRaise,
+            bigBlind: bbStep,
+            minBuyin: minBuyin,
+            maxBuyin: maxBuyin,
+            isOversizedAllIn: oversizedAllIn
+        )
         let accentColor = isAllIn ? PokerColors.gold : Color(hex: 0x4ADE80)
         let layers: Int
-        if isAllIn {
+        if isAllIn || selectedRaise >= thresholds.purpleMin {
             layers = 4
-        } else if selectedRaise >= bbStep * 8 {
+        } else if selectedRaise >= thresholds.goldMin {
             layers = 3
-        } else if selectedRaise >= bbStep * 3 {
+        } else if selectedRaise >= thresholds.crimsonMin {
             layers = 2
         } else {
             layers = 1
@@ -266,7 +1069,20 @@ public func computeRealWorldChipSpec(
     }
     let commitAmt = isRaising ? selectedRaise : callAmt
     let amountLabel = formatChipAmount(chips: commitAmt, bigBlind: bbStep, displayInBigBlinds: displayInBigBlinds)
-    let chipColor = pokerBetChipColor(amount: isRaising ? selectedRaise : max(currentBet, callAmt), bigBlind: bbStep)
+    let colorAmount = isRaising ? selectedRaise : max(currentBet, callAmt)
+    let oversizedAllIn = isOversizedAllIn(
+        amount: colorAmount,
+        potTotal: potTotal,
+        bigBlind: bbStep,
+        isAllIn: isAllIn
+    )
+    let chipColor = pokerBetChipColor(
+        amount: colorAmount,
+        bigBlind: bbStep,
+        minBuyin: minBuyin,
+        maxBuyin: maxBuyin,
+        isOversizedAllIn: oversizedAllIn
+    )
     let accentColor: Color
     if isAllIn {
         accentColor = PokerColors.gold
@@ -276,11 +1092,11 @@ public func computeRealWorldChipSpec(
         accentColor = PokerColors.gold
     }
     let layers: Int
-    if isAllIn {
+    if isAllIn || commitAmt >= thresholds.purpleMin {
         layers = 4
-    } else if commitAmt >= bbStep * 8 {
+    } else if commitAmt >= thresholds.goldMin {
         layers = 3
-    } else if commitAmt >= bbStep * 3 {
+    } else if commitAmt >= thresholds.crimsonMin {
         layers = 2
     } else {
         layers = 1
@@ -491,44 +1307,48 @@ public func computeArcLandmarks(
     currentBet: Int64,
     bigBlind: Int64,
     street: Street,
-    isPlo4: Bool
+    isPlo4: Bool,
+    smallBlind: Int64 = 0
 ) -> [ArcLandmark] {
     guard maxTotal > minRaise else { return [] }
     let safeBb = max(1, bigBlind)
+    let chipUnit = computeTableChipUnit(smallBlind: smallBlind, bigBlind: safeBb)
     let potUnit = max(safeBb, potRaiseAmount - currentBet)
     var candidates: [(String, Int64, Bool)] = []
 
     if street == .preflop && !isPlo4 {
         if currentBet <= safeBb {
+            let open22 = roundToChipUnit((safeBb * 22) / 10, chipUnit: chipUnit)
+            let open22Label = (open22 == safeBb * 2) ? "2x" : "2.2x"
             candidates = [
-                ("2.2x", roundToStep((safeBb * 22) / 10, step: max(1, safeBb / 10)), false),
-                ("2.5x", roundToStep((safeBb * 25) / 10, step: max(1, safeBb / 10)), false),
+                (open22Label, open22, false),
+                ("2.5x", roundToChipUnit((safeBb * 25) / 10, chipUnit: chipUnit), false),
                 ("3x", safeBb * 3, false),
                 ("4x", safeBb * 4, true),
-                ("1.5x Pot", currentBet + Int64((Double(potUnit) * 1.5).rounded()), false),
-                ("2x Pot", currentBet + potUnit * 2, false),
+                ("1.5x Pot", roundToChipUnit(currentBet + Int64((Double(potUnit) * 1.5).rounded()), chipUnit: chipUnit), false),
+                ("2x Pot", roundToChipUnit(currentBet + potUnit * 2, chipUnit: chipUnit), false),
             ]
         } else {
             candidates = [
-                ("2.5x", (currentBet * 25) / 10, false),
+                ("2.5x", roundToChipUnit((currentBet * 25) / 10, chipUnit: chipUnit), false),
                 ("3x", currentBet * 3, false),
-                ("Pot", potRaiseAmount, true),
-                ("1.5x", currentBet + Int64((Double(potUnit) * 1.5).rounded()), false),
-                ("2x", currentBet + potUnit * 2, false),
+                ("Pot", roundToChipUnit(potRaiseAmount, chipUnit: chipUnit), true),
+                ("1.5x", roundToChipUnit(currentBet + Int64((Double(potUnit) * 1.5).rounded()), chipUnit: chipUnit), false),
+                ("2x", roundToChipUnit(currentBet + potUnit * 2, chipUnit: chipUnit), false),
             ]
         }
     } else {
         candidates = [
-            ("1/3", currentBet + potUnit / 3, false),
-            ("1/2", currentBet + potUnit / 2, false),
-            ("2/3", currentBet + (potUnit * 2) / 3, false),
-            ("3/4", currentBet + (potUnit * 3) / 4, false),
-            ("Pot", potRaiseAmount, true),
+            ("1/3", roundToChipUnit(currentBet + potUnit / 3, chipUnit: chipUnit), false),
+            ("1/2", roundToChipUnit(currentBet + potUnit / 2, chipUnit: chipUnit), false),
+            ("2/3", roundToChipUnit(currentBet + (potUnit * 2) / 3, chipUnit: chipUnit), false),
+            ("3/4", roundToChipUnit(currentBet + (potUnit * 3) / 4, chipUnit: chipUnit), false),
+            ("Pot", roundToChipUnit(potRaiseAmount, chipUnit: chipUnit), true),
         ]
         if !isPlo4 {
-            candidates.append(("1.25x", currentBet + Int64((Double(potUnit) * 1.25).rounded()), false))
-            candidates.append(("1.5x", currentBet + Int64((Double(potUnit) * 1.5).rounded()), false))
-            candidates.append(("2x", currentBet + potUnit * 2, false))
+            candidates.append(("1.25x", roundToChipUnit(currentBet + Int64((Double(potUnit) * 1.25).rounded()), chipUnit: chipUnit), false))
+            candidates.append(("1.5x", roundToChipUnit(currentBet + Int64((Double(potUnit) * 1.5).rounded()), chipUnit: chipUnit), false))
+            candidates.append(("2x", roundToChipUnit(currentBet + potUnit * 2, chipUnit: chipUnit), false))
         }
     }
 
@@ -561,7 +1381,8 @@ public func computeArcAmountFromFraction(
     bigBlind: Int64,
     isPlo4: Bool,
     street: Street,
-    enableMagneticSnap: Bool = true
+    enableMagneticSnap: Bool = true,
+    smallBlind: Int64 = 0
 ) -> Int64 {
     guard maxTotal > minRaise else { return minRaise }
     let f = min(1, max(0, fraction))
@@ -576,7 +1397,8 @@ public func computeArcAmountFromFraction(
             currentBet: currentBet,
             bigBlind: bigBlind,
             street: street,
-            isPlo4: isPlo4
+            isPlo4: isPlo4,
+            smallBlind: smallBlind
         )
         if let nearest = landmarks.min(by: { abs($0.fraction - f) < abs($1.fraction - f) }),
            abs(nearest.fraction - f) <= 0.015 {
@@ -633,10 +1455,12 @@ public func computeAdaptiveStepAmount(
     potRaiseAmount: Int64,
     currentBet: Int64,
     bigBlind: Int64,
-    isPlo4: Bool
+    isPlo4: Bool,
+    smallBlind: Int64 = 0
 ) -> Int64 {
     guard maxTotal > minRaise else { return minRaise }
     let safeBb = max(1, bigBlind)
+    let chipUnit = computeTableChipUnit(smallBlind: smallBlind, bigBlind: safeBb)
     let clamped = min(maxTotal, max(minRaise, currentAmount))
     if isPlo4 || maxTotal <= potRaiseAmount {
         return min(maxTotal, max(minRaise, clamped + Int64(direction) * safeBb))
@@ -644,7 +1468,7 @@ public func computeAdaptiveStepAmount(
 
     let potUnit = max(safeBb, potRaiseAmount - currentBet)
     let overbetStops: [Int64] = [1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, 4.0].map { mult in
-        min(maxTotal, currentBet + Int64((Double(potUnit) * mult).rounded()))
+        min(maxTotal, roundToChipUnit(currentBet + Int64((Double(potUnit) * mult).rounded()), chipUnit: chipUnit))
     } + [maxTotal]
 
     if direction > 0 {
@@ -673,17 +1497,19 @@ public func buildOverbetPresetWedges(
     potRaiseAmount: Int64,
     currentBet: Int64,
     bigBlind: Int64,
-    isPlo4: Bool
+    isPlo4: Bool,
+    smallBlind: Int64 = 0
 ) -> [RadialPresetWedge] {
     if isPlo4 || maxTotal <= potRaiseAmount {
         return []
     }
     let safeBb = max(1, bigBlind)
+    let chipUnit = computeTableChipUnit(smallBlind: smallBlind, bigBlind: safeBb)
     let potUnit = max(safeBb, potRaiseAmount - currentBet)
     let candidates: [(String, Int64)] = [
-        ("1.25x", currentBet + Int64((Double(potUnit) * 1.25).rounded())),
-        ("1.5x", currentBet + Int64((Double(potUnit) * 1.5).rounded())),
-        ("2x", currentBet + potUnit * 2),
+        ("1.25x", roundToChipUnit(currentBet + Int64((Double(potUnit) * 1.25).rounded()), chipUnit: chipUnit)),
+        ("1.5x", roundToChipUnit(currentBet + Int64((Double(potUnit) * 1.5).rounded()), chipUnit: chipUnit)),
+        ("2x", roundToChipUnit(currentBet + potUnit * 2, chipUnit: chipUnit)),
     ]
     var out: [RadialPresetWedge] = []
     var seen: Set<Int64> = []

@@ -16,10 +16,11 @@ final class PokerFormattersTests: XCTestCase {
             potTotal: 30,
             bigBlind: 20,
             minRaise: 40,
-            maxTotal: 1000
+            maxTotal: 1000,
+            smallBlind: 10
         )
-        XCTAssertEqual(["2.2x", "2.5x", "3x", "All-In"], pre.map(\.label))
-        XCTAssertEqual([44, 50, 60, 1000], pre.map(\.amount))
+        XCTAssertEqual(["2x", "2.5x", "3x", "All-In"], pre.map(\.label))
+        XCTAssertEqual([40, 50, 60, 1000], pre.map(\.amount))
 
         let post = computeBetSizingPresets(
             street: .flop,
@@ -27,10 +28,34 @@ final class PokerFormattersTests: XCTestCase {
             potTotal: 120,
             bigBlind: 20,
             minRaise: 20,
-            maxTotal: 1000
+            maxTotal: 1000,
+            smallBlind: 10
         )
         XCTAssertEqual(["1/3", "1/2", "3/4", "Pot", "All-In"], post.map(\.label))
         XCTAssertEqual([40, 60, 90, 120, 1000], post.map(\.amount))
+
+        let post100 = computeBetSizingPresets(
+            street: .flop,
+            currentBet: 0,
+            potTotal: 100,
+            bigBlind: 20,
+            minRaise: 20,
+            maxTotal: 1000,
+            smallBlind: 10
+        )
+        XCTAssertEqual([30, 50, 80, 100, 1000], post100.map(\.amount))
+
+        let pre12 = computeBetSizingPresets(
+            street: .preflop,
+            currentBet: 2,
+            potTotal: 3,
+            bigBlind: 2,
+            minRaise: 4,
+            maxTotal: 200,
+            smallBlind: 1
+        )
+        XCTAssertEqual(["2x", "2.5x", "3x", "All-In"], pre12.map(\.label))
+        XCTAssertEqual([4, 5, 6, 200], pre12.map(\.amount))
     }
 
     func testPloCapsMaxLegalBetToPotLimitAndOmitsIllegalAllIn() {
@@ -81,11 +106,12 @@ final class PokerFormattersTests: XCTestCase {
             maxTotal: 70,
             allowAllIn: false,
             variant: .plo4,
-            playerStreetBet: 0
+            playerStreetBet: 0,
+            smallBlind: 10
         )
         XCTAssertFalse(ploPre.contains { $0.label == "All-In" })
         XCTAssertEqual(["Min", "1/2", "3/4", "Pot"], ploPre.map(\.label))
-        XCTAssertEqual([40, 45, 57, 70], ploPre.map(\.amount))
+        XCTAssertEqual([40, 50, 60, 70], ploPre.map(\.amount))
     }
 
     func testFormatAutoTableName() {
@@ -233,10 +259,12 @@ final class PokerFormattersTests: XCTestCase {
             maxTotal: 70,
             allowAllIn: false,
             variant: .plo5,
-            playerStreetBet: 0
+            playerStreetBet: 0,
+            smallBlind: 10
         )
         XCTAssertFalse(plo5Pre.contains { $0.label == "All-In" })
         XCTAssertEqual(["Min", "1/2", "3/4", "Pot"], plo5Pre.map(\.label))
+        XCTAssertEqual([40, 50, 60, 70], plo5Pre.map(\.amount))
 
         XCTAssertEqual("5-Card Omaha", formatReadableVariantName("PLO5"))
         XCTAssertEqual("5-Card Omaha", formatReadableVariantName("plo5"))

@@ -48,6 +48,7 @@ public struct TableScreen: View {
     @State private var nextEffectId: Int64 = 1
     @State private var pendingHeroFoldKinematics: (uptime: TimeInterval, kinematics: FoldGestureKinematics)? = nil
     @State private var pendingHeroChipKinematics: (uptime: TimeInterval, kinematics: ChipGestureKinematics)? = nil
+    @State private var pendingHeroChipTrain: (uptime: TimeInterval, train: [BetLaunchChipItem])? = nil
     @State private var lastBoardCount: Int = 0
     @State private var lastBoardBCount: Int = 0
     @State private var lastAwardedHandId: UInt64 = 0
@@ -408,6 +409,9 @@ public struct TableScreen: View {
             onHeroChipActionKinematics: { kin in
                 pendingHeroChipKinematics = (ProcessInfo.processInfo.systemUptime, kin)
             },
+            onHeroChipTrain: { train in
+                pendingHeroChipTrain = (ProcessInfo.processInfo.systemUptime, train)
+            },
             maskHoleCardsForScreenCapture: shouldMaskHoleCardsForScreenCapture(
                 isCaptured: isScreenCaptured,
                 privacyEnabled: displayPrefs.tableScreenPrivacy
@@ -492,6 +496,7 @@ public struct TableScreen: View {
             lastBoardBCount = state.boardB.count
             pendingHeroFoldKinematics = nil
             pendingHeroChipKinematics = nil
+            pendingHeroChipTrain = nil
         }
         .onChange(of: state.boardA.count) { _, newCount in
             if newCount > lastBoardCount {
@@ -555,17 +560,29 @@ public struct TableScreen: View {
                 let bb = max(1, state.bigBlind)
                 let seatBet = state.seats.first(where: { $0.seat == seatIdx })?.streetBet ?? 0
                 let isAllIn = event.kind == .allIn
-                let resolvedAmount: Int64
-                if seatBet > 0 {
-                    resolvedAmount = seatBet
-                } else if state.currentBet > 0 {
-                    resolvedAmount = state.currentBet
-                } else if isAllIn {
-                    resolvedAmount = bb * 10
-                } else {
-                    resolvedAmount = bb
-                }
-                let chipColor = pokerBetChipColor(amount: resolvedAmount, bigBlind: bb)
+                let resolvedAmount = resolveChipFlightAmount(
+                    seatStreetBet: seatBet,
+                    actionAmount: event.amount,
+                    currentBet: state.currentBet,
+                    bigBlind: bb,
+                    isAllIn: isAllIn
+                )
+                let isTourney = state.isTournamentMode || state.tournamentHud != nil || state.tournamentId != nil
+                let effMinBuyin: Int64 = isTourney ? 0 : state.minBuyin
+                let effMaxBuyin: Int64 = isTourney ? 0 : state.maxBuyin
+                let priorPot = state.potTotal > 0 ? max(bb, state.potTotal - resolvedAmount) : 0
+                let chipColor = pokerBetChipColor(
+                    amount: resolvedAmount,
+                    bigBlind: bb,
+                    minBuyin: effMinBuyin,
+                    maxBuyin: effMaxBuyin,
+                    isOversizedAllIn: isOversizedAllIn(
+                        amount: resolvedAmount,
+                        potTotal: priorPot,
+                        bigBlind: bb,
+                        isAllIn: isAllIn
+                    )
+                )
                 let defaultKin: ChipGestureKinematics
                 switch event.kind {
                 case .allIn: defaultKin = .opponentAllIn()
@@ -576,6 +593,7 @@ public struct TableScreen: View {
                 if !isOpponent {
                     let pending = pendingHeroChipKinematics
                     pendingHeroChipKinematics = nil
+            pendingHeroChipTrain = nil
                     if let pending, nowUptime - pending.uptime <= 2.5 {
                         kin = pending.kinematics
                     } else {
@@ -584,7 +602,28 @@ public struct TableScreen: View {
                 } else {
                     kin = defaultKin
                 }
-                pushFeltEffect(.chipFlight(seatIdx: seatIdx, isAllIn: isAllIn, chipColor: chipColor, kinematics: kin))
+                let fallbackTrain = buildBetLaunchChipTrain(
+                    betOutColumns: computeBetChipColumns(
+                        amount: resolvedAmount,
+                        smallBlind: state.smallBlind,
+                        bigBlind: bb,
+                        maxBuyin: effMaxBuyin
+                    ),
+                    fallbackColor: chipColor
+                )
+                let chipTrain: [BetLaunchChipItem]
+                if !isOpponent {
+                    let pendingTrain = pendingHeroChipTrain
+                    pendingHeroChipTrain = nil
+                    if let pendingTrain, nowUptime - pendingTrain.uptime <= 2.5 {
+                        chipTrain = pendingTrain.train
+                    } else {
+                        chipTrain = fallbackTrain
+                    }
+                } else {
+                    chipTrain = fallbackTrain
+                }
+                pushFeltEffect(.chipFlight(seatIdx: seatIdx, isAllIn: isAllIn, chipColor: chipColor, kinematics: kin, chipTrain: chipTrain))
                 if isOpponent {
                     let cue: PokerCue
                     switch event.kind {
@@ -611,9 +650,27 @@ public struct TableScreen: View {
         .onChange(of: state.lastAwards) { _, awards in
             guard !awards.isEmpty, state.handId != lastAwardedHandId else { return }
             lastAwardedHandId = state.handId
+            let bb = max(1, state.bigBlind)
+            let isTourney = state.isTournamentMode || state.tournamentHud != nil || state.tournamentId != nil
+            let effMinBuyin: Int64 = isTourney ? 0 : state.minBuyin
+            let effMaxBuyin: Int64 = isTourney ? 0 : state.maxBuyin
             let winners = Set(awards.flatMap(\.winnerSeats))
             for wSeat in winners {
-                pushFeltEffect(.potSweep(toSeatIdx: wSeat))
+                let winnerAward = awards
+                    .filter { $0.winnerSeats.contains(wSeat) }
+                    .reduce(Int64(0)) { $0 + $1.amountEach }
+                pushFeltEffect(
+                    .potSweep(
+                        toSeatIdx: wSeat,
+                        chipColor: resolvePotSweepChipColor(
+                            winnerAwardAmount: winnerAward,
+                            potTotal: state.potTotal,
+                            bigBlind: bb,
+                            minBuyin: effMinBuyin,
+                            maxBuyin: effMaxBuyin
+                        )
+                    )
+                )
             }
             let heroWon = state.heroSeat.map { hero in
                 awards.contains { $0.winnerSeats.contains(hero.seat) && $0.amountEach > 0 }
@@ -2110,10 +2167,23 @@ private struct PortraitPokerFeltView: View {
                             heroInDock: false,
                             hasDualBoard: hasDualBoard
                         )
+                        let pillBb = max(1, state.bigBlind)
+                        let isTourney = state.isTournamentMode || state.tournamentHud != nil || state.tournamentId != nil
+                        let pillMinBuyin: Int64 = isTourney ? 0 : state.minBuyin
+                        let pillMaxBuyin: Int64 = isTourney ? 0 : state.maxBuyin
+                        let pillPriorPot = state.potTotal > 0 ? max(pillBb, state.potTotal - seat.streetBet) : 0
                         PokerBetChipPillView(
                             amount: seat.streetBet,
-                            bigBlind: max(1, state.bigBlind),
-                            displayInBigBlinds: displayPrefs.displayInBigBlinds
+                            bigBlind: pillBb,
+                            displayInBigBlinds: displayPrefs.displayInBigBlinds,
+                            minBuyin: pillMinBuyin,
+                            maxBuyin: pillMaxBuyin,
+                            isOversizedAllIn: isOversizedAllIn(
+                                amount: seat.streetBet,
+                                potTotal: pillPriorPot,
+                                bigBlind: pillBb,
+                                isAllIn: seat.status == .allIn
+                            )
                         )
                         .position(x: CGFloat(betCenter.x), y: CGFloat(betCenter.y))
                         .zIndex(11)
@@ -3429,10 +3499,20 @@ private struct PokerBetChipPillView: View {
     let amount: Int64
     let bigBlind: Int64
     let displayInBigBlinds: Bool
+    var minBuyin: Int64 = 0
+    var maxBuyin: Int64 = 0
+    var isOversizedAllIn: Bool = false
 
     var body: some View {
-        let chipColor = pokerBetChipColor(amount: amount, bigBlind: bigBlind)
-        let stacked = amount >= bigBlind * 4
+        let thresholds = computeTableChipThresholds(bigBlind: bigBlind, minBuyin: minBuyin, maxBuyin: maxBuyin)
+        let chipColor = pokerBetChipColor(
+            amount: amount,
+            bigBlind: bigBlind,
+            minBuyin: minBuyin,
+            maxBuyin: maxBuyin,
+            isOversizedAllIn: isOversizedAllIn
+        )
+        let stacked = amount >= thresholds.crimsonMin
 
         HStack(spacing: 4) {
             Canvas { context, size in

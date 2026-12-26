@@ -6,7 +6,7 @@ public final class TableViewModel: ObservableObject {
     @Published public private(set) var uiState: TableUiState
     @Published public private(set) var blockedUserIds: Set<Int64> = []
     @Published public private(set) var storeProducts: [String: StoreProductInfo] = [:]
-    public let actionEffectEvents = PassthroughSubject<(seat: Int, kind: ActionKind), Never>()
+    public let actionEffectEvents = PassthroughSubject<(seat: Int, kind: ActionKind, amount: Int64), Never>()
 
     private let api: PokerApiClient
     private let session: UserSession
@@ -370,7 +370,7 @@ public final class TableViewModel: ObservableObject {
 
         if case let .delta(delta) = env.payload, case let .action(actionEv) = delta.kind {
             let actSeat = actionEv.seat
-            actionEffectEvents.send((seat: actSeat, kind: actionEv.actionKind))
+            actionEffectEvents.send((seat: actSeat, kind: actionEv.actionKind, amount: actionEv.amount))
             if let badgeSeq = uiState.seatActionBadges[actSeat]?.seq {
                 Task { [weak self] in
                     try? await Task.sleep(nanoseconds: 2_600_000_000)

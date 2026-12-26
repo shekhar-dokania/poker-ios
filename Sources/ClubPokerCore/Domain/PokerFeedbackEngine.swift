@@ -10,6 +10,7 @@ public enum PokerCue: String, CaseIterable, Sendable, Equatable {
     case foldMuck
     case foldWhip
     case chipSplash
+    case chipShuffle
     case cardPeek
     case cardDeal
     case yourTurn
@@ -46,6 +47,8 @@ public enum PokerHapticPatterns {
             return HapticWaveform(timingsMs: [0, 10, 18, 14], amplitudes: [0, 130, 0, 165])
         case .chipSplash:
             return HapticWaveform(timingsMs: [0, 10, 22, 12, 20, 14, 24, 16], amplitudes: [0, 120, 0, 155, 0, 185, 0, 140])
+        case .chipShuffle:
+            return HapticWaveform(timingsMs: [0, 8, 22, 8, 22, 8, 22, 10, 22, 10, 52, 16], amplitudes: [0, 75, 0, 88, 0, 102, 0, 118, 0, 130, 0, 165])
         case .cardPeek:
             return HapticWaveform(timingsMs: [0, 10], amplitudes: [0, 80])
         case .cardDeal:
@@ -76,6 +79,7 @@ public enum PokerSoundSynth {
         case .foldMuck: return synthesizeFoldMuck()
         case .foldWhip: return synthesizeFoldWhip()
         case .chipSplash: return synthesizeChipSplash()
+        case .chipShuffle: return synthesizeChipShuffle()
         case .cardPeek: return synthesizeCardPeek()
         case .cardDeal: return synthesizeCardDeal()
         case .yourTurn: return synthesizeYourTurn()
@@ -282,6 +286,20 @@ public enum PokerSoundSynth {
             addDryClayChipClack(&buf, startSec: times[k], amp: amps[k], pitchMul: pitches[k], rng: &rng)
         }
         return toPcm(buf, gain: 0.88)
+    }
+
+    private static func synthesizeChipShuffle() -> [Int16] {
+        var buf = [Double](repeating: 0.0, count: Int(0.39 * Double(sampleRate)))
+        var rng: Int32 = 0x4E8A_31C7
+        addFeltSlide(&buf, startSec: 0.002, durSec: 0.060, amp: 0.22, rng: &rng)
+        let hits = [0.062, 0.090, 0.117, 0.143, 0.169, 0.195]
+        let pitches = [0.95, 1.02, 0.98, 1.06, 1.01, 1.09]
+        for k in hits.indices {
+            addDryClayChipClack(&buf, startSec: hits[k], amp: 0.62 + Double(k) * 0.045, pitchMul: pitches[k], rng: &rng)
+        }
+        addDryClayChipClack(&buf, startSec: 0.262, amp: 0.92, pitchMul: 0.96, rng: &rng)
+        addDryClayChipClack(&buf, startSec: 0.302, amp: 0.68, pitchMul: 1.00, rng: &rng)
+        return toPcm(buf, gain: 0.84)
     }
 
     private static func synthesizeCardPeek() -> [Int16] {
@@ -604,6 +622,23 @@ public final class PokerFeedbackEngine: ObservableObject {
                 try? await Task.sleep(nanoseconds: 45_000_000)
                 guard let self, !self.released else { return }
                 self.lightImpact.impactOccurred(intensity: 0.55)
+            }
+        case .chipShuffle:
+            lightImpact.impactOccurred(intensity: 0.50)
+            Task { @MainActor [weak self] in
+                let steps: [(UInt64, CGFloat)] = [
+                    (34_000_000, 0.60),
+                    (34_000_000, 0.70),
+                    (34_000_000, 0.78),
+                ]
+                for (delayNs, intensity) in steps {
+                    try? await Task.sleep(nanoseconds: delayNs)
+                    guard let self, !self.released else { return }
+                    self.lightImpact.impactOccurred(intensity: intensity)
+                }
+                try? await Task.sleep(nanoseconds: 63_000_000)
+                guard let self, !self.released else { return }
+                self.mediumImpact.impactOccurred(intensity: 0.65)
             }
         case .foldMuck, .cardPeek, .cardDeal:
             selectionFeedback.selectionChanged()

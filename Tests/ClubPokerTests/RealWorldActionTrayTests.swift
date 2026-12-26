@@ -1008,6 +1008,332 @@ final class RealWorldActionTrayTests: XCTestCase {
         }
     }
 
+    func testResolveChipFlightAmountAndPotSweepColorAndWheelRingPalette() {
+        XCTAssertEqual(
+            resolveChipFlightAmount(seatStreetBet: 0, actionAmount: 120, currentBet: 0, bigBlind: 20, isAllIn: false),
+            120
+        )
+        XCTAssertEqual(
+            resolveChipFlightAmount(seatStreetBet: 240, actionAmount: 160, currentBet: 240, bigBlind: 20, isAllIn: false),
+            240
+        )
+        XCTAssertEqual(
+            resolveChipFlightAmount(seatStreetBet: 0, actionAmount: 0, currentBet: 80, bigBlind: 20, isAllIn: false),
+            80
+        )
+        XCTAssertEqual(
+            resolveChipFlightAmount(seatStreetBet: 0, actionAmount: 0, currentBet: 0, bigBlind: 20, isAllIn: true),
+            200
+        )
+        XCTAssertEqual(
+            resolveChipFlightAmount(seatStreetBet: 0, actionAmount: 0, currentBet: 0, bigBlind: 20, isAllIn: false),
+            20
+        )
+
+        XCTAssertEqual(
+            resolvePotSweepChipColor(winnerAwardAmount: 40, potTotal: 40, bigBlind: 20),
+            Color(hex: 0x1E6BB8)
+        )
+        XCTAssertEqual(
+            resolvePotSweepChipColor(winnerAwardAmount: 100, potTotal: 100, bigBlind: 20),
+            Color(hex: 0xC62828)
+        )
+        XCTAssertEqual(
+            resolvePotSweepChipColor(winnerAwardAmount: 200, potTotal: 200, bigBlind: 20),
+            Color(hex: 0xD99B26)
+        )
+        XCTAssertEqual(
+            resolvePotSweepChipColor(winnerAwardAmount: 0, potTotal: 80, bigBlind: 20),
+            Color(hex: 0xC62828)
+        )
+
+        let blueWheel = radialWheelRingPalette(chipColor: Color(hex: 0x1E6BB8))
+        let crimsonWheel = radialWheelRingPalette(chipColor: Color(hex: 0xC62828))
+        let goldWheel = radialWheelRingPalette(chipColor: Color(hex: 0xD99B26))
+        XCTAssertEqual(blueWheel.casingColors.count, 3)
+        XCTAssertEqual(crimsonWheel.casingColors.count, 3)
+        XCTAssertEqual(goldWheel.casingColors.count, 3)
+        XCTAssertNotEqual(blueWheel, crimsonWheel)
+        XCTAssertNotEqual(crimsonWheel, goldWheel)
+        XCTAssertNotEqual(blueWheel, goldWheel)
+    }
+
+    func testOversizedAllInUsesRoyalImperialPurpleTierAcrossChipAndWheel() {
+        XCTAssertFalse(isOversizedAllIn(amount: 1000, potTotal: 100, bigBlind: 20, isAllIn: false))
+        XCTAssertFalse(isOversizedAllIn(amount: 1000, potTotal: 0, bigBlind: 20, isAllIn: true))
+        XCTAssertFalse(isOversizedAllIn(amount: 300, potTotal: 200, bigBlind: 20, isAllIn: true))
+        XCTAssertTrue(isOversizedAllIn(amount: 400, potTotal: 200, bigBlind: 20, isAllIn: true))
+        XCTAssertTrue(isOversizedAllIn(amount: 2000, potTotal: 100, bigBlind: 20, isAllIn: true))
+        XCTAssertFalse(isOversizedAllIn(amount: 79, potTotal: 30, bigBlind: 20, isAllIn: true))
+        XCTAssertTrue(isOversizedAllIn(amount: 80, potTotal: 30, bigBlind: 20, isAllIn: true))
+
+        XCTAssertEqual(
+            pokerBetChipColor(amount: 40, bigBlind: 20, isOversizedAllIn: true),
+            pokerOversizedAllInChipColor
+        )
+
+        let oversizedSpec = computeRealWorldChipSpec(
+            toCall: 0,
+            currentBet: 0,
+            heroStack: 1000,
+            selectedRaise: 1000,
+            maxTotal: 1000,
+            bigBlind: 20,
+            raiseMode: true,
+            canRaise: true,
+            displayInBigBlinds: false,
+            potTotal: 200
+        )
+        XCTAssertEqual(oversizedSpec?.actionKind, .allIn)
+        XCTAssertEqual(oversizedSpec?.chipColor, pokerOversizedAllInChipColor)
+
+        let normalAllInSpec = computeRealWorldChipSpec(
+            toCall: 0,
+            currentBet: 0,
+            heroStack: 300,
+            selectedRaise: 300,
+            maxTotal: 300,
+            bigBlind: 20,
+            raiseMode: true,
+            canRaise: true,
+            displayInBigBlinds: false,
+            potTotal: 200
+        )
+        XCTAssertEqual(normalAllInSpec?.actionKind, .allIn)
+        XCTAssertEqual(normalAllInSpec?.chipColor, Color(hex: 0xD99B26))
+
+        let nonAllInOverbetSpec = computeRealWorldChipSpec(
+            toCall: 0,
+            currentBet: 0,
+            heroStack: 2000,
+            selectedRaise: 1000,
+            maxTotal: 2000,
+            bigBlind: 20,
+            raiseMode: true,
+            canRaise: true,
+            displayInBigBlinds: false,
+            potTotal: 200,
+            minBuyin: 1000,
+            maxBuyin: 10000
+        )
+        XCTAssertEqual(nonAllInOverbetSpec?.actionKind, .bet)
+        XCTAssertEqual(nonAllInOverbetSpec?.chipColor, Color(hex: 0xD99B26))
+
+        let purpleWheel = radialWheelRingPalette(chipColor: pokerOversizedAllInChipColor)
+        XCTAssertNotEqual(purpleWheel, radialWheelRingPalette(chipColor: Color(hex: 0x1E6BB8)))
+        XCTAssertNotEqual(purpleWheel, radialWheelRingPalette(chipColor: Color(hex: 0xC62828)))
+        XCTAssertNotEqual(purpleWheel, radialWheelRingPalette(chipColor: Color(hex: 0xD99B26)))
+
+        let purpleUnarmed = preActionCasinoChipPalette(chipColor: pokerOversizedAllInChipColor, isArmed: false)
+        let purpleArmed = preActionCasinoChipPalette(chipColor: pokerOversizedAllInChipColor, isArmed: true)
+        XCTAssertEqual(purpleUnarmed.bodyColors[1], pokerOversizedAllInChipColor)
+        XCTAssertEqual(purpleArmed.bodyColors[1], pokerOversizedAllInChipColor)
+        XCTAssertNotEqual(purpleUnarmed.medallionColors, purpleArmed.medallionColors)
+    }
+
+    func testTableChipThresholdsScaleWithBlindsAndBuyinRange() {
+        XCTAssertEqual(
+            computeTableChipThresholds(bigBlind: 20, minBuyin: 400, maxBuyin: 2000),
+            TableChipThresholds(crimsonMin: 60, goldMin: 200, purpleMin: 1000)
+        )
+        XCTAssertEqual(
+            computeTableChipThresholds(bigBlind: 20, minBuyin: 1000, maxBuyin: 10000),
+            TableChipThresholds(crimsonMin: 100, goldMin: 500, purpleMin: 5000)
+        )
+        XCTAssertEqual(
+            computeTableChipThresholds(bigBlind: 20, minBuyin: 200, maxBuyin: 600),
+            TableChipThresholds(crimsonMin: 60, goldMin: 200, purpleMin: 300)
+        )
+        XCTAssertEqual(
+            computeTableChipThresholds(bigBlind: 20, minBuyin: 100, maxBuyin: 200),
+            TableChipThresholds(crimsonMin: 60, goldMin: 100, purpleMin: 120)
+        )
+        XCTAssertEqual(
+            computeTableChipThresholds(bigBlind: 1000, minBuyin: 0, maxBuyin: 0),
+            TableChipThresholds(crimsonMin: 3000, goldMin: 10000, purpleMin: 50000)
+        )
+
+        XCTAssertEqual(pokerBetChipColor(amount: 80, bigBlind: 20, minBuyin: 1000, maxBuyin: 10000), Color(hex: 0x1E6BB8))
+        XCTAssertEqual(pokerBetChipColor(amount: 100, bigBlind: 20, minBuyin: 1000, maxBuyin: 10000), Color(hex: 0xC62828))
+        XCTAssertEqual(pokerBetChipColor(amount: 500, bigBlind: 20, minBuyin: 1000, maxBuyin: 10000), Color(hex: 0xD99B26))
+        XCTAssertEqual(pokerBetChipColor(amount: 5000, bigBlind: 20, minBuyin: 1000, maxBuyin: 10000), pokerOversizedAllInChipColor)
+
+        XCTAssertEqual(
+            resolvePotSweepChipColor(winnerAwardAmount: 80, potTotal: 80, bigBlind: 20, minBuyin: 1000, maxBuyin: 10000),
+            Color(hex: 0x1E6BB8)
+        )
+        XCTAssertEqual(
+            resolvePotSweepChipColor(winnerAwardAmount: 500, potTotal: 500, bigBlind: 20, minBuyin: 1000, maxBuyin: 10000),
+            Color(hex: 0xD99B26)
+        )
+        XCTAssertEqual(
+            resolvePotSweepChipColor(winnerAwardAmount: 5000, potTotal: 5000, bigBlind: 20, minBuyin: 1000, maxBuyin: 10000),
+            pokerOversizedAllInChipColor
+        )
+
+        let deepBlueSpec = computeRealWorldChipSpec(
+            toCall: 0, currentBet: 0, heroStack: 10000, selectedRaise: 80, maxTotal: 10000,
+            bigBlind: 20, raiseMode: true, canRaise: true, displayInBigBlinds: false,
+            minBuyin: 1000, maxBuyin: 10000
+        )
+        XCTAssertEqual(deepBlueSpec?.stackLayers, 1)
+        XCTAssertEqual(deepBlueSpec?.chipColor, Color(hex: 0x1E6BB8))
+
+        let deepGoldSpec = computeRealWorldChipSpec(
+            toCall: 0, currentBet: 0, heroStack: 10000, selectedRaise: 500, maxTotal: 10000,
+            bigBlind: 20, raiseMode: true, canRaise: true, displayInBigBlinds: false,
+            minBuyin: 1000, maxBuyin: 10000
+        )
+        XCTAssertEqual(deepGoldSpec?.stackLayers, 3)
+        XCTAssertEqual(deepGoldSpec?.chipColor, Color(hex: 0xD99B26))
+    }
+
+    func testHeroChipStackColumnsDisplayStackAndAnchorWorkAcrossTableTypes() {
+        XCTAssertEqual(computeTableChipDenominations(smallBlind: 10, bigBlind: 20, maxBuyin: 2000), TableChipDenominations(blue: 10, crimson: 50, gold: 200, purple: 1000))
+        XCTAssertEqual(computeTableChipDenominations(smallBlind: 5, bigBlind: 10, maxBuyin: 1000), TableChipDenominations(blue: 5, crimson: 25, gold: 100, purple: 500))
+        XCTAssertEqual(computeTableChipDenominations(smallBlind: 25, bigBlind: 50, maxBuyin: 5000), TableChipDenominations(blue: 25, crimson: 100, gold: 500, purple: 2500))
+        XCTAssertEqual(computeTableChipDenominations(smallBlind: 1, bigBlind: 2, maxBuyin: 200), TableChipDenominations(blue: 1, crimson: 5, gold: 20, purple: 100))
+        XCTAssertEqual(formatChipDenomLabel(10), "10")
+        XCTAssertEqual(formatChipDenomLabel(200), "200")
+        XCTAssertEqual(formatChipDenomLabel(1000), "1K")
+        XCTAssertEqual(formatChipDenomLabel(2500), "2.5K")
+
+        XCTAssertTrue(computeHeroChipStackColumns(stack: 0, bigBlind: 20, minBuyin: 400, maxBuyin: 2000, smallBlind: 10).isEmpty)
+
+        for stack: Int64 in [400, 1000, 1450, 2000, 5000] {
+            let cols = computeHeroChipStackColumns(stack: stack, bigBlind: 20, minBuyin: 400, maxBuyin: 2000, smallBlind: 10)
+            let totalValue = cols.reduce(Int64(0)) { $0 + Int64($1.discCount) * $1.denomValue }
+            XCTAssertEqual(totalValue, stack, "Stack \(stack) must be exactly countable from physical chips")
+        }
+
+        XCTAssertEqual(computeHeroDisplayStack(heroStack: 1000, isHeroTurn: false, isSizingOrDragging: true, previewCommitAmount: 400), 1000)
+        XCTAssertEqual(computeHeroDisplayStack(heroStack: 1000, isHeroTurn: true, isSizingOrDragging: false, previewCommitAmount: 400), 1000)
+        XCTAssertEqual(computeHeroDisplayStack(heroStack: 1000, isHeroTurn: true, isSizingOrDragging: true, previewCommitAmount: 400), 600)
+        XCTAssertEqual(computeHeroDisplayStack(heroStack: 1000, isHeroTurn: true, isSizingOrDragging: true, previewCommitAmount: 1500), 0)
+    }
+
+    func testHeroStackSplitForBetConservesChipsAndShrinksMonotonically() {
+        let base = computeHeroChipStackColumns(stack: 2000, bigBlind: 20, minBuyin: 400, maxBuyin: 2000, smallBlind: 10)
+        XCTAssertEqual(base.reduce(Int64(0)) { $0 + Int64($1.discCount) * $1.denomValue }, 2000)
+
+        let restSplit = computeHeroStackSplitForBet(
+            baseColumns: base,
+            heroStack: 2000,
+            isHeroTurn: true,
+            isSizingOrDragging: false,
+            previewCommitAmount: 60,
+            smallBlind: 10,
+            bigBlind: 20,
+            maxBuyin: 2000
+        )
+        XCTAssertEqual(restSplit.remainingColumns, base)
+        XCTAssertTrue(restSplit.betOutColumns.isEmpty)
+
+        for commit: Int64 in [60, 250, 500, 1250, 2000] {
+            let split = computeHeroStackSplitForBet(
+                baseColumns: base,
+                heroStack: 2000,
+                isHeroTurn: true,
+                isSizingOrDragging: true,
+                previewCommitAmount: commit,
+                smallBlind: 10,
+                bigBlind: 20,
+                maxBuyin: 2000
+            )
+            let betVal = split.betOutColumns.reduce(Int64(0)) { $0 + Int64($1.discCount) * $1.denomValue }
+            let remVal = split.remainingColumns.reduce(Int64(0)) { $0 + Int64($1.discCount) * $1.denomValue }
+            XCTAssertEqual(betVal, commit, "betOut value must equal commit=\(commit)")
+            XCTAssertEqual(remVal, 2000 - commit, "remaining value must equal 2000-\(commit)")
+        }
+
+        let changeBase: [HeroChipStackColumn] = [
+            HeroChipStackColumn(chipColor: pokerOversizedAllInChipColor, discCount: 1, denomValue: 1000),
+            HeroChipStackColumn(chipColor: Color(hex: 0xC62828), discCount: 1, denomValue: 50),
+            HeroChipStackColumn(chipColor: Color(hex: 0x1E6BB8), discCount: 2, denomValue: 10),
+        ]
+        let changeSplit = computeHeroStackSplitForBet(
+            baseColumns: changeBase,
+            heroStack: 1070,
+            isHeroTurn: true,
+            isSizingOrDragging: true,
+            previewCommitAmount: 300,
+            smallBlind: 10,
+            bigBlind: 20,
+            maxBuyin: 2000
+        )
+        XCTAssertEqual(changeSplit.betOutColumns.reduce(Int64(0)) { $0 + Int64($1.discCount) * $1.denomValue }, 300)
+        XCTAssertEqual(changeSplit.remainingColumns.reduce(Int64(0)) { $0 + Int64($1.discCount) * $1.denomValue }, 770)
+    }
+
+    func testHeroChipStackAnchorMatchesOptionAPokerSeatLayout() {
+
+        XCTAssertEqual(snapWheelDockSide(0.0).x, 0.0, accuracy: 0.0001)
+        XCTAssertEqual(snapWheelDockSide(0.49).x, 0.0, accuracy: 0.0001)
+        XCTAssertEqual(snapWheelDockSide(0.49).y, 1.0, accuracy: 0.0001)
+        XCTAssertEqual(snapWheelDockSide(0.5).x, 1.0, accuracy: 0.0001)
+        XCTAssertEqual(snapWheelDockSide(1.0).x, 1.0, accuracy: 0.0001)
+        XCTAssertEqual(snapWheelDockSide(1.0).y, 1.0, accuracy: 0.0001)
+
+        let fullAnchor = computeHeroChipStackAnchor(
+            totalWidth: 393,
+            tier2TopY: 460,
+            tier2BottomY: 690,
+            wheelCenterX: 300,
+            wheelCenterY: 580,
+            wheelSize: 166,
+            isWheelOrPreActionVisible: false,
+            cardsLeftX: 120,
+            cardsRightX: 270
+        )
+        XCTAssertFalse(fullAnchor.isCompact)
+        XCTAssertEqual(fullAnchor.centerX, 196.5, accuracy: 0.1)
+        XCTAssertGreaterThanOrEqual(fullAnchor.scale, 0.84)
+        XCTAssertLessThanOrEqual(fullAnchor.scale, 1.0)
+
+        let wheelRightAnchor = computeHeroChipStackAnchor(
+            totalWidth: 393,
+            tier2TopY: 460,
+            tier2BottomY: 690,
+            wheelCenterX: 302,
+            wheelCenterY: 580,
+            wheelSize: 166,
+            isWheelOrPreActionVisible: true,
+            cardsLeftX: 30,
+            cardsRightX: 190
+        )
+        XCTAssertFalse(wheelRightAnchor.isCompact)
+        XCTAssertLessThanOrEqual(wheelRightAnchor.centerX + 40, 302 - 166 / 2)
+
+        let wheelLeftAnchor = computeHeroChipStackAnchor(
+            totalWidth: 393,
+            tier2TopY: 460,
+            tier2BottomY: 690,
+            wheelCenterX: 91,
+            wheelCenterY: 580,
+            wheelSize: 166,
+            isWheelOrPreActionVisible: true,
+            cardsLeftX: 200,
+            cardsRightX: 360
+        )
+        XCTAssertFalse(wheelLeftAnchor.isCompact)
+        XCTAssertGreaterThanOrEqual(wheelLeftAnchor.centerX - 40, 91 + 166 / 2)
+
+        let compactAnchor = computeHeroChipStackAnchor(
+            totalWidth: 393,
+            tier2TopY: 520,
+            tier2BottomY: 660,
+            wheelCenterX: 302,
+            wheelCenterY: 590,
+            wheelSize: 132,
+            isWheelOrPreActionVisible: true,
+            cardsLeftX: 30,
+            cardsRightX: 190
+        )
+        XCTAssertTrue(compactAnchor.isCompact)
+        XCTAssertGreaterThanOrEqual(compactAnchor.scale, 0.68)
+        XCTAssertLessThanOrEqual(compactAnchor.scale, 0.85)
+    }
+
     func testPlo5FeltMatAndTier2FiveCardGeometryAvoidOverlapAndClipping() {
         let narrowMat = computeFeltMatCardSize(matWidthDp: 360, matHeightDp: 180, cardCount: 5, hasContextualPrompt: false)
         XCTAssertGreaterThanOrEqual(narrowMat.width, 52)
@@ -1016,39 +1342,191 @@ final class RealWorldActionTrayTests: XCTestCase {
         let roomyMat = computeFeltMatCardSize(matWidthDp: 393, matHeightDp: 210, cardCount: 5, hasContextualPrompt: false)
         XCTAssertGreaterThanOrEqual(roomyMat.width, 52)
 
-        for width: CGFloat in [375, 393] {
-            let geo = computeRealWorldTier2Geometry(
-                totalWidth: width,
-                tier2Height: 200,
-                tier2TopY: 320,
-                tier2BottomY: 520,
-                normX: 0.04,
-                normY: 0.5,
-                cardCount: 5,
-                wheelActive: true,
-                avoidWheelOverlap: true,
-                targetCardSize: roomyMat
-            )
-            let cardsLeftEdge = geo.cardsCenterX - geo.totalCardsWidth / 2
-            let cardsRightEdge = geo.cardsCenterX + geo.totalCardsWidth / 2
-            let wheelRightEdge = geo.restingWheelX + geo.wheelSize
-            XCTAssertGreaterThanOrEqual(cardsLeftEdge, wheelRightEdge + 4, "5 cards overlapped wheel on \(width)pt")
-            XCTAssertLessThanOrEqual(cardsRightEdge, width - 6, "5 cards clipped right edge on \(width)pt")
-            XCTAssertGreaterThanOrEqual(geo.cardWidth + geo.cardSpacing, 20, "Exposed 5-card index strip too narrow on \(width)pt")
+        for width: CGFloat in [360, 375, 393, 430] {
+            for height: CGFloat in [140, 200, 230, 265] {
+                for cardCount in [2, 4, 5] {
+                    let chipZoneH = computeHeroChipStackZoneHeightDp(playHeightDp: height, reserveChipStackSpace: true)
+                    let idleGeo = computeRealWorldTier2Geometry(
+                        totalWidth: width,
+                        tier2Height: height,
+                        tier2TopY: 320,
+                        tier2BottomY: 320 + height,
+                        normX: 0.04,
+                        normY: 0.5,
+                        cardCount: cardCount,
+                        wheelActive: false,
+                        avoidWheelOverlap: true,
+                        reserveChipStackSpace: true,
+                        targetCardSize: roomyMat
+                    )
+                    XCTAssertEqual(idleGeo.cardsCenterX, width / 2, accuracy: 0.01)
+                    XCTAssertLessThanOrEqual(idleGeo.totalCardsWidth, width - 12)
+                    let idleCardsTop = idleGeo.cardsCenterY - idleGeo.cardHeight / 2
+                    XCTAssertGreaterThanOrEqual(idleCardsTop, chipZoneH - 0.5, "Off-turn cards overlapped chip zone on \(width)x\(height) c=\(cardCount)")
+                    if cardCount <= 2 {
+                        XCTAssertLessThanOrEqual(idleGeo.cardHeight, 128.01)
+                    }
 
-            let hiddenGeo = computeRealWorldTier2Geometry(
-                totalWidth: width,
-                tier2Height: 200,
-                tier2TopY: 320,
-                tier2BottomY: 520,
-                normX: 0.04,
-                normY: 0.5,
-                cardCount: 5,
-                wheelActive: false,
-                avoidWheelOverlap: false,
-                targetCardSize: roomyMat
-            )
-            XCTAssertLessThanOrEqual(hiddenGeo.totalCardsWidth, width - 12)
+                    let noStackGeo = computeRealWorldTier2Geometry(
+                        totalWidth: width,
+                        tier2Height: height,
+                        tier2TopY: 320,
+                        tier2BottomY: 320 + height,
+                        normX: 0.04,
+                        normY: 0.5,
+                        cardCount: cardCount,
+                        wheelActive: false,
+                        reserveChipStackSpace: false,
+                        targetCardSize: roomyMat
+                    )
+                    XCTAssertEqual(noStackGeo.cardsCenterY, height / 2, accuracy: 0.01)
+
+                    for sideNormX: Float in [0.0, 1.0] {
+                        let geo = computeRealWorldTier2Geometry(
+                            totalWidth: width,
+                            tier2Height: height,
+                            tier2TopY: 320,
+                            tier2BottomY: 320 + height,
+                            normX: sideNormX,
+                            normY: 0.2,
+                            cardCount: cardCount,
+                            wheelActive: true,
+                            avoidWheelOverlap: false,
+                            reserveChipStackSpace: true,
+                            targetCardSize: roomyMat
+                        )
+                        let cardsLeft = geo.cardsCenterX - geo.totalCardsWidth / 2
+                        let cardsRight = geo.cardsCenterX + geo.totalCardsWidth / 2
+                        let cardsTop = geo.cardsCenterY - geo.cardHeight / 2
+                        let wheelRight = geo.restingWheelX + geo.wheelSize
+                        let wheelCenterX = geo.restingWheelX + geo.wheelSize / 2
+
+                        XCTAssertGreaterThanOrEqual(cardsTop, chipZoneH - 0.5, "On-turn cards overlapped chip zone on \(width)x\(height) c=\(cardCount) s=\(sideNormX)")
+                        XCTAssertGreaterThanOrEqual(cardsLeft, 7.9, "Cards clipped left on \(width)x\(height) c=\(cardCount) s=\(sideNormX)")
+                        XCTAssertLessThanOrEqual(cardsRight, width - 7.9, "Cards clipped right on \(width)x\(height) c=\(cardCount) s=\(sideNormX)")
+                        XCTAssertTrue(cardsRight <= geo.restingWheelX + 0.5 || cardsLeft >= wheelRight - 0.5, "Cards overlapped wheel on \(width)x\(height) c=\(cardCount) s=\(sideNormX)")
+
+                        let stackAnchor = computeHeroChipStackAnchor(
+                            totalWidth: width,
+                            tier2TopY: 320,
+                            tier2BottomY: 320 + height,
+                            wheelCenterX: wheelCenterX,
+                            wheelCenterY: geo.restingWheelY + geo.wheelSize / 2,
+                            wheelSize: geo.wheelSize,
+                            isWheelOrPreActionVisible: true,
+                            cardsLeftX: cardsLeft,
+                            cardsRightX: cardsRight
+                        )
+                        if sideNormX >= 0.5 {
+                            XCTAssertLessThanOrEqual(stackAnchor.centerX, geo.restingWheelX - 40, "Stacks too close to right wheel on \(width)x\(height)")
+                        } else {
+                            XCTAssertGreaterThanOrEqual(stackAnchor.centerX, wheelRight + 40, "Stacks too close to left wheel on \(width)x\(height)")
+                        }
+                    }
+                }
+            }
         }
+    }
+
+    func testBetLaunchChipTrainMatchesExactBetSizeAndTimingIsTrainStructured() {
+        // 10/20 blinds -> denoms: 10 (Blue), 50 (Crimson), 200 (Gold), 1000 (Purple)
+        let c20 = computeBetChipColumns(amount: 20, smallBlind: 10, bigBlind: 20, maxBuyin: 2000)
+        XCTAssertEqual(c20.count, 1)
+        XCTAssertEqual(c20[0].discCount, 2)
+        XCTAssertEqual(c20[0].denomValue, 10)
+
+        let c60 = computeBetChipColumns(amount: 60, smallBlind: 10, bigBlind: 20, maxBuyin: 2000)
+        XCTAssertEqual(c60.map(\.denomValue), [50, 10])
+        XCTAssertEqual(c60.map(\.discCount), [1, 1])
+
+        let c200 = computeBetChipColumns(amount: 200, smallBlind: 10, bigBlind: 20, maxBuyin: 2000)
+        XCTAssertEqual(c200.map(\.denomValue), [200])
+        XCTAssertEqual(c200.map(\.discCount), [1])
+
+        let c500 = computeBetChipColumns(amount: 500, smallBlind: 10, bigBlind: 20, maxBuyin: 2000)
+        XCTAssertEqual(c500.map(\.denomValue), [200, 50])
+        XCTAssertEqual(c500.map(\.discCount), [2, 2])
+
+        let base2000 = computeHeroChipStackColumns(stack: 2000, bigBlind: 20, minBuyin: 400, maxBuyin: 2000, smallBlind: 10)
+
+        let split60 = computeHeroStackSplitForBet(baseColumns: base2000, heroStack: 2000, isHeroTurn: true, isSizingOrDragging: true, previewCommitAmount: 60, smallBlind: 10, bigBlind: 20, maxBuyin: 2000)
+        let train60 = buildBetLaunchChipTrain(betOutColumns: split60.betOutColumns, fallbackColor: Color(hex: 0x1E6BB8))
+        XCTAssertEqual(train60.map(\.denomLabel), ["50", "10"])
+
+        let split200 = computeHeroStackSplitForBet(baseColumns: base2000, heroStack: 2000, isHeroTurn: true, isSizingOrDragging: true, previewCommitAmount: 200, smallBlind: 10, bigBlind: 20, maxBuyin: 2000)
+        let train200 = buildBetLaunchChipTrain(betOutColumns: split200.betOutColumns, fallbackColor: Color(hex: 0x1E6BB8))
+        XCTAssertEqual(train200.map(\.denomLabel), ["200"])
+
+        let split500 = computeHeroStackSplitForBet(baseColumns: base2000, heroStack: 2000, isHeroTurn: true, isSizingOrDragging: true, previewCommitAmount: 500, smallBlind: 10, bigBlind: 20, maxBuyin: 2000)
+        let train500 = buildBetLaunchChipTrain(betOutColumns: split500.betOutColumns, fallbackColor: Color(hex: 0x1E6BB8))
+        XCTAssertEqual(train500.count, 4)
+
+        let splitAllIn = computeHeroStackSplitForBet(baseColumns: base2000, heroStack: 2000, isHeroTurn: true, isSizingOrDragging: true, previewCommitAmount: 2000, smallBlind: 10, bigBlind: 20, maxBuyin: 2000)
+        let trainAllIn = buildBetLaunchChipTrain(betOutColumns: splitAllIn.betOutColumns, fallbackColor: Color(hex: 0x1E6BB8))
+        XCTAssertEqual(trainAllIn.count, 13)
+
+        let fallback = buildBetLaunchChipTrain(betOutColumns: [], fallbackColor: Color(hex: 0xD99B26))
+        XCTAssertEqual(fallback.count, 1)
+        XCTAssertEqual(fallback[0].chipColor, Color(hex: 0xD99B26))
+
+        for n in [1, 2, 4, 13] {
+            let timing = computeChipTrainTiming(chipCount: n)
+            XCTAssertTrue((240...560).contains(timing.totalDurationMs), "totalDurationMs=\(timing.totalDurationMs) out of range for n=\(n)")
+            var prevDelay: CGFloat = -1
+            for i in 0..<n {
+                let d = timing.chipDelayFraction(index: i)
+                XCTAssertGreaterThan(d, prevDelay, "delay not monotonic for n=\(n) i=\(i)")
+                prevDelay = d
+            }
+            let lastEnd = timing.chipDelayFraction(index: n - 1) + timing.flightSpanFraction
+            XCTAssertLessThanOrEqual(lastEnd, 1.01, "lastEnd=\(lastEnd) > 1.01 for n=\(n)")
+        }
+    }
+
+    func testChipShuffleHandAndRifflePosesPreserveRealChipsAndInterleaveCleanly() {
+        let base2000 = computeHeroChipStackColumns(stack: 2000, bigBlind: 20, minBuyin: 400, maxBuyin: 2000, smallBlind: 10)
+        let validLabels = Set(base2000.map { formatChipDenomLabel($0.denomValue) })
+        let hand = buildChipShuffleHand(columns: base2000)
+        XCTAssertTrue((1...5).contains(hand.left.count))
+        XCTAssertTrue((1...5).contains(hand.right.count))
+        XCTAssertLessThanOrEqual(hand.totalCount, 10)
+        XCTAssertTrue(hand.left.allSatisfy { $0.denomLabel.map(validLabels.contains) ?? false })
+        XCTAssertTrue(hand.right.allSatisfy { $0.denomLabel.map(validLabels.contains) ?? false })
+        XCTAssertLessThanOrEqual(abs(hand.left.count - hand.right.count), 1)
+
+        let singleCol = [HeroChipStackColumn(chipColor: Color(hex: 0x1E6BB8), discCount: 7, denomValue: 10)]
+        let singleHand = buildChipShuffleHand(columns: singleCol)
+        XCTAssertEqual(singleHand.left.count, 4)
+        XCTAssertEqual(singleHand.right.count, 3)
+        XCTAssertFalse(singleHand.isSingleChipRoll)
+
+        let oneChip = [HeroChipStackColumn(chipColor: Color(hex: 0x1E6BB8), discCount: 1, denomValue: 10)]
+        let rollHand = buildChipShuffleHand(columns: oneChip)
+        XCTAssertTrue(rollHand.isSingleChipRoll)
+        for p in [CGFloat(0), CGFloat(0.5), CGFloat(1)] {
+            let poses = computeChipShuffleDiscPoses(hand: rollHand, cycleProgress: p, chipRadius: 19, stepY: 3.5)
+            XCTAssertEqual(poses.count, 1)
+        }
+
+        let splitPoses = computeChipShuffleDiscPoses(hand: hand, cycleProgress: 0.20, chipRadius: 19, stepY: 3.5)
+        XCTAssertEqual(splitPoses.count, hand.totalCount)
+        XCTAssertTrue(splitPoses.contains { $0.offsetX < -10 })
+        XCTAssertTrue(splitPoses.contains { $0.offsetX > 10 })
+
+        let liftPoses = computeChipShuffleDiscPoses(hand: hand, cycleProgress: 0.38, chipRadius: 19, stepY: 3.5)
+        XCTAssertTrue(liftPoses.allSatisfy { $0.liftAmount > 5 })
+
+        let interleavePoses = computeChipShuffleDiscPoses(hand: hand, cycleProgress: 0.65, chipRadius: 19, stepY: 3.5)
+        XCTAssertEqual(interleavePoses.count, hand.totalCount)
+
+        let settlePoses = computeChipShuffleDiscPoses(hand: hand, cycleProgress: 0.95, chipRadius: 19, stepY: 3.5)
+        XCTAssertTrue(settlePoses.allSatisfy { $0.offsetX == 0 })
+        XCTAssertEqual(settlePoses.filter(\.showDenomLabel).count, 1)
+
+        XCTAssertEqual(computeChipShufflePopFactor(cycleIndex: 0, cycleProgress: 0, isHolding: true), 0, accuracy: 0.0001)
+        XCTAssertEqual(computeChipShufflePopFactor(cycleIndex: 0, cycleProgress: 0.5, isHolding: true), 1, accuracy: 0.0001)
+        XCTAssertEqual(computeChipShufflePopFactor(cycleIndex: 1, cycleProgress: 0.05, isHolding: true), 1, accuracy: 0.0001)
+        XCTAssertLessThan(computeChipShufflePopFactor(cycleIndex: 0, cycleProgress: 0.90, isHolding: false), 1)
+        XCTAssertEqual(computeChipShufflePopFactor(cycleIndex: 0, cycleProgress: 1.0, isHolding: false), 0, accuracy: 0.0001)
     }
 }

@@ -224,10 +224,18 @@ struct ReplayPokerTableView: View {
                                 hasDualBoard: frame.hasBoardB,
                                 isReplay: isCompactPreview
                             )
+                            let replayPriorPot = frame.potTotal > 0 ? max(effectiveBb, frame.potTotal - st.streetBet) : 0
+                            let isSeatAllIn = (st.actionLabel?.hasPrefix("ALL") == true) || st.stack == 0
                             betChipPill(
                                 amount: st.streetBet,
                                 bigBlind: effectiveBb,
-                                compact: isCompactPreview
+                                compact: isCompactPreview,
+                                isOversizedAllIn: isOversizedAllIn(
+                                    amount: st.streetBet,
+                                    potTotal: replayPriorPot,
+                                    bigBlind: effectiveBb,
+                                    isAllIn: isSeatAllIn
+                                )
                             )
                             .position(x: CGFloat(betCenter.x), y: CGFloat(betCenter.y))
                             .zIndex(6)
@@ -548,9 +556,9 @@ struct ReplayPokerTableView: View {
         }
     }
 
-    private func betChipPill(amount: Int64, bigBlind: Int64, compact: Bool) -> some View {
-        let chipColor = pokerBetChipColor(amount: amount, bigBlind: bigBlind)
-        let stacked = amount >= bigBlind * 4
+    private func betChipPill(amount: Int64, bigBlind: Int64, compact: Bool, isOversizedAllIn: Bool = false) -> some View {
+        let chipColor = pokerBetChipColor(amount: amount, bigBlind: bigBlind, isOversizedAllIn: isOversizedAllIn)
+        let stacked = amount >= computeTableChipThresholds(bigBlind: bigBlind).crimsonMin
         let chipHeight: CGFloat = compact ? 12 : 15
         let chipWidth: CGFloat = stacked ? (compact ? 15 : 18) : chipHeight
 

@@ -96,6 +96,29 @@ public func computeCanRaise(
 /// - NLH Preflop facing a raise: `2.5x`, `3x`, `Pot`, `All-In`
 /// - PLO4 (all streets including Preflop): pot-relative fractions (`1/3`, `1/2`, `3/4`, `Pot`, plus `All-In` only if legal)
 /// - NLH Postflop: `1/3`, `1/2`, `3/4`, `Pot`, `All-In`
+private func gcdInt64(_ a: Int64, _ b: Int64) -> Int64 {
+    var x = abs(a)
+    var y = abs(b)
+    while y != 0 {
+        let r = x % y
+        x = y
+        y = r
+    }
+    return x
+}
+
+public func computeTableChipUnit(smallBlind: Int64, bigBlind: Int64, ante: Int64 = 0) -> Int64 {
+    let safeBb = max(1, bigBlind)
+    let base = smallBlind > 0 ? gcdInt64(smallBlind, safeBb) : max(1, safeBb / 2)
+    let withAnte = ante > 0 ? gcdInt64(base, ante) : base
+    return max(1, withAnte)
+}
+
+public func roundToChipUnit(_ amount: Int64, chipUnit: Int64) -> Int64 {
+    guard chipUnit > 1 else { return amount }
+    return ((amount + chipUnit / 2) / chipUnit) * chipUnit
+}
+
 public func computeBetSizingPresets(
     street: Street,
     currentBet: Int64,
@@ -105,10 +128,12 @@ public func computeBetSizingPresets(
     maxTotal: Int64,
     allowAllIn: Bool = true,
     variant: GameVariant = .nlh,
-    playerStreetBet: Int64 = 0
+    playerStreetBet: Int64 = 0,
+    smallBlind: Int64 = 0
 ) -> [BetSizingPreset] {
     let safeBb = max(1, bigBlind)
     let safePot = max(safeBb, potTotal)
+    let chipUnit = computeTableChipUnit(smallBlind: smallBlind, bigBlind: safeBb)
 
     var raw: [(String, Int64)] = []
     if variant.isOmaha {
@@ -117,18 +142,20 @@ public func computeBetSizingPresets(
         if callAmt > 0 {
             raw.append(("Min", minRaise))
         } else {
-            raw.append(("1/3", currentBet + potAfterCall / 3))
+            raw.append(("1/3", roundToChipUnit(currentBet + potAfterCall / 3, chipUnit: chipUnit)))
         }
-        raw.append(("1/2", currentBet + potAfterCall / 2))
-        raw.append(("3/4", currentBet + (potAfterCall * 3) / 4))
+        raw.append(("1/2", roundToChipUnit(currentBet + potAfterCall / 2, chipUnit: chipUnit)))
+        raw.append(("3/4", roundToChipUnit(currentBet + (potAfterCall * 3) / 4, chipUnit: chipUnit)))
         raw.append(("Pot", maxTotal))
         if allowAllIn {
             raw.append(("All-In", maxTotal))
         }
     } else if street == .preflop {
         if currentBet <= safeBb {
-            raw.append(("2.2x", (safeBb * 22) / 10))
-            raw.append(("2.5x", (safeBb * 25) / 10))
+            let open22 = roundToChipUnit((safeBb * 22) / 10, chipUnit: chipUnit)
+            let open22Label = (open22 == safeBb * 2) ? "2x" : "2.2x"
+            raw.append((open22Label, open22))
+            raw.append(("2.5x", roundToChipUnit((safeBb * 25) / 10, chipUnit: chipUnit)))
             raw.append(("3x", safeBb * 3))
             if allowAllIn {
                 raw.append(("All-In", maxTotal))
@@ -136,9 +163,9 @@ public func computeBetSizingPresets(
                 raw.append(("Pot", maxTotal))
             }
         } else {
-            raw.append(("2.5x", (currentBet * 25) / 10))
+            raw.append(("2.5x", roundToChipUnit((currentBet * 25) / 10, chipUnit: chipUnit)))
             raw.append(("3x", currentBet * 3))
-            raw.append(("Pot", allowAllIn ? (currentBet + safePot) : maxTotal))
+            raw.append(("Pot", allowAllIn ? roundToChipUnit(currentBet + safePot, chipUnit: chipUnit) : maxTotal))
             if allowAllIn {
                 raw.append(("All-In", maxTotal))
             }
@@ -149,15 +176,15 @@ public func computeBetSizingPresets(
             // Facing a postflop bet in NLH: raise in bet multiples + true pot-sized raise
             raw.append(("Min", minRaise))
             raw.append(("3x", currentBet * 3))
-            raw.append(("Pot", allowAllIn ? (currentBet + safePot + callAmt) : maxTotal))
+            raw.append(("Pot", allowAllIn ? roundToChipUnit(currentBet + safePot + callAmt, chipUnit: chipUnit) : maxTotal))
             if allowAllIn {
                 raw.append(("All-In", maxTotal))
             }
         } else {
-            raw.append(("1/3", currentBet + safePot / 3))
-            raw.append(("1/2", currentBet + safePot / 2))
-            raw.append(("3/4", currentBet + (safePot * 3) / 4))
-            raw.append(("Pot", allowAllIn ? (currentBet + safePot) : maxTotal))
+            raw.append(("1/3", roundToChipUnit(currentBet + safePot / 3, chipUnit: chipUnit)))
+            raw.append(("1/2", roundToChipUnit(currentBet + safePot / 2, chipUnit: chipUnit)))
+            raw.append(("3/4", roundToChipUnit(currentBet + (safePot * 3) / 4, chipUnit: chipUnit)))
+            raw.append(("Pot", allowAllIn ? roundToChipUnit(currentBet + safePot, chipUnit: chipUnit) : maxTotal))
             if allowAllIn {
                 raw.append(("All-In", maxTotal))
             }
