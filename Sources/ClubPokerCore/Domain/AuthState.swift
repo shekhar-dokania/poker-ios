@@ -586,17 +586,23 @@ public struct BiometricLockState: Equatable, Sendable {
     public var isEnabled: Bool
     public var status: BiometricLockStatus
     public var errorMessage: String?
+    public var isConfirmingDisable: Bool
+    public var disableErrorMessage: String?
 
     public init(
         isAuthenticated: Bool = false,
         isEnabled: Bool = true,
         status: BiometricLockStatus = .unlocked,
-        errorMessage: String? = nil
+        errorMessage: String? = nil,
+        isConfirmingDisable: Bool = false,
+        disableErrorMessage: String? = nil
     ) {
         self.isAuthenticated = isAuthenticated
         self.isEnabled = isEnabled
         self.status = status
         self.errorMessage = errorMessage
+        self.isConfirmingDisable = isConfirmingDisable
+        self.disableErrorMessage = disableErrorMessage
     }
 
     public var isBlocking: Bool {
@@ -616,6 +622,7 @@ public final class BiometricLockController: ObservableObject {
     private var isInForeground: Bool = false
     private var backgroundedAtSeconds: TimeInterval?
     private var authAttemptToken: UInt64 = 0
+    private var disableAttemptToken: UInt64 = 0
 
     private static let authReason = "Unlock Ace Kicker to access your account."
     private static let deviceUnsecuredMessage =
@@ -644,16 +651,103 @@ public final class BiometricLockController: ObservableObject {
         guard state.isEnabled != enabled else { return }
         if !enabled {
             authAttemptToken &+= 1
+            disableAttemptToken &+= 1
             backgroundedAtSeconds = nil
             state = BiometricLockState(
                 isAuthenticated: state.isAuthenticated,
                 isEnabled: false,
                 status: .unlocked,
-                errorMessage: nil
+                errorMessage: nil,
+                isConfirmingDisable: false,
+                disableErrorMessage: nil
             )
         } else {
+            disableAttemptToken &+= 1
             // Keep active session unlocked; lock applies on next cold launch or background timeout.
             state.isEnabled = true
+            state.isConfirmingDisable = false
+            state.disableErrorMessage = nil
+        }
+    }
+
+    public func clearDisableError() {
+        if state.disableErrorMessage != nil {
+            state.disableErrorMessage = nil
+        }
+    }
+
+    public func requestEnable(onEnabled: @escaping @MainActor () -> Void) {
+        guard !state.isEnabled else {
+            onEnabled()
+            return
+        }
+        guard !state.isConfirmingDisable, state.status != .authenticating else {
+            return
+        }
+        switch authenticator.checkAvailability() {
+        case .noCredentialEnrolled:
+            state.disableErrorMessage = "Set a device passcode or biometric lock in Settings first."
+        case .temporarilyUnavailable:
+            state.disableErrorMessage = "Biometrics temporarily unavailable. Try again."
+        case .available:
+            setEnabled(true)
+            onEnabled()
+        }
+    }
+
+    public func requestDisable(onDisabled: @escaping @MainActor () -> Void) {
+        guard state.isEnabled else {
+            onDisabled()
+            return
+        }
+        guard !state.isConfirmingDisable, state.status != .authenticating else {
+            return
+        }
+        switch authenticator.checkAvailability() {
+        case .noCredentialEnrolled:
+            setEnabled(false)
+            onDisabled()
+            return
+        case .temporarilyUnavailable:
+            state.disableErrorMessage = "Biometrics temporarily unavailable. Try again."
+            return
+        case .available:
+            break
+        }
+
+        disableAttemptToken &+= 1
+        let attemptToken = disableAttemptToken
+        state.isConfirmingDisable = true
+        state.disableErrorMessage = nil
+
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let result = await self.authenticator.authenticate(
+                reason: "Verify your identity to turn off Biometric App Lock."
+            )
+            guard self.disableAttemptToken == attemptToken, self.state.isConfirmingDisable else {
+                return
+            }
+            switch result {
+            case .succeeded, .deviceUnsecured:
+                self.authAttemptToken &+= 1
+                self.backgroundedAtSeconds = nil
+                self.state = BiometricLockState(
+                    isAuthenticated: self.state.isAuthenticated,
+                    isEnabled: false,
+                    status: .unlocked,
+                    errorMessage: nil,
+                    isConfirmingDisable: false,
+                    disableErrorMessage: nil
+                )
+                onDisabled()
+            case .cancelled:
+                self.state.isConfirmingDisable = false
+                self.state.disableErrorMessage = "Authentication required to disable Biometric App Lock."
+            case let .failed(message, _):
+                self.state.isConfirmingDisable = false
+                self.state.disableErrorMessage = message
+            }
         }
     }
 
@@ -665,7 +759,7 @@ public final class BiometricLockController: ObservableObject {
     }
 
     public func onAppBackgrounded() {
-        if state.status == .authenticating {
+        if state.status == .authenticating || state.isConfirmingDisable {
             return
         }
         isInForeground = false
@@ -678,7 +772,7 @@ public final class BiometricLockController: ObservableObject {
     }
 
     public func onAppForegrounded() {
-        if state.status == .authenticating {
+        if state.status == .authenticating || state.isConfirmingDisable {
             return
         }
         isInForeground = true
@@ -732,12 +826,15 @@ public final class BiometricLockController: ObservableObject {
 
     public func onLoggedOut() {
         authAttemptToken &+= 1
+        disableAttemptToken &+= 1
         backgroundedAtSeconds = nil
         state = BiometricLockState(
             isAuthenticated: false,
             isEnabled: state.isEnabled,
             status: .unlocked,
-            errorMessage: nil
+            errorMessage: nil,
+            isConfirmingDisable: false,
+            disableErrorMessage: nil
         )
     }
 

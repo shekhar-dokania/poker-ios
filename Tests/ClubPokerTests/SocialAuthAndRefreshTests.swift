@@ -2026,4 +2026,82 @@ final class BiometricLockControllerTests: XCTestCase {
         prefs.setBiometricAppLockEnabled(false)
         XCTAssertFalse(prefs.isBiometricAppLockEnabled())
     }
+
+    func testRequestDisableRequiresAuthentication() async throws {
+        let auth = MockBiometricAuthenticator(suspendPrompts: true)
+        let controller = makeController(initialAuthenticated: true, authenticator: auth)
+        controller.setSplashVisible(false)
+        controller.onAppForegrounded()
+        try await waitUntil { auth.pendingPromptCount == 1 }
+        auth.resumeLatest(with: .succeeded)
+        try await waitUntil { controller.state.status == .unlocked }
+
+        var disabledCount = 0
+
+        // Cancelled -> stays enabled, callback NOT called
+        controller.requestDisable { disabledCount += 1 }
+        try await waitUntil { auth.authenticateCallCount == 2 && auth.pendingPromptCount == 1 }
+        XCTAssertTrue(controller.state.isConfirmingDisable)
+        auth.resumeLatest(with: .cancelled)
+        try await waitUntil { !controller.state.isConfirmingDisable }
+        XCTAssertTrue(controller.state.isEnabled)
+        XCTAssertEqual(0, disabledCount)
+        XCTAssertEqual("Authentication required to disable Biometric App Lock.", controller.state.disableErrorMessage)
+
+        // Failed -> stays enabled, callback NOT called
+        controller.requestDisable { disabledCount += 1 }
+        try await waitUntil { auth.authenticateCallCount == 3 && auth.pendingPromptCount == 1 }
+        auth.resumeLatest(with: .failed("Mismatch", isLockout: false))
+        try await waitUntil { !controller.state.isConfirmingDisable }
+        XCTAssertTrue(controller.state.isEnabled)
+        XCTAssertEqual(0, disabledCount)
+        XCTAssertEqual("Mismatch", controller.state.disableErrorMessage)
+
+        // Succeeded -> disabled, callback called once
+        controller.requestDisable { disabledCount += 1 }
+        try await waitUntil { auth.authenticateCallCount == 4 && auth.pendingPromptCount == 1 }
+        auth.resumeLatest(with: .succeeded)
+        try await waitUntil { !controller.state.isConfirmingDisable }
+        XCTAssertFalse(controller.state.isEnabled)
+        XCTAssertEqual(1, disabledCount)
+        XCTAssertNil(controller.state.disableErrorMessage)
+
+        // Device without credential enrolled -> disables without trapping user
+        let unsecuredAuth = MockBiometricAuthenticator(availability: .noCredentialEnrolled, suspendPrompts: true)
+        let unsecuredController = makeController(initialAuthenticated: true, authenticator: unsecuredAuth)
+        var unsecuredDisabled = 0
+        unsecuredController.requestDisable { unsecuredDisabled += 1 }
+        XCTAssertFalse(unsecuredController.state.isEnabled)
+        XCTAssertEqual(1, unsecuredDisabled)
+        XCTAssertEqual(0, unsecuredAuth.authenticateCallCount)
+    }
+
+    func testRequestEnableBlocksWhenDeviceUnsecuredAndEnablesWhenAvailable() {
+        let auth = MockBiometricAuthenticator(availability: .noCredentialEnrolled, suspendPrompts: true)
+        let controller = makeController(initialAuthenticated: true, initialEnabled: false, authenticator: auth)
+        var enabledCount = 0
+
+        controller.requestEnable { enabledCount += 1 }
+        XCTAssertFalse(controller.state.isEnabled)
+        XCTAssertEqual(0, enabledCount)
+        XCTAssertEqual(
+            "Set a device passcode or biometric lock in Settings first.",
+            controller.state.disableErrorMessage
+        )
+
+        auth.availability = .temporarilyUnavailable
+        controller.requestEnable { enabledCount += 1 }
+        XCTAssertFalse(controller.state.isEnabled)
+        XCTAssertEqual(0, enabledCount)
+        XCTAssertEqual(
+            "Biometrics temporarily unavailable. Try again.",
+            controller.state.disableErrorMessage
+        )
+
+        auth.availability = .available
+        controller.requestEnable { enabledCount += 1 }
+        XCTAssertTrue(controller.state.isEnabled)
+        XCTAssertEqual(1, enabledCount)
+        XCTAssertNil(controller.state.disableErrorMessage)
+    }
 }

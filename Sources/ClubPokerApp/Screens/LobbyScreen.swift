@@ -31,6 +31,9 @@ struct LobbyScreen: View {
     let onSwitchServer: (_ targetServerUrl: String) -> Void
     let onSignOut: () -> Void
     var biometricLockEnabled: Bool = false
+    var biometricLockBusy: Bool = false
+    var biometricLockError: String? = nil
+    var onClearBiometricLockError: () -> Void = {}
     var onToggleBiometricLock: (Bool) -> Void = { _ in }
     let onDeleteAccount: () async -> Result<Void, Error>
 
@@ -197,8 +200,13 @@ struct LobbyScreen: View {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { onSignOut() }
                 },
                 biometricLockEnabled: biometricLockEnabled,
+                biometricLockBusy: biometricLockBusy,
+                biometricLockError: biometricLockError,
                 onToggleBiometricLock: onToggleBiometricLock,
-                onDismiss: { showAccountMenu = false }
+                onDismiss: {
+                    onClearBiometricLockError()
+                    showAccountMenu = false
+                }
             )
             .presentationDetents([.height(remoteConfig.stats.enabled ? 616 : 552), .large])
             .pokerSheetChrome()
@@ -2331,6 +2339,8 @@ private struct LobbyAccountMenuSheet: View {
     let onOpenSupport: () -> Void
     let onSignOut: () -> Void
     var biometricLockEnabled: Bool = false
+    var biometricLockBusy: Bool = false
+    var biometricLockError: String? = nil
     var onToggleBiometricLock: (Bool) -> Void = { _ in }
     let onDismiss: () -> Void
 
@@ -2384,6 +2394,11 @@ private struct LobbyAccountMenuSheet: View {
                         .font(.system(size: 11.5))
                         .foregroundStyle(PokerColors.textMuted)
                         .lineLimit(1)
+                    if let biometricLockError, !biometricLockError.isEmpty {
+                        Text(biometricLockError)
+                            .font(.system(size: 11))
+                            .foregroundStyle(PokerColors.errorTint)
+                    }
                 }
                 Spacer()
                 Toggle(
@@ -2394,6 +2409,7 @@ private struct LobbyAccountMenuSheet: View {
                     )
                 )
                 .labelsHidden()
+                .disabled(biometricLockBusy)
                 .tint(PokerColors.emeraldAction)
                 .accessibilityIdentifier("account_biometric_lock_toggle")
             }

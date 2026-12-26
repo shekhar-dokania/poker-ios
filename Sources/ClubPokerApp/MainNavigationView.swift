@@ -468,8 +468,15 @@ final class AppCoordinator: ObservableObject {
     }
 
     func setBiometricLockEnabled(_ enabled: Bool) {
-        userPrefs.setBiometricAppLockEnabled(enabled)
-        biometricLock.setEnabled(enabled)
+        if enabled {
+            biometricLock.requestEnable { [weak self] in
+                self?.userPrefs.setBiometricAppLockEnabled(true)
+            }
+        } else {
+            biometricLock.requestDisable { [weak self] in
+                self?.userPrefs.setBiometricAppLockEnabled(false)
+            }
+        }
     }
 
     func updateProfile(displayName: String, avatarId: String?) {
@@ -1341,6 +1348,11 @@ struct MainNavigationView: View {
                             coordinator.performSignOutAndSwitchServer(targetServerUrl: nil)
                         },
                         biometricLockEnabled: coordinator.biometricLock.state.isEnabled,
+                        biometricLockBusy: coordinator.biometricLock.state.isConfirmingDisable,
+                        biometricLockError: coordinator.biometricLock.state.disableErrorMessage,
+                        onClearBiometricLockError: {
+                            coordinator.biometricLock.clearDisableError()
+                        },
                         onToggleBiometricLock: { enabled in
                             coordinator.setBiometricLockEnabled(enabled)
                         },
