@@ -7,17 +7,18 @@ struct ClubSuitShape: Shape {
     func path(in rect: CGRect) -> Path {
         let w = rect.width
         let h = rect.height
-        let r = w * 0.22
+        let r = w * 0.215
         var path = Path()
-        path.addEllipse(in: CGRect(x: w * 0.50 - r, y: h * 0.29 - r, width: r * 2, height: r * 2))
-        path.addEllipse(in: CGRect(x: w * 0.27 - r, y: h * 0.56 - r, width: r * 2, height: r * 2))
-        path.addEllipse(in: CGRect(x: w * 0.73 - r, y: h * 0.56 - r, width: r * 2, height: r * 2))
-        let centerR = w * 0.14
+        path.addEllipse(in: CGRect(x: w * 0.50 - r, y: h * 0.28 - r, width: r * 2, height: r * 2))
+        path.addEllipse(in: CGRect(x: w * 0.275 - r, y: h * 0.55 - r, width: r * 2, height: r * 2))
+        path.addEllipse(in: CGRect(x: w * 0.725 - r, y: h * 0.55 - r, width: r * 2, height: r * 2))
+        let centerR = w * 0.15
         path.addEllipse(in: CGRect(x: w * 0.50 - centerR, y: h * 0.50 - centerR, width: centerR * 2, height: centerR * 2))
-        path.move(to: CGPoint(x: w * 0.44, y: h * 0.58))
-        path.addLine(to: CGPoint(x: w * 0.56, y: h * 0.58))
-        path.addLine(to: CGPoint(x: w * 0.65, y: h * 0.94))
-        path.addLine(to: CGPoint(x: w * 0.35, y: h * 0.94))
+        path.move(to: CGPoint(x: w * 0.46, y: h * 0.56))
+        path.addLine(to: CGPoint(x: w * 0.54, y: h * 0.56))
+        path.addQuadCurve(to: CGPoint(x: w * 0.67, y: h * 0.93), control: CGPoint(x: w * 0.56, y: h * 0.80))
+        path.addLine(to: CGPoint(x: w * 0.33, y: h * 0.93))
+        path.addQuadCurve(to: CGPoint(x: w * 0.46, y: h * 0.56), control: CGPoint(x: w * 0.44, y: h * 0.80))
         path.closeSubpath()
         return path
     }
@@ -29,9 +30,10 @@ struct DiamondSuitShape: Shape {
         let h = rect.height
         var path = Path()
         path.move(to: CGPoint(x: w * 0.50, y: h * 0.05))
-        path.addLine(to: CGPoint(x: w * 0.88, y: h * 0.50))
-        path.addLine(to: CGPoint(x: w * 0.50, y: h * 0.95))
-        path.addLine(to: CGPoint(x: w * 0.12, y: h * 0.50))
+        path.addQuadCurve(to: CGPoint(x: w * 0.88, y: h * 0.50), control: CGPoint(x: w * 0.63, y: h * 0.33))
+        path.addQuadCurve(to: CGPoint(x: w * 0.50, y: h * 0.95), control: CGPoint(x: w * 0.63, y: h * 0.67))
+        path.addQuadCurve(to: CGPoint(x: w * 0.12, y: h * 0.50), control: CGPoint(x: w * 0.37, y: h * 0.67))
+        path.addQuadCurve(to: CGPoint(x: w * 0.50, y: h * 0.05), control: CGPoint(x: w * 0.37, y: h * 0.33))
         path.closeSubpath()
         return path
     }
@@ -44,34 +46,34 @@ struct HeartSuitShape: Shape {
         var path = Path()
         path.move(to: CGPoint(x: w * 0.50, y: h * 0.92))
         path.addCurve(
-            to: CGPoint(x: w * 0.06, y: h * 0.30),
-            control1: CGPoint(x: w * 0.16, y: h * 0.68),
-            control2: CGPoint(x: w * 0.04, y: h * 0.46)
+            to: CGPoint(x: w * 0.07, y: h * 0.31),
+            control1: CGPoint(x: w * 0.18, y: h * 0.69),
+            control2: CGPoint(x: w * 0.04, y: h * 0.48)
         )
         path.addCurve(
-            to: CGPoint(x: w * 0.42, y: h * 0.16),
-            control1: CGPoint(x: w * 0.08, y: h * 0.11),
-            control2: CGPoint(x: w * 0.28, y: h * 0.05)
+            to: CGPoint(x: w * 0.41, y: h * 0.15),
+            control1: CGPoint(x: w * 0.09, y: h * 0.12),
+            control2: CGPoint(x: w * 0.27, y: h * 0.06)
         )
         path.addCurve(
             to: CGPoint(x: w * 0.50, y: h * 0.29),
-            control1: CGPoint(x: w * 0.46, y: h * 0.20),
-            control2: CGPoint(x: w * 0.49, y: h * 0.25)
+            control1: CGPoint(x: w * 0.455, y: h * 0.185),
+            control2: CGPoint(x: w * 0.485, y: h * 0.24)
         )
         path.addCurve(
-            to: CGPoint(x: w * 0.58, y: h * 0.16),
-            control1: CGPoint(x: w * 0.51, y: h * 0.25),
-            control2: CGPoint(x: w * 0.54, y: h * 0.20)
+            to: CGPoint(x: w * 0.59, y: h * 0.15),
+            control1: CGPoint(x: w * 0.515, y: h * 0.24),
+            control2: CGPoint(x: w * 0.545, y: h * 0.185)
         )
         path.addCurve(
-            to: CGPoint(x: w * 0.94, y: h * 0.30),
-            control1: CGPoint(x: w * 0.72, y: h * 0.05),
-            control2: CGPoint(x: w * 0.92, y: h * 0.11)
+            to: CGPoint(x: w * 0.93, y: h * 0.31),
+            control1: CGPoint(x: w * 0.73, y: h * 0.06),
+            control2: CGPoint(x: w * 0.91, y: h * 0.12)
         )
         path.addCurve(
             to: CGPoint(x: w * 0.50, y: h * 0.92),
-            control1: CGPoint(x: w * 0.96, y: h * 0.46),
-            control2: CGPoint(x: w * 0.84, y: h * 0.68)
+            control1: CGPoint(x: w * 0.96, y: h * 0.48),
+            control2: CGPoint(x: w * 0.82, y: h * 0.69)
         )
         path.closeSubpath()
         return path
@@ -85,29 +87,29 @@ struct SpadeSuitShape: Shape {
         var path = Path()
         path.move(to: CGPoint(x: w * 0.50, y: h * 0.06))
         path.addCurve(
-            to: CGPoint(x: w * 0.92, y: h * 0.64),
-            control1: CGPoint(x: w * 0.84, y: h * 0.30),
-            control2: CGPoint(x: w * 0.95, y: h * 0.48)
+            to: CGPoint(x: w * 0.92, y: h * 0.65),
+            control1: CGPoint(x: w * 0.83, y: h * 0.30),
+            control2: CGPoint(x: w * 0.95, y: h * 0.49)
         )
         path.addCurve(
-            to: CGPoint(x: w * 0.56, y: h * 0.71),
-            control1: CGPoint(x: w * 0.89, y: h * 0.79),
+            to: CGPoint(x: w * 0.56, y: h * 0.705),
+            control1: CGPoint(x: w * 0.89, y: h * 0.80),
             control2: CGPoint(x: w * 0.70, y: h * 0.83)
         )
-        path.addLine(to: CGPoint(x: w * 0.53, y: h * 0.68))
-        path.addLine(to: CGPoint(x: w * 0.65, y: h * 0.94))
-        path.addLine(to: CGPoint(x: w * 0.35, y: h * 0.94))
-        path.addLine(to: CGPoint(x: w * 0.47, y: h * 0.68))
-        path.addLine(to: CGPoint(x: w * 0.44, y: h * 0.71))
+        path.addLine(to: CGPoint(x: w * 0.535, y: h * 0.675))
+        path.addQuadCurve(to: CGPoint(x: w * 0.67, y: h * 0.93), control: CGPoint(x: w * 0.555, y: h * 0.81))
+        path.addLine(to: CGPoint(x: w * 0.33, y: h * 0.93))
+        path.addQuadCurve(to: CGPoint(x: w * 0.465, y: h * 0.675), control: CGPoint(x: w * 0.445, y: h * 0.81))
+        path.addLine(to: CGPoint(x: w * 0.44, y: h * 0.705))
         path.addCurve(
-            to: CGPoint(x: w * 0.08, y: h * 0.64),
+            to: CGPoint(x: w * 0.08, y: h * 0.65),
             control1: CGPoint(x: w * 0.30, y: h * 0.83),
-            control2: CGPoint(x: w * 0.11, y: h * 0.79)
+            control2: CGPoint(x: w * 0.11, y: h * 0.80)
         )
         path.addCurve(
             to: CGPoint(x: w * 0.50, y: h * 0.06),
-            control1: CGPoint(x: w * 0.05, y: h * 0.48),
-            control2: CGPoint(x: w * 0.16, y: h * 0.30)
+            control1: CGPoint(x: w * 0.05, y: h * 0.49),
+            control2: CGPoint(x: w * 0.17, y: h * 0.30)
         )
         path.closeSubpath()
         return path
@@ -208,13 +210,13 @@ private struct DiamondOutlineShape: Shape {
 func cardForegroundColor(for card: PokerCard, fourColorDeck: Bool) -> Color {
     if fourColorDeck {
         switch card.suitIndex {
-        case 0: return PokerColors.fourColorClubs
-        case 1: return PokerColors.fourColorDiamonds
-        case 2: return PokerColors.cardRed
-        default: return PokerColors.cardBlack
+        case 0: return Color(hex: 0x157A42)
+        case 1: return Color(hex: 0x1560BD)
+        case 2: return Color(hex: 0xCF222E)
+        default: return Color(hex: 0x161922)
         }
     } else {
-        return card.isRed ? PokerColors.cardRed : PokerColors.cardBlack
+        return card.isRed ? Color(hex: 0xCF222E) : Color(hex: 0x161922)
     }
 }
 
@@ -365,17 +367,20 @@ struct ProPlayingCardFaceView: View {
     var dimmed: Bool = false
     var fourColorDeck: Bool = true
     var cornerRadius: CGFloat = 8
+    var style: ProCardFaceStyle = .auto
 
     var body: some View {
         let metrics = computeProCardFaceMetrics(
             width: width,
             height: height,
-            isTen: card.rankText == "10"
+            isTen: card.rankText == "10",
+            style: style
         )
-        let fg = cardForegroundColor(for: card, fourColorDeck: fourColorDeck)
+        let baseFg = cardForegroundColor(for: card, fourColorDeck: fourColorDeck)
+        let fg = dimmed ? baseFg.opacity(0.72) : baseFg
         let bgColors: [Color] = dimmed
-            ? [Color(hex: 0xD6D9DD), Color(hex: 0xC3C7CC)]
-            : [Color.white, Color(hex: 0xFAFBFD), Color(hex: 0xF1F3F6)]
+            ? [Color(hex: 0xD4D8DE), Color(hex: 0xC2C7CE)]
+            : [Color.white, Color(hex: 0xFAFBFD), Color(hex: 0xEEF1F5)]
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
 
         ZStack {
@@ -388,16 +393,29 @@ struct ProPlayingCardFaceView: View {
             )
 
             if !dimmed {
+                // Whisper-subtle suit-colored bottom wash for effortless peripheral suit recognition
+                shape.fill(
+                    LinearGradient(
+                        stops: [
+                            .init(color: .clear, location: 0.55),
+                            .init(color: baseFg.opacity(0.055), location: 1.0),
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+
+                // Crisp top specular highlight
                 VStack {
                     Rectangle()
-                        .fill(Color.white.opacity(0.65))
+                        .fill(Color.white.opacity(0.85))
                         .frame(height: 0.75)
                         .padding(.horizontal, cornerRadius * 0.5)
                     Spacer(minLength: 0)
                 }
             }
 
-            if metrics.isMiniCentered {
+            if metrics.isCenteredTwoElement {
                 VStack(spacing: metrics.indexGapDp) {
                     Text(card.rankText)
                         .font(.system(size: metrics.rankFontSp, weight: .heavy))
@@ -405,43 +423,32 @@ struct ProPlayingCardFaceView: View {
                         .foregroundStyle(fg)
                         .lineLimit(1)
                         .fixedSize()
-                    SuitIconView(suitIndex: card.suitIndex, color: fg, size: metrics.suitSizeDp)
+                    SuitIconView(suitIndex: card.suitIndex, color: fg, size: metrics.indexSuitDp)
                 }
-                .padding(.horizontal, metrics.padHorizontalDp)
-                .padding(.vertical, metrics.padVerticalDp)
+                .padding(.horizontal, metrics.padStartDp)
+                .padding(.vertical, metrics.padTopDp)
             } else {
-                let cornerIndex = VStack(alignment: .center, spacing: metrics.indexGapDp) {
-                    Text(card.rankText)
-                        .font(.system(size: metrics.rankFontSp, weight: .heavy))
-                        .tracking(metrics.rankFontSp * metrics.rankLetterSpacingEm)
-                        .foregroundStyle(fg)
-                        .lineLimit(1)
-                        .fixedSize()
-                    SuitIconView(suitIndex: card.suitIndex, color: fg, size: metrics.suitSizeDp)
-                }
-                .frame(minWidth: metrics.indexColumnWidthDp)
-
-                // Option 3: Uniform 3-suit layout with upright bottom-right corner index
-                cornerIndex
-                    .padding(.leading, metrics.padHorizontalDp)
-                    .padding(.top, metrics.padVerticalDp)
+                // Clean 2-element GGPoker/ClubGG Hero hole card: top-left bold rank + single centered lower suit
+                Text(card.rankText)
+                    .font(.system(size: metrics.rankFontSp, weight: .heavy))
+                    .tracking(metrics.rankFontSp * metrics.rankLetterSpacingEm)
+                    .foregroundStyle(fg)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .padding(.leading, metrics.padStartDp)
+                    .padding(.top, metrics.padTopDp)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
 
-                if metrics.showCenterSuit {
-                    SuitIconView(suitIndex: card.suitIndex, color: fg, size: metrics.suitSizeDp)
-                }
-
-                cornerIndex
-                    .padding(.trailing, metrics.padHorizontalDp)
-                    .padding(.bottom, metrics.padVerticalDp)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                SuitIconView(suitIndex: card.suitIndex, color: fg, size: metrics.heroSuitDp)
+                    .padding(.bottom, metrics.padBottomDp)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
             }
         }
         .frame(width: width, height: height)
         .clipShape(shape)
         .overlay(
             shape.strokeBorder(
-                Color.black.opacity(dimmed ? 0.20 : 0.13),
+                Color(hex: 0x0F172A).opacity(dimmed ? 0.22 : 0.16),
                 lineWidth: 1.0
             )
         )

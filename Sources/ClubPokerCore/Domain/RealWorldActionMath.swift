@@ -831,39 +831,51 @@ public struct HeroChipStackPlacement: Sendable, Equatable {
     }
 }
 
+public enum ProCardFaceStyle: Sendable, Equatable {
+    case auto
+    case boardCentered
+    case holeJumbo
+}
+
 public struct ProCardFaceMetrics: Sendable, Equatable {
-    public let isMiniCentered: Bool
-    public let showCenterSuit: Bool
+    public let isCenteredTwoElement: Bool
     public let cornerRadiusDp: CGFloat
-    public let padHorizontalDp: CGFloat
-    public let padVerticalDp: CGFloat
+    public let padStartDp: CGFloat
+    public let padTopDp: CGFloat
+    public let padEndDp: CGFloat
+    public let padBottomDp: CGFloat
     public let rankFontSp: CGFloat
     public let rankLetterSpacingEm: CGFloat
-    public let suitSizeDp: CGFloat
+    public let indexSuitDp: CGFloat
     public let indexGapDp: CGFloat
+    public let heroSuitDp: CGFloat
     public let indexColumnWidthDp: CGFloat
 
     public init(
-        isMiniCentered: Bool,
-        showCenterSuit: Bool,
+        isCenteredTwoElement: Bool,
         cornerRadiusDp: CGFloat,
-        padHorizontalDp: CGFloat,
-        padVerticalDp: CGFloat,
+        padStartDp: CGFloat,
+        padTopDp: CGFloat,
+        padEndDp: CGFloat,
+        padBottomDp: CGFloat,
         rankFontSp: CGFloat,
         rankLetterSpacingEm: CGFloat,
-        suitSizeDp: CGFloat,
+        indexSuitDp: CGFloat,
         indexGapDp: CGFloat,
+        heroSuitDp: CGFloat,
         indexColumnWidthDp: CGFloat
     ) {
-        self.isMiniCentered = isMiniCentered
-        self.showCenterSuit = showCenterSuit
+        self.isCenteredTwoElement = isCenteredTwoElement
         self.cornerRadiusDp = cornerRadiusDp
-        self.padHorizontalDp = padHorizontalDp
-        self.padVerticalDp = padVerticalDp
+        self.padStartDp = padStartDp
+        self.padTopDp = padTopDp
+        self.padEndDp = padEndDp
+        self.padBottomDp = padBottomDp
         self.rankFontSp = rankFontSp
         self.rankLetterSpacingEm = rankLetterSpacingEm
-        self.suitSizeDp = suitSizeDp
+        self.indexSuitDp = indexSuitDp
         self.indexGapDp = indexGapDp
+        self.heroSuitDp = heroSuitDp
         self.indexColumnWidthDp = indexColumnWidthDp
     }
 }
@@ -871,43 +883,63 @@ public struct ProCardFaceMetrics: Sendable, Equatable {
 public func computeProCardFaceMetrics(
     width: CGFloat,
     height: CGFloat,
-    isTen: Bool = false
+    isTen: Bool = false,
+    style: ProCardFaceStyle = .auto
 ) -> ProCardFaceMetrics {
     let w = max(16, width)
     let h = max(22, height)
     let cornerRadius = min(10, max(4.5, w * 0.125))
-    if w < 34 {
-        let baseRank = min(14, max(9.5, w * 0.44))
+    let useCentered: Bool
+    switch style {
+    case .boardCentered:
+        useCentered = true
+    case .holeJumbo:
+        useCentered = false
+    case .auto:
+        useCentered = w < 56
+    }
+    if useCentered {
+        let baseRank = min(24, max(10, w * 0.46))
+        let suitSize = min(25, max(9, w * 0.50))
+        let padH = max(1.5, w * 0.04)
+        let padV = max(1.5, h * 0.05)
         return ProCardFaceMetrics(
-            isMiniCentered: true,
-            showCenterSuit: false,
+            isCenteredTwoElement: true,
             cornerRadiusDp: cornerRadius,
-            padHorizontalDp: 1.5,
-            padVerticalDp: 1.5,
-            rankFontSp: isTen ? baseRank * 0.88 : baseRank,
-            rankLetterSpacingEm: isTen ? -0.06 : 0,
-            suitSizeDp: min(12.5, max(8.5, w * 0.38)),
-            indexGapDp: 1.5,
+            padStartDp: padH,
+            padTopDp: padV,
+            padEndDp: padH,
+            padBottomDp: padV,
+            rankFontSp: isTen ? baseRank * 0.84 : baseRank,
+            rankLetterSpacingEm: isTen ? -0.07 : -0.02,
+            indexSuitDp: suitSize,
+            indexGapDp: min(5.0, max(1.5, h * 0.06)),
+            heroSuitDp: 0,
             indexColumnWidthDp: 0
         )
     }
-    let baseRank = min(26, max(13, w * 0.25))
-    let rankSp = isTen ? baseRank * 0.86 : baseRank
-    let suitSize = min(22, max(10, w * 0.21))
-    let padHorizontal = max(3.5, w * 0.08)
-    let padVertical = max(3.0, h * 0.055)
-    let indexGap = min(2.2, max(1.0, w * 0.022))
-    let indexColumnWidth = max(suitSize, baseRank * 1.02)
+    let baseRank = min(38, max(16, w * 0.41))
+    let rankSp = isTen ? baseRank * 0.84 : baseRank
+    let padStart = max(4.0, w * 0.095)
+    let padTop = max(2.5, h * 0.045)
+    let padEnd = padStart
+    let padBottom = max(6.0, h * 0.125)
+    let indexColumnWidth = baseRank * 0.94
+    let rankBottomY = padTop + rankSp * 1.05
+    let availableH = max(16, h - padBottom - rankBottomY - 4)
+    let heroSuit = min(min(52, max(20, w * 0.50)), availableH)
     return ProCardFaceMetrics(
-        isMiniCentered: false,
-        showCenterSuit: w >= 54,
+        isCenteredTwoElement: false,
         cornerRadiusDp: cornerRadius,
-        padHorizontalDp: padHorizontal,
-        padVerticalDp: padVertical,
+        padStartDp: padStart,
+        padTopDp: padTop,
+        padEndDp: padEnd,
+        padBottomDp: padBottom,
         rankFontSp: rankSp,
-        rankLetterSpacingEm: isTen ? -0.06 : -0.01,
-        suitSizeDp: suitSize,
-        indexGapDp: indexGap,
+        rankLetterSpacingEm: isTen ? -0.08 : -0.02,
+        indexSuitDp: 0,
+        indexGapDp: 0,
+        heroSuitDp: heroSuit,
         indexColumnWidthDp: indexColumnWidth
     )
 }

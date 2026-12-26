@@ -806,7 +806,8 @@ private struct HeroCardFaceView: View {
             height: height,
             dimmed: dimmed,
             fourColorDeck: fourColorDeck,
-            cornerRadius: 9
+            cornerRadius: 9,
+            style: .holeJumbo
         )
     }
 }

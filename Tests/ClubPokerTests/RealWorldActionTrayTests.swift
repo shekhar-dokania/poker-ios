@@ -1577,40 +1577,31 @@ final class RealWorldActionTrayTests: XCTestCase {
     }
 
     func testProCardFaceMetricsPreventOverlapAcrossAllCardSizes() {
-        let mini = computeProCardFaceMetrics(width: 24, height: 34, isTen: false)
-        XCTAssertTrue(mini.isMiniCentered)
-        XCTAssertFalse(mini.showCenterSuit)
+        // Mini opponent & community board cards use clean 2-element centered layout (zero duplicate suits)
+        for (w, h) in [(CGFloat(24), CGFloat(34)), (46, 66)] {
+            let centered = computeProCardFaceMetrics(width: w, height: h, isTen: false, style: .auto)
+            XCTAssertTrue(centered.isCenteredTwoElement, "Expected centered 2-element layout on \(w)x\(h)")
+            XCTAssertEqual(centered.heroSuitDp, 0, accuracy: 0.0001)
+            let contentH = centered.rankFontSp + centered.indexGapDp + centered.indexSuitDp
+            XCTAssertLessThanOrEqual(contentH, h - centered.padTopDp - centered.padBottomDp + 2, "Centered content overflows \(w)x\(h)")
+        }
 
-        for (w, h) in [(CGFloat(46), CGFloat(66)), (58, 84), (74, 106), (92, 122), (115, 156)] {
-            let ace = computeProCardFaceMetrics(width: w, height: h, isTen: false)
-            let ten = computeProCardFaceMetrics(width: w, height: h, isTen: true)
-            let expectCenter = w >= 54
-            XCTAssertFalse(ace.isMiniCentered)
-            XCTAssertFalse(ten.isMiniCentered)
-            XCTAssertEqual(ace.showCenterSuit, expectCenter, "Center suit visibility mismatch on \(w)x\(h)")
-            XCTAssertEqual(ten.showCenterSuit, expectCenter, "Center suit visibility mismatch on \(w)x\(h)")
+        // Hero hole cards use clean 2-element GGPoker/ClubGG style (top-left bold rank + single centered lower suit)
+        for (w, h) in [(CGFloat(46), CGFloat(74)), (58, 84), (74, 106), (92, 122), (115, 156)] {
+            let ace = computeProCardFaceMetrics(width: w, height: h, isTen: false, style: .holeJumbo)
+            let ten = computeProCardFaceMetrics(width: w, height: h, isTen: true, style: .holeJumbo)
+            XCTAssertFalse(ace.isCenteredTwoElement)
+            XCTAssertFalse(ten.isCenteredTwoElement)
             XCTAssertLessThan(ten.rankFontSp, ace.rankFontSp)
             XCTAssertLessThan(ten.rankLetterSpacingEm, ace.rankLetterSpacingEm)
-            XCTAssertEqual(ace.suitSizeDp, ten.suitSizeDp, accuracy: 0.0001, "Suit size must be uniform across ranks on \(w)x\(h)")
             for m in [ace, ten] {
-                let cornerBlockHeight = m.rankFontSp + m.indexGapDp + m.suitSizeDp
-                let topIndexBottom = m.padVerticalDp + cornerBlockHeight
-                let bottomIndexTop = h - m.padVerticalDp - cornerBlockHeight
-                let leftColRight = m.padHorizontalDp + m.indexColumnWidthDp
-                let rightColLeft = w - m.padHorizontalDp - m.indexColumnWidthDp
-                XCTAssertLessThan(topIndexBottom, bottomIndexTop, "Vertical overlap on \(w)x\(h)")
-                XCTAssertLessThan(leftColRight, rightColLeft, "Horizontal overlap on \(w)x\(h)")
-
-                if m.showCenterSuit {
-                    let centerTop = (h - m.suitSizeDp) / 2
-                    let centerBottom = centerTop + m.suitSizeDp
-                    let centerLeft = (w - m.suitSizeDp) / 2
-                    let centerRight = centerLeft + m.suitSizeDp
-                    XCTAssertLessThan(topIndexBottom, centerTop, "Top index overlaps center suit on \(w)x\(h)")
-                    XCTAssertLessThan(centerBottom, bottomIndexTop, "Center suit overlaps bottom index on \(w)x\(h)")
-                    XCTAssertLessThan(leftColRight, centerLeft, "Left index overlaps center suit on \(w)x\(h)")
-                    XCTAssertLessThan(centerRight, rightColLeft, "Center suit overlaps right index on \(w)x\(h)")
-                }
+                XCTAssertEqual(m.indexSuitDp, 0, accuracy: 0.0001, "No duplicate small suit on hole card \(w)x\(h)")
+                XCTAssertGreaterThan(m.heroSuitDp, 0, "Expected non-zero hero suit on \(w)x\(h)")
+                let leftRailRight = m.padStartDp + m.indexColumnWidthDp
+                XCTAssertLessThanOrEqual(leftRailRight, w * 0.50, "Left index rail exceeds 50% on \(w)x\(h)")
+                let rankBottom = m.padTopDp + m.rankFontSp
+                let heroSuitTop = h - m.padBottomDp - m.heroSuitDp
+                XCTAssertLessThanOrEqual(rankBottom + 4.0, heroSuitTop, "Insufficient vertical clearance on \(w)x\(h)")
             }
         }
     }
