@@ -1532,6 +1532,7 @@ final class BiometricLockControllerTests: XCTestCase {
 
     private func makeController(
         initialAuthenticated: Bool,
+        initialEnabled: Bool = true,
         authenticator: MockBiometricAuthenticator = MockBiometricAuthenticator(suspendPrompts: true),
         clock: MockClock = MockClock(),
         lockTimeoutSeconds: TimeInterval = 60.0
@@ -1539,6 +1540,7 @@ final class BiometricLockControllerTests: XCTestCase {
         BiometricLockController(
             authenticator: authenticator,
             initialAuthenticated: initialAuthenticated,
+            initialEnabled: initialEnabled,
             lockTimeoutSeconds: lockTimeoutSeconds,
             nowSeconds: { clock.now() }
         )
@@ -1954,5 +1956,74 @@ final class BiometricLockControllerTests: XCTestCase {
         XCTAssertEqual(.unlocked, controller2.state.status)
         XCTAssertFalse(controller2.state.isBlocking)
         XCTAssertNil(controller2.state.errorMessage)
+    }
+
+    func testDisabledSettingSkipsColdLaunchAndBackgroundLocks() {
+        let auth = MockBiometricAuthenticator(suspendPrompts: true)
+        let clock = MockClock()
+        let controller = makeController(
+            initialAuthenticated: true,
+            initialEnabled: false,
+            authenticator: auth,
+            clock: clock
+        )
+
+        XCTAssertFalse(controller.state.isEnabled)
+        XCTAssertEqual(.unlocked, controller.state.status)
+        XCTAssertFalse(controller.state.isBlocking)
+
+        controller.setSplashVisible(false)
+        controller.onAppForegrounded()
+        XCTAssertEqual(0, auth.authenticateCallCount)
+        XCTAssertFalse(controller.state.isBlocking)
+
+        controller.onAppBackgrounded()
+        clock.advance(by: 120.0)
+        controller.onAppForegrounded()
+        XCTAssertEqual(0, auth.authenticateCallCount)
+        XCTAssertFalse(controller.state.isBlocking)
+    }
+
+    func testToggleEnabledUnlocksWhenTurnedOffAndReArmsBackgroundLockWhenTurnedOn() async throws {
+        let auth = MockBiometricAuthenticator(suspendPrompts: true)
+        let clock = MockClock()
+        let controller = makeController(
+            initialAuthenticated: true,
+            initialEnabled: true,
+            authenticator: auth,
+            clock: clock
+        )
+
+        controller.setEnabled(false)
+        XCTAssertFalse(controller.state.isEnabled)
+        XCTAssertEqual(.unlocked, controller.state.status)
+        XCTAssertFalse(controller.state.isBlocking)
+
+        controller.setSplashVisible(false)
+        controller.onAppForegrounded()
+        controller.setEnabled(true)
+        XCTAssertTrue(controller.state.isEnabled)
+        XCTAssertEqual(.unlocked, controller.state.status)
+        XCTAssertFalse(controller.state.isBlocking)
+
+        controller.onAppBackgrounded()
+        clock.advance(by: 60.0)
+        controller.onAppForegrounded()
+        try await waitUntil { auth.authenticateCallCount == 1 && auth.pendingPromptCount == 1 }
+        XCTAssertEqual(.authenticating, controller.state.status)
+        XCTAssertTrue(controller.state.isBlocking)
+    }
+
+    func testUserPreferencesDefaultsBiometricAppLockToOff() {
+        let suiteName = "com.acekicker.tests.biometric.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let prefs = UserPreferencesStore(defaults: defaults)
+
+        XCTAssertFalse(prefs.isBiometricAppLockEnabled())
+        prefs.setBiometricAppLockEnabled(true)
+        XCTAssertTrue(prefs.isBiometricAppLockEnabled())
+        prefs.setBiometricAppLockEnabled(false)
+        XCTAssertFalse(prefs.isBiometricAppLockEnabled())
     }
 }

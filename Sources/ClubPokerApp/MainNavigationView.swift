@@ -121,7 +121,8 @@ final class AppCoordinator: ObservableObject {
         self.session = loaded
         self.biometricLock = BiometricLockController(
             authenticator: biometricAuthenticator ?? LAContextBiometricAuthenticator(),
-            initialAuthenticated: loaded.isSignedIn && loaded.ageVerified
+            initialAuthenticated: loaded.isSignedIn && loaded.ageVerified,
+            initialEnabled: userPrefs.isBiometricAppLockEnabled()
         )
         let initialRemoteConfig = self.remoteConfigStore.loadForServer(loaded.serverUrl)
         self.remoteConfig = initialRemoteConfig
@@ -464,6 +465,11 @@ final class AppCoordinator: ObservableObject {
     func updateAvatarId(_ avatarId: String?) {
         sessionStore.saveAvatarId(avatarId)
         session.avatarId = avatarId
+    }
+
+    func setBiometricLockEnabled(_ enabled: Bool) {
+        userPrefs.setBiometricAppLockEnabled(enabled)
+        biometricLock.setEnabled(enabled)
     }
 
     func updateProfile(displayName: String, avatarId: String?) {
@@ -1333,6 +1339,10 @@ struct MainNavigationView: View {
                         },
                         onSignOut: {
                             coordinator.performSignOutAndSwitchServer(targetServerUrl: nil)
+                        },
+                        biometricLockEnabled: coordinator.biometricLock.state.isEnabled,
+                        onToggleBiometricLock: { enabled in
+                            coordinator.setBiometricLockEnabled(enabled)
                         },
                         onDeleteAccount: {
                             await coordinator.deleteMyAccount()

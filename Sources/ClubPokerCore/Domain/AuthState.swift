@@ -583,21 +583,24 @@ public protocol BiometricAuthenticating: Sendable {
 
 public struct BiometricLockState: Equatable, Sendable {
     public var isAuthenticated: Bool
+    public var isEnabled: Bool
     public var status: BiometricLockStatus
     public var errorMessage: String?
 
     public init(
         isAuthenticated: Bool = false,
+        isEnabled: Bool = true,
         status: BiometricLockStatus = .unlocked,
         errorMessage: String? = nil
     ) {
         self.isAuthenticated = isAuthenticated
+        self.isEnabled = isEnabled
         self.status = status
         self.errorMessage = errorMessage
     }
 
     public var isBlocking: Bool {
-        isAuthenticated && status != .unlocked
+        isAuthenticated && isEnabled && status != .unlocked
     }
 }
 
@@ -621,18 +624,37 @@ public final class BiometricLockController: ObservableObject {
     public init(
         authenticator: any BiometricAuthenticating,
         initialAuthenticated: Bool,
+        initialEnabled: Bool = true,
         lockTimeoutSeconds: TimeInterval = 60.0,
         nowSeconds: @escaping @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
     ) {
         self.authenticator = authenticator
         self.lockTimeoutSeconds = lockTimeoutSeconds
         self.nowSeconds = nowSeconds
-        self.isSplashVisible = initialAuthenticated
+        self.isSplashVisible = initialAuthenticated && initialEnabled
         self.state = BiometricLockState(
             isAuthenticated: initialAuthenticated,
-            status: initialAuthenticated ? .locked : .unlocked,
+            isEnabled: initialEnabled,
+            status: (initialAuthenticated && initialEnabled) ? .locked : .unlocked,
             errorMessage: nil
         )
+    }
+
+    public func setEnabled(_ enabled: Bool) {
+        guard state.isEnabled != enabled else { return }
+        if !enabled {
+            authAttemptToken &+= 1
+            backgroundedAtSeconds = nil
+            state = BiometricLockState(
+                isAuthenticated: state.isAuthenticated,
+                isEnabled: false,
+                status: .unlocked,
+                errorMessage: nil
+            )
+        } else {
+            // Keep active session unlocked; lock applies on next cold launch or background timeout.
+            state.isEnabled = true
+        }
     }
 
     public func setSplashVisible(_ visible: Bool) {
@@ -647,7 +669,7 @@ public final class BiometricLockController: ObservableObject {
             return
         }
         isInForeground = false
-        guard state.isAuthenticated, state.status == .unlocked else {
+        guard state.isAuthenticated, state.isEnabled, state.status == .unlocked else {
             return
         }
         if backgroundedAtSeconds == nil {
@@ -660,7 +682,7 @@ public final class BiometricLockController: ObservableObject {
             return
         }
         isInForeground = true
-        guard state.isAuthenticated else {
+        guard state.isAuthenticated, state.isEnabled else {
             return
         }
         switch state.status {
@@ -673,6 +695,7 @@ public final class BiometricLockController: ObservableObject {
             if elapsed >= lockTimeoutSeconds {
                 state = BiometricLockState(
                     isAuthenticated: true,
+                    isEnabled: state.isEnabled,
                     status: .locked,
                     errorMessage: nil
                 )
@@ -684,6 +707,7 @@ public final class BiometricLockController: ObservableObject {
             if authenticator.checkAvailability() == .available {
                 state = BiometricLockState(
                     isAuthenticated: true,
+                    isEnabled: state.isEnabled,
                     status: .locked,
                     errorMessage: nil
                 )
@@ -700,6 +724,7 @@ public final class BiometricLockController: ObservableObject {
         backgroundedAtSeconds = nil
         state = BiometricLockState(
             isAuthenticated: true,
+            isEnabled: state.isEnabled,
             status: .unlocked,
             errorMessage: nil
         )
@@ -710,6 +735,7 @@ public final class BiometricLockController: ObservableObject {
         backgroundedAtSeconds = nil
         state = BiometricLockState(
             isAuthenticated: false,
+            isEnabled: state.isEnabled,
             status: .unlocked,
             errorMessage: nil
         )
@@ -717,6 +743,7 @@ public final class BiometricLockController: ObservableObject {
 
     public func triggerAuthenticationIfNeeded() {
         guard state.isAuthenticated,
+              state.isEnabled,
               !isSplashVisible,
               isInForeground,
               state.status == .locked
@@ -725,7 +752,7 @@ public final class BiometricLockController: ObservableObject {
     }
 
     public func retryUnlock() {
-        guard state.isAuthenticated else { return }
+        guard state.isAuthenticated, state.isEnabled else { return }
         switch state.status {
         case .locked, .failed, .deviceUnsecured:
             startAuthentication()

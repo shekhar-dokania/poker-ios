@@ -174,6 +174,7 @@ public final class UserPreferencesStore {
         static let tblUtgStraddle = "club_poker.prefs.tbl_utg_straddle"
         static let tblMissStraddle = "club_poker.prefs.tbl_miss_straddle"
         static let tblRequireBuyinApproval = "club_poker.prefs.tbl_require_buyin_approval"
+        static let biometricAppLockEnabled = "biometric_app_lock_enabled"
     }
 
     private let defaults: UserDefaults
@@ -341,6 +342,14 @@ public final class UserPreferencesStore {
         case .half: return safeMin + (safeMax - safeMin) / 2
         case .max: return safeMax
         }
+    }
+
+    public func isBiometricAppLockEnabled() -> Bool {
+        boolOrDefault(Keys.biometricAppLockEnabled, defaultValue: false)
+    }
+
+    public func setBiometricAppLockEnabled(_ enabled: Bool) {
+        defaults.set(enabled, forKey: Keys.biometricAppLockEnabled)
     }
 
     public func loadTableCreationDefaults() -> TableCreationDefaults {

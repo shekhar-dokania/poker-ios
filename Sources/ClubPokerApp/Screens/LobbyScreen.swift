@@ -30,6 +30,8 @@ struct LobbyScreen: View {
     var onTableClosed: (_ tableId: Int64) -> Void = { _ in }
     let onSwitchServer: (_ targetServerUrl: String) -> Void
     let onSignOut: () -> Void
+    var biometricLockEnabled: Bool = false
+    var onToggleBiometricLock: (Bool) -> Void = { _ in }
     let onDeleteAccount: () async -> Result<Void, Error>
 
     @State private var walletCenti: Int64?
@@ -194,9 +196,11 @@ struct LobbyScreen: View {
                     showAccountMenu = false
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { onSignOut() }
                 },
+                biometricLockEnabled: biometricLockEnabled,
+                onToggleBiometricLock: onToggleBiometricLock,
                 onDismiss: { showAccountMenu = false }
             )
-            .presentationDetents([.height(remoteConfig.stats.enabled ? 544 : 480), .medium])
+            .presentationDetents([.height(remoteConfig.stats.enabled ? 616 : 552), .large])
             .pokerSheetChrome()
         }
         .sheet(isPresented: $showFairDealGuide) {
@@ -2326,6 +2330,8 @@ private struct LobbyAccountMenuSheet: View {
     let onOpenFairDeal: () -> Void
     let onOpenSupport: () -> Void
     let onSignOut: () -> Void
+    var biometricLockEnabled: Bool = false
+    var onToggleBiometricLock: (Bool) -> Void = { _ in }
     let onDismiss: () -> Void
 
     var body: some View {
@@ -2364,6 +2370,43 @@ private struct LobbyAccountMenuSheet: View {
                 systemImage: "person.crop.circle",
                 tint: PokerColors.textPrimary,
                 action: onOpenProfile
+            )
+            HStack(spacing: 12) {
+                Image(systemName: "lock.shield.fill")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(PokerColors.gold)
+                    .frame(width: 26)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Biometric App Lock")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(PokerColors.textPrimary)
+                    Text("Require Face ID, Touch ID, or passcode on launch")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(PokerColors.textMuted)
+                        .lineLimit(1)
+                }
+                Spacer()
+                Toggle(
+                    "Biometric App Lock",
+                    isOn: Binding(
+                        get: { biometricLockEnabled },
+                        set: { onToggleBiometricLock($0) }
+                    )
+                )
+                .labelsHidden()
+                .tint(PokerColors.emeraldAction)
+                .accessibilityIdentifier("account_biometric_lock_toggle")
+            }
+            .padding(.horizontal, 14)
+            .frame(minHeight: 48)
+            .padding(.vertical, 6)
+            .background(
+                PokerColors.cardGradientBottom,
+                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(PokerColors.borderSubtle, lineWidth: 1)
             )
             menuRow(
                 title: "Fair Deal & Security",
