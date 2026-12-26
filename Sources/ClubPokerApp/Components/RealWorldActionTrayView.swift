@@ -2066,87 +2066,28 @@ private struct PreActionCasinoChipView: View {
                 let r = min(size.width, size.height) / 2
                 let bgRect = CGRect(x: cx - r, y: cy - r, width: r * 2, height: r * 2)
 
-                // Base clay/metallic radial gradient fill aligned with canonical denomination tier
+                // Match on-table casino chip design (drawCasinoChipDisc):
+                // 1. Solid canonical denomination fill
                 let palette = preActionCasinoChipPalette(chipColor: spec.chipColor, isArmed: isArmed)
-                context.fill(
-                    Path(ellipseIn: bgRect),
-                    with: .radialGradient(
-                        Gradient(colors: palette.bodyColors),
-                        center: CGPoint(x: cx - r * 0.18, y: cy - r * 0.22),
-                        startRadius: 0,
-                        endRadius: r * 1.15
-                    )
-                )
+                context.fill(Path(ellipseIn: bgRect), with: .color(spec.chipColor))
 
-                // 8 bold casino clay edge inlays (warm ivory + champagne-gold center accent)
-                let inlayColor = Color(hex: 0xFAF0D4).opacity(isArmed ? 0.95 : 0.90)
-                let inlayR = r - 6
-                for i in 0..<8 {
-                    let startDeg = Double(i) * 45.0 - 9.0
-                    var notch = Path()
-                    notch.addArc(
-                        center: center,
-                        radius: inlayR,
-                        startAngle: .degrees(startDeg),
-                        endAngle: .degrees(startDeg + 18.0),
-                        clockwise: false
-                    )
-                    context.stroke(
-                        notch,
-                        with: .color(inlayColor),
-                        style: StrokeStyle(lineWidth: 5.5, lineCap: .butt)
-                    )
-                    var accent = Path()
-                    accent.addArc(
-                        center: center,
-                        radius: inlayR,
-                        startAngle: .degrees(Double(i) * 45.0 - 3.0),
-                        endAngle: .degrees(Double(i) * 45.0 + 3.0),
-                        clockwise: false
-                    )
-                    context.stroke(
-                        accent,
-                        with: .color(PokerColors.gold.opacity(0.75)),
-                        style: StrokeStyle(lineWidth: 5.5, lineCap: .butt)
-                    )
+                // 2. 6 straight radial warm-ivory edge stripes at 60° intervals
+                let tickInner = r * 0.68
+                let tickOuter = r * 0.96
+                let tickStroke = max(1.2, r * 0.17)
+                let tickColor = Color(hex: 0xFAF0D4).opacity(isArmed ? 0.95 : 0.90)
+                for k in 0..<6 {
+                    let a = CGFloat(k) * (.pi / 3.0)
+                    let ca = cos(a)
+                    let sa = sin(a)
+                    var tick = Path()
+                    tick.move(to: CGPoint(x: cx + ca * tickInner, y: cy + sa * tickInner))
+                    tick.addLine(to: CGPoint(x: cx + ca * tickOuter, y: cy + sa * tickOuter))
+                    context.stroke(tick, with: .color(tickColor), style: StrokeStyle(lineWidth: tickStroke, lineCap: .butt))
                 }
 
-                // Outer soft champagne-gold glow when armed
-                if isArmed {
-                    context.stroke(
-                        Path(ellipseIn: bgRect.insetBy(dx: 2.5, dy: 2.5)),
-                        with: .color(PokerColors.gold.opacity(0.42)),
-                        lineWidth: 5.5
-                    )
-                }
-
-                // Crisp outer metallic champagne-gold rim stroke
-                let rimColor = isArmed ? Color(hex: 0xFFE599) : PokerColors.gold
-                let rimWidth: CGFloat = isArmed ? 2.8 : 2.2
-                context.stroke(
-                    Path(ellipseIn: bgRect.insetBy(dx: 1.5, dy: 1.5)),
-                    with: .color(rimColor),
-                    lineWidth: rimWidth
-                )
-
-                // Subtle top specular rim sheen
-                let sheenR = r - 3
-                var sheen = Path()
-                sheen.addArc(
-                    center: center,
-                    radius: sheenR,
-                    startAngle: .degrees(210),
-                    endAngle: .degrees(330),
-                    clockwise: false
-                )
-                context.stroke(
-                    sheen,
-                    with: .color(Color.white.opacity(0.22)),
-                    style: StrokeStyle(lineWidth: 1.2, lineCap: .round)
-                )
-
-                // Inner recessed obsidian medallion + champagne-gold border + micro-ring
-                let innerR = r * 0.69
+                // 3. Inner dark recessed medallion + champagne-gold inner ring
+                let innerR = r * 0.62
                 let innerRect = CGRect(x: cx - innerR, y: cy - innerR, width: innerR * 2, height: innerR * 2)
                 context.fill(
                     Path(ellipseIn: innerRect),
@@ -2160,13 +2101,25 @@ private struct PreActionCasinoChipView: View {
                 context.stroke(
                     Path(ellipseIn: innerRect),
                     with: .color(isArmed ? Color(hex: 0xFFE599) : PokerColors.gold.opacity(0.80)),
-                    lineWidth: isArmed ? 1.8 : 1.5
+                    lineWidth: isArmed ? 2.2 : max(1.6, r * 0.04)
                 )
-                let microR = innerR * 0.89
+
+                // 4. Optional soft champagne-gold outer glow when armed
+                if isArmed {
+                    context.stroke(
+                        Path(ellipseIn: bgRect.insetBy(dx: 2.5, dy: 2.5)),
+                        with: .color(PokerColors.gold.opacity(0.42)),
+                        lineWidth: 5.0
+                    )
+                }
+
+                // 5. Crisp outer metallic champagne-gold rim drawn over the ticks
+                let rimColor = isArmed ? Color(hex: 0xFFE599) : PokerColors.gold.opacity(0.95)
+                let rimWidth: CGFloat = isArmed ? 3.0 : max(2.4, r * 0.055)
                 context.stroke(
-                    Path(ellipseIn: CGRect(x: cx - microR, y: cy - microR, width: microR * 2, height: microR * 2)),
-                    with: .color(PokerColors.gold.opacity(0.28)),
-                    lineWidth: 0.8
+                    Path(ellipseIn: bgRect.insetBy(dx: rimWidth / 2, dy: rimWidth / 2)),
+                    with: .color(rimColor),
+                    lineWidth: rimWidth
                 )
             }
 
