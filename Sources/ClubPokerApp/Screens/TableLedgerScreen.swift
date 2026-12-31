@@ -148,10 +148,9 @@ struct TableLedgerScreen: View {
             .accessibilityLabel("Hand History")
 
             if let data = ledger {
-                ShareLink(
-                    item: formatTableLedgerShareText(data),
-                    subject: Text("\(data.tableName) Table Ledger")
-                ) {
+                Button {
+                    exportTableLedgerCard(data)
+                } label: {
                     Image(systemName: "square.and.arrow.up")
                         .font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(PokerColors.gold)
@@ -537,6 +536,27 @@ struct TableLedgerScreen: View {
         }
         loading = false
     }
+    @MainActor
+    private func exportTableLedgerCard(_ data: TableLedgerResponse) {
+        let cardView = TableLedgerShareCardView(data: data)
+            .frame(width: 380)
+            .padding(12)
+            .background(PokerColors.deepBg)
+        let renderer = ImageRenderer(content: cardView)
+        renderer.scale = 3.0
+        if let pngData = renderer.uiImage?.pngData() {
+            let url = FileManager.default.temporaryDirectory
+                .appendingPathComponent("table_\(data.tableId)_ledger.png")
+            do {
+                try pngData.write(to: url, options: .atomic)
+                awardsSharePayload = AwardsSharePayload(items: [url])
+                return
+            } catch {
+                // Fall back to text share below
+            }
+        }
+        awardsSharePayload = AwardsSharePayload(items: [formatTableLedgerShareText(data)])
+    }
 }
 
 private struct AwardsSharePayload: Identifiable {
@@ -672,6 +692,151 @@ private struct TableLedgerRowView: View {
     }
 }
 
+private struct TableLedgerShareCardView: View {
+    let data: TableLedgerResponse
+
+    var body: some View {
+        let statusUpper = data.status.uppercased()
+        let isLive = statusUpper == "RUNNING" || statusUpper == "ACTIVE"
+        let isPaused = statusUpper == "PAUSED"
+        let isLiveOrPaused = isLive || isPaused
+        let statusLabel = isLive ? "LIVE" : (isPaused ? "PAUSED" : "FINAL")
+        let outLabel = isLiveOrPaused ? "Stack" : "Out"
+        let sorted = data.rows.sorted { lhs, rhs in
+            if lhs.netDelta != rhs.netDelta { return lhs.netDelta > rhs.netDelta }
+            return lhs.displayName.lowercased() < rhs.displayName.lowercased()
+        }
+        let subtitleParts: [String] = [
+            data.clubName?.trimmingCharacters(in: .whitespacesAndNewlines),
+            "\(data.variant.uppercased()) \(data.smallBlind)/\(data.bigBlind)",
+        ].compactMap { ($0?.isEmpty == false) ? $0 : nil }
+
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                Text("♠")
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundColor(PokerColors.gold)
+                    .frame(width: 34, height: 34)
+                    .background(PokerColors.feltCenter)
+                    .clipShape(Circle())
+                    .overlay(Circle().strokeBorder(PokerColors.gold.opacity(0.6), lineWidth: 1))
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(data.tableName)
+                        .font(.system(size: 15.5, weight: .bold))
+                        .foregroundColor(PokerColors.textPrimary)
+                        .lineLimit(1)
+                    Text(subtitleParts.joined(separator: " • "))
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(PokerColors.gold)
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 4)
+
+                PokerStatusPill(
+                    text: statusLabel,
+                    tone: isLive ? .live : (isPaused ? .gold : .neutral),
+                    leadingDot: isLive
+                )
+            }
+
+            if data.showSummaryTotals {
+                HStack {
+                    cardStat("Players", "\(sorted.count)")
+                    Spacer()
+                    cardStat("Chips In", formatLedgerChips(data.totalBuyIn))
+                    Spacer()
+                    cardStat(isLiveOrPaused ? "Stacks" : "Chips Out", formatLedgerChips(data.totalChipsOut))
+                    if let pool = data.totalClubPoolChips, pool > 0 {
+                        Spacer()
+                        cardStat("Club Pool", formatLedgerChips(pool), color: PokerColors.goldBright)
+                    }
+                }
+                .padding(11)
+                .background(Color.black.opacity(0.24))
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+            }
+
+            VStack(spacing: 0) {
+                HStack {
+                    Text("Player")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Text("In")
+                        .frame(width: 56, alignment: .trailing)
+                    Text(outLabel)
+                        .frame(width: 56, alignment: .trailing)
+                    Text("Net")
+                        .frame(width: 66, alignment: .trailing)
+                }
+                .font(.system(size: 10.5, weight: .bold))
+                .foregroundColor(PokerColors.gold)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .background(Color.white.opacity(0.06))
+
+                ForEach(Array(sorted.enumerated()), id: \.element.userId) { idx, row in
+                    let netColor: Color = row.netDelta > 0
+                        ? PokerColors.signalGood
+                        : (row.netDelta < 0 ? PokerColors.signalPoor : PokerColors.textMuted)
+                    let netText = row.netDelta > 0 ? "+\(formatLedgerChips(row.netDelta))" : formatLedgerChips(row.netDelta)
+
+                    HStack {
+                        Text(row.displayName)
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundColor(PokerColors.textPrimary)
+                            .lineLimit(1)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Text(formatLedgerChips(row.chipsIn))
+                            .font(.system(size: 11.5, design: .monospaced))
+                            .foregroundColor(PokerColors.textMuted)
+                            .frame(width: 56, alignment: .trailing)
+                        Text(formatLedgerChips(row.chipsOut))
+                            .font(.system(size: 11.5, design: .monospaced))
+                            .foregroundColor(PokerColors.textPrimary)
+                            .frame(width: 56, alignment: .trailing)
+                        Text(netText)
+                            .font(.system(size: 12, weight: .bold, design: .monospaced))
+                            .foregroundColor(netColor)
+                            .frame(width: 66, alignment: .trailing)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
+                    .background(idx % 2 == 0 ? Color.clear : Color.white.opacity(0.025))
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10)
+                    .strokeBorder(PokerColors.borderSubtle, lineWidth: 1)
+            )
+
+            Text("Play Chips • No Cash Value • acekicker.app")
+                .font(.system(size: 10, weight: .medium))
+                .foregroundColor(PokerColors.textMuted)
+                .frame(maxWidth: .infinity, alignment: .center)
+        }
+        .padding(16)
+        .background(Color(hex: 0x0A1F17))
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(PokerColors.gold.opacity(0.45), lineWidth: 1.2)
+        )
+    }
+
+    private func cardStat(_ label: String, _ value: String, color: Color = PokerColors.textPrimary) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label)
+                .font(.system(size: 9.5, weight: .medium))
+                .foregroundColor(PokerColors.textMuted)
+            Text(value)
+                .font(.system(size: 13.5, weight: .bold).monospacedDigit())
+                .foregroundColor(color)
+        }
+    }
+}
+
 private func formatLedgerChips(_ value: Int64) -> String {
     let fmt = NumberFormatter()
     fmt.numberStyle = .decimal
@@ -679,7 +844,15 @@ private func formatLedgerChips(_ value: Int64) -> String {
     return fmt.string(from: NSNumber(value: value)) ?? "\(value)"
 }
 
-private func formatTableLedgerShareText(_ data: TableLedgerResponse) -> String {
+private func padRight(_ text: String, to width: Int) -> String {
+    text.count >= width ? text : text + String(repeating: " ", count: width - text.count)
+}
+
+private func padLeft(_ text: String, to width: Int) -> String {
+    text.count >= width ? text : String(repeating: " ", count: width - text.count) + text
+}
+
+func formatTableLedgerShareText(_ data: TableLedgerResponse) -> String {
     let statusUpper = data.status.uppercased()
     let isLiveOrPaused = statusUpper == "RUNNING" || statusUpper == "ACTIVE" || statusUpper == "PAUSED"
     let statusLabel: String
@@ -696,7 +869,7 @@ private func formatTableLedgerShareText(_ data: TableLedgerResponse) -> String {
     }
 
     var lines: [String] = [
-        "♠️ \(data.tableName) (\(statusLabel))",
+        "♠️ *\(data.tableName)* (\(statusLabel))",
     ]
     var metaParts: [String] = []
     if let club = data.clubName?.trimmingCharacters(in: .whitespacesAndNewlines), !club.isEmpty {
@@ -704,7 +877,7 @@ private func formatTableLedgerShareText(_ data: TableLedgerResponse) -> String {
     }
     metaParts.append("\(sorted.count) player\(sorted.count == 1 ? "" : "s")")
     if data.showSummaryTotals {
-        metaParts.append("Total \(formatLedgerChips(data.totalBuyIn))")
+        metaParts.append("Chips In \(formatLedgerChips(data.totalBuyIn))")
         if let pool = data.totalClubPoolChips, pool > 0 {
             metaParts.append("Club Pool \(formatLedgerChips(pool))")
         }
@@ -712,12 +885,38 @@ private func formatTableLedgerShareText(_ data: TableLedgerResponse) -> String {
     lines.append(metaParts.joined(separator: " • "))
     lines.append("")
 
-    for r in sorted {
-        let dot = r.netDelta > 0 ? "🟢" : (r.netDelta < 0 ? "🔴" : "⚪️")
-        let net = r.netDelta > 0 ? "+\(formatLedgerChips(r.netDelta))" : formatLedgerChips(r.netDelta)
-        lines.append("\(dot) \(r.displayName): \(net)")
-        let handsSuffix = r.handsPlayed > 0 ? " • \(r.handsPlayed)h" : ""
-        lines.append("   In \(formatLedgerChips(r.chipsIn)) → \(outLabel) \(formatLedgerChips(r.chipsOut))\(handsSuffix)")
+    if !sorted.isEmpty {
+        let rawIn = sorted.map { formatLedgerChips($0.chipsIn) }
+        let rawOut = sorted.map { formatLedgerChips($0.chipsOut) }
+        let rawNet = sorted.map { $0.netDelta > 0 ? "+\(formatLedgerChips($0.netDelta))" : formatLedgerChips($0.netDelta) }
+
+        let inW = max(2, rawIn.map(\.count).max() ?? 2)
+        let outW = max(outLabel.count, rawOut.map(\.count).max() ?? outLabel.count)
+        let netW = max(3, rawNet.map(\.count).max() ?? 3)
+        let gap = (12 + 6 + inW + outW + netW <= 36) ? "  " : " "
+        let maxNameW = min(12, max(8, 36 - (gap.count * 3 + inW + outW + netW)))
+        let truncNames = sorted.map { row -> String in
+            let trimmed = row.displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+            let safe = trimmed.isEmpty ? "Player" : trimmed
+            return safe.count > maxNameW ? String(safe.prefix(maxNameW - 1)) + "…" : safe
+        }
+        let nameW = max(6, min(maxNameW, truncNames.map(\.count).max() ?? 6))
+
+        let header = padRight("Player", to: nameW) + gap +
+            padLeft("In", to: inW) + gap +
+            padLeft(outLabel, to: outW) + gap +
+            padLeft("Net", to: netW)
+        lines.append("```")
+        lines.append(header)
+        lines.append(String(repeating: "─", count: header.count))
+        for idx in sorted.indices {
+            let rowLine = padRight(truncNames[idx], to: nameW) + gap +
+                padLeft(rawIn[idx], to: inW) + gap +
+                padLeft(rawOut[idx], to: outW) + gap +
+                padLeft(rawNet[idx], to: netW)
+            lines.append(rowLine)
+        }
+        lines.append("```")
     }
 
     if data.showSummaryTotals && data.netCheck != 0 {

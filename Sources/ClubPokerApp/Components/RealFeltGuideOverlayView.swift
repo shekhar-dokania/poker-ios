@@ -33,8 +33,8 @@ struct RealFeltGuideOverlayView: View {
         GuideItem(
             id: 4,
             icon: "dial.medium.fill",
-            title: "Bet / Call / Raise Wheel",
-            detail: "Drag the chip wheel upward onto the table to Bet, Call, or Raise. Tap arc wedges or slide along the arc to size."
+            title: "360° Betting Wheel",
+            detail: "Spin anywhere on the 360° ring to size smoothly, tap rim presets or hold −/+ to fine-tune, and tap or flick the center chip up to bet."
         ),
         GuideItem(
             id: 5,

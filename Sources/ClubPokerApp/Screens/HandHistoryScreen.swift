@@ -35,6 +35,50 @@ func computePreviewStepCount(for tab: PreviewStreetTab, in replay: HandReplayVie
     return tab == .pre ? 0 : timeline.count
 }
 
+func mergeFreshHandHistoryPage(
+    fresh: [HandHistorySummary],
+    existing: [HandHistorySummary]
+) -> [HandHistorySummary] {
+    if existing.isEmpty { return fresh }
+    let freshIds = Set(fresh.map(\.handId))
+    let older = existing.filter { !freshIds.contains($0.handId) }
+    return fresh + older
+}
+
+@MainActor
+private final class HandHistoryListMemoryCache {
+    static let shared = HandHistoryListMemoryCache()
+    private static let maxEntries = 20
+
+    struct Entry {
+        var hands: [HandHistorySummary]
+        var hasMore: Bool
+        var anchorHandId: Int64?
+    }
+
+    private var entries: [String: Entry] = [:]
+    private var order: [String] = []
+
+    func get(_ key: String) -> Entry? {
+        entries[key]
+    }
+
+    func put(_ key: String, hands: [HandHistorySummary], hasMore: Bool, anchorHandId: Int64? = nil, preserveAnchor: Bool = false) {
+        let resolvedAnchor = preserveAnchor ? entries[key]?.anchorHandId : anchorHandId
+        entries[key] = Entry(hands: hands, hasMore: hasMore, anchorHandId: resolvedAnchor)
+        order.removeAll { $0 == key }
+        order.append(key)
+        while order.count > Self.maxEntries {
+            let oldest = order.removeFirst()
+            entries.removeValue(forKey: oldest)
+        }
+    }
+
+    func clearAnchor(_ key: String) {
+        entries[key]?.anchorHandId = nil
+    }
+}
+
 struct HandHistoryScreen: View {
     let api: PokerApiClient
     let session: UserSession
@@ -59,6 +103,16 @@ struct HandHistoryScreen: View {
     @State private var errorMessage: String?
     @State private var shareHandId: ShareTarget?
     @State private var showFairDealGuide = false
+    @State private var hasRestoredScroll = false
+
+    private var cacheKey: String {
+        "\(session.serverUrl)|\(session.userId)|\(tableIdOrCode)"
+    }
+
+    private func openReplayPreservingScroll(_ handId: Int64) {
+        HandHistoryListMemoryCache.shared.put(cacheKey, hands: hands, hasMore: hasMore, anchorHandId: handId)
+        onOpenReplay(handId)
+    }
 
     private struct ShareTarget: Identifiable {
         let id: Int64
@@ -114,7 +168,11 @@ struct HandHistoryScreen: View {
         .background(PokerColors.deepBg.ignoresSafeArea())
         .task(id: "\(tableIdOrCode)|\(session.userId)|\(session.serverUrl)") {
             fourColorDeck = UserPreferencesStore().loadDisplayPrefs().fourColorDeck
-            await loadFirstPageAsync()
+            if hands.isEmpty, let cached = HandHistoryListMemoryCache.shared.get(cacheKey) {
+                hands = cached.hands
+                hasMore = cached.hasMore
+            }
+            await loadFirstPageAsync(mergeExisting: !hands.isEmpty)
         }
         .sheet(isPresented: $showFairDealGuide) {
             FairDealSecuritySheetView(
@@ -364,138 +422,162 @@ struct HandHistoryScreen: View {
     // MARK: - Bottom Scrollable Hands List
 
     private var handsListSection: some View {
-        ScrollView {
-            LazyVStack(spacing: 10) {
-                if loadingInitial && hands.isEmpty {
-                    PokerStateCardView(
-                        kind: .loading,
-                        title: "Loading Hands",
-                        message: "Fetching completed hands for this table…"
-                    )
-                } else if let errorMessage, hands.isEmpty {
-                    PokerStateCardView(
-                        kind: .error,
-                        title: "Couldn't Load Hand History",
-                        message: errorMessage,
-                        retryTitle: "Retry",
-                        onRetry: { Task { await loadFirstPageAsync() } }
-                    )
-                } else if hands.isEmpty {
-                    PokerStateCardView(
-                        kind: .empty,
-                        title: "No Hands Recorded Yet",
-                        message: "Completed hands at this table will appear here with pot totals, chip results, and full street-by-street replays.",
-                        systemImage: "suit.spade.fill"
-                    )
-                } else {
-                    let topSwings = selectSessionTopSwings(hands: hands)
-                    if !topSwings.isEmpty {
-                        VStack(alignment: .leading, spacing: 8) {
-                            PokerSectionHeader(
-                                title: "Key Hands",
-                                systemImage: "flame.fill",
-                                badgeText: "\(topSwings.count)"
-                            )
-                            .padding(.horizontal, 2)
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(spacing: 10) {
+                    if loadingInitial && hands.isEmpty {
+                        PokerStateCardView(
+                            kind: .loading,
+                            title: "Loading Hands",
+                            message: "Fetching completed hands for this table…"
+                        )
+                    } else if let errorMessage, hands.isEmpty {
+                        PokerStateCardView(
+                            kind: .error,
+                            title: "Couldn't Load Hand History",
+                            message: errorMessage,
+                            retryTitle: "Retry",
+                            onRetry: { Task { await loadFirstPageAsync() } }
+                        )
+                    } else if hands.isEmpty {
+                        PokerStateCardView(
+                            kind: .empty,
+                            title: "No Hands Recorded Yet",
+                            message: "Completed hands at this table will appear here with pot totals, chip results, and full street-by-street replays.",
+                            systemImage: "suit.spade.fill"
+                        )
+                    } else {
+                        let topSwings = selectSessionTopSwings(hands: hands)
+                        if !topSwings.isEmpty {
+                            VStack(alignment: .leading, spacing: 8) {
+                                PokerSectionHeader(
+                                    title: "Key Hands",
+                                    systemImage: "flame.fill",
+                                    badgeText: "\(topSwings.count)"
+                                )
+                                .padding(.horizontal, 2)
 
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                HStack(spacing: 8) {
-                                    ForEach(topSwings) { item in
-                                        let pillTone: PokerPillTone = {
-                                            switch item.toneKey {
-                                            case "win": return .live
-                                            case "loss": return .danger
-                                            default: return .gold
-                                            }
-                                        }()
-                                        let accent: Color = {
-                                            switch item.toneKey {
-                                            case "win": return PokerColors.borderEmerald
-                                            case "loss": return PokerColors.crimsonFold.opacity(0.55)
-                                            default: return PokerColors.borderGold
-                                            }
-                                        }()
-                                        let displayNum = item.hand.handNumber > 0 ? item.hand.handNumber : item.hand.handId
-                                        Button {
-                                            onOpenReplay(item.hand.handId)
-                                        } label: {
-                                            PokerSurfaceCard(
-                                                accentBorder: item.toneKey == "gold",
-                                                cornerRadius: 14,
-                                                padding: 11
-                                            ) {
-                                                VStack(alignment: .leading, spacing: 5) {
-                                                    PokerStatusPill(
-                                                        text: item.tag.uppercased(),
-                                                        tone: pillTone
-                                                    )
-                                                    Text(item.statLabel)
-                                                        .font(.system(size: 14.5, weight: .bold).monospacedDigit())
-                                                        .foregroundColor(PokerColors.textPrimary)
-                                                        .lineLimit(1)
-                                                    Text("Hand #\(displayNum)")
-                                                        .font(.system(size: 11, weight: .medium).monospacedDigit())
-                                                        .foregroundColor(PokerColors.textMuted)
-                                                        .lineLimit(1)
+                                ScrollView(.horizontal, showsIndicators: false) {
+                                    HStack(spacing: 8) {
+                                        ForEach(topSwings) { item in
+                                            let pillTone: PokerPillTone = {
+                                                switch item.toneKey {
+                                                case "win": return .live
+                                                case "loss": return .danger
+                                                default: return .gold
                                                 }
+                                            }()
+                                            let accent: Color = {
+                                                switch item.toneKey {
+                                                case "win": return PokerColors.borderEmerald
+                                                case "loss": return PokerColors.crimsonFold.opacity(0.55)
+                                                default: return PokerColors.borderGold
+                                                }
+                                            }()
+                                            let displayNum = item.hand.handNumber > 0 ? item.hand.handNumber : item.hand.handId
+                                            Button {
+                                                openReplayPreservingScroll(item.hand.handId)
+                                            } label: {
+                                                PokerSurfaceCard(
+                                                    accentBorder: item.toneKey == "gold",
+                                                    cornerRadius: 14,
+                                                    padding: 11
+                                                ) {
+                                                    VStack(alignment: .leading, spacing: 5) {
+                                                        PokerStatusPill(
+                                                            text: item.tag.uppercased(),
+                                                            tone: pillTone
+                                                        )
+                                                        Text(item.statLabel)
+                                                            .font(.system(size: 14.5, weight: .bold).monospacedDigit())
+                                                            .foregroundColor(PokerColors.textPrimary)
+                                                            .lineLimit(1)
+                                                        Text("Hand #\(displayNum)")
+                                                            .font(.system(size: 11, weight: .medium).monospacedDigit())
+                                                            .foregroundColor(PokerColors.textMuted)
+                                                            .lineLimit(1)
+                                                    }
+                                                }
+                                                .frame(width: 148)
+                                                .overlay(
+                                                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                                        .strokeBorder(accent, lineWidth: 1)
+                                                )
                                             }
-                                            .frame(width: 148)
-                                            .overlay(
-                                                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                                    .strokeBorder(accent, lineWidth: 1)
-                                            )
+                                            .buttonStyle(.plain)
+                                            .accessibilityIdentifier("history_swing_card_\(item.hand.handId)")
                                         }
-                                        .buttonStyle(.plain)
-                                        .accessibilityIdentifier("history_swing_card_\(item.hand.handId)")
                                     }
                                 }
+                                .accessibilityIdentifier("history_top_swings_strip")
                             }
-                            .accessibilityIdentifier("history_top_swings_strip")
+                            .padding(.bottom, 4)
                         }
-                        .padding(.bottom, 4)
+
+                        ForEach(hands, id: \.handId) { item in
+                            HandSummaryCardView(
+                                item: item,
+                                isSelected: false,
+                                fourColorDeck: fourColorDeck,
+                                bookmarkBusy: bookmarkBusyIds.contains(item.handId),
+                                onSelect: {
+                                    openReplayPreservingScroll(item.handId)
+                                },
+                                onToggleBookmark: {
+                                    toggleBookmark(for: item)
+                                },
+                                onShare: {
+                                    shareHandId = ShareTarget(id: item.handId)
+                                },
+                                onOpenReplay: {
+                                    openReplayPreservingScroll(item.handId)
+                                }
+                            )
+                            .id(item.handId)
+                        }
+
+                        if hasMore {
+                            PokerSecondaryButton(
+                                "Load Older Hands",
+                                isLoading: loadingOlder,
+                                isDisabled: loadingOlder,
+                                action: loadOlderHands
+                            )
+                            .padding(.vertical, 6)
+                        }
                     }
 
-                    ForEach(hands, id: \.handId) { item in
-                        HandSummaryCardView(
-                            item: item,
-                            isSelected: false,
-                            fourColorDeck: fourColorDeck,
-                            bookmarkBusy: bookmarkBusyIds.contains(item.handId),
-                            onSelect: {
-                                onOpenReplay(item.handId)
-                            },
-                            onToggleBookmark: {
-                                toggleBookmark(for: item)
-                            },
-                            onShare: {
-                                shareHandId = ShareTarget(id: item.handId)
-                            },
-                            onOpenReplay: {
-                                onOpenReplay(item.handId)
-                            }
-                        )
-                    }
-
-                    if hasMore {
-                        PokerSecondaryButton(
-                            "Load Older Hands",
-                            isLoading: loadingOlder,
-                            isDisabled: loadingOlder,
-                            action: loadOlderHands
-                        )
-                        .padding(.vertical, 6)
+                    Spacer().frame(height: 16)
+                }
+                .frame(maxWidth: 760)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 14)
+                .padding(.top, 10)
+            }
+            .refreshable {
+                HandHistoryListMemoryCache.shared.clearAnchor(cacheKey)
+                await loadFirstPageAsync(mergeExisting: false)
+            }
+            .onAppear {
+                if !hasRestoredScroll,
+                   let anchor = HandHistoryListMemoryCache.shared.get(cacheKey)?.anchorHandId,
+                   hands.contains(where: { $0.handId == anchor }) {
+                    hasRestoredScroll = true
+                    DispatchQueue.main.async {
+                        proxy.scrollTo(anchor, anchor: .center)
                     }
                 }
-
-                Spacer().frame(height: 16)
             }
-            .frame(maxWidth: 760)
-            .frame(maxWidth: .infinity)
-            .padding(.horizontal, 14)
-            .padding(.top, 10)
-        }
-        .refreshable {
-            await loadFirstPageAsync()
+            .onChange(of: hands.count) { _, _ in
+                if !hasRestoredScroll,
+                   let anchor = HandHistoryListMemoryCache.shared.get(cacheKey)?.anchorHandId,
+                   hands.contains(where: { $0.handId == anchor }) {
+                    hasRestoredScroll = true
+                    DispatchQueue.main.async {
+                        proxy.scrollTo(anchor, anchor: .center)
+                    }
+                }
+            }
         }
     }
 
@@ -611,7 +693,7 @@ struct HandHistoryScreen: View {
         }
     }
 
-    private func loadFirstPageAsync() async {
+    private func loadFirstPageAsync(mergeExisting: Bool = false) async {
         loadingInitial = true
         errorMessage = nil
         let res = await api.listTableHands(
@@ -622,9 +704,13 @@ struct HandHistoryScreen: View {
         )
         switch res {
         case let .success(list):
-            hands = list
-            hasMore = hasMoreHandHistoryPages(returnedCount: list.count)
-            let targetId = selectedHandId.flatMap { cur in list.contains(where: { $0.handId == cur }) ? cur : nil } ?? list.first?.handId
+            let resolved = (mergeExisting && !hands.isEmpty) ? mergeFreshHandHistoryPage(fresh: list, existing: hands) : list
+            hands = resolved
+            hasMore = (mergeExisting && resolved.count > list.count)
+                ? (hasMore || hasMoreHandHistoryPages(returnedCount: list.count))
+                : hasMoreHandHistoryPages(returnedCount: list.count)
+            HandHistoryListMemoryCache.shared.put(cacheKey, hands: resolved, hasMore: hasMore, preserveAnchor: mergeExisting)
+            let targetId = selectedHandId.flatMap { cur in resolved.contains(where: { $0.handId == cur }) ? cur : nil } ?? resolved.first?.handId
             if let targetId {
                 await selectHandAsync(targetId)
             }
@@ -663,6 +749,7 @@ struct HandHistoryScreen: View {
                 } else {
                     hands.append(contentsOf: fresh)
                     hasMore = hasMoreHandHistoryPages(returnedCount: older.count)
+                    HandHistoryListMemoryCache.shared.put(cacheKey, hands: hands, hasMore: hasMore, preserveAnchor: true)
                 }
             case let .failure(err):
                 if !isBenignCancellationError(err) {
@@ -696,6 +783,7 @@ struct HandHistoryScreen: View {
             case let .success(confirmed):
                 if let currentIdx = hands.firstIndex(where: { $0.handId == handId }) {
                     hands[currentIdx].bookmarked = confirmed
+                    HandHistoryListMemoryCache.shared.put(cacheKey, hands: hands, hasMore: hasMore, preserveAnchor: true)
                 }
             case let .failure(err):
                 if let currentIdx = hands.firstIndex(where: { $0.handId == handId }) {

@@ -65,6 +65,44 @@ public struct TableCreationDefaults: Sendable, Equatable {
     }
 }
 
+public enum WheelDialSensitivity: String, CaseIterable, Sendable, Equatable {
+    case precise
+    case balanced
+    case fast
+
+    public var label: String {
+        switch self {
+        case .precise: return "Precise"
+        case .balanced: return "Balanced"
+        case .fast: return "Fast"
+        }
+    }
+
+    public var speedMultiplier: Float {
+        switch self {
+        case .precise: return 0.65
+        case .balanced: return 1.0
+        case .fast: return 1.45
+        }
+    }
+
+    public var degreesPerTick: Float {
+        switch self {
+        case .precise: return 13.0
+        case .balanced: return 10.0
+        case .fast: return 7.5
+        }
+    }
+
+    public static func fromKey(_ raw: String?) -> WheelDialSensitivity {
+        guard let key = raw?.lowercased() else { return .balanced }
+        return Self(rawValue: key) ?? .balanced
+    }
+}
+
+public let defaultPreflopPresets: [Float] = [2.2, 2.5, 3.0]
+public let defaultPostflopPresets: [Int] = [33, 50, 75]
+
 public struct GameplayDisplayPrefs: Sendable, Equatable {
     public var fourColorDeck: Bool
     public var displayInBigBlinds: Bool
@@ -85,6 +123,9 @@ public struct GameplayDisplayPrefs: Sendable, Equatable {
     public var showHandStrength: Bool
     public var tableScreenPrivacy: Bool
     public var showLiveActivityCards: Bool
+    public var wheelDialSensitivity: WheelDialSensitivity
+    public var customPreflopPresets: [Float]
+    public var customPostflopPresets: [Int]
 
     public init(
         fourColorDeck: Bool = true,
@@ -105,7 +146,10 @@ public struct GameplayDisplayPrefs: Sendable, Equatable {
         showTableHud: Bool = true,
         showHandStrength: Bool = true,
         tableScreenPrivacy: Bool = false,
-        showLiveActivityCards: Bool = true
+        showLiveActivityCards: Bool = true,
+        wheelDialSensitivity: WheelDialSensitivity = .balanced,
+        customPreflopPresets: [Float] = defaultPreflopPresets,
+        customPostflopPresets: [Int] = defaultPostflopPresets
     ) {
         self.fourColorDeck = fourColorDeck
         self.displayInBigBlinds = displayInBigBlinds
@@ -126,6 +170,9 @@ public struct GameplayDisplayPrefs: Sendable, Equatable {
         self.showHandStrength = showHandStrength
         self.tableScreenPrivacy = tableScreenPrivacy
         self.showLiveActivityCards = showLiveActivityCards
+        self.wheelDialSensitivity = wheelDialSensitivity
+        self.customPreflopPresets = customPreflopPresets
+        self.customPostflopPresets = customPostflopPresets
     }
 }
 
@@ -175,6 +222,9 @@ public final class UserPreferencesStore {
         static let tblMissStraddle = "club_poker.prefs.tbl_miss_straddle"
         static let tblRequireBuyinApproval = "club_poker.prefs.tbl_require_buyin_approval"
         static let biometricAppLockEnabled = "biometric_app_lock_enabled"
+        static let wheelDialSensitivity = "club_poker.prefs.wheel_dial_sensitivity"
+        static let customPreflopPresets = "club_poker.prefs.custom_preflop_presets"
+        static let customPostflopPresets = "club_poker.prefs.custom_postflop_presets"
     }
 
     private let defaults: UserDefaults
@@ -218,8 +268,43 @@ public final class UserPreferencesStore {
             showTableHud: boolOrDefault(Keys.showTableHud, defaultValue: true),
             showHandStrength: boolOrDefault(Keys.showHandStrength, defaultValue: true),
             tableScreenPrivacy: boolOrDefault(Keys.tableScreenPrivacy, defaultValue: false),
-            showLiveActivityCards: boolOrDefault(Keys.showLiveActivityCards, defaultValue: true)
+            showLiveActivityCards: boolOrDefault(Keys.showLiveActivityCards, defaultValue: true),
+            wheelDialSensitivity: WheelDialSensitivity.fromKey(defaults.string(forKey: Keys.wheelDialSensitivity)),
+            customPreflopPresets: parsePreflopPresets(defaults.string(forKey: Keys.customPreflopPresets)),
+            customPostflopPresets: parsePostflopPresets(defaults.string(forKey: Keys.customPostflopPresets))
         )
+    }
+
+    private func parsePreflopPresets(_ raw: String?) -> [Float] {
+        guard let parts = raw?.split(separator: ",") else { return defaultPreflopPresets }
+        let vals = parts.compactMap { Float($0.trimmingCharacters(in: .whitespaces)) }.filter { $0 > 0 }
+        return vals.count == 3 ? vals.sorted() : defaultPreflopPresets
+    }
+
+    private func parsePostflopPresets(_ raw: String?) -> [Int] {
+        guard let parts = raw?.split(separator: ",") else { return defaultPostflopPresets }
+        let vals = parts.compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }.filter { $0 > 0 }
+        return vals.count == 3 ? vals.sorted() : defaultPostflopPresets
+    }
+
+    public func setWheelDialSensitivity(_ sensitivity: WheelDialSensitivity) {
+        defaults.set(sensitivity.rawValue, forKey: Keys.wheelDialSensitivity)
+    }
+
+    public func setCustomPreflopPresets(_ presets: [Float]) {
+        let clean = presets.count == 3 ? presets.sorted() : defaultPreflopPresets
+        defaults.set(clean.map { String($0) }.joined(separator: ","), forKey: Keys.customPreflopPresets)
+    }
+
+    public func setCustomPostflopPresets(_ presets: [Int]) {
+        let clean = presets.count == 3 ? presets.sorted() : defaultPostflopPresets
+        defaults.set(clean.map { String($0) }.joined(separator: ","), forKey: Keys.customPostflopPresets)
+    }
+
+    public func resetBettingWheelPrefs() {
+        defaults.set(WheelDialSensitivity.balanced.rawValue, forKey: Keys.wheelDialSensitivity)
+        defaults.set(defaultPreflopPresets.map { String($0) }.joined(separator: ","), forKey: Keys.customPreflopPresets)
+        defaults.set(defaultPostflopPresets.map { String($0) }.joined(separator: ","), forKey: Keys.customPostflopPresets)
     }
 
     public func setFourColorDeck(_ enabled: Bool) {

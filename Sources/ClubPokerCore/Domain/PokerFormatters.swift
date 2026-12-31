@@ -129,34 +129,56 @@ public func computeBetSizingPresets(
     allowAllIn: Bool = true,
     variant: GameVariant = .nlh,
     playerStreetBet: Int64 = 0,
-    smallBlind: Int64 = 0
+    smallBlind: Int64 = 0,
+    customPreflopMultipliers: [Float]? = nil,
+    customPostflopPotPcts: [Int]? = nil
 ) -> [BetSizingPreset] {
     let safeBb = max(1, bigBlind)
     let safePot = max(safeBb, potTotal)
     let chipUnit = computeTableChipUnit(smallBlind: smallBlind, bigBlind: safeBb)
+    let validPreflop: [Float]? = {
+        guard let list = customPreflopMultipliers, list.count == 3, list.allSatisfy({ $0 > 0 }) else { return nil }
+        return list.sorted()
+    }()
+    let validPostflop: [Int]? = {
+        guard let list = customPostflopPotPcts, list.count == 3, list.allSatisfy({ $0 > 0 }) else { return nil }
+        return list.sorted()
+    }()
+    let formatMultLabel: (Float) -> String = { m in
+        let tenths = Int((m * 10).rounded())
+        return (tenths % 10 == 0) ? "\(tenths / 10)x" : "\(tenths / 10).\(tenths % 10)x"
+    }
 
     var raw: [(String, Int64)] = []
     if variant.isOmaha {
         let callAmt = max(0, currentBet - playerStreetBet)
         let potAfterCall = max(safeBb, safePot + callAmt)
-        if callAmt > 0 {
-            raw.append(("Min", minRaise))
-        } else {
-            raw.append(("1/3", roundToChipUnit(currentBet + potAfterCall / 3, chipUnit: chipUnit)))
+        let filteredPloPcts = validPostflop?.filter { (1...99).contains($0) }
+        let ploPcts = (filteredPloPcts?.count ?? 0) >= 2 ? filteredPloPcts! : [33, 50, 75]
+        let pickedPcts = callAmt > 0 ? Array(ploPcts.suffix(2)) : Array(ploPcts.prefix(3))
+        for pct in pickedPcts {
+            raw.append(("\(pct)%", roundToChipUnit(currentBet + (potAfterCall * Int64(pct)) / 100, chipUnit: chipUnit)))
         }
-        raw.append(("1/2", roundToChipUnit(currentBet + potAfterCall / 2, chipUnit: chipUnit)))
-        raw.append(("3/4", roundToChipUnit(currentBet + (potAfterCall * 3) / 4, chipUnit: chipUnit)))
-        raw.append(("Pot", maxTotal))
         if allowAllIn {
             raw.append(("All-In", maxTotal))
+        } else {
+            raw.append(("Pot", maxTotal))
         }
     } else if street == .preflop {
         if currentBet <= safeBb {
-            let open22 = roundToChipUnit((safeBb * 22) / 10, chipUnit: chipUnit)
-            let open22Label = (open22 == safeBb * 2) ? "2x" : "2.2x"
-            raw.append((open22Label, open22))
-            raw.append(("2.5x", roundToChipUnit((safeBb * 25) / 10, chipUnit: chipUnit)))
-            raw.append(("3x", safeBb * 3))
+            if let validPreflop {
+                for mult in validPreflop {
+                    let target = roundToChipUnit(Int64(Double(safeBb) * Double(mult)), chipUnit: chipUnit)
+                    let label = (target == safeBb * 2 && mult > 2.0 && mult < 2.3) ? "2x" : formatMultLabel(mult)
+                    raw.append((label, target))
+                }
+            } else {
+                let open22 = roundToChipUnit((safeBb * 22) / 10, chipUnit: chipUnit)
+                let open22Label = (open22 == safeBb * 2) ? "2x" : "2.2x"
+                raw.append((open22Label, open22))
+                raw.append(("2.5x", roundToChipUnit((safeBb * 25) / 10, chipUnit: chipUnit)))
+                raw.append(("3x", safeBb * 3))
+            }
             if allowAllIn {
                 raw.append(("All-In", maxTotal))
             } else {
@@ -181,9 +203,15 @@ public func computeBetSizingPresets(
                 raw.append(("All-In", maxTotal))
             }
         } else {
-            raw.append(("1/3", roundToChipUnit(currentBet + safePot / 3, chipUnit: chipUnit)))
-            raw.append(("1/2", roundToChipUnit(currentBet + safePot / 2, chipUnit: chipUnit)))
-            raw.append(("3/4", roundToChipUnit(currentBet + (safePot * 3) / 4, chipUnit: chipUnit)))
+            if let validPostflop {
+                for pct in validPostflop {
+                    raw.append(("\(pct)%", roundToChipUnit(currentBet + (safePot * Int64(pct)) / 100, chipUnit: chipUnit)))
+                }
+            } else {
+                raw.append(("1/3", roundToChipUnit(currentBet + safePot / 3, chipUnit: chipUnit)))
+                raw.append(("1/2", roundToChipUnit(currentBet + safePot / 2, chipUnit: chipUnit)))
+                raw.append(("3/4", roundToChipUnit(currentBet + (safePot * 3) / 4, chipUnit: chipUnit)))
+            }
             raw.append(("Pot", allowAllIn ? roundToChipUnit(currentBet + safePot, chipUnit: chipUnit) : maxTotal))
             if allowAllIn {
                 raw.append(("All-In", maxTotal))
@@ -201,7 +229,7 @@ public func computeBetSizingPresets(
         return mapped
     }
 
-    // Deduplicate clamped amounts while preserving order and preferring 1/2 over 1/3, and Pot/All-In at top
+    // Deduplicate clamped amounts while preserving order and preferring Pot/All-In at top and higher % over lower %
     var result: [BetSizingPreset] = []
     var indexByAmount: [Int64: Int] = [:]
     for preset in mapped {
@@ -209,7 +237,8 @@ public func computeBetSizingPresets(
             let existing = result[existingIdx]
             let shouldReplace = preset.label == "Pot" ||
                 preset.label == "All-In" ||
-                (existing.label == "1/3" && preset.label == "1/2")
+                (existing.label == "1/3" && preset.label == "1/2") ||
+                (existing.label.hasSuffix("%") && preset.label.hasSuffix("%"))
             if shouldReplace {
                 result[existingIdx] = preset
             }

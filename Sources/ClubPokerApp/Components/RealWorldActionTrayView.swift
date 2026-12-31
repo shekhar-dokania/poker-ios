@@ -110,7 +110,9 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                 allowAllIn: allowAllIn,
                 variant: state.variant,
                 playerStreetBet: hero?.streetBet ?? 0,
-                smallBlind: state.smallBlind
+                smallBlind: state.smallBlind,
+                customPreflopMultipliers: displayPrefs.customPreflopPresets,
+                customPostflopPotPcts: displayPrefs.customPostflopPresets
             )
             : []
         let isPlo4 = state.variant.isOmaha
@@ -154,7 +156,8 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
             bigBlind: bbStep,
             street: state.street,
             maxTotal: maxTotal,
-            isPlo4: isPlo4
+            isPlo4: isPlo4,
+            maxStackTotal: maxStackTotal
         )
         let preActionActive = state.canShowPreActions && hero != nil && enabled
 
@@ -452,6 +455,71 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
                     totalHeight: totalHeight,
                     dividerY: dividerY
                 )
+
+                // 7. Non-blocking In-Felt Casino Numpad (never covers board cards or opponent stacks)
+                if customKeypadOpen && canRaise && state.isHeroTurn {
+                    let matTopY = dividerY + 2.5
+                    let matH = max(156, totalHeight - matTopY)
+                    InFeltCasinoNumpadView(
+                        initialAmount: clampedSelected,
+                        minRaise: minRaise,
+                        maxTotal: maxTotal,
+                        potRaiseAmount: potRaiseAmount,
+                        currentBet: state.currentBet,
+                        potTotal: state.potTotal,
+                        playerStreetBet: hero?.streetBet ?? 0,
+                        bigBlind: bbStep,
+                        smallBlind: state.smallBlind,
+                        street: state.street,
+                        isPlo4: isPlo4,
+                        displayInBigBlinds: displayPrefs.displayInBigBlinds,
+                        maxStackTotal: maxStackTotal,
+                        onDismiss: { customKeypadOpen = false },
+                        onApply: { amount in
+                            raiseMode = true
+                            hasActivelySizedBet = true
+                            selectedWedgeIndex = nil
+                            sliderValue = Double(min(maxTotal, max(minRaise, amount)))
+                            customKeypadOpen = false
+                            feedback.playDetent(playHaptic: displayPrefs.hapticsEnabled)
+                        },
+                        onCommitBet: { amount in
+                            let clampedAmt = min(maxTotal, max(minRaise, amount))
+                            let isAllInCommit = clampedAmt >= maxStackTotal
+                            let kind: ActionKind = isAllInCommit ? .allIn : (state.currentBet > 0 ? .raiseTo : .bet)
+                            let kin = ChipGestureKinematics.smoothSlide(isAllIn: isAllInCommit)
+                            customKeypadOpen = false
+                            if let specForLaunch = computeTrayChipSpec(
+                                hero: hero,
+                                toCall: toCall,
+                                preActionActive: preActionActive,
+                                clampedSelected: clampedAmt,
+                                maxTotal: maxTotal,
+                                maxStackTotal: maxStackTotal,
+                                bbStep: bbStep,
+                                canRaise: canRaise
+                            ) {
+                                feedback.play(
+                                    resolveChipFeedbackCue(actionKind: kind, kinematics: kin),
+                                    playSound: displayPrefs.soundEffectsEnabled,
+                                    playHaptic: displayPrefs.hapticsEnabled
+                                )
+                                triggerHeroBetLaunch(
+                                    spec: specForLaunch,
+                                    kin: kin,
+                                    stackPlacement: stackPlacement,
+                                    totalWidth: totalWidth,
+                                    dividerY: dividerY
+                                )
+                            }
+                            onHeroChipActionKinematics(kin)
+                            onAction(kind, clampedAmt)
+                        }
+                    )
+                    .frame(width: totalWidth, height: matH)
+                    .offset(y: matTopY)
+                    .zIndex(48)
+                }
             }
             .onPreferenceChange(Tier1MatHeightPreferenceKey.self) { h in
                 tier1Height = h
@@ -525,32 +593,6 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
             isScrubbingArc = false
             hasActivelySizedBet = false
             customKeypadOpen = false
-        }
-        .sheet(isPresented: $customKeypadOpen) {
-            CustomBetKeypadSheet(
-                initialAmount: clampedSelected,
-                minRaise: minRaise,
-                maxTotal: maxTotal,
-                potRaiseAmount: potRaiseAmount,
-                currentBet: state.currentBet,
-                potTotal: state.potTotal,
-                playerStreetBet: hero?.streetBet ?? 0,
-                bigBlind: bbStep,
-                smallBlind: state.smallBlind,
-                street: state.street,
-                isPlo4: isPlo4,
-                displayInBigBlinds: displayPrefs.displayInBigBlinds,
-                onApply: { amount in
-                    raiseMode = true
-                    hasActivelySizedBet = true
-                    selectedWedgeIndex = nil
-                    sliderValue = Double(min(maxTotal, max(minRaise, amount)))
-                    customKeypadOpen = false
-                    feedback.playDetent(playHaptic: displayPrefs.hapticsEnabled)
-                }
-            )
-            .presentationDetents([.medium])
-            .presentationDragIndicator(.visible)
         },
             toCall: toCall,
             minRaise: minRaise,
@@ -1257,15 +1299,18 @@ struct RadialBettingWheelView: View {
     let spec: RealWorldChipActionSpec
     let wedges: [RadialPresetWedge]
     let raiseMode: Bool
+    var selectedAmount: Int64? = nil
     let selectedWedgeIndex: Int?
     let canRaise: Bool
     let sliderFraction: Float
     var landmarks: [ArcLandmark] = []
+    var dialSensitivity: WheelDialSensitivity = .balanced
     let enabled: Bool
     let hapticsEnabled: Bool
     let feedback: PokerFeedbackEngine
     let coordinateSpaceName: String
     var onArcDragStateChange: (Bool) -> Void = { _ in }
+    var onRotaryStep: ((_ currentAmount: Int64, _ currentRaiseMode: Bool, _ direction: Int, _ angularSpeedDegPerSec: Float, _ softStopConsumed: Bool) -> RotaryStepResult)? = nil
     let onSliderFractionChange: (Float) -> Void
     let onStepDown: () -> Void
     let onStepUp: () -> Void
@@ -1278,8 +1323,7 @@ struct RadialBettingWheelView: View {
     private enum WheelDragZone {
         case none
         case centerChip
-        case arcSlider
-        case rimButton
+        case ring
     }
 
     @State private var activeZone: WheelDragZone = .none
@@ -1287,11 +1331,18 @@ struct RadialBettingWheelView: View {
     @State private var maxTravel: CGFloat = 0
     @State private var centerMoving: Bool = false
     @State private var centerScale: CGFloat = 1.0
-    @State private var lastHapticBucket: Int = -1
-    @State private var arcStartPos: CGPoint = .zero
-    @State private var lastRimPos: CGPoint = .zero
-    @State private var rimStartPos: CGPoint = .zero
-    @State private var rimMaxTravel: CGFloat = 0
+    @State private var bezelRotationDeg: CGFloat = 0
+    @State private var isSpinningBezel: Bool = false
+    @State private var prevRingAngle: Float = 0
+    @State private var prevRingTime: TimeInterval = 0
+    @State private var totalAbsRotation: Float = 0
+    @State private var tickAccumulator: Float = 0
+    @State private var softStopUntil: TimeInterval = 0
+    @State private var softStopConsumed: Bool = false
+    @State private var liveRotaryAmount: Int64 = 0
+    @State private var liveRotaryRaiseMode: Bool = false
+    @State private var stepperRepeated: Bool = false
+    @State private var stepperRepeatTask: Task<Void, Never>? = nil
     @State private var activeDragFraction: Float? = nil
     @State private var canShuffleState: Bool = false
     @State private var holdShuffleTriggered: Bool = false
@@ -1328,18 +1379,25 @@ struct RadialBettingWheelView: View {
                     )
                 )
 
-                // Subtle 6-tick warm-ivory casino chip motif tucked inside the outer rim bevel
-                let tickInner = outerR - 6
-                let tickOuter = outerR - 1.8
-                let tickColor = Color(hex: 0xFAF0D4).opacity(0.28)
-                for k in 0..<6 {
-                    let a = CGFloat(k) * (.pi / 3.0)
+                // 36 rotating machined dial ticks for tactile 360° rotary feedback
+                let microTickOuter = outerR - 3.0
+                let microTickInnerMajor = outerR - 6.8
+                let microTickInnerMinor = outerR - 4.8
+                for k in 0..<36 {
+                    let deg = CGFloat(k * 10) + bezelRotationDeg
+                    let a = deg * .pi / 180.0
                     let ca = cos(a)
                     let sa = sin(a)
+                    let isMajor = k % 6 == 0
+                    let inner = isMajor ? microTickInnerMajor : microTickInnerMinor
                     var tick = Path()
-                    tick.move(to: CGPoint(x: cx + ca * tickInner, y: cy + sa * tickInner))
-                    tick.addLine(to: CGPoint(x: cx + ca * tickOuter, y: cy + sa * tickOuter))
-                    context.stroke(tick, with: .color(tickColor), style: StrokeStyle(lineWidth: 4.0, lineCap: .butt))
+                    tick.move(to: CGPoint(x: cx + ca * inner, y: cy + sa * inner))
+                    tick.addLine(to: CGPoint(x: cx + ca * microTickOuter, y: cy + sa * microTickOuter))
+                    context.stroke(
+                        tick,
+                        with: .color(isMajor ? Color(hex: 0xFAF0D4).opacity(0.42) : Color(hex: 0xFAF0D4).opacity(0.16)),
+                        style: StrokeStyle(lineWidth: isMajor ? 2.2 : 1.0, lineCap: .round)
+                    )
                 }
 
                 // Crisp champagne gold outer rim
@@ -1600,6 +1658,8 @@ struct RadialBettingWheelView: View {
         .onAppear { canShuffleState = canShuffleHeroStack }
         .onChange(of: canShuffleHeroStack) { _, val in canShuffleState = val }
         .onDisappear {
+            stepperRepeatTask?.cancel()
+            stepperRepeatTask = nil
             holdShuffleTask?.cancel()
             holdShuffleTask = nil
             if holdShuffleTriggered {
@@ -1615,13 +1675,11 @@ struct RadialBettingWheelView: View {
         holdShuffleTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: UInt64(WHEEL_HOLD_SHUFFLE_MS) * 1_000_000)
             guard !Task.isCancelled else { return }
-            let travel: CGFloat = (activeZone == .rimButton) ? rimMaxTravel : maxTravel
-            let moving: Bool = (activeZone == .centerChip) ? centerMoving : false
             if shouldTriggerWheelHoldShuffle(
                 holdDurationMs: WHEEL_HOLD_SHUFFLE_MS,
-                maxTravelPx: travel,
+                maxTravelPx: maxTravel,
                 slopPx: quickTapSlop,
-                isMoving: moving,
+                isMoving: centerMoving,
                 canShuffle: canShuffleState
             ) {
                 holdShuffleTriggered = true
@@ -1685,84 +1743,109 @@ struct RadialBettingWheelView: View {
     private func handleRingChanged(_ value: DragGesture.Value) {
         let cx = wheelSize / 2
         let cy = wheelSize / 2
-        let outerR = wheelSize / 2
-        let trackR = outerR * 0.74
         let pos = value.location
         let dx = pos.x - cx
         let dy = pos.y - cy
         let angleDeg = Float(((atan2(Double(dy), Double(dx)) * 180.0 / .pi) + 360.0).truncatingRemainder(dividingBy: 360.0))
+        let now = value.time.timeIntervalSinceReferenceDate
 
         if activeZone == .none {
-            let currentKnobDeg = Double(RADIAL_ARC_START_DEG + RADIAL_ARC_SWEEP_DEG * sliderFraction)
-            let currentKnobRad = currentKnobDeg * .pi / 180.0
-            let kx = cx + CGFloat(cos(currentKnobRad)) * trackR
-            let ky = cy + CGFloat(sin(currentKnobRad)) * trackR
-            let hitsKnob = canRaise && hypot(pos.x - kx, pos.y - ky) <= 28
+            activeZone = .ring
+            prevRingAngle = angleDeg
+            prevRingTime = now
+            totalAbsRotation = 0
+            tickAccumulator = 0
+            isSpinningBezel = false
+            softStopUntil = 0
+            softStopConsumed = false
+            liveRotaryAmount = selectedAmount ?? spec.commitAmount
+            liveRotaryRaiseMode = raiseMode
+            stepperRepeated = false
+            stepperRepeatTask?.cancel()
+            stepperRepeatTask = nil
 
-            if hitsKnob {
-                activeZone = .arcSlider
-                onArcDragStateChange(true)
-                let frac = computeContinuousArcDragFraction(angleDeg)
-                activeDragFraction = frac
-                onSliderFractionChange(frac)
-                lastHapticBucket = landmarkHapticBucket(for: frac)
-            } else if canRaise, let initFrac = computeArcFractionFromAngle(angleDeg) {
-                activeZone = .arcSlider
-                onArcDragStateChange(true)
-                activeDragFraction = initFrac
-                onSliderFractionChange(initFrac)
-                lastHapticBucket = landmarkHapticBucket(for: initFrac)
-            } else {
-                activeZone = .rimButton
-                rimStartPos = pos
-                rimMaxTravel = 0
-                lastRimPos = pos
-                startHoldShuffleTimer()
+            let isStepDownStart = canRaise && angleDeg >= 154 && angleDeg <= 205
+            let isStepUpStart = canRaise && (angleDeg <= 26 || angleDeg >= 335)
+            if isStepDownStart || isStepUpStart {
+                stepperRepeatTask = Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 320_000_000)
+                    while !Task.isCancelled && activeZone == .ring && !isSpinningBezel {
+                        stepperRepeated = true
+                        if isStepDownStart { onStepDown() } else { onStepUp() }
+                        feedback.playDetent(playHaptic: hapticsEnabled)
+                        try? await Task.sleep(nanoseconds: 95_000_000)
+                    }
+                }
             }
-        } else if activeZone == .arcSlider {
-            let frac = computeContinuousArcDragFraction(angleDeg)
-            activeDragFraction = frac
-            onSliderFractionChange(frac)
-            let bucket = landmarkHapticBucket(for: frac)
-            if bucket != lastHapticBucket {
-                lastHapticBucket = bucket
-                feedback.playDetent(playHaptic: hapticsEnabled)
-            }
-        } else if activeZone == .rimButton {
-            lastRimPos = pos
-            let travel = hypot(pos.x - rimStartPos.x, pos.y - rimStartPos.y)
-            rimMaxTravel = max(rimMaxTravel, travel)
-            if !holdShuffleTriggered && rimMaxTravel > quickTapSlop {
-                holdShuffleTask?.cancel()
-                holdShuffleTask = nil
-            }
+            return
         }
-    }
 
-    private func landmarkHapticBucket(for frac: Float) -> Int {
-        if let idx = landmarks.firstIndex(where: { abs($0.fraction - frac) <= 0.015 }) {
-            return 100 + idx
+        guard activeZone == .ring else { return }
+        let deltaDeg = normalizeSignedAngleDeltaDeg(prevDeg: prevRingAngle, nextDeg: angleDeg)
+        let dt = max(0.001, now - prevRingTime)
+        let angularSpeed = abs(deltaDeg) / Float(dt)
+        prevRingAngle = angleDeg
+        prevRingTime = now
+
+        totalAbsRotation += abs(deltaDeg)
+        if !isSpinningBezel && canRaise && totalAbsRotation >= 7 {
+            isSpinningBezel = true
+            stepperRepeatTask?.cancel()
+            stepperRepeatTask = nil
+            onArcDragStateChange(true)
         }
-        return Int((frac * 12).rounded())
+        guard isSpinningBezel && canRaise else { return }
+        bezelRotationDeg = (bezelRotationDeg + CGFloat(deltaDeg)).truncatingRemainder(dividingBy: 360)
+        if now < softStopUntil {
+            if deltaDeg < -3 {
+                softStopUntil = 0
+                softStopConsumed = false
+            }
+            return
+        }
+        tickAccumulator += deltaDeg
+        let degPerTick = dialSensitivity.degreesPerTick
+        var stepsFired = 0
+        while abs(tickAccumulator) >= degPerTick && stepsFired < 6 {
+            let dir = tickAccumulator > 0 ? 1 : -1
+            tickAccumulator -= Float(dir) * degPerTick
+            stepsFired += 1
+            if let res = onRotaryStep?(liveRotaryAmount, liveRotaryRaiseMode, dir, angularSpeed, softStopConsumed) {
+                liveRotaryAmount = res.amount
+                liveRotaryRaiseMode = res.raiseMode
+                if res.hitPotSoftStop {
+                    softStopUntil = now + 0.09
+                    softStopConsumed = true
+                    tickAccumulator = 0
+                    feedback.playDetent(playHaptic: hapticsEnabled)
+                    break
+                }
+                if res.crossedToCall {
+                    softStopConsumed = false
+                    tickAccumulator = 0
+                    feedback.playDetent(playHaptic: hapticsEnabled)
+                    break
+                }
+            }
+            feedback.playDetent(playHaptic: hapticsEnabled)
+        }
     }
 
     private func handleRingEnded(_ value: DragGesture.Value) {
-        let wasHoldShuffle = holdShuffleTriggered
-        holdShuffleTask?.cancel()
-        holdShuffleTask = nil
-        holdShuffleTriggered = false
-        defer {
-            if activeZone == .arcSlider {
-                onArcDragStateChange(false)
-            }
-            activeZone = .none
-            activeDragFraction = nil
-        }
-        if wasHoldShuffle {
-            onShuffleHoldChanged(false)
+        stepperRepeatTask?.cancel()
+        stepperRepeatTask = nil
+        let wasSpinning = isSpinningBezel
+        let didRepeat = stepperRepeated
+        isSpinningBezel = false
+        stepperRepeated = false
+        let wasRing = (activeZone == .ring)
+        activeZone = .none
+        activeDragFraction = nil
+        if wasSpinning {
+            onArcDragStateChange(false)
             return
         }
-        guard activeZone == .rimButton else { return }
+        guard wasRing && !didRepeat else { return }
         let cx = wheelSize / 2
         let cy = wheelSize / 2
         let outerR = wheelSize / 2
@@ -1771,15 +1854,15 @@ struct RadialBettingWheelView: View {
         let dx = pos.x - cx
         let dy = pos.y - cy
         let r = hypot(dx, dy)
-        guard r >= innerR * 0.85 && r <= outerR * 1.15 else { return }
+        guard r >= innerR * 0.82 && r <= outerR * 1.18 else { return }
 
         let a = Float(((atan2(Double(dy), Double(dx)) * 180.0 / .pi) + 360.0).truncatingRemainder(dividingBy: 360.0))
         let wedgeIdx = computeRadialWedgeIndex(a, wedgeCount: wedges.count)
         if wedgeIdx >= 0 && wedgeIdx < wedges.count {
             onSelectWedge(wedgeIdx, wedges[wedgeIdx])
-        } else if a >= 154 && a <= 205 {
+        } else if canRaise && a >= 154 && a <= 205 {
             onStepDown()
-        } else if a <= 26 || a >= 335 {
+        } else if canRaise && (a <= 26 || a >= 335) {
             onStepUp()
         }
     }
@@ -2215,6 +2298,235 @@ func computeRealWorldTier2Geometry(
 
 // MARK: - Exact Custom Bet Keypad Sheet
 
+private struct InFeltCasinoNumpadView: View {
+    let initialAmount: Int64
+    let minRaise: Int64
+    let maxTotal: Int64
+    let potRaiseAmount: Int64
+    let currentBet: Int64
+    let potTotal: Int64
+    let playerStreetBet: Int64
+    let bigBlind: Int64
+    var smallBlind: Int64 = 0
+    let street: Street
+    let isPlo4: Bool
+    let displayInBigBlinds: Bool
+    var maxStackTotal: Int64? = nil
+    let onDismiss: () -> Void
+    let onApply: (Int64) -> Void
+    let onCommitBet: (Int64) -> Void
+
+    @State private var bbMode: Bool = false
+    @State private var inputText: String = ""
+
+    var body: some View {
+        let effectiveMaxStack = maxStackTotal ?? maxTotal
+        let safeBb = max(1, bigBlind)
+        let chipUnit = computeTableChipUnit(smallBlind: smallBlind, bigBlind: safeBb)
+        let parsedChips: Int64? = {
+            let t = inputText.trimmingCharacters(in: .whitespaces)
+            guard !t.isEmpty else { return nil }
+            if bbMode {
+                return Double(t).map { Int64(($0 * Double(safeBb)).rounded()) }
+            }
+            return Int64(t)
+        }()
+        let rawVal = min(maxTotal, max(minRaise, parsedChips ?? initialAmount))
+        let previewAmt = (rawVal >= maxTotal) ? maxTotal : min(maxTotal, max(minRaise, roundToChipUnit(rawVal, chipUnit: chipUnit)))
+        let liveBadge = formatLiveSizingBadge(
+            amount: previewAmt,
+            currentBet: currentBet,
+            potTotal: potTotal,
+            playerStreetBet: playerStreetBet,
+            bigBlind: safeBb,
+            street: street,
+            maxTotal: maxTotal,
+            isPlo4: isPlo4,
+            maxStackTotal: effectiveMaxStack
+        )
+        let isAllIn = previewAmt >= effectiveMaxStack
+        let commitLabel: String = {
+            if isAllIn { return "↑ ALL-IN" }
+            let amt = formatChipAmount(chips: previewAmt, bigBlind: safeBb, displayInBigBlinds: displayInBigBlinds)
+            return currentBet > 0 ? "↑ Raise \(amt)" : "↑ Bet \(amt)"
+        }()
+
+        VStack(spacing: 5) {
+            HStack(spacing: 6) {
+                HStack {
+                    Text(
+                        inputText.isEmpty
+                            ? formatChipAmount(chips: previewAmt, bigBlind: safeBb, displayInBigBlinds: bbMode)
+                            : (bbMode ? "\(inputText) BB" : inputText)
+                    )
+                    .font(.system(size: 15, weight: .black))
+                    .foregroundStyle(inputText.isEmpty ? PokerColors.textMuted : Color.white)
+                    .lineLimit(1)
+                    Spacer()
+                    Text(liveBadge)
+                        .font(.system(size: 10.5, weight: .heavy))
+                        .foregroundStyle(PokerColors.gold)
+                        .lineLimit(1)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(Color(hex: 0x07130E), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(PokerColors.gold.opacity(0.55), lineWidth: 1)
+                )
+
+                Button {
+                    bbMode.toggle()
+                    inputText = ""
+                } label: {
+                    Text(bbMode ? "BB" : "Chips")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(PokerColors.gold)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 6)
+                        .background(Color(hex: 0x163126), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .strokeBorder(PokerColors.gold.opacity(0.45), lineWidth: 1)
+                        )
+                }
+                .buttonStyle(.plain)
+
+                Button(action: onDismiss) {
+                    Text("✕")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(PokerColors.textMuted)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 6)
+                        .background(Color(hex: 0x163126), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                }
+                .buttonStyle(.plain)
+            }
+
+            HStack(spacing: 6) {
+                VStack(spacing: 4) {
+                    let firstShortcut = isPlo4 ? "½ Pot" : "Min"
+                    let secondShortcut = (isPlo4 && maxTotal >= effectiveMaxStack) ? "All" : "Pot"
+                    let rows: [[String]] = [
+                        ["1", "2", "3", "4", "5"],
+                        ["6", "7", "8", "9", "0"],
+                        ["C", bbMode ? "." : "00", "⌫", firstShortcut, secondShortcut],
+                    ]
+                    ForEach(rows, id: \.self) { row in
+                        HStack(spacing: 4) {
+                            ForEach(row, id: \.self) { key in
+                                let isShortcut = (key == "Min" || key == "Pot" || key == "½ Pot" || key == "All")
+                                Button {
+                                    handleKey(key, safeBb: safeBb)
+                                } label: {
+                                    Text(key)
+                                        .font(.system(size: isShortcut ? 11.5 : 14, weight: isShortcut ? .heavy : .bold))
+                                        .foregroundStyle(isShortcut ? PokerColors.gold : Color.white)
+                                        .lineLimit(1)
+                                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                        .background(
+                                            isShortcut ? Color(hex: 0x17362A) : Color(hex: 0x10241C),
+                                            in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                        )
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                                .strokeBorder(
+                                                    isShortcut ? PokerColors.gold.opacity(0.45) : Color.white.opacity(0.10),
+                                                    lineWidth: 0.8
+                                                )
+                                        )
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .layoutPriority(1.65)
+
+                VStack(spacing: 5) {
+                    Button {
+                        onApply(previewAmt)
+                    } label: {
+                        Text("Set Wheel")
+                            .font(.system(size: 12, weight: .heavy))
+                            .foregroundStyle(PokerColors.gold)
+                            .lineLimit(1)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .background(Color(hex: 0x163126), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .strokeBorder(PokerColors.gold.opacity(0.55), lineWidth: 1)
+                            )
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        onCommitBet(previewAmt)
+                    } label: {
+                        Text(commitLabel)
+                            .font(.system(size: 12.5, weight: .black))
+                            .foregroundStyle(Color(hex: 0x1A1304))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .background(PokerColors.gold, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                }
+                .frame(width: 98)
+            }
+            .frame(maxHeight: .infinity)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(Color(hex: 0x0B1C15).opacity(0.96))
+        .overlay(Rectangle().strokeBorder(PokerColors.gold.opacity(0.40), lineWidth: 1))
+        .onAppear {
+            bbMode = displayInBigBlinds
+            inputText = ""
+        }
+    }
+
+    private func handleKey(_ key: String, safeBb: Int64) {
+        switch key {
+        case "C":
+            inputText = ""
+        case "⌫":
+            if !inputText.isEmpty { inputText.removeLast() }
+        case ".":
+            if bbMode && !inputText.contains(".") && inputText.count < 7 {
+                inputText = inputText.isEmpty ? "0." : "\(inputText)."
+            }
+        case "Min":
+            inputText = bbMode
+                ? String(format: "%.1f", Double(minRaise) / Double(safeBb)).replacingOccurrences(of: ".0", with: "")
+                : String(minRaise)
+        case "½ Pot":
+            let chipUnit = computeTableChipUnit(smallBlind: smallBlind, bigBlind: safeBb)
+            let potUnit = max(safeBb, potRaiseAmount - currentBet)
+            let target = min(maxTotal, max(minRaise, roundToChipUnit(currentBet + potUnit / 2, chipUnit: chipUnit)))
+            inputText = bbMode
+                ? String(format: "%.1f", Double(target) / Double(safeBb)).replacingOccurrences(of: ".0", with: "")
+                : String(target)
+        case "Pot", "All":
+            let target = (key == "All") ? max(minRaise, maxTotal) : min(maxTotal, max(minRaise, potRaiseAmount))
+            inputText = bbMode
+                ? String(format: "%.1f", Double(target) / Double(safeBb)).replacingOccurrences(of: ".0", with: "")
+                : String(target)
+        case "00":
+            if inputText.count < 7 {
+                inputText = inputText == "0" ? "0" : "\(inputText)00"
+            }
+        default:
+            if inputText.count < 8 {
+                inputText = (inputText == "0") ? key : "\(inputText)\(key)"
+            }
+        }
+    }
+}
+
 private struct CustomBetKeypadSheet: View {
     let initialAmount: Int64
     let minRaise: Int64
@@ -2629,16 +2941,46 @@ private extension RealWorldSplitTableLayout {
                     spec: spec,
                     wedges: wedges,
                     raiseMode: raiseMode,
+                    selectedAmount: clampedSelected,
                     selectedWedgeIndex: selectedWedgeIndex,
                     canRaise: canRaise && state.isHeroTurn,
                     sliderFraction: sliderFraction,
                     landmarks: arcLandmarks,
+                    dialSensitivity: displayPrefs.wheelDialSensitivity,
                     enabled: enabled && wheelFadeAlpha > 0.5,
                     hapticsEnabled: displayPrefs.hapticsEnabled,
                     feedback: feedback,
                     coordinateSpaceName: "RealWorldSplitSpace",
                     onArcDragStateChange: { dragging in
                         isScrubbingArc = dragging
+                    },
+                    onRotaryStep: { curAmount, curRaiseMode, dir, angularSpeed, softStopConsumed in
+                        guard canRaise else {
+                            return RotaryStepResult(amount: curAmount, raiseMode: curRaiseMode)
+                        }
+                        let res = computeRotaryWheelStep(
+                            currentAmount: curAmount,
+                            direction: dir,
+                            angularSpeedDegPerSec: angularSpeed,
+                            sensitivity: displayPrefs.wheelDialSensitivity,
+                            minRaise: minRaise,
+                            maxTotal: maxTotal,
+                            potRaiseAmount: potRaiseAmount,
+                            currentBet: state.currentBet,
+                            bigBlind: bbStep,
+                            smallBlind: state.smallBlind,
+                            isPlo4: isPlo4,
+                            toCall: toCall,
+                            raiseMode: curRaiseMode,
+                            softStopConsumed: softStopConsumed
+                        )
+                        selectedWedgeIndex = nil
+                        raiseMode = res.raiseMode
+                        hasActivelySizedBet = res.raiseMode
+                        if res.raiseMode {
+                            sliderValue = Double(res.amount)
+                        }
+                        return res
                     },
                     onSliderFractionChange: { frac in
                         if canRaise && maxTotal > minRaise {
@@ -2829,22 +3171,37 @@ private extension RealWorldSplitTableLayout {
         .animation(.easeOut(duration: 0.10), value: wheelFadeAlpha)
         .zIndex(30)
 
-        if isScrubbingArc && canRaise && wheelFadeAlpha > 0.5 {
-            let amountStr = formatChipAmount(chips: clampedSelected, bigBlind: bbStep, displayInBigBlinds: displayPrefs.displayInBigBlinds)
-            Text("\(amountStr) • \(liveSizingBadge)")
-                .font(.system(size: 11.5, weight: .heavy))
-                .foregroundStyle(PokerColors.gold)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 4.5)
-                .background(Capsule().fill(Color(hex: 0x0B1813).opacity(0.95)))
-                .overlay(Capsule().strokeBorder(PokerColors.gold.opacity(0.75), lineWidth: 1))
-                .shadow(color: .black.opacity(0.45), radius: 6, y: 2)
+        // Always-on compact % Pot / xBB / Pot Odds crown badge above the betting wheel
+        if state.isHeroTurn && canRaise && wheelFadeAlpha > 0.5 && wheelDragBanner == nil {
+            let crownText: String = {
+                if !raiseMode && toCall > 0 {
+                    return formatCallPotOddsBadge(toCall: toCall, potTotal: state.potTotal, bigBlind: bbStep, displayInBigBlinds: displayPrefs.displayInBigBlinds)
+                }
+                if isScrubbingArc {
+                    let amountStr = formatChipAmount(chips: clampedSelected, bigBlind: bbStep, displayInBigBlinds: displayPrefs.displayInBigBlinds)
+                    return "\(amountStr) • \(liveSizingBadge)"
+                }
+                return liveSizingBadge
+            }()
+            Text(crownText)
+                .font(.system(size: isScrubbingArc ? 11.5 : 10, weight: .heavy))
+                .foregroundStyle((!raiseMode && toCall > 0) ? Color(hex: 0x93E2BE) : PokerColors.gold)
+                .padding(.horizontal, isScrubbingArc ? 12 : 9)
+                .padding(.vertical, 3.5)
+                .background(Capsule().fill(Color(hex: 0x0B1813).opacity(isScrubbingArc ? 0.96 : 0.86)))
+                .overlay(
+                    Capsule().strokeBorder(
+                        PokerColors.gold.opacity(isScrubbingArc ? 0.85 : 0.50),
+                        lineWidth: isScrubbingArc ? 1.2 : 0.9
+                    )
+                )
+                .shadow(color: .black.opacity(0.45), radius: 5, y: 2)
                 .position(
                     x: min(max(82, restingWheelX + wheelSize / 2 + wheelDragX), max(82, totalWidth - 82)),
-                    y: max(22, restingWheelY + wheelDragY - 14)
+                    y: max(dividerY + 14, restingWheelY + wheelDragY - 14)
                 )
                 .allowsHitTesting(false)
-                .zIndex(42)
+                .zIndex(isScrubbingArc ? 42 : 31)
         }
 
         overbetAndExactControls(

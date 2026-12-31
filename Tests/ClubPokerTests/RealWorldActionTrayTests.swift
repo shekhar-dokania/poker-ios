@@ -1605,4 +1605,331 @@ final class RealWorldActionTrayTests: XCTestCase {
             }
         }
     }
+
+    func testRotaryWheel360DeltaVelocitySoftStopCallDetentAndCustomPresets() {
+        XCTAssertEqual(normalizeSignedAngleDeltaDeg(prevDeg: 359, nextDeg: 1), 2, accuracy: 0.0001)
+        XCTAssertEqual(normalizeSignedAngleDeltaDeg(prevDeg: 1, nextDeg: 359), -2, accuracy: 0.0001)
+        XCTAssertEqual(normalizeSignedAngleDeltaDeg(prevDeg: 10, nextDeg: 25), 15, accuracy: 0.0001)
+
+        let slow = computeRotaryWheelStep(
+            currentAmount: 60,
+            direction: 1,
+            angularSpeedDegPerSec: 80,
+            sensitivity: .balanced,
+            minRaise: 40,
+            maxTotal: 2000,
+            potRaiseAmount: 200,
+            currentBet: 20,
+            bigBlind: 20,
+            smallBlind: 10,
+            isPlo4: false,
+            toCall: 0,
+            raiseMode: true,
+            softStopConsumed: false
+        )
+        let fast = computeRotaryWheelStep(
+            currentAmount: 60,
+            direction: 1,
+            angularSpeedDegPerSec: 500,
+            sensitivity: .fast,
+            minRaise: 40,
+            maxTotal: 2000,
+            potRaiseAmount: 600,
+            currentBet: 20,
+            bigBlind: 20,
+            smallBlind: 10,
+            isPlo4: false,
+            toCall: 0,
+            raiseMode: true,
+            softStopConsumed: false
+        )
+        XCTAssertGreaterThan(fast.amount - 60, slow.amount - 60)
+
+        let stop = computeRotaryWheelStep(
+            currentAmount: 190,
+            direction: 1,
+            angularSpeedDegPerSec: 500,
+            sensitivity: .fast,
+            minRaise: 40,
+            maxTotal: 2000,
+            potRaiseAmount: 200,
+            currentBet: 20,
+            bigBlind: 20,
+            smallBlind: 10,
+            isPlo4: false,
+            toCall: 0,
+            raiseMode: true,
+            softStopConsumed: false
+        )
+        XCTAssertTrue(stop.hitPotSoftStop)
+        XCTAssertEqual(stop.amount, 200)
+
+        let pastStop = computeRotaryWheelStep(
+            currentAmount: 190,
+            direction: 1,
+            angularSpeedDegPerSec: 500,
+            sensitivity: .fast,
+            minRaise: 40,
+            maxTotal: 2000,
+            potRaiseAmount: 200,
+            currentBet: 20,
+            bigBlind: 20,
+            smallBlind: 10,
+            isPlo4: false,
+            toCall: 0,
+            raiseMode: true,
+            softStopConsumed: true
+        )
+        XCTAssertFalse(pastStop.hitPotSoftStop)
+        XCTAssertGreaterThan(pastStop.amount, 200)
+
+        let toCallRes = computeRotaryWheelStep(
+            currentAmount: 40,
+            direction: -1,
+            angularSpeedDegPerSec: 80,
+            sensitivity: .balanced,
+            minRaise: 40,
+            maxTotal: 2000,
+            potRaiseAmount: 200,
+            currentBet: 20,
+            bigBlind: 20,
+            smallBlind: 10,
+            isPlo4: false,
+            toCall: 20,
+            raiseMode: true,
+            softStopConsumed: false
+        )
+        XCTAssertFalse(toCallRes.raiseMode)
+        XCTAssertTrue(toCallRes.crossedToCall)
+
+        let toRaiseRes = computeRotaryWheelStep(
+            currentAmount: 40,
+            direction: 1,
+            angularSpeedDegPerSec: 80,
+            sensitivity: .balanced,
+            minRaise: 40,
+            maxTotal: 2000,
+            potRaiseAmount: 200,
+            currentBet: 20,
+            bigBlind: 20,
+            smallBlind: 10,
+            isPlo4: false,
+            toCall: 20,
+            raiseMode: false,
+            softStopConsumed: false
+        )
+        XCTAssertTrue(toRaiseRes.raiseMode)
+        XCTAssertEqual(toRaiseRes.amount, 40)
+
+        XCTAssertEqual(formatCallPotOddsBadge(toCall: 50, potTotal: 200, bigBlind: 20, displayInBigBlinds: false), "Call 50 • 20% Odds")
+
+        let customPre = computeBetSizingPresets(
+            street: .preflop,
+            currentBet: 20,
+            potTotal: 30,
+            bigBlind: 20,
+            minRaise: 40,
+            maxTotal: 2000,
+            smallBlind: 10,
+            customPreflopMultipliers: [2.5, 3.0, 4.0]
+        )
+        XCTAssertEqual(customPre.map(\.label), ["2.5x", "3x", "4x", "All-In"])
+
+        let customPost = computeBetSizingPresets(
+            street: .flop,
+            currentBet: 0,
+            potTotal: 200,
+            bigBlind: 20,
+            minRaise: 20,
+            maxTotal: 2000,
+            smallBlind: 10,
+            customPostflopPotPcts: [25, 67, 125]
+        )
+        XCTAssertEqual(customPost.map(\.label), ["25%", "67%", "125%", "Pot", "All-In"])
+    }
+
+    func testPloWheelPresetsSteppingHalfPotDetentBadgesAndPrimaryLandmark() {
+        // 1. PLO presets filter NLH overbets (>= 100%) and keep clean % wedges
+        let ploOpen = computeBetSizingPresets(
+            street: .flop,
+            currentBet: 0,
+            potTotal: 1000,
+            bigBlind: 20,
+            minRaise: 20,
+            maxTotal: 1000,
+            allowAllIn: false,
+            variant: .plo4,
+            smallBlind: 10,
+            customPostflopPotPcts: [25, 67, 125]
+        )
+        XCTAssertEqual(ploOpen.map(\.label), ["25%", "67%", "Pot"])
+        XCTAssertEqual(ploOpen.map(\.amount), [250, 670, 1000])
+
+        let ploFacing = computeBetSizingPresets(
+            street: .flop,
+            currentBet: 100,
+            potTotal: 300,
+            bigBlind: 20,
+            minRaise: 200,
+            maxTotal: 500,
+            allowAllIn: false,
+            variant: .plo4,
+            playerStreetBet: 0,
+            smallBlind: 10
+        )
+        XCTAssertEqual(ploFacing.map(\.label), ["50%", "75%", "Pot"])
+        let ploFacingWedges = buildRadialPresetWedges(toCall: 100, presets: ploFacing)
+        XCTAssertEqual(ploFacingWedges.map(\.label), ["Call", "50%", "75%", "Pot"])
+
+        let ploShortAllIn = computeBetSizingPresets(
+            street: .flop,
+            currentBet: 0,
+            potTotal: 1000,
+            bigBlind: 20,
+            minRaise: 20,
+            maxTotal: 600,
+            allowAllIn: true,
+            variant: .plo4,
+            smallBlind: 10
+        )
+        XCTAssertEqual(ploShortAllIn.last?.label, "All-In")
+        XCTAssertEqual(ploShortAllIn.last?.amount, 600)
+
+        // 2. Pot-scaled +/- step: 1 BB for small pots (<= 10 BB), 5% Pot for large pots
+        XCTAssertEqual(
+            computeAdaptiveStepAmount(currentAmount: 20, direction: 1, minRaise: 20, maxTotal: 160, potRaiseAmount: 160, currentBet: 0, bigBlind: 20, isPlo4: true, smallBlind: 10),
+            40
+        )
+        XCTAssertEqual(
+            computeAdaptiveStepAmount(currentAmount: 20, direction: 1, minRaise: 20, maxTotal: 2000, potRaiseAmount: 2000, currentBet: 0, bigBlind: 20, isPlo4: true, smallBlind: 10),
+            120
+        )
+
+        // 3. Half-Pot soft-stop detent in both directions
+        let softUp = computeRotaryWheelStep(
+            currentAmount: 450,
+            direction: 1,
+            angularSpeedDegPerSec: 500,
+            sensitivity: .balanced,
+            minRaise: 20,
+            maxTotal: 1000,
+            potRaiseAmount: 1000,
+            currentBet: 0,
+            bigBlind: 20,
+            smallBlind: 10,
+            isPlo4: true,
+            toCall: 0,
+            raiseMode: true,
+            softStopConsumed: false
+        )
+        XCTAssertTrue(softUp.hitPotSoftStop)
+        XCTAssertEqual(softUp.amount, 500)
+
+        let softDown = computeRotaryWheelStep(
+            currentAmount: 550,
+            direction: -1,
+            angularSpeedDegPerSec: 500,
+            sensitivity: .balanced,
+            minRaise: 20,
+            maxTotal: 1000,
+            potRaiseAmount: 1000,
+            currentBet: 0,
+            bigBlind: 20,
+            smallBlind: 10,
+            isPlo4: true,
+            toCall: 0,
+            raiseMode: true,
+            softStopConsumed: false
+        )
+        XCTAssertTrue(softDown.hitPotSoftStop)
+        XCTAssertEqual(softDown.amount, 500)
+
+        // 4. MAX POT vs ALL-IN • X% Pot vs POT • ALL-IN badges
+        XCTAssertEqual(
+            formatLiveSizingBadge(amount: 1000, currentBet: 0, potTotal: 1000, playerStreetBet: 0, bigBlind: 20, street: .flop, maxTotal: 1000, isPlo4: true, maxStackTotal: 2000),
+            "MAX POT"
+        )
+        XCTAssertEqual(
+            formatLiveSizingBadge(amount: 600, currentBet: 0, potTotal: 1000, playerStreetBet: 0, bigBlind: 20, street: .flop, maxTotal: 600, isPlo4: true, maxStackTotal: 600),
+            "ALL-IN • 60% Pot"
+        )
+        XCTAssertEqual(
+            formatLiveSizingBadge(amount: 1000, currentBet: 0, potTotal: 1000, playerStreetBet: 0, bigBlind: 20, street: .flop, maxTotal: 1000, isPlo4: true, maxStackTotal: 1000),
+            "POT • ALL-IN"
+        )
+
+        // 5. Half-Pot (1/2) landmark marked isPrimary in PLO
+        let landmarks = computeArcLandmarks(minRaise: 20, maxTotal: 1000, potRaiseAmount: 1000, currentBet: 0, bigBlind: 20, street: .flop, isPlo4: true, smallBlind: 10)
+        XCTAssertEqual(landmarks.first(where: { $0.label == "1/2" })?.isPrimary, true)
+    }
+
+    func testRotaryWheelSpinsBackToCallSmoothlyWithoutBounceOrOverbetDrag() {
+        // 1. Spinning CCW while already in Call stays in Call (no bounce back to Raise)
+        let stayInCall = computeRotaryWheelStep(
+            currentAmount: 40,
+            direction: -1,
+            angularSpeedDegPerSec: 260,
+            sensitivity: .balanced,
+            minRaise: 40,
+            maxTotal: 2000,
+            potRaiseAmount: 140,
+            currentBet: 20,
+            bigBlind: 20,
+            smallBlind: 10,
+            isPlo4: false,
+            toCall: 20,
+            raiseMode: false,
+            softStopConsumed: false
+        )
+        XCTAssertFalse(stayInCall.raiseMode)
+        XCTAssertFalse(stayInCall.crossedToCall)
+
+        // 2. Medium/fast CCW spin past minRaise crosses straight into Call in one step
+        let directToCall = computeRotaryWheelStep(
+            currentAmount: 60,
+            direction: -1,
+            angularSpeedDegPerSec: 500,
+            sensitivity: .balanced,
+            minRaise: 40,
+            maxTotal: 2000,
+            potRaiseAmount: 240,
+            currentBet: 20,
+            bigBlind: 20,
+            smallBlind: 10,
+            isPlo4: false,
+            toCall: 20,
+            raiseMode: true,
+            softStopConsumed: false
+        )
+        XCTAssertFalse(directToCall.raiseMode)
+        XCTAssertTrue(directToCall.crossedToCall)
+
+        // 3. CCW sweep from All-In (2000) in NLH 100-pot scales overbet step and returns to Call quickly
+        var amt: Int64 = 2000
+        var rm = true
+        var ticks = 0
+        while rm && ticks < 25 {
+            let res = computeRotaryWheelStep(
+                currentAmount: amt,
+                direction: -1,
+                angularSpeedDegPerSec: 480,
+                sensitivity: .balanced,
+                minRaise: 40,
+                maxTotal: 2000,
+                potRaiseAmount: 140,
+                currentBet: 20,
+                bigBlind: 20,
+                smallBlind: 10,
+                isPlo4: false,
+                toCall: 20,
+                raiseMode: rm,
+                softStopConsumed: false
+            )
+            amt = res.amount
+            rm = res.raiseMode
+            ticks += 1
+        }
+        XCTAssertFalse(rm, "Expected CCW sweep from All-In to reach Call within 20 ticks, got \(ticks) (amt=\(amt))")
+        XCTAssertLessThanOrEqual(ticks, 20)
+    }
 }

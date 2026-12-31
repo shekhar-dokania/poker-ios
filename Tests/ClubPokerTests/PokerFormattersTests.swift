@@ -110,8 +110,8 @@ final class PokerFormattersTests: XCTestCase {
             smallBlind: 10
         )
         XCTAssertFalse(ploPre.contains { $0.label == "All-In" })
-        XCTAssertEqual(["Min", "1/2", "3/4", "Pot"], ploPre.map(\.label))
-        XCTAssertEqual([40, 50, 60, 70], ploPre.map(\.amount))
+        XCTAssertEqual(["50%", "75%", "Pot"], ploPre.map(\.label))
+        XCTAssertEqual([50, 60, 70], ploPre.map(\.amount))
     }
 
     func testFormatAutoTableName() {
@@ -263,8 +263,8 @@ final class PokerFormattersTests: XCTestCase {
             smallBlind: 10
         )
         XCTAssertFalse(plo5Pre.contains { $0.label == "All-In" })
-        XCTAssertEqual(["Min", "1/2", "3/4", "Pot"], plo5Pre.map(\.label))
-        XCTAssertEqual([40, 50, 60, 70], plo5Pre.map(\.amount))
+        XCTAssertEqual(["50%", "75%", "Pot"], plo5Pre.map(\.label))
+        XCTAssertEqual([50, 60, 70], plo5Pre.map(\.amount))
 
         XCTAssertEqual("5-Card Omaha", formatReadableVariantName("PLO5"))
         XCTAssertEqual("5-Card Omaha", formatReadableVariantName("plo5"))

@@ -928,7 +928,6 @@ public struct TableScreen: View {
                 currentAvatarId: currentAvatarId,
                 heroDisplayName: resolvedHeroDisplayName,
                 hostedByName: (!state.isQuickSeat && !state.isTournamentMode) ? state.launchedByName : nil,
-                tableShareText: state.isQuickSeat ? nil : tableShareText,
                 straddleEnabled: state.straddleEnabled && state.heroSeat != nil,
                 straddleSubtitle: straddleSubtitleText,
                 heroStraddleOptIn: state.heroStraddleOptIn,
@@ -979,6 +978,24 @@ public struct TableScreen: View {
                 onToggleHaptics: { next in
                     prefsStore.setHapticsEnabled(next)
                     displayPrefs.hapticsEnabled = next
+                },
+                onSelectWheelSensitivity: { next in
+                    prefsStore.setWheelDialSensitivity(next)
+                    displayPrefs.wheelDialSensitivity = next
+                },
+                onUpdateCustomPreflopPresets: { next in
+                    prefsStore.setCustomPreflopPresets(next)
+                    displayPrefs.customPreflopPresets = next.sorted()
+                },
+                onUpdateCustomPostflopPresets: { next in
+                    prefsStore.setCustomPostflopPresets(next)
+                    displayPrefs.customPostflopPresets = next.sorted()
+                },
+                onResetBettingWheelPrefs: {
+                    prefsStore.resetBettingWheelPrefs()
+                    displayPrefs.wheelDialSensitivity = .balanced
+                    displayPrefs.customPreflopPresets = defaultPreflopPresets
+                    displayPrefs.customPostflopPresets = defaultPostflopPresets
                 },
                 onOpenRealFeltGuide: {
                     settingsOpen = false
@@ -1358,7 +1375,7 @@ public struct TableScreen: View {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(PokerColors.textPrimary)
-                    .frame(minWidth: tableTopBarMinTouchTarget, minHeight: tableTopBarMinTouchTarget)
+                    .frame(width: 36, height: tableTopBarMinTouchTarget)
                     .contentShape(Rectangle())
             }
             .accessibilityLabel("Leave")
@@ -1469,42 +1486,55 @@ public struct TableScreen: View {
                 .padding(.trailing, 2)
             }
 
-            Button {
-                let target = state.numericTableId.map(String.init) ?? state.tableIdOrCode
-                onOpenTableLedger(target, state.tableName)
-            } label: {
-                Image(systemName: "list.bullet.rectangle.portrait")
-                    .font(.system(size: 15.5))
-                    .foregroundStyle(PokerColors.gold)
-                    .frame(minWidth: tableTopBarMinTouchTarget, minHeight: tableTopBarMinTouchTarget)
-                    .contentShape(Rectangle())
-            }
-            .accessibilityLabel("Table Ledger")
+            HStack(spacing: 0) {
+                if !state.isQuickSeat && !tableShareText.isEmpty {
+                    ShareLink(item: tableShareText) {
+                        Image(systemName: "square.and.arrow.up")
+                            .font(.system(size: 15.5))
+                            .foregroundStyle(PokerColors.gold)
+                            .frame(width: 34, height: tableTopBarMinTouchTarget)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("Share Table")
+                }
 
-            Button {
-                let target = state.numericTableId.map(String.init) ?? state.tableIdOrCode
-                onOpenHandHistory(target, state.tableName)
-            } label: {
-                Image(systemName: "clock.arrow.circlepath")
-                    .font(.system(size: 16))
-                    .foregroundStyle(PokerColors.gold)
-                    .frame(minWidth: tableTopBarMinTouchTarget, minHeight: tableTopBarMinTouchTarget)
-                    .contentShape(Rectangle())
-            }
-            .accessibilityLabel("Hand History")
+                Button {
+                    let target = state.numericTableId.map(String.init) ?? state.tableIdOrCode
+                    onOpenTableLedger(target, state.tableName)
+                } label: {
+                    Image(systemName: "list.bullet.rectangle.portrait")
+                        .font(.system(size: 15.5))
+                        .foregroundStyle(PokerColors.gold)
+                        .frame(width: 34, height: tableTopBarMinTouchTarget)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("Table Ledger")
 
-            Button {
-                settingsOpen = true
-            } label: {
-                Image(systemName: "gearshape.fill")
-                    .font(.system(size: 16))
-                    .foregroundStyle(PokerColors.textPrimary)
-                    .frame(minWidth: tableTopBarMinTouchTarget, minHeight: tableTopBarMinTouchTarget)
-                    .contentShape(Rectangle())
+                Button {
+                    let target = state.numericTableId.map(String.init) ?? state.tableIdOrCode
+                    onOpenHandHistory(target, state.tableName)
+                } label: {
+                    Image(systemName: "clock.arrow.circlepath")
+                        .font(.system(size: 16))
+                        .foregroundStyle(PokerColors.gold)
+                        .frame(width: 34, height: tableTopBarMinTouchTarget)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("Hand History")
+
+                Button {
+                    settingsOpen = true
+                } label: {
+                    Image(systemName: "gearshape.fill")
+                        .font(.system(size: 16))
+                        .foregroundStyle(PokerColors.textPrimary)
+                        .frame(width: 34, height: tableTopBarMinTouchTarget)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("Table Settings")
             }
-            .accessibilityLabel("Table Settings")
         }
-        .padding(.horizontal, 4)
+        .padding(.horizontal, 2)
         .padding(.vertical, 2)
         .background(PokerColors.sheetBg)
         .overlay(alignment: .bottom) {
@@ -4168,6 +4198,10 @@ private struct TableSettingsSheet: View {
     var onToggleShowTableHud: (Bool) -> Void = { _ in }
     let onToggleSound: (Bool) -> Void
     let onToggleHaptics: (Bool) -> Void
+    var onSelectWheelSensitivity: (WheelDialSensitivity) -> Void = { _ in }
+    var onUpdateCustomPreflopPresets: ([Float]) -> Void = { _ in }
+    var onUpdateCustomPostflopPresets: ([Int]) -> Void = { _ in }
+    var onResetBettingWheelPrefs: () -> Void = {}
     let onOpenRealFeltGuide: () -> Void
     let onOpenRefill: () -> Void
     let onTogglePause: () -> Void
@@ -4181,210 +4215,407 @@ private struct TableSettingsSheet: View {
     let onLeaveTable: () -> Void
     let onDismiss: () -> Void
 
+    @State private var wheelExpanded: Bool = false
+
     var body: some View {
+        let curPreflop = displayPrefs.customPreflopPresets.count == 3 ? displayPrefs.customPreflopPresets : defaultPreflopPresets
+        let curPostflop = displayPrefs.customPostflopPresets.count == 3 ? displayPrefs.customPostflopPresets : defaultPostflopPresets
+        let preflopSummary = curPreflop.map { v in
+            let t = Int((v * 10).rounded())
+            return (t % 10 == 0) ? "\(t / 10)x" : "\(t / 10).\(t % 10)x"
+        }.joined(separator: " ")
+        let postflopSummary = curPostflop.map { "\($0)%" }.joined(separator: " ")
+        let wheelSummary = "\(displayPrefs.wheelDialSensitivity.label) • \(preflopSummary) • \(postflopSummary)"
+
         VStack(spacing: 0) {
-            SheetHeaderBar(title: "Table Settings", onDismiss: onDismiss)
-                .padding(.horizontal, 20)
-                .padding(.top, 18)
-                .padding(.bottom, 8)
+            HStack(spacing: 8) {
+                Text("Table Settings")
+                    .font(.system(size: 18, weight: .bold))
+                    .foregroundStyle(PokerColors.textPrimary)
+                if let hostedBy = hostedByName, !hostedBy.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    PokerStatusPill(text: "Hosted by \(hostedBy)", tone: .gold)
+                }
+                Spacer()
+                Button(action: onDismiss) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(PokerColors.textMuted)
+                        .frame(width: 30, height: 30)
+                        .background(PokerColors.surfaceElevated, in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Close")
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 16)
+            .padding(.bottom, 8)
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    Text("Saved automatically across all tables")
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(PokerColors.textMuted)
-
-                    if let hostedBy = hostedByName, !hostedBy.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        PokerStatusPill(text: "Hosted by \(hostedBy)", tone: .gold)
-                    }
-
-                    // Quick Table Actions (Share Table & Fair Deal)
-                    VStack(spacing: 8) {
-                        if let shareText = tableShareText, !shareText.isEmpty {
-                            ShareLink(item: shareText) {
-                                HStack {
-                                    Label("Share Table", systemImage: "square.and.arrow.up")
-                                        .font(.system(size: 14, weight: .semibold))
-                                        .foregroundStyle(PokerColors.gold)
-                                    Spacer()
-                                    Image(systemName: "chevron.right")
-                                        .font(.system(size: 12, weight: .semibold))
-                                        .foregroundStyle(PokerColors.textMuted)
-                                }
-                                .padding(12)
-                                .frame(minHeight: tableTopBarMinTouchTarget)
-                                .background(PokerColors.cardGradientBottom, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                        .strokeBorder(PokerColors.borderGold, lineWidth: 1)
-                                )
-                            }
-                            .accessibilityLabel("Share Table")
-                        }
-                        actionLinkRow(
-                            title: "Fair Deal & Hand Security",
-                            icon: "checkmark.shield.fill",
-                            tint: PokerColors.signalGood,
-                            action: onOpenFairness
-                        )
-                        if statsEnabled, let onOpenStats {
-                            actionLinkRow(
-                                title: "My Stats",
-                                icon: "chart.bar.xaxis",
-                                tint: PokerColors.gold,
-                                action: onOpenStats
-                            )
-                        }
-                    }
-
-                    // Avatar Picker Row
+                VStack(alignment: .leading, spacing: 10) {
+                    // Player Avatar Strip
                     Button(action: onOpenAvatarPicker) {
                         HStack {
                             HStack(spacing: 10) {
                                 PokerAvatarBadge(
                                     avatarId: currentAvatarId,
                                     displayName: heroDisplayName.isEmpty ? "P" : heroDisplayName,
-                                    size: 38,
+                                    size: 34,
                                     borderColor: PokerColors.gold
                                 )
-                                VStack(alignment: .leading, spacing: 1) {
+                                VStack(alignment: .leading, spacing: 0) {
                                     Text("Player Avatar")
-                                        .font(.system(size: 14, weight: .semibold))
+                                        .font(.system(size: 13.5, weight: .semibold))
                                         .foregroundStyle(PokerColors.textPrimary)
                                     Text(PokerAvatarCatalog.find(currentAvatarId)?.label ?? "Using initials")
-                                        .font(.system(size: 12))
+                                        .font(.system(size: 11.5))
                                         .foregroundStyle(PokerColors.textMuted)
                                 }
                             }
                             Spacer()
                             Text("Change ›")
-                                .font(.system(size: 12.5, weight: .bold))
+                                .font(.system(size: 12, weight: .bold))
                                 .foregroundStyle(PokerColors.gold)
                         }
                         .padding(.horizontal, 12)
-                        .padding(.vertical, 10)
-                        .background(PokerColors.cardGradientBottom, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .padding(.vertical, 8)
+                        .background(Color(hex: 0x0E1B16), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                         .overlay(
                             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .strokeBorder(PokerColors.borderGold, lineWidth: 1)
+                                .strokeBorder(PokerColors.gold.opacity(0.30), lineWidth: 1)
+                        )
+                    }
+                    .buttonStyle(.plain)
+
+                    // Quick Actions Row
+                    HStack(spacing: 8) {
+                        quickActionTile(
+                            title: "Gesture Guide",
+                            icon: "hand.tap.fill",
+                            tint: PokerColors.gold,
+                            action: onOpenRealFeltGuide
+                        )
+                        if statsEnabled, let onOpenStats {
+                            quickActionTile(
+                                title: "My Stats",
+                                icon: "chart.bar.xaxis",
+                                tint: PokerColors.gold,
+                                action: onOpenStats
+                            )
+                        }
+                        quickActionTile(
+                            title: "Fair Deal",
+                            icon: "checkmark.shield.fill",
+                            tint: PokerColors.signalGood,
+                            action: onOpenFairness
                         )
                     }
 
-                    // 2. Cards & Display
-                    sectionHeader("CARDS & DISPLAY")
-                    settingToggle(
-                        title: "Hide Hole Cards (Peek)",
-                        subtitle: "Tap & hold anywhere on cards to peek",
-                        isOn: displayPrefs.hideHoleCardsByDefault,
-                        onChange: onToggleHideHoleCards
-                    )
-                    settingToggle(
-                        title: "4-Color Deck",
-                        subtitle: "Blue diamonds & green clubs for quick reading",
-                        isOn: displayPrefs.fourColorDeck,
-                        onChange: onToggleFourColor
-                    )
-                    settingToggle(
-                        title: "Show Stacks in BB",
-                        subtitle: "Display chip counts in Big Blinds",
-                        isOn: displayPrefs.displayInBigBlinds,
-                        onChange: onToggleBigBlinds
-                    )
-                    settingToggle(
-                        title: "Show Hand Strength",
-                        subtitle: "Display your current hand label near your cards",
-                        isOn: displayPrefs.showHandStrength,
-                        onChange: onToggleShowHandStrength
-                    )
-                    settingToggle(
-                        title: "Screen Privacy (Recording Guard)",
-                        subtitle: "Mask your hole cards while screen recording or mirroring is active",
-                        isOn: displayPrefs.tableScreenPrivacy,
-                        onChange: onToggleTableScreenPrivacy
-                    )
-                    settingToggle(
-                        title: "Live Activity Hole Cards",
-                        subtitle: "Show your hole cards in Dynamic Island when unlocked (community cards always show)",
-                        isOn: displayPrefs.showLiveActivityCards,
-                        onChange: onToggleShowLiveActivityCards
-                    )
-                    if statsEnabled {
+                    // Grouped Card 1 — Table & Cards
+                    sectionHeader("TABLE & CARDS")
+                    settingsCard {
                         settingToggle(
-                            title: "Show Seat Stats HUD",
-                            subtitle: "Display VPIP/PFR badges on opponent seats (when club allows)",
-                            isOn: displayPrefs.showTableHud,
-                            onChange: onToggleShowTableHud
+                            icon: "eye.slash.fill",
+                            iconTint: PokerColors.gold,
+                            title: "Peek to Reveal",
+                            subtitle: "Hold cards to peek",
+                            isOn: displayPrefs.hideHoleCardsByDefault,
+                            onChange: onToggleHideHoleCards
                         )
-                    }
-                    if straddleEnabled {
+                        cardDivider()
                         settingToggle(
-                            title: "Auto-Straddle (2×BB)",
-                            subtitle: straddleSubtitle,
-                            isOn: heroStraddleOptIn,
-                            onChange: onToggleStraddle
+                            icon: "suit.spade.fill",
+                            iconTint: Color(hex: 0x60A5FA),
+                            title: "4-Color Deck",
+                            isOn: displayPrefs.fourColorDeck,
+                            onChange: onToggleFourColor
+                        )
+                        cardDivider()
+                        settingToggle(
+                            icon: "number.circle.fill",
+                            iconTint: PokerColors.gold,
+                            title: "Stacks in BB",
+                            isOn: displayPrefs.displayInBigBlinds,
+                            onChange: onToggleBigBlinds
+                        )
+                        cardDivider()
+                        settingToggle(
+                            icon: "sparkles",
+                            iconTint: PokerColors.signalGood,
+                            title: "Hand Strength",
+                            isOn: displayPrefs.showHandStrength,
+                            onChange: onToggleShowHandStrength
+                        )
+                        if statsEnabled {
+                            cardDivider()
+                            settingToggle(
+                                icon: "chart.xyaxis.line",
+                                iconTint: Color(hex: 0xA78BFA),
+                                title: "Seat Stats HUD",
+                                isOn: displayPrefs.showTableHud,
+                                onChange: onToggleShowTableHud
+                            )
+                        }
+                        if straddleEnabled {
+                            cardDivider()
+                            settingToggle(
+                                icon: "bolt.fill",
+                                iconTint: PokerColors.gold,
+                                title: "Auto-Straddle (2×BB)",
+                                subtitle: straddleSubtitle,
+                                isOn: heroStraddleOptIn,
+                                onChange: onToggleStraddle
+                            )
+                        }
+                    }
+
+                    // Grouped Card 2 — Betting Wheel (collapsible)
+                    let preflopStops: [Float] = [2.0, 2.2, 2.5, 3.0, 3.5, 4.0]
+                    let postflopStops: [Int] = [25, 33, 50, 67, 75, 100, 125, 150]
+                    settingsCard {
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.18)) {
+                                wheelExpanded.toggle()
+                            }
+                        } label: {
+                            HStack(spacing: 10) {
+                                iconBadge("dial.medium.fill", tint: PokerColors.gold)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text("Betting Wheel")
+                                        .font(.system(size: 13.5, weight: .semibold))
+                                        .foregroundStyle(PokerColors.textPrimary)
+                                    Text(wheelSummary)
+                                        .font(.system(size: 11))
+                                        .foregroundStyle(PokerColors.textMuted)
+                                        .lineLimit(1)
+                                }
+                                Spacer()
+                                Image(systemName: wheelExpanded ? "chevron.up" : "chevron.down")
+                                    .font(.system(size: 12, weight: .bold))
+                                    .foregroundStyle(PokerColors.gold)
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 10)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+
+                        if wheelExpanded {
+                            cardDivider()
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack {
+                                    Text("360° Dial Sensitivity")
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .foregroundStyle(PokerColors.textPrimary)
+                                    Spacer()
+                                    Button("Reset") {
+                                        onResetBettingWheelPrefs()
+                                    }
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .foregroundStyle(PokerColors.textMuted)
+                                    .buttonStyle(.plain)
+                                }
+
+                                HStack(spacing: 8) {
+                                    ForEach(WheelDialSensitivity.allCases, id: \.self) { mode in
+                                        let selected = displayPrefs.wheelDialSensitivity == mode
+                                        Button {
+                                            onSelectWheelSensitivity(mode)
+                                        } label: {
+                                            Text(mode.label)
+                                                .font(.system(size: 11.5, weight: .bold))
+                                                .foregroundStyle(selected ? Color(hex: 0x1A1304) : PokerColors.textPrimary)
+                                                .frame(maxWidth: .infinity)
+                                                .padding(.vertical, 7)
+                                                .background(selected ? PokerColors.gold : PokerColors.surfaceElevated, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                                .overlay(
+                                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                                        .strokeBorder(selected ? PokerColors.gold : PokerColors.gold.opacity(0.30), lineWidth: 1)
+                                                )
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                }
+
+                                Text("Preflop")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(PokerColors.textMuted)
+
+                                HStack(spacing: 8) {
+                                    ForEach(0..<curPreflop.count, id: \.self) { idx in
+                                        let value = curPreflop[idx]
+                                        let tenths = Int((value * 10).rounded())
+                                        let label = (tenths % 10 == 0) ? "\(tenths / 10)x" : "\(tenths / 10).\(tenths % 10)x"
+                                        Button {
+                                            let curStop = preflopStops.firstIndex(where: { abs($0 - value) < 0.05 }) ?? 0
+                                            let nextVal = preflopStops[(curStop + 1) % preflopStops.count]
+                                            var updated = curPreflop
+                                            updated[idx] = nextVal
+                                            onUpdateCustomPreflopPresets(updated)
+                                        } label: {
+                                            Text(label)
+                                                .font(.system(size: 12, weight: .bold))
+                                                .foregroundStyle(PokerColors.gold)
+                                                .frame(maxWidth: .infinity)
+                                                .padding(.vertical, 7)
+                                                .background(PokerColors.surfaceElevated, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                                .overlay(
+                                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                                        .strokeBorder(PokerColors.gold.opacity(0.40), lineWidth: 1)
+                                                )
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                }
+
+                                Text("Postflop / PLO")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(PokerColors.textMuted)
+
+                                HStack(spacing: 8) {
+                                    ForEach(0..<curPostflop.count, id: \.self) { idx in
+                                        let value = curPostflop[idx]
+                                        Button {
+                                            let curStop = postflopStops.firstIndex(of: value) ?? 0
+                                            let nextVal = postflopStops[(curStop + 1) % postflopStops.count]
+                                            var updated = curPostflop
+                                            updated[idx] = nextVal
+                                            onUpdateCustomPostflopPresets(updated)
+                                        } label: {
+                                            Text("\(value)%")
+                                                .font(.system(size: 12, weight: .bold))
+                                                .foregroundStyle(PokerColors.gold)
+                                                .frame(maxWidth: .infinity)
+                                                .padding(.vertical, 7)
+                                                .background(PokerColors.surfaceElevated, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                                .overlay(
+                                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                                        .strokeBorder(PokerColors.gold.opacity(0.40), lineWidth: 1)
+                                                )
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                }
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 10)
+                        }
+                    }
+
+                    // Grouped Card 3 — Audio, Privacy & Live
+                    sectionHeader("AUDIO, PRIVACY & LIVE")
+                    settingsCard {
+                        settingToggle(
+                            icon: "speaker.wave.2.fill",
+                            iconTint: PokerColors.signalGood,
+                            title: "Sound Effects",
+                            isOn: displayPrefs.soundEffectsEnabled,
+                            onChange: onToggleSound
+                        )
+                        cardDivider()
+                        settingToggle(
+                            icon: "iphone.radiowaves.left.and.right",
+                            iconTint: PokerColors.gold,
+                            title: "Haptics",
+                            isOn: displayPrefs.hapticsEnabled,
+                            onChange: onToggleHaptics
+                        )
+                        cardDivider()
+                        settingToggle(
+                            icon: "lock.shield.fill",
+                            iconTint: Color(hex: 0x60A5FA),
+                            title: "Screen Privacy",
+                            subtitle: "Hide cards during recording",
+                            isOn: displayPrefs.tableScreenPrivacy,
+                            onChange: onToggleTableScreenPrivacy
+                        )
+                        cardDivider()
+                        settingToggle(
+                            icon: "rectangle.inset.filled.and.person.filled",
+                            iconTint: Color(hex: 0xFBBF24),
+                            title: "Live Hole Cards",
+                            subtitle: "Show cards in Live Activity",
+                            isOn: displayPrefs.showLiveActivityCards,
+                            onChange: onToggleShowLiveActivityCards
                         )
                     }
 
-                    PokerHairlineDivider()
-
-                    // 3. Audio & Haptics
-                    sectionHeader("AUDIO & HAPTICS")
-                    settingToggle(
-                        title: "Sound Effects",
-                        subtitle: "Wood knock, clay chips & felt audio",
-                        isOn: displayPrefs.soundEffectsEnabled,
-                        onChange: onToggleSound
-                    )
-                    settingToggle(
-                        title: "Haptic Feedback",
-                        subtitle: "Tactile vibration for turns & actions",
-                        isOn: displayPrefs.hapticsEnabled,
-                        onChange: onToggleHaptics
-                    )
-
+                    // Grouped Card 4 — Host & Floor
                     let showCashFloorControls = canManageFloor && !isTournamentMode
                     if isFundingOwner || showCashFloorControls {
-                        PokerHairlineDivider()
                         sectionHeader("HOST & FLOOR")
-                        VStack(spacing: 8) {
+                        settingsCard {
                             if isFundingOwner {
-                                actionLinkRow(title: "Hosting Credits / Refill", icon: "creditcard", tint: PokerColors.gold, action: onOpenRefill)
+                                compactActionRow(title: "Hosting Credits", icon: "creditcard.fill", tint: PokerColors.gold, action: onOpenRefill)
+                                if showCashFloorControls { cardDivider() }
                             }
                             if showCashFloorControls {
                                 if canTogglePause {
-                                    actionLinkRow(
-                                        title: isPaused ? "Resume Table (Floor)" : "Pause Table (Floor)",
-                                        icon: isPaused ? "play.circle" : "pause.circle",
+                                    compactActionRow(
+                                        title: isPaused ? "Resume Table" : "Pause Table",
+                                        icon: isPaused ? "play.circle.fill" : "pause.circle.fill",
                                         tint: PokerColors.textPrimary,
                                         action: onTogglePause
                                     )
+                                    cardDivider()
                                 }
-                                actionLinkRow(title: "Game Settings (Floor)", icon: "slider.horizontal.3", tint: PokerColors.gold, action: onOpenGameSettings)
-                                actionLinkRow(title: "Queue Bomb Pot (Floor)", icon: "flame", tint: PokerColors.gold, action: onQueueBombPot)
-                                actionLinkRow(title: "Floor Player Controls", icon: "shield.lefthalf.filled", tint: PokerColors.gold, action: onOpenFloorControls)
+                                compactActionRow(title: "Table Rules", icon: "slider.horizontal.3", tint: PokerColors.gold, action: onOpenGameSettings)
+                                cardDivider()
+                                compactActionRow(title: "Queue Bomb Pot", icon: "flame.fill", tint: PokerColors.gold, action: onQueueBombPot)
+                                cardDivider()
+                                compactActionRow(title: "Player Controls", icon: "person.2.badge.gearshape.fill", tint: PokerColors.gold, action: onOpenFloorControls)
                                 if canEndTable {
-                                    actionLinkRow(title: "End Table", icon: "xmark.octagon", tint: PokerColors.errorTint, action: onTerminateTable)
+                                    cardDivider()
+                                    compactActionRow(title: "End Table", icon: "xmark.octagon.fill", tint: PokerColors.errorTint, destructive: true, action: onTerminateTable)
                                 }
                             }
                         }
                     }
 
-                    PokerHairlineDivider()
+                    // 2-up Footer Action Row
+                    HStack(spacing: 8) {
+                        Button(action: onOpenGrievance) {
+                            HStack(spacing: 6) {
+                                Image(systemName: "exclamationmark.bubble.fill")
+                                    .font(.system(size: 13.5))
+                                Text("Report Issue")
+                                    .font(.system(size: 12.5, weight: .semibold))
+                                    .lineLimit(1)
+                            }
+                            .foregroundStyle(PokerColors.textPrimary)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 10)
+                            .background(Color(hex: 0x0E1B16), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .strokeBorder(PokerColors.borderSubtle, lineWidth: 1)
+                            )
+                        }
+                        .buttonStyle(.plain)
 
-                    // Support & Exit
-                    sectionHeader("SUPPORT")
-                    VStack(spacing: 8) {
-                        actionLinkRow(title: "Real Felt Gesture Guide", icon: "questionmark.circle", tint: PokerColors.gold, action: onOpenRealFeltGuide)
-                        actionLinkRow(title: "Report Issue", icon: "exclamationmark.bubble", tint: PokerColors.textPrimary, action: onOpenGrievance)
-                        actionLinkRow(
-                            title: "Leave Table",
-                            icon: "rectangle.portrait.and.arrow.right",
-                            tint: PokerColors.crimsonFold,
-                            action: onLeaveTable
-                        )
+                        Button(action: onLeaveTable) {
+                            HStack(spacing: 6) {
+                                Image(systemName: "rectangle.portrait.and.arrow.right")
+                                    .font(.system(size: 13.5))
+                                Text("Leave Table")
+                                    .font(.system(size: 12.5, weight: .bold))
+                                    .lineLimit(1)
+                            }
+                            .foregroundStyle(PokerColors.crimsonFold)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 10)
+                            .background(PokerColors.crimsonFold.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .strokeBorder(PokerColors.crimsonFold.opacity(0.45), lineWidth: 1)
+                            )
+                        }
+                        .buttonStyle(.plain)
                     }
+                    .padding(.top, 2)
                 }
-                .padding(20)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 16)
+                .padding(.top, 4)
             }
             .background(PokerColors.sheetBg)
         }
@@ -4396,51 +4627,116 @@ private struct TableSettingsSheet: View {
             .font(.system(size: 11, weight: .semibold))
             .tracking(0.8)
             .foregroundStyle(PokerColors.gold)
+            .padding(.leading, 4)
+            .padding(.top, 2)
     }
 
-    private func settingToggle(
-        title: String,
-        subtitle: String,
-        isOn: Bool,
-        onChange: @escaping (Bool) -> Void
-    ) -> some View {
-        Toggle(isOn: Binding(get: { isOn }, set: { onChange($0) })) {
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title)
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(PokerColors.textPrimary)
-                Text(subtitle)
-                    .font(.system(size: 12))
-                    .foregroundStyle(PokerColors.textMuted)
-            }
+    private func settingsCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        VStack(spacing: 0) {
+            content()
         }
-        .tint(PokerColors.gold)
-        .padding(.vertical, 2)
+        .background(Color(hex: 0x0E1B16), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(PokerColors.borderSubtle, lineWidth: 1)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
-    private func actionLinkRow(
+    private func cardDivider() -> some View {
+        PokerHairlineDivider()
+            .padding(.horizontal, 12)
+    }
+
+    private func iconBadge(_ systemName: String, tint: Color, destructive: Bool = false) -> some View {
+        Image(systemName: systemName)
+            .font(.system(size: 13.5, weight: .semibold))
+            .foregroundStyle(tint)
+            .frame(width: 28, height: 28)
+            .background(tint.opacity(destructive ? 0.18 : 0.14), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
+
+    private func quickActionTile(
         title: String,
         icon: String,
         tint: Color,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
-            HStack {
-                Label(title, systemImage: icon)
-                    .font(.system(size: 14, weight: .medium))
+            VStack(spacing: 4) {
+                Image(systemName: icon)
+                    .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(tint)
-                Spacer()
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(PokerColors.textMuted)
+                Text(title)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(PokerColors.textPrimary)
+                    .lineLimit(1)
             }
-            .padding(12)
-            .background(PokerColors.cardGradientBottom, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .frame(maxWidth: .infinity)
+            .frame(height: 56)
+            .background(Color(hex: 0x0E1B16), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(PokerColors.borderSubtle, lineWidth: 1)
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(tint.opacity(0.30), lineWidth: 1)
             )
         }
+        .buttonStyle(.plain)
+    }
+
+    private func settingToggle(
+        icon: String,
+        iconTint: Color,
+        title: String,
+        subtitle: String? = nil,
+        isOn: Bool,
+        onChange: @escaping (Bool) -> Void
+    ) -> some View {
+        Toggle(isOn: Binding(get: { isOn }, set: { onChange($0) })) {
+            HStack(spacing: 10) {
+                iconBadge(icon, tint: iconTint)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title)
+                        .font(.system(size: 13.5, weight: .medium))
+                        .foregroundStyle(PokerColors.textPrimary)
+                        .lineLimit(1)
+                    if let subtitle, !subtitle.isEmpty {
+                        Text(subtitle)
+                            .font(.system(size: 11))
+                            .foregroundStyle(PokerColors.textMuted)
+                            .lineLimit(1)
+                    }
+                }
+            }
+        }
+        .tint(PokerColors.gold)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+    }
+
+    private func compactActionRow(
+        title: String,
+        icon: String,
+        tint: Color,
+        destructive: Bool = false,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                iconBadge(icon, tint: tint, destructive: destructive)
+                Text(title)
+                    .font(.system(size: 13.5, weight: .medium))
+                    .foregroundStyle(destructive ? tint : PokerColors.textPrimary)
+                    .lineLimit(1)
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(PokerColors.textMuted)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 

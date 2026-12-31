@@ -1500,7 +1500,7 @@ public func computeArcLandmarks(
     } else {
         candidates = [
             ("1/3", roundToChipUnit(currentBet + potUnit / 3, chipUnit: chipUnit), false),
-            ("1/2", roundToChipUnit(currentBet + potUnit / 2, chipUnit: chipUnit), false),
+            ("1/2", roundToChipUnit(currentBet + potUnit / 2, chipUnit: chipUnit), isPlo4),
             ("2/3", roundToChipUnit(currentBet + (potUnit * 2) / 3, chipUnit: chipUnit), false),
             ("3/4", roundToChipUnit(currentBet + (potUnit * 3) / 4, chipUnit: chipUnit), false),
             ("Pot", roundToChipUnit(potRaiseAmount, chipUnit: chipUnit), true),
@@ -1622,11 +1622,16 @@ public func computeAdaptiveStepAmount(
     let safeBb = max(1, bigBlind)
     let chipUnit = computeTableChipUnit(smallBlind: smallBlind, bigBlind: safeBb)
     let clamped = min(maxTotal, max(minRaise, currentAmount))
-    if isPlo4 || maxTotal <= potRaiseAmount {
+    let potUnit = max(safeBb, potRaiseAmount - currentBet)
+    if isPlo4 {
+        let ploStep = potUnit <= safeBb * 10
+            ? safeBb
+            : max(safeBb, roundToChipUnit(Int64((Double(potUnit) * 0.05).rounded()), chipUnit: chipUnit))
+        return min(maxTotal, max(minRaise, clamped + Int64(direction) * ploStep))
+    }
+    if maxTotal <= potRaiseAmount {
         return min(maxTotal, max(minRaise, clamped + Int64(direction) * safeBb))
     }
-
-    let potUnit = max(safeBb, potRaiseAmount - currentBet)
     let overbetStops: [Int64] = [1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, 4.0].map { mult in
         min(maxTotal, roundToChipUnit(currentBet + Int64((Double(potUnit) * mult).rounded()), chipUnit: chipUnit))
     } + [maxTotal]
@@ -1684,6 +1689,135 @@ public func buildOverbetPresetWedges(
 }
 
 /// Compact live readout label shown while scrubbing the arc or inside the custom keypad.
+public func normalizeSignedAngleDeltaDeg(prevDeg: Float, nextDeg: Float) -> Float {
+    var delta = (nextDeg - prevDeg).truncatingRemainder(dividingBy: 360)
+    if delta > 180 { delta -= 360 }
+    if delta < -180 { delta += 360 }
+    return delta
+}
+
+public struct RotaryStepResult: Sendable, Equatable {
+    public let amount: Int64
+    public let raiseMode: Bool
+    public let hitPotSoftStop: Bool
+    public let crossedToCall: Bool
+
+    public init(
+        amount: Int64,
+        raiseMode: Bool,
+        hitPotSoftStop: Bool = false,
+        crossedToCall: Bool = false
+    ) {
+        self.amount = amount
+        self.raiseMode = raiseMode
+        self.hitPotSoftStop = hitPotSoftStop
+        self.crossedToCall = crossedToCall
+    }
+}
+
+public func computeRotaryWheelStep(
+    currentAmount: Int64,
+    direction: Int,
+    angularSpeedDegPerSec: Float,
+    sensitivity: WheelDialSensitivity,
+    minRaise: Int64,
+    maxTotal: Int64,
+    potRaiseAmount: Int64,
+    currentBet: Int64,
+    bigBlind: Int64,
+    smallBlind: Int64,
+    isPlo4: Bool,
+    toCall: Int64,
+    raiseMode: Bool,
+    softStopConsumed: Bool
+) -> RotaryStepResult {
+    if direction == 0 || maxTotal < minRaise {
+        let clamped = min(max(minRaise, maxTotal), max(minRaise, currentAmount))
+        return RotaryStepResult(amount: clamped, raiseMode: raiseMode)
+    }
+    if toCall > 0 && !raiseMode && direction > 0 {
+        return RotaryStepResult(amount: minRaise, raiseMode: true)
+    }
+    if toCall > 0 && !raiseMode && direction < 0 {
+        return RotaryStepResult(amount: minRaise, raiseMode: false, crossedToCall: false)
+    }
+    if toCall > 0 && raiseMode && direction < 0 && currentAmount <= minRaise {
+        return RotaryStepResult(amount: minRaise, raiseMode: false, crossedToCall: true)
+    }
+    let safeBb = max(1, bigBlind)
+    let chipUnit = computeTableChipUnit(smallBlind: smallBlind, bigBlind: safeBb)
+    let potUnit = max(safeBb, potRaiseAmount - currentBet)
+    let fineUnit = (potUnit <= safeBb * 4 && chipUnit < safeBb) ? chipUnit : safeBb
+    let effectiveSpeed = abs(angularSpeedDegPerSec) * sensitivity.speedMultiplier
+    var step: Int64
+    if effectiveSpeed < 140 {
+        step = fineUnit
+    } else if effectiveSpeed <= 420 {
+        step = max(safeBb, roundToChipUnit(Int64((Double(potUnit) * 0.05).rounded()), chipUnit: chipUnit))
+    } else {
+        step = max(safeBb * 2, roundToChipUnit(Int64((Double(potUnit) * 0.15).rounded()), chipUnit: chipUnit))
+    }
+    if !isPlo4 && maxTotal > potRaiseAmount && (currentAmount > potRaiseAmount || (direction > 0 && currentAmount == potRaiseAmount)) {
+        let overbetSpan = max(safeBb, maxTotal - potRaiseAmount)
+        let overbetStep: Int64
+        if effectiveSpeed < 140 {
+            overbetStep = max(safeBb, roundToChipUnit(Int64((Double(overbetSpan) * 0.03).rounded()), chipUnit: chipUnit))
+        } else if effectiveSpeed <= 420 {
+            overbetStep = max(safeBb, roundToChipUnit(Int64((Double(overbetSpan) * 0.07).rounded()), chipUnit: chipUnit))
+        } else {
+            overbetStep = max(safeBb * 2, roundToChipUnit(Int64((Double(overbetSpan) * 0.14).rounded()), chipUnit: chipUnit))
+        }
+        step = max(step, overbetStep)
+    }
+    let rawNext = currentAmount + Int64(direction) * step
+    if toCall > 0 && raiseMode && direction < 0 && rawNext < minRaise && effectiveSpeed >= 140 {
+        return RotaryStepResult(amount: minRaise, raiseMode: false, crossedToCall: true)
+    }
+    if direction < 0 && !isPlo4 && currentAmount > potRaiseAmount && rawNext < potRaiseAmount && currentAmount - potRaiseAmount > safeBb * 2 && effectiveSpeed < 140 {
+        return RotaryStepResult(amount: potRaiseAmount, raiseMode: true)
+    }
+    if isPlo4 && !softStopConsumed && (maxTotal - minRaise) >= safeBb * 4 {
+        let halfPot = roundToChipUnit(currentBet + potUnit / 2, chipUnit: chipUnit)
+        if halfPot > minRaise && halfPot < maxTotal {
+            let crossedUp = direction > 0 && currentAmount < halfPot && rawNext > halfPot
+            let crossedDown = direction < 0 && currentAmount > halfPot && rawNext < halfPot
+            if crossedUp || crossedDown {
+                return RotaryStepResult(amount: halfPot, raiseMode: true, hitPotSoftStop: true)
+            }
+        }
+    }
+    if !isPlo4 &&
+        direction > 0 &&
+        maxTotal > potRaiseAmount &&
+        potRaiseAmount > minRaise &&
+        currentAmount < potRaiseAmount &&
+        rawNext > potRaiseAmount &&
+        !softStopConsumed
+    {
+        return RotaryStepResult(amount: potRaiseAmount, raiseMode: true, hitPotSoftStop: true)
+    }
+    let clamped: Int64
+    if direction > 0 && rawNext >= maxTotal - step / 2 {
+        clamped = maxTotal
+    } else {
+        clamped = min(maxTotal, max(minRaise, rawNext))
+    }
+    return RotaryStepResult(amount: clamped, raiseMode: true)
+}
+
+public func formatCallPotOddsBadge(
+    toCall: Int64,
+    potTotal: Int64,
+    bigBlind: Int64,
+    displayInBigBlinds: Bool
+) -> String {
+    let safeCall = max(0, toCall)
+    let amt = formatChipAmount(chips: safeCall, bigBlind: max(1, bigBlind), displayInBigBlinds: displayInBigBlinds)
+    let denom = max(1, max(0, potTotal) + safeCall)
+    let pct = min(100, max(0, Int(((Double(safeCall) / Double(denom)) * 100.0).rounded())))
+    return "Call \(amt) • \(pct)% Odds"
+}
+
 public func formatLiveSizingBadge(
     amount: Int64,
     currentBet: Int64,
@@ -1692,14 +1826,24 @@ public func formatLiveSizingBadge(
     bigBlind: Int64,
     street: Street,
     maxTotal: Int64,
-    isPlo4: Bool
+    isPlo4: Bool,
+    maxStackTotal: Int64? = nil
 ) -> String {
-    if amount >= maxTotal && !isPlo4 {
-        return "ALL-IN"
-    }
+    let effectiveMaxStack = maxStackTotal ?? maxTotal
     let safeBb = max(1, bigBlind)
     let callAmt = max(0, currentBet - playerStreetBet)
     let potAfterCall = max(safeBb, potTotal + callAmt)
+    let potRaiseTarget = currentBet + potAfterCall
+
+    if amount >= effectiveMaxStack {
+        if !isPlo4 { return "ALL-IN" }
+        if effectiveMaxStack >= potRaiseTarget { return "POT • ALL-IN" }
+        let pct = max(0, Int((Double(max(0, amount - currentBet)) / Double(potAfterCall) * 100.0).rounded()))
+        return pct > 0 ? "ALL-IN • \(pct)% Pot" : "ALL-IN"
+    }
+    if isPlo4 && amount >= maxTotal {
+        return "MAX POT"
+    }
 
     if street == .preflop && !isPlo4 {
         if currentBet <= safeBb {
