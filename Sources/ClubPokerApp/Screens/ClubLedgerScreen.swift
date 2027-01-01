@@ -64,32 +64,33 @@ struct ClubLedgerScreen: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    // Summary vs Share Card (vs Club Book when enabled) toggle
-                    let visibleModes: [LedgerViewMode] = clubBookEnabled ? LedgerViewMode.allCases : [.summary, .card]
-                    HStack(spacing: 4) {
-                        ForEach(visibleModes, id: \.self) { item in
-                            let selected = mode == item
-                            Button {
-                                mode = item
-                            } label: {
-                                Text(item.rawValue)
-                                    .font(.system(size: 13, weight: .bold))
-                                    .foregroundColor(selected ? PokerColors.onGold : PokerColors.textMuted)
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 9)
-                                    .background(selected ? PokerColors.gold : Color.clear)
-                                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                    if !isDirectBookMode {
+                        let visibleModes: [LedgerViewMode] = clubBookEnabled ? LedgerViewMode.allCases : [.summary, .card]
+                        HStack(spacing: 4) {
+                            ForEach(visibleModes, id: \.self) { item in
+                                let selected = mode == item
+                                Button {
+                                    mode = item
+                                } label: {
+                                    Text(item.rawValue)
+                                        .font(.system(size: 13, weight: .bold))
+                                        .foregroundColor(selected ? PokerColors.onGold : PokerColors.textMuted)
+                                        .frame(maxWidth: .infinity)
+                                        .padding(.vertical, 9)
+                                        .background(selected ? PokerColors.gold : Color.clear)
+                                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                                }
+                                .buttonStyle(.plain)
                             }
-                            .buttonStyle(.plain)
                         }
+                        .padding(4)
+                        .background(PokerColors.surfaceDark)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12)
+                                .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
+                        )
                     }
-                    .padding(4)
-                    .background(PokerColors.surfaceDark)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 12)
-                            .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
-                    )
 
                     if clubBookEnabled && mode == .book {
                         bookContent
@@ -182,6 +183,10 @@ struct ClubLedgerScreen: View {
         }
     }
 
+    private var isDirectBookMode: Bool {
+        clubBookEnabled && tableIds.isEmpty
+    }
+
     private var topHeaderBar: some View {
         HStack(spacing: 10) {
             Button(action: onBack) {
@@ -191,11 +196,13 @@ struct ClubLedgerScreen: View {
                     .frame(width: 34, height: 34)
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text("\(clubName) Ledger")
+                Text(isDirectBookMode ? "\(clubName) Club Book" : "\(clubName) Ledger")
                     .font(.system(size: 17, weight: .bold))
                     .foregroundColor(PokerColors.textPrimary)
                     .lineLimit(1)
-                Text("Combined from \(tableIds.count) table\(tableIds.count == 1 ? "" : "s")")
+                Text(isDirectBookMode
+                    ? (clubBook.map { "Period #\($0.periodId) • \($0.status)" } ?? "Ledger Period")
+                    : "Combined from \(tableIds.count) table\(tableIds.count == 1 ? "" : "s")")
                     .font(.system(size: 11, weight: .semibold).monospacedDigit())
                     .foregroundColor(PokerColors.goldBright)
             }
