@@ -352,16 +352,70 @@ public struct OrderedHoleCard: Sendable, Equatable {
 /// Arranges PLO hole cards (> 2 cards) holistically for instant comprehension:
 /// - Paired / trips / quads: keeps every rank group contiguous while maximizing adjacent
 ///   same-suit cards (e.g., A♥ A♠ Q♠ 9♦, K♠ A♠ A♥ Q♥, A♥ A♠ K♠ K♥, A♥ A♦ A♠ K♠).
-/// Orders PLO4/PLO5 hole cards in ClubGG/GGPoker style: strict rank descending (A -> 2),
-/// with suit descending (Spades -> Hearts -> Diamonds -> Clubs) as tiebreaker so pairs remain
-/// adjacent in rank order and rundowns/kickers read cleanly left-to-right.
+/// Orders PLO4/PLO5 hole cards using Highest-Card Suit Grouping:
+/// - Paired hands: strict rank descending (A -> 2), suit descending tiebreaker so pairs stay contiguous.
+/// - Unpaired hands: groups suited cards together ordered by each suit's highest card descending,
+///   so the highest card always leads on the left while suited connectors stay adjacent
+///   (e.g., Q♦ J♣ T♦ 3♠ -> Q♦ T♦ J♣ 3♠, Q♥ 8♥ A♠ 6♣ -> A♠ Q♥ 8♥ 6♣).
 /// Always preserves `originalIndex` for ShowMask bitmasks.
 public func orderHoleCardsForDisplay(_ cards: [PokerCard]) -> [OrderedHoleCard] {
     let indexed = cards.enumerated().map { OrderedHoleCard(originalIndex: $0.offset, card: $0.element) }
     guard cards.count > 2 else { return indexed }
+    var rankCounts: [Int: Int] = [:]
+    for c in cards {
+        rankCounts[c.rankIndex, default: 0] += 1
+    }
+    if rankCounts.values.contains(where: { $0 >= 2 }) {
+        var grouped: [Int: [OrderedHoleCard]] = [:]
+        for entry in indexed {
+            grouped[entry.card.rankIndex, default: []].append(entry)
+        }
+        let sortedRanks = grouped.keys.sorted(by: >)
+        let groups: [[OrderedHoleCard]] = sortedRanks.map { rank in
+            (grouped[rank] ?? []).sorted { a, b in
+                if a.card.suitIndex != b.card.suitIndex { return a.card.suitIndex > b.card.suitIndex }
+                return a.originalIndex < b.originalIndex
+            }
+        }
+        var out: [OrderedHoleCard] = []
+        out.reserveCapacity(indexed.count)
+        for gIdx in groups.indices {
+            let group = groups[gIdx]
+            if group.count < 2 {
+                out.append(contentsOf: group)
+                continue
+            }
+            var remaining = group
+            let prevSuit = out.last?.card.suitIndex
+            let nextSuits: Set<Int> = gIdx + 1 < groups.count
+                ? Set(groups[gIdx + 1].map(\.card.suitIndex))
+                : []
+            var lead: OrderedHoleCard? = nil
+            if let prevSuit, let leadIdx = remaining.firstIndex(where: { $0.card.suitIndex == prevSuit }) {
+                lead = remaining.remove(at: leadIdx)
+            }
+            var tail: OrderedHoleCard? = nil
+            if !nextSuits.isEmpty && remaining.count >= 1 && (lead != nil || remaining.count >= 2) {
+                if let tailIdx = remaining.firstIndex(where: { nextSuits.contains($0.card.suitIndex) }) {
+                    tail = remaining.remove(at: tailIdx)
+                }
+            }
+            if let lead { out.append(lead) }
+            out.append(contentsOf: remaining)
+            if let tail { out.append(tail) }
+        }
+        return out
+    }
+    var suitMaxRank: [Int: Int] = [:]
+    for c in cards {
+        suitMaxRank[c.suitIndex] = max(suitMaxRank[c.suitIndex, default: -1], c.rankIndex)
+    }
     return indexed.sorted { a, b in
-        if a.card.rankIndex != b.card.rankIndex { return a.card.rankIndex > b.card.rankIndex }
+        let ma = suitMaxRank[a.card.suitIndex, default: -1]
+        let mb = suitMaxRank[b.card.suitIndex, default: -1]
+        if ma != mb { return ma > mb }
         if a.card.suitIndex != b.card.suitIndex { return a.card.suitIndex > b.card.suitIndex }
+        if a.card.rankIndex != b.card.rankIndex { return a.card.rankIndex > b.card.rankIndex }
         return a.originalIndex < b.originalIndex
     }
 }

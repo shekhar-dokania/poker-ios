@@ -170,35 +170,50 @@ final class PeekableHoleCardTrayTests: XCTestCase {
         let qH = PokerCard(2 * 13 + 10)
         let nineD = PokerCard(1 * 13 + 7)
 
-        // ClubGG style: strict rank descending (A -> 2), suit descending (S -> H -> D -> C)
+        // Paired hands keep rank descending with adjacent-suit bridges within each rank group
         let singleSuited = orderHoleCardsForDisplay([aS, aH, qS, nineD])
-        XCTAssertEqual(singleSuited.map(\.card), [aS, aH, qS, nineD])
-        XCTAssertEqual(singleSuited.map(\.originalIndex), [0, 1, 2, 3])
+        XCTAssertEqual(singleSuited.map(\.card), [aH, aS, qS, nineD])
+        XCTAssertEqual(singleSuited.map(\.originalIndex), [1, 0, 2, 3])
 
         let doubleSuitedPair = orderHoleCardsForDisplay([aH, kS, aS, qH])
-        XCTAssertEqual(doubleSuitedPair.map(\.card), [aS, aH, kS, qH])
-        XCTAssertEqual(doubleSuitedPair.map(\.originalIndex), [2, 0, 1, 3])
+        XCTAssertEqual(doubleSuitedPair.map(\.card), [aH, aS, kS, qH])
+        XCTAssertEqual(doubleSuitedPair.map(\.originalIndex), [0, 2, 1, 3])
 
         let doubleSuitedTwoPair = orderHoleCardsForDisplay([kH, aH, kS, aS])
-        XCTAssertEqual(doubleSuitedTwoPair.map(\.card), [aS, aH, kS, kH])
+        XCTAssertEqual(doubleSuitedTwoPair.map(\.card), [aH, aS, kS, kH])
 
         let singleSuitedTwoPair = orderHoleCardsForDisplay([kD, aC, kS, aS])
-        XCTAssertEqual(singleSuitedTwoPair.map(\.card), [aS, aC, kS, kD])
+        XCTAssertEqual(singleSuitedTwoPair.map(\.card), [aC, aS, kS, kD])
 
         let tripsSuited = orderHoleCardsForDisplay([kS, aD, aH, aS])
-        XCTAssertEqual(tripsSuited.map(\.card), [aS, aH, aD, kS])
+        XCTAssertEqual(tripsSuited.map(\.card), [aH, aD, aS, kS])
 
-        // Connected rundown stays in descending rank order: J♠ T♥ 9♦ 8♠
+        // T♠ 9♣ 2♥ 2♣ -> T♠ 9♣ 2♣ 2♥ (keeps clubs adjacent inside the pair of twos)
+        let tS = PokerCard(3 * 13 + 8)
+        let nineC = PokerCard(0 * 13 + 7)
+        let twoH = PokerCard(2 * 13 + 0)
+        let twoC = PokerCard(0 * 13 + 0)
+        XCTAssertEqual(orderHoleCardsForDisplay([tS, nineC, twoH, twoC]).map(\.card), [tS, nineC, twoC, twoH])
+
+        // Unpaired hands group suited cards together ordered by highest card in each suit:
+        // J♠ T♥ 9♦ 8♠ -> J♠ 8♠ T♥ 9♦
         let jS = PokerCard(3 * 13 + 9)
         let tH = PokerCard(2 * 13 + 8)
         let eightS = PokerCard(3 * 13 + 6)
         let rundown = orderHoleCardsForDisplay([eightS, jS, nineD, tH])
-        XCTAssertEqual(rundown.map(\.card), [jS, tH, nineD, eightS])
+        XCTAssertEqual(rundown.map(\.card), [jS, eightS, tH, nineD])
 
-        // Non-rundown double-suited unpaired sorts strictly by rank descending: A♠ K♥ 8♠ 4♥
+        // Double-suited unpaired keeps highest card leading and suits adjacent: A♠ 8♠ K♥ 4♥
         let fourH = PokerCard(2 * 13 + 2)
         let dsUnpaired = orderHoleCardsForDisplay([aS, kH, eightS, fourH])
-        XCTAssertEqual(dsUnpaired.map(\.card), [aS, kH, eightS, fourH])
+        XCTAssertEqual(dsUnpaired.map(\.card), [aS, eightS, kH, fourH])
+
+        // Q♦ J♣ T♦ 3♠ -> Q♦ T♦ J♣ 3♠
+        let qD = PokerCard(1 * 13 + 10)
+        let jC = PokerCard(0 * 13 + 9)
+        let tD = PokerCard(1 * 13 + 8)
+        let threeS = PokerCard(3 * 13 + 1)
+        XCTAssertEqual(orderHoleCardsForDisplay([qD, jC, tD, threeS]).map(\.card), [qD, tD, jC, threeS])
 
         // Q♥ 8♥ A♠ 6♣ -> A♠ Q♥ 8♥ 6♣
         let sixC = PokerCard(0 * 13 + 4)
@@ -363,17 +378,17 @@ final class PeekableHoleCardTrayTests: XCTestCase {
         let nineC = PokerCard(0 * 13 + 7)
         let eightS = PokerCard(3 * 13 + 6)
         let rundown5 = orderHoleCardsForDisplay([eightS, qS, nineC, tD, jH])
-        XCTAssertEqual(rundown5.map(\.card), [qS, jH, tD, nineC, eightS])
+        XCTAssertEqual(rundown5.map(\.card), [qS, eightS, jH, tD, nineC])
         XCTAssertEqual(Set(rundown5.map(\.originalIndex)), Set(0..<5))
 
-        // 5-card wheel rundown: A♠ 5♥ 4♦ 3♣ 2♠
+        // 5-card wheel rundown groups suited aces/twos together: A♠ 2♠ 5♥ 4♦ 3♣
         let aS = PokerCard(3 * 13 + 12)
         let fiveH = PokerCard(2 * 13 + 3)
         let fourD = PokerCard(1 * 13 + 2)
         let threeC = PokerCard(0 * 13 + 1)
         let twoS = PokerCard(3 * 13 + 0)
         let wheel5 = orderHoleCardsForDisplay([twoS, aS, threeC, fourD, fiveH])
-        XCTAssertEqual(wheel5.map(\.card), [aS, fiveH, fourD, threeC, twoS])
+        XCTAssertEqual(wheel5.map(\.card), [aS, twoS, fiveH, fourD, threeC])
 
         // Paired 5-card hand keeps pair contiguous and preserves original indices
         let aH = PokerCard(2 * 13 + 12)

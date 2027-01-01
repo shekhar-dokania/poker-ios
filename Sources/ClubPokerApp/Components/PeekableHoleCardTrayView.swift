@@ -772,7 +772,7 @@ private struct PeelableHoleCardView: View {
         )
         .scaleEffect(dealScale * liftScale)
         .opacity(deal)
-        .offset(y: ((1.0 - deal) * -14.0) - (p * (isMultiCard ? 26.0 : 6.0)))
+        .offset(y: ((1.0 - deal) * -14.0) - (p * 6.0))
         .rotationEffect(.degrees(rotationDeg * Double(deal) * (1.0 - 0.35 * Double(p))))
         .rotation3DEffect(.degrees(Double(p) * 6.0), axis: (x: 1, y: 0, z: 0), perspective: 0.5)
         .onAppear {
