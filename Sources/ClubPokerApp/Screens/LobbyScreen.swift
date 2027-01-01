@@ -233,7 +233,7 @@ struct LobbyScreen: View {
         }
         .sheet(isPresented: $showQuickSeatSheet) {
             quickSeatSheetView
-                .presentationDetents([.height(activeTables.contains(where: { $0.isQuickSeat }) ? 420 : 335)])
+                .presentationDetents([.height(activeTables.contains(where: { $0.isQuickSeat }) ? 375 : 290)])
                 .pokerSheetChrome()
         }
         .sheet(isPresented: $showCreateSheet) {
@@ -1009,27 +1009,6 @@ struct LobbyScreen: View {
                         }
                         .buttonStyle(.plain)
                     }
-                }
-            }
-            HStack(spacing: 8) {
-                ForEach([(6, "6-Max"), (9, "9-Max"), (2, "Heads-Up")], id: \.0) { option in
-                    let selected = quickSeatMaxSeats == option.0
-                    Button {
-                        quickSeatMaxSeats = option.0
-                    } label: {
-                        Text(option.1)
-                            .font(.system(size: 12.5, weight: .semibold))
-                            .foregroundColor(selected ? .white : PokerColors.textPrimary)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 7)
-                            .background(selected ? PokerColors.emeraldAction : PokerColors.deepBg)
-                            .clipShape(Capsule())
-                            .overlay(
-                                Capsule()
-                                    .strokeBorder(selected ? PokerColors.emeraldAction : PokerColors.surfaceElevated, lineWidth: 1)
-                            )
-                    }
-                    .buttonStyle(.plain)
                 }
             }
             HStack(spacing: 4) {

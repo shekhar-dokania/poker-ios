@@ -916,8 +916,8 @@ public struct TableUiState: Sendable, Equatable {
     public var signalQuality: SignalQuality {
         if connectionState != .connected { return .poor }
         if let override = networkQualityOverride { return override }
-        if rttMs > 300 { return .poor }
-        if rttMs >= 120 { return .fair }
+        if rttMs > 1000 { return .poor }
+        if rttMs >= 450 { return .fair }
         return .good
     }
 

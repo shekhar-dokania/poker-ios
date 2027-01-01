@@ -977,11 +977,14 @@ public func computeHeroChipStackAnchor(
         centerX = (seatLeft + seatRight) / 2
     }
     let isCompact = chipZoneH < 72
-    let scale = !isCompact
+    let baseScale: CGFloat = !isCompact
         ? min(1.0, max(0.84, chipZoneH / 92))
         : min(0.85, max(0.68, chipZoneH / 68))
-    let halfBox: CGFloat = (isCompact ? 33 : 42) * scale
-    let centerY = max(tier2TopY + chipZoneH / 2 + 2, tier2TopY + halfBox + 3)
+    let rawHalfBox: CGFloat = isCompact ? 33 : 42
+    let maxScaleToFit = min(1.0, max(0.48, (chipZoneH - 2) / (rawHalfBox * 2)))
+    let scale = min(baseScale, maxScaleToFit)
+    let halfBox = rawHalfBox * scale
+    let centerY = tier2TopY + halfBox + 1
     return HeroChipStackPlacement(
         centerX: centerX,
         centerY: centerY,

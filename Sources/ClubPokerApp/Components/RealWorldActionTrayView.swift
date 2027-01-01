@@ -252,7 +252,7 @@ struct RealWorldSplitTableLayout<TableContent: View>: View {
             let restingWheelY = tier2Geo.restingWheelY
             let stackPlacement = computeCurrentStackPlacement(
                 totalWidth: totalWidth,
-                tier2TopY: tier2TopY + (showSittingOutCta ? 14 : (showMuckPending ? 8 : 0)),
+                tier2TopY: tier2TopY + (showSittingOutCta ? 14 : 0),
                 tier2BottomY: tier2BottomY,
                 tier2Geo: tier2Geo,
                 wheelVisible: chipSpec != nil
@@ -2196,7 +2196,7 @@ func computeRealWorldTier2Geometry(
 
     let aspect: CGFloat = isTwoCard ? 0.72 : (isFivePlusCard ? 0.62 : 0.66)
     let chipZoneH = computeHeroChipStackZoneHeightDp(playHeightDp: safeTier2H, reserveChipStackSpace: reserveChipStackSpace)
-    let chipGap: CGFloat = chipZoneH > 0 ? 6 : 0
+    let chipGap: CGFloat = chipZoneH > 0 ? 12 : 0
     let cardZoneTop = chipZoneH + chipGap
     let cardZoneBottom = safeTier2H - 8
     let cardZoneH = max(46, cardZoneBottom - cardZoneTop)
@@ -3822,7 +3822,7 @@ private struct HeroFeltChipStacksView: View {
 
                         let poses = computeChipShuffleDiscPoses(
                             hand: hand,
-                            cycleProgress: reduceMotion ? 0.5 : cycleP,
+                            cycleProgress: cycleP,
                             chipRadius: rPop,
                             stepY: stepPop
                         )
@@ -3955,19 +3955,12 @@ private struct HeroFeltChipStacksView: View {
 }
 
 @MainActor
-private final class ChipStackTouchUIView: UIView {
+private final class ChipStackTouchUIView: UIView, UIGestureRecognizerDelegate {
     var onHoldStart: (() -> Void)?
     var onHoldEnd: (() -> Void)?
     var onDoubleTap: (() -> Void)?
 
-    private var startPoint: CGPoint = .zero
-    private var maxMoveDist: CGFloat = 0
-    private var downTime: CFTimeInterval = 0
-    private var lastTapTime: CFTimeInterval = 0
-    private var touchActive: Bool = false
-    private var holdTriggered: Bool = false
-    private var movedTooFar: Bool = false
-    private var holdWorkItem: DispatchWorkItem?
+    private var holdActive: Bool = false
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -3975,71 +3968,57 @@ private final class ChipStackTouchUIView: UIView {
         isUserInteractionEnabled = true
         isMultipleTouchEnabled = false
         isExclusiveTouch = true
+
+        let longPress = UILongPressGestureRecognizer(target: self, action: #selector(handleLongPress(_:)))
+        longPress.minimumPressDuration = 0.22
+        longPress.allowableMovement = 30
+        longPress.cancelsTouchesInView = false
+        longPress.delegate = self
+        addGestureRecognizer(longPress)
+
+        let doubleTap = UITapGestureRecognizer(target: self, action: #selector(handleDoubleTap(_:)))
+        doubleTap.numberOfTapsRequired = 2
+        doubleTap.cancelsTouchesInView = false
+        doubleTap.delegate = self
+        addGestureRecognizer(doubleTap)
     }
 
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
 
-    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard let touch = touches.first else { return }
-        startPoint = touch.location(in: self)
-        maxMoveDist = 0
-        downTime = CACurrentMediaTime()
-        touchActive = true
-        holdTriggered = false
-        movedTooFar = false
-        holdWorkItem?.cancel()
-        let item = DispatchWorkItem { [weak self] in
-            guard let self, self.touchActive, !self.movedTooFar else { return }
-            self.holdTriggered = true
-            self.onHoldStart?()
-        }
-        holdWorkItem = item
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.22, execute: item)
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        bounds.insetBy(dx: -12, dy: -12).contains(point)
     }
 
-    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard touchActive, let touch = touches.first else { return }
-        let pt = touch.location(in: self)
-        let dist = hypot(pt.x - startPoint.x, pt.y - startPoint.y)
-        if dist > maxMoveDist { maxMoveDist = dist }
-        if !holdTriggered && maxMoveDist > 26 {
-            movedTooFar = true
-            holdWorkItem?.cancel()
-            holdWorkItem = nil
-        }
-    }
-
-    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-        finishTouch(cancelled: false)
-    }
-
-    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
-        finishTouch(cancelled: true)
-    }
-
-    private func finishTouch(cancelled: Bool) {
-        guard touchActive else { return }
-        touchActive = false
-        holdWorkItem?.cancel()
-        holdWorkItem = nil
-        if holdTriggered {
-            holdTriggered = false
-            onHoldEnd?()
-            return
-        }
-        if !cancelled {
-            let now = CACurrentMediaTime()
-            if now - downTime < 0.24 && maxMoveDist <= 18 {
-                if now - lastTapTime <= 0.30 {
-                    lastTapTime = 0
-                    onDoubleTap?()
-                } else {
-                    lastTapTime = now
-                }
+    @objc private func handleLongPress(_ recognizer: UILongPressGestureRecognizer) {
+        switch recognizer.state {
+        case .began:
+            if !holdActive {
+                holdActive = true
+                onHoldStart?()
             }
+        case .ended, .cancelled, .failed:
+            if holdActive {
+                holdActive = false
+                onHoldEnd?()
+            }
+        default:
+            break
         }
+    }
+
+    @objc private func handleDoubleTap(_ recognizer: UITapGestureRecognizer) {
+        if recognizer.state == .ended {
+            onDoubleTap?()
+        }
+    }
+
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+    ) -> Bool {
+        return otherGestureRecognizer.view === self
     }
 }
 

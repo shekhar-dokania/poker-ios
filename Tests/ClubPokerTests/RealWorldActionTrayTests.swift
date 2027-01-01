@@ -1453,6 +1453,52 @@ final class RealWorldActionTrayTests: XCTestCase {
         }
     }
 
+    func testPloShowdownCardsMaintainClearanceBelowHeroChipStack() {
+        let width: CGFloat = 393
+        for cardCount in [4, 5] {
+            for playH in [CGFloat(120), 150, 180, 220] {
+                let targetCardSize = computeFeltMatCardSize(
+                    matWidthDp: Float(width),
+                    matHeightDp: Float(playH),
+                    cardCount: cardCount,
+                    hasContextualPrompt: true
+                )
+                let geo = computeRealWorldTier2Geometry(
+                    totalWidth: width,
+                    tier2Height: playH,
+                    tier2TopY: 0,
+                    tier2BottomY: playH,
+                    normX: 0.9,
+                    normY: 0.9,
+                    cardCount: cardCount,
+                    wheelActive: false,
+                    avoidWheelOverlap: false,
+                    reserveChipStackSpace: true,
+                    targetCardSize: targetCardSize
+                )
+                let anchor = computeHeroChipStackAnchor(
+                    totalWidth: width,
+                    tier2TopY: 0,
+                    tier2BottomY: playH,
+                    wheelCenterX: 0,
+                    wheelCenterY: 0,
+                    wheelSize: 0,
+                    isWheelOrPreActionVisible: false,
+                    cardsLeftX: geo.cardsCenterX - geo.totalCardsWidth / 2,
+                    cardsRightX: geo.cardsCenterX + geo.totalCardsWidth / 2
+                )
+                let halfBox: CGFloat = (anchor.isCompact ? 33 : 42) * anchor.scale
+                let stackBottomY = anchor.centerY + halfBox
+                let cardsTopY = geo.cardsCenterY - geo.cardHeight / 2
+                XCTAssertLessThanOrEqual(
+                    stackBottomY,
+                    cardsTopY - 10,
+                    "PLO\(cardCount) playH=\(playH): stackBottomY=\(stackBottomY) must clear cardsTopY=\(cardsTopY) by >=10dp"
+                )
+            }
+        }
+    }
+
     func testBetLaunchChipTrainMatchesExactBetSizeAndTimingIsTrainStructured() {
         // 10/20 blinds -> denoms: 10 (Blue), 50 (Crimson), 200 (Gold), 1000 (Purple)
         let c20 = computeBetChipColumns(amount: 20, smallBlind: 10, bigBlind: 20, maxBuyin: 2000)

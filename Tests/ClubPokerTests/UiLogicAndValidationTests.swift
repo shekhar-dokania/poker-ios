@@ -1037,17 +1037,17 @@ final class UiLogicAndValidationTests: XCTestCase {
         XCTAssertEqual(.good, goodNoRtt.tone)
         XCTAssertEqual("Connected, good signal", goodNoRtt.accessibilityLabel)
 
-        let fair = TableUiState(connectionState: .connected, rttMs: 180).connectivityBadge
+        let fair = TableUiState(connectionState: .connected, rttMs: 520).connectivityBadge
         XCTAssertEqual("Fair", fair.label)
         XCTAssertEqual(2, fair.activeBars)
         XCTAssertEqual(.fair, fair.tone)
-        XCTAssertEqual("Connected, fair signal, 180 milliseconds", fair.accessibilityLabel)
+        XCTAssertEqual("Connected, fair signal, 520 milliseconds", fair.accessibilityLabel)
 
-        let weak = TableUiState(connectionState: .connected, rttMs: 420).connectivityBadge
+        let weak = TableUiState(connectionState: .connected, rttMs: 1150).connectivityBadge
         XCTAssertEqual("Weak", weak.label)
         XCTAssertEqual(1, weak.activeBars)
         XCTAssertEqual(.poor, weak.tone)
-        XCTAssertEqual("Connected, weak signal, 420 milliseconds", weak.accessibilityLabel)
+        XCTAssertEqual("Connected, weak signal, 1150 milliseconds", weak.accessibilityLabel)
 
         let connecting = TableUiState(connectionState: .connecting).connectivityBadge
         XCTAssertEqual("Connecting", connecting.label)
@@ -1383,27 +1383,36 @@ final class UiLogicAndValidationTests: XCTestCase {
     func testNetworkQualityTrackerHysteresisAndOverride() {
         let tracker = NetworkQualityTracker()
 
-        // 1. Single RTT spike stays .good
-        let spike = tracker.onPongReceived(clientTsMs: 0, nowMs: 420)
+        // 1. Single RTT spike (even 1100ms) stays .good; 320ms stays .good
+        let spike = tracker.onPongReceived(clientTsMs: 0, nowMs: 1_100)
         XCTAssertEqual(.good, spike.quality)
-        XCTAssertEqual(420, spike.rttMs)
+        XCTAssertEqual(1_100, spike.rttMs)
 
-        // 2. Sustained high RTT degrades after 2 consecutive degraded pongs
-        let sustainedPoor = tracker.onPongReceived(clientTsMs: 5_000, nowMs: 5_420)
+        // 2. Sustained high RTT degrades after 3 consecutive degraded pongs
+        let stillGood = tracker.onPongReceived(clientTsMs: 5_000, nowMs: 6_100)
+        XCTAssertEqual(.good, stillGood.quality)
+        let sustainedPoor = tracker.onPongReceived(clientTsMs: 10_000, nowMs: 11_100)
         XCTAssertEqual(.poor, sustainedPoor.quality)
 
-        // Soft degrade .good -> .fair requires 2 consecutive degraded pongs
+        // Soft degrade .good -> .fair requires 3 consecutive degraded pongs (500ms)
         let fairTracker = NetworkQualityTracker()
-        XCTAssertEqual(.good, fairTracker.onPongReceived(clientTsMs: 0, nowMs: 200).quality)
-        XCTAssertEqual(.fair, fairTracker.onPongReceived(clientTsMs: 5_000, nowMs: 5_200).quality)
+        XCTAssertEqual(.good, fairTracker.onPongReceived(clientTsMs: 0, nowMs: 500).quality)
+        XCTAssertEqual(.good, fairTracker.onPongReceived(clientTsMs: 5_000, nowMs: 5_500).quality)
+        XCTAssertEqual(.fair, fairTracker.onPongReceived(clientTsMs: 10_000, nowMs: 10_500).quality)
 
-        // 3. Stalled in-flight ping degrades via onTick (>= 1500ms -> .fair, >= 2500ms -> .poor)
+        // Normal cross-region RTT (320ms) stays .good
+        let goodTracker = NetworkQualityTracker()
+        XCTAssertEqual(.good, goodTracker.onPongReceived(clientTsMs: 0, nowMs: 320).quality)
+        XCTAssertEqual(.good, goodTracker.onPongReceived(clientTsMs: 5_000, nowMs: 5_320).quality)
+        XCTAssertEqual(.good, goodTracker.onPongReceived(clientTsMs: 10_000, nowMs: 10_320).quality)
+
+        // 3. Stalled in-flight ping degrades via onTick (>= 3000ms -> .fair, >= 6000ms -> .poor)
         let stallTracker = NetworkQualityTracker()
         XCTAssertEqual(.good, stallTracker.onPingSent(nowMs: 1_000).quality)
-        XCTAssertEqual(.good, stallTracker.onTick(nowMs: 2_499).quality)
-        XCTAssertEqual(.fair, stallTracker.onTick(nowMs: 2_500).quality)
-        XCTAssertEqual(.fair, stallTracker.onTick(nowMs: 3_499).quality)
-        XCTAssertEqual(.poor, stallTracker.onTick(nowMs: 3_500).quality)
+        XCTAssertEqual(.good, stallTracker.onTick(nowMs: 3_999).quality)
+        XCTAssertEqual(.fair, stallTracker.onTick(nowMs: 4_000).quality)
+        XCTAssertEqual(.fair, stallTracker.onTick(nowMs: 6_999).quality)
+        XCTAssertEqual(.poor, stallTracker.onTick(nowMs: 7_000).quality)
 
         // 4. Missed pings degrade immediately even with a fast next pong
         let missTracker = NetworkQualityTracker()
@@ -1462,7 +1471,10 @@ final class UiLogicAndValidationTests: XCTestCase {
         let overridePoor = TableUiState(connectionState: .connected, rttMs: 20, networkQualityOverride: .poor)
         XCTAssertEqual(.poor, overridePoor.signalQuality)
 
-        let fallbackFair = TableUiState(connectionState: .connected, rttMs: 180, networkQualityOverride: nil)
+        let fallbackGood = TableUiState(connectionState: .connected, rttMs: 320, networkQualityOverride: nil)
+        XCTAssertEqual(.good, fallbackGood.signalQuality)
+
+        let fallbackFair = TableUiState(connectionState: .connected, rttMs: 500, networkQualityOverride: nil)
         XCTAssertEqual(.fair, fallbackFair.signalQuality)
 
         let disconnectedOverride = TableUiState(connectionState: .disconnected, rttMs: 20, networkQualityOverride: .good)

@@ -38,8 +38,8 @@ public final class NetworkQualityTracker {
     private static let dropWindowMs: Int64 = 60_000
     private static let maxDropTimestamps = 20
     private static let maxRttMs: Int64 = 9_999
-    private static let inFlightFairMs: Int64 = 1_500
-    private static let inFlightPoorMs: Int64 = 2_500
+    private static let inFlightFairMs: Int64 = 3_000
+    private static let inFlightPoorMs: Int64 = 6_000
 
     private var window: [Bool] = []
     private var pendingPingTsMs: Int64? = nil
@@ -122,19 +122,19 @@ public final class NetworkQualityTracker {
         let rtt = Int((smoothedRttMs ?? 0).rounded())
         let jitter = Int(smoothedJitterMs.rounded())
         let softTarget: SignalQuality
-        if rtt >= 320 || jitter >= 140 {
+        if rtt >= 1000 || jitter >= 450 {
             softTarget = .poor
-        } else if rtt >= 150 || jitter >= 60 {
+        } else if rtt >= 450 || jitter >= 200 {
             softTarget = .fair
         } else {
             softTarget = .good
         }
 
-        // Soft degrade on RTT / Jitter alone (2 consecutive degraded pongs required)
+        // Soft degrade on RTT / Jitter alone (3 consecutive degraded pongs required)
         if softTarget.rawValue > displayedQuality.rawValue {
             consecutiveCleanPongs = 0
             consecutiveDegradeSamples += 1
-            if consecutiveDegradeSamples >= 2 {
+            if consecutiveDegradeSamples >= 3 {
                 displayedQuality = softTarget
                 consecutiveDegradeSamples = 0
             }
@@ -146,7 +146,7 @@ public final class NetworkQualityTracker {
         // Step-wise recovery (2 consecutive clean pongs per step)
         switch displayedQuality {
         case .poor:
-            if rtt < 260 && jitter < 110 && missed < 2 && drops < 2 {
+            if rtt < 800 && jitter < 350 && missed < 2 && drops < 2 {
                 consecutiveCleanPongs += 1
                 if consecutiveCleanPongs >= 2 {
                     displayedQuality = .fair
@@ -156,7 +156,7 @@ public final class NetworkQualityTracker {
                 consecutiveCleanPongs = 0
             }
         case .fair:
-            if rtt < 115 && jitter < 45 && missed == 0 && drops == 0 {
+            if rtt < 380 && jitter < 160 && missed == 0 && drops == 0 {
                 consecutiveCleanPongs += 1
                 if consecutiveCleanPongs >= 2 {
                     displayedQuality = .good

@@ -38,7 +38,7 @@ struct ClubLedgerScreen: View {
     @State private var showClosePeriodSheet: Bool = false
     @State private var closeCarryForward: Bool = true
     @State private var closeBusy: Bool = false
-    @State private var showAuditSheet: Bool = false
+    @State private var bookSubTab: Int = 0
     @State private var auditItems: [ClubBookAdjustmentItem] = []
     @State private var auditLoading: Bool = false
     @State private var activeBookMember: ClubBookMemberRow?
@@ -58,6 +58,28 @@ struct ClubLedgerScreen: View {
                     actionLabel: "Retry",
                     onAction: { Task { await loadCombinedLedgerAsync() } },
                     onDismiss: { self.errorMessage = nil }
+                )
+                .frame(maxWidth: 760)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 6)
+            }
+            if mode == .book, let status = clubBookStatus, !status.isEmpty {
+                TopMessageBannerView(
+                    message: status,
+                    tone: .success,
+                    onDismiss: { clubBookStatus = nil }
+                )
+                .frame(maxWidth: 760)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 6)
+            }
+            if mode == .book, let err = clubBookError, !err.isEmpty {
+                TopMessageBannerView(
+                    message: err,
+                    tone: .error,
+                    actionLabel: "Retry",
+                    onAction: { Task { await loadClubBookAsync(periodOverride: selectedPeriodId) } },
+                    onDismiss: { clubBookError = nil }
                 )
                 .frame(maxWidth: 760)
                 .padding(.horizontal, 16)
@@ -155,14 +177,18 @@ struct ClubLedgerScreen: View {
                 Task { await loadClubBookAsync(periodOverride: next) }
             }
         }
+        .task(id: clubBookStatus) {
+            guard let status = clubBookStatus, !status.isEmpty else { return }
+            try? await Task.sleep(nanoseconds: 3_500_000_000)
+            if !Task.isCancelled {
+                clubBookStatus = nil
+            }
+        }
         .sheet(item: $sharePayload) { payload in
             ActivityShareSheet(items: payload.items)
         }
         .sheet(isPresented: $showClosePeriodSheet) {
             closePeriodSheetView
-        }
-        .sheet(isPresented: $showAuditSheet) {
-            auditLogSheetView
         }
         .sheet(isPresented: $showIssueBankrollSheet) {
             IssueClubBankrollSheet(
@@ -945,23 +971,6 @@ struct TournamentScorecardCardView: View {
 private extension ClubLedgerScreen {
     @ViewBuilder
     var bookContent: some View {
-        if let status = clubBookStatus, !status.isEmpty {
-            TopMessageBannerView(
-                message: status,
-                tone: .success,
-                onDismiss: { clubBookStatus = nil }
-            )
-        }
-        if let err = clubBookError, !err.isEmpty {
-            TopMessageBannerView(
-                message: err,
-                tone: .error,
-                actionLabel: "Retry",
-                onAction: { Task { await loadClubBookAsync(periodOverride: selectedPeriodId) } },
-                onDismiss: { clubBookError = nil }
-            )
-        }
-
         if !cycles.isEmpty {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
@@ -997,20 +1006,25 @@ private extension ClubLedgerScreen {
 
             if data.canManageBook {
                 HStack(spacing: 8) {
-                    Button {
-                        showAuditSheet = true
-                        Task { await loadAuditLogAsync() }
-                    } label: {
-                        Text("Audit Log")
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundColor(PokerColors.textPrimary)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 9)
-                            .background(PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 10))
-                            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(PokerColors.borderSubtle, lineWidth: 1))
+                    ForEach([(0, "Standings"), (1, "Audit Log")], id: \.0) { idx, label in
+                        let selected = bookSubTab == idx
+                        Button {
+                            bookSubTab = idx
+                            if idx == 1 {
+                                Task { await loadAuditLogAsync() }
+                            }
+                        } label: {
+                            Text(label)
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundColor(selected ? PokerColors.goldBright : PokerColors.textMuted)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 7)
+                                .background(selected ? PokerColors.gold.opacity(0.16) : PokerColors.surfaceDark, in: Capsule())
+                                .overlay(Capsule().strokeBorder(selected ? PokerColors.gold : PokerColors.borderSubtle, lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
-
+                    Spacer()
                     if data.status.caseInsensitiveCompare("Active") == .orderedSame {
                         Button {
                             closeCarryForward = true
@@ -1019,14 +1033,59 @@ private extension ClubLedgerScreen {
                             Text("Close Period")
                                 .font(.system(size: 12, weight: .bold))
                                 .foregroundColor(PokerColors.onGold)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 9)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 7)
                                 .background(PokerColors.gold, in: RoundedRectangle(cornerRadius: 10))
                         }
                         .buttonStyle(.plain)
                     }
                 }
             }
+
+            if data.canManageBook && bookSubTab == 1 {
+                PokerSurfaceCard(cornerRadius: 16, padding: 14) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Audit Log • Period #\(data.periodId)")
+                            .font(.system(size: 13.5, weight: .bold).monospacedDigit())
+                            .foregroundColor(PokerColors.goldBright)
+                        if auditLoading {
+                            ProgressView().tint(PokerColors.gold)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 24)
+                        } else if auditItems.isEmpty {
+                            Text("No adjustments recorded in this period.")
+                                .font(.system(size: 13))
+                                .foregroundColor(PokerColors.textMuted)
+                        } else {
+                            ForEach(auditItems) { item in
+                                let color = item.deltaChips >= 0 ? PokerColors.signalGood : PokerColors.signalPoor
+                                let deltaStr = item.deltaChips > 0 ? "+\(item.deltaChips.formatted())" : item.deltaChips.formatted()
+                                VStack(alignment: .leading, spacing: 3) {
+                                    HStack {
+                                        Text(item.targetDisplayName)
+                                            .font(.system(size: 13.5, weight: .bold))
+                                            .foregroundColor(PokerColors.textPrimary)
+                                        Spacer()
+                                        Text(deltaStr)
+                                            .font(.system(size: 13.5, weight: .bold).monospacedDigit())
+                                            .foregroundColor(color)
+                                    }
+                                    Text("\(item.adjustmentKind.replacingOccurrences(of: "_", with: " ")) • by \(item.actorDisplayName)")
+                                        .font(.system(size: 10.5))
+                                        .foregroundColor(PokerColors.gold)
+                                    if !item.reason.isEmpty {
+                                        Text(item.reason)
+                                            .font(.system(size: 11.5))
+                                            .foregroundColor(PokerColors.textMuted)
+                                    }
+                                }
+                                .padding(11)
+                                .background(PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 10))
+                            }
+                        }
+                    }
+                }
+            } else {
 
             PokerSurfaceCard(accentBorder: data.status.caseInsensitiveCompare("Active") == .orderedSame, cornerRadius: 16, padding: 14) {
                 VStack(spacing: 10) {
@@ -1132,6 +1191,7 @@ private extension ClubLedgerScreen {
                 .foregroundColor(PokerColors.textMuted.opacity(0.75))
                 .frame(maxWidth: .infinity, alignment: .center)
                 .padding(.top, 4)
+            }
         }
     }
 
@@ -1249,59 +1309,6 @@ private extension ClubLedgerScreen {
             }
         }
         .presentationDetents([.medium])
-    }
-
-    var auditLogSheetView: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 10) {
-                    if auditLoading {
-                        ProgressView().tint(PokerColors.gold)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 32)
-                    } else if auditItems.isEmpty {
-                        Text("No adjustments recorded in this period.")
-                            .font(.system(size: 13))
-                            .foregroundColor(PokerColors.textMuted)
-                    } else {
-                        ForEach(auditItems) { item in
-                            let color = item.deltaChips >= 0 ? PokerColors.signalGood : PokerColors.signalPoor
-                            let deltaStr = item.deltaChips > 0 ? "+\(item.deltaChips.formatted())" : item.deltaChips.formatted()
-                            VStack(alignment: .leading, spacing: 3) {
-                                HStack {
-                                    Text(item.targetDisplayName)
-                                        .font(.system(size: 13.5, weight: .bold))
-                                        .foregroundColor(PokerColors.textPrimary)
-                                    Spacer()
-                                    Text(deltaStr)
-                                        .font(.system(size: 13.5, weight: .bold).monospacedDigit())
-                                        .foregroundColor(color)
-                                }
-                                Text("\(item.adjustmentKind.replacingOccurrences(of: "_", with: " ")) • by \(item.actorDisplayName)")
-                                    .font(.system(size: 10.5))
-                                    .foregroundColor(PokerColors.gold)
-                                if !item.reason.isEmpty {
-                                    Text(item.reason)
-                                        .font(.system(size: 11.5))
-                                        .foregroundColor(PokerColors.textMuted)
-                                }
-                            }
-                            .padding(11)
-                            .background(PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 10))
-                        }
-                    }
-                }
-                .padding(16)
-            }
-            .background(PokerColors.deepBg.ignoresSafeArea())
-            .navigationTitle("Club Book Audit Log")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { showAuditSheet = false }
-                }
-            }
-        }
     }
 
     @MainActor
