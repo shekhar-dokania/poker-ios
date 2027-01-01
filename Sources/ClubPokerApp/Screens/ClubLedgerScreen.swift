@@ -43,6 +43,8 @@ struct ClubLedgerScreen: View {
     @State private var auditLoading: Bool = false
     @State private var activeBookMember: ClubBookMemberRow?
     @State private var bookActionBusy: Bool = false
+    @State private var clubBankroll: ClubBankrollResponse?
+    @State private var showIssueBankrollSheet: Bool = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -161,6 +163,15 @@ struct ClubLedgerScreen: View {
         }
         .sheet(isPresented: $showAuditSheet) {
             auditLogSheetView
+        }
+        .sheet(isPresented: $showIssueBankrollSheet) {
+            IssueClubBankrollSheet(
+                members: clubBankroll?.members ?? [],
+                busy: bookActionBusy,
+                onSubmit: { userId, delta, reason in
+                    Task { await issueBankrollAsync(userId: userId, delta: delta, reason: reason) }
+                }
+            )
         }
         .sheet(item: $activeBookMember) { member in
             ClubBookMemberActionSheet(
@@ -1048,13 +1059,51 @@ private extension ClubLedgerScreen {
                 }
             }
 
+            if let bankroll = clubBankroll, bankroll.clubBankrollEnabled {
+                PokerSurfaceCard(accentBorder: true, cornerRadius: 16, padding: 14) {
+                    HStack(spacing: 10) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Club Play Chips Bankroll")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundColor(PokerColors.gold)
+                            Text("Your Balance: \(bankroll.myBalanceChips.formatted()) Play Chips")
+                                .font(.system(size: 14.5, weight: .bold).monospacedDigit())
+                                .foregroundColor(PokerColors.textPrimary)
+                            if let issued = bankroll.totalIssuedChips {
+                                Text("Total Issued: \(issued.formatted()) Play Chips")
+                                    .font(.system(size: 10).monospacedDigit())
+                                    .foregroundColor(PokerColors.textMuted)
+                            }
+                        }
+                        Spacer()
+                        if bankroll.canManageBankroll {
+                            Button {
+                                showIssueBankrollSheet = true
+                            } label: {
+                                Text("Issue / Reclaim")
+                                    .font(.system(size: 11, weight: .bold))
+                                    .foregroundColor(PokerColors.onGold)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 7)
+                                    .background(PokerColors.gold, in: RoundedRectangle(cornerRadius: 10))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+
             if !data.balancePlan.isEmpty {
                 BalancePlanCollapsibleCardView(
                     title: "\(clubName) • Period #\(data.periodId)",
                     transfers: data.balancePlan,
                     onShare: { text in
                         sharePayload = ExportSharePayload(items: [text])
-                    }
+                    },
+                    onApplyTransfer: (data.canManageBook && data.status.caseInsensitiveCompare("Active") == .orderedSame)
+                        ? { item in Task { await applyBalancePlanTransferAsync(item) } }
+                        : nil,
+                    applyBusy: bookActionBusy
                 )
             }
 
@@ -1260,9 +1309,13 @@ private extension ClubLedgerScreen {
         clubBookLoading = true
         clubBookError = nil
         async let cyclesRes = api.listClubLedgerCycles(serverUrl: session.serverUrl, token: session.accessToken, clubId: clubId)
+        async let bankrollRes = api.getClubBankroll(serverUrl: session.serverUrl, token: session.accessToken, clubId: clubId)
         async let bookRes = api.getClubBook(serverUrl: session.serverUrl, token: session.accessToken, clubId: clubId, periodId: periodOverride)
         if case let .success(c) = await cyclesRes {
             cycles = c.cycles
+        }
+        if case let .success(br) = await bankrollRes {
+            clubBankroll = br
         }
         switch await bookRes {
         case let .success(b):
@@ -1398,6 +1451,114 @@ private extension ClubLedgerScreen {
         case let .failure(err):
             clubBookError = err.userFriendlyMessage(fallback: "Unable to update Chip Limits")
         }
+    }
+
+    @MainActor
+    func applyBalancePlanTransferAsync(_ item: BalanceTransferItem) async {
+        bookActionBusy = true
+        let res = await api.transferClubBankroll(
+            serverUrl: session.serverUrl,
+            token: session.accessToken,
+            clubId: clubId,
+            fromUserId: item.fromUserId,
+            toUserId: item.toUserId,
+            chips: item.chips,
+            reason: "Balance Plan transfer",
+            applyToClubBook: true
+        )
+        bookActionBusy = false
+        switch res {
+        case .success:
+            clubBookStatus = "Applied \(item.chips.formatted()) Play Chips: \(item.fromDisplayName) → \(item.toDisplayName)"
+            await loadClubBookAsync(periodOverride: selectedPeriodId)
+        case let .failure(err):
+            clubBookError = err.userFriendlyMessage(fallback: "Unable to apply transfer")
+        }
+    }
+
+    @MainActor
+    func issueBankrollAsync(userId: Int64, delta: Int64, reason: String) async {
+        bookActionBusy = true
+        let res = await api.issueClubBankroll(
+            serverUrl: session.serverUrl,
+            token: session.accessToken,
+            clubId: clubId,
+            userId: userId,
+            deltaChips: delta,
+            reason: reason
+        )
+        bookActionBusy = false
+        switch res {
+        case .success:
+            showIssueBankrollSheet = false
+            clubBookStatus = delta > 0
+                ? "Issued \(delta.formatted()) Play Chips"
+                : "Reclaimed \((-delta).formatted()) Play Chips"
+            await loadClubBookAsync(periodOverride: selectedPeriodId)
+        case let .failure(err):
+            clubBookError = err.userFriendlyMessage(fallback: "Unable to update Play Chips balance")
+        }
+    }
+}
+
+private struct IssueClubBankrollSheet: View {
+    let members: [ClubBankrollMemberRow]
+    let busy: Bool
+    let onSubmit: (Int64, Int64, String) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var selectedUserId: Int64?
+    @State private var amountText: String = ""
+    @State private var reason: String = ""
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 14) {
+                if members.isEmpty {
+                    Text("No active members found.")
+                        .font(.system(size: 13))
+                        .foregroundColor(PokerColors.textMuted)
+                } else {
+                    Picker("Member", selection: Binding(
+                        get: { selectedUserId ?? members[0].userId },
+                        set: { selectedUserId = $0 }
+                    )) {
+                        ForEach(members) { m in
+                            Text("\(m.displayName) (\(m.balanceChips.formatted()))").tag(m.userId)
+                        }
+                    }
+                    TextField("Play Chips (+ issue, - reclaim)", text: $amountText)
+                        .keyboardType(.numbersAndPunctuation)
+                        .textFieldStyle(.roundedBorder)
+                    TextField("Reason (optional)", text: $reason)
+                        .textFieldStyle(.roundedBorder)
+                    Button {
+                        guard let uid = selectedUserId ?? members.first?.userId,
+                              let d = Int64(amountText.trimmingCharacters(in: .whitespaces)), d != 0 else { return }
+                        onSubmit(uid, d, reason.trimmingCharacters(in: .whitespacesAndNewlines))
+                    } label: {
+                        Text(busy ? "Saving..." : "Save")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundColor(PokerColors.onGold)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 11)
+                            .background(PokerColors.gold, in: RoundedRectangle(cornerRadius: 12))
+                    }
+                    .disabled(busy)
+                }
+                Spacer()
+            }
+            .padding(18)
+            .background(PokerColors.deepBg.ignoresSafeArea())
+            .navigationTitle("Issue / Reclaim Play Chips")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }.disabled(busy)
+                }
+            }
+        }
+        .presentationDetents([.medium])
     }
 }
 

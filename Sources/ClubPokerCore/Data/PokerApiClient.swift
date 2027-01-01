@@ -1918,6 +1918,7 @@ public final class PokerApiClient: @unchecked Sendable {
                 "default_club_pool_cap_chips": settings.defaultClubPoolCapChips,
                 "default_club_pool_no_flop_no_drop": settings.defaultClubPoolNoFlopNoDrop,
                 "allow_opponent_hud": settings.allowOpponentHud,
+                "club_bankroll_enabled": settings.clubBankrollEnabled,
             ]
             if let trimmedName = settings.name?.trimmingCharacters(in: .whitespacesAndNewlines),
                !trimmedName.isEmpty {
@@ -2374,7 +2375,8 @@ public final class PokerApiClient: @unchecked Sendable {
             defaultClubPoolBps: obj.optInt("default_club_pool_bps") ?? 0,
             defaultClubPoolCapChips: obj.optInt64("default_club_pool_cap_chips") ?? 0,
             defaultClubPoolNoFlopNoDrop: obj.optBool("default_club_pool_no_flop_no_drop", default: true),
-            allowOpponentHud: obj.optBool("allow_opponent_hud", default: true)
+            allowOpponentHud: obj.optBool("allow_opponent_hud", default: true),
+            clubBankrollEnabled: obj.optBool("club_bankroll_enabled", default: false)
         )
     }
 
@@ -2789,6 +2791,106 @@ public final class PokerApiClient: @unchecked Sendable {
             _ = try await performRequest(
                 urlString: "\(root)/v1/clubs/\(clubId)/members/\(userId)/chip-limit",
                 method: "PUT",
+                token: token,
+                jsonBody: payload
+            )
+        }
+    }
+
+    public func getClubBankroll(
+        serverUrl: String,
+        token: String,
+        clubId: Int64
+    ) async -> Result<ClubBankrollResponse, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let data = try await performRequest(
+                urlString: "\(root)/v1/clubs/\(clubId)/bankroll",
+                method: "GET",
+                token: token
+            )
+            let obj = try parseObjectResponse(data)
+            let members = obj.optObjList("members").map { m in
+                ClubBankrollMemberRow(
+                    userId: m.optInt64("user_id") ?? 0,
+                    displayName: m.optString("display_name") ?? "Player",
+                    balanceChips: m.optInt64("balance_chips") ?? 0,
+                    updatedAtMs: m.optInt64("updated_at_ms") ?? 0
+                )
+            }
+            let txns = obj.optObjList("recent_txns").map { t in
+                ClubBankrollTxnItem(
+                    txnId: t.optInt64("txn_id") ?? 0,
+                    userId: t.optInt64("user_id") ?? 0,
+                    displayName: t.optString("display_name") ?? "Player",
+                    actorUserId: t.optInt64("actor_user_id") ?? 0,
+                    actorDisplayName: t.optString("actor_display_name") ?? "Manager",
+                    txnKind: t.optString("txn_kind") ?? "issue",
+                    deltaChips: t.optInt64("delta_chips") ?? 0,
+                    balanceAfter: t.optInt64("balance_after") ?? 0,
+                    tableId: t.optInt64("table_id"),
+                    reason: t.optString("reason") ?? "",
+                    createdAtMs: t.optInt64("created_at_ms") ?? 0
+                )
+            }
+            return ClubBankrollResponse(
+                clubId: obj.optInt64("club_id") ?? clubId,
+                clubBankrollEnabled: obj.optBool("club_bankroll_enabled", default: false),
+                myBalanceChips: obj.optInt64("my_balance_chips") ?? 0,
+                totalIssuedChips: obj.optInt64("total_issued_chips"),
+                canManageBankroll: obj.optBool("can_manage_bankroll", default: false),
+                members: members,
+                recentTxns: txns
+            )
+        }
+    }
+
+    public func issueClubBankroll(
+        serverUrl: String,
+        token: String,
+        clubId: Int64,
+        userId: Int64,
+        deltaChips: Int64,
+        reason: String
+    ) async -> Result<Void, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let payload = MiniJson.stringifyObject([
+                ("user_id", .int(userId)),
+                ("delta_chips", .int(deltaChips)),
+                ("reason", .string(reason)),
+            ])
+            _ = try await performRequest(
+                urlString: "\(root)/v1/clubs/\(clubId)/bankroll/issue",
+                method: "POST",
+                token: token,
+                jsonBody: payload
+            )
+        }
+    }
+
+    public func transferClubBankroll(
+        serverUrl: String,
+        token: String,
+        clubId: Int64,
+        fromUserId: Int64,
+        toUserId: Int64,
+        chips: Int64,
+        reason: String,
+        applyToClubBook: Bool = false
+    ) async -> Result<Void, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let payload = MiniJson.stringifyObject([
+                ("from_user_id", .int(fromUserId)),
+                ("to_user_id", .int(toUserId)),
+                ("chips", .int(chips)),
+                ("reason", .string(reason)),
+                ("apply_to_club_book", .bool(applyToClubBook)),
+            ])
+            _ = try await performRequest(
+                urlString: "\(root)/v1/clubs/\(clubId)/bankroll/transfer",
+                method: "POST",
                 token: token,
                 jsonBody: payload
             )

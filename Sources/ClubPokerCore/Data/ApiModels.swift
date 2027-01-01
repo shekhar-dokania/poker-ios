@@ -283,6 +283,7 @@ public struct ClubSettings: Sendable, Equatable {
     public var defaultClubPoolCapChips: Int64
     public var defaultClubPoolNoFlopNoDrop: Bool
     public var allowOpponentHud: Bool
+    public var clubBankrollEnabled: Bool
 
     public init(
         clubId: Int64 = 0,
@@ -298,7 +299,8 @@ public struct ClubSettings: Sendable, Equatable {
         defaultClubPoolBps: Int = 0,
         defaultClubPoolCapChips: Int64 = 0,
         defaultClubPoolNoFlopNoDrop: Bool = true,
-        allowOpponentHud: Bool = true
+        allowOpponentHud: Bool = true,
+        clubBankrollEnabled: Bool = false
     ) {
         self.clubId = clubId
         self.name = name
@@ -314,6 +316,7 @@ public struct ClubSettings: Sendable, Equatable {
         self.defaultClubPoolCapChips = defaultClubPoolCapChips
         self.defaultClubPoolNoFlopNoDrop = defaultClubPoolNoFlopNoDrop
         self.allowOpponentHud = allowOpponentHud
+        self.clubBankrollEnabled = clubBankrollEnabled
     }
 }
 
@@ -2635,6 +2638,90 @@ public struct ClubBookAdjustmentItem: Sendable, Equatable, Identifiable {
         self.deltaChips = deltaChips
         self.reason = reason
         self.createdAtMs = createdAtMs
+    }
+}
+
+public struct ClubBankrollMemberRow: Sendable, Equatable, Identifiable {
+    public var id: Int64 { userId }
+    public var userId: Int64
+    public var displayName: String
+    public var balanceChips: Int64
+    public var updatedAtMs: Int64
+
+    public init(userId: Int64, displayName: String, balanceChips: Int64, updatedAtMs: Int64 = 0) {
+        self.userId = userId
+        self.displayName = displayName
+        self.balanceChips = balanceChips
+        self.updatedAtMs = updatedAtMs
+    }
+}
+
+public struct ClubBankrollTxnItem: Sendable, Equatable, Identifiable {
+    public var id: Int64 { txnId }
+    public var txnId: Int64
+    public var userId: Int64
+    public var displayName: String
+    public var actorUserId: Int64
+    public var actorDisplayName: String
+    public var txnKind: String
+    public var deltaChips: Int64
+    public var balanceAfter: Int64
+    public var tableId: Int64?
+    public var reason: String
+    public var createdAtMs: Int64
+
+    public init(
+        txnId: Int64,
+        userId: Int64,
+        displayName: String,
+        actorUserId: Int64,
+        actorDisplayName: String,
+        txnKind: String,
+        deltaChips: Int64,
+        balanceAfter: Int64,
+        tableId: Int64? = nil,
+        reason: String = "",
+        createdAtMs: Int64 = 0
+    ) {
+        self.txnId = txnId
+        self.userId = userId
+        self.displayName = displayName
+        self.actorUserId = actorUserId
+        self.actorDisplayName = actorDisplayName
+        self.txnKind = txnKind
+        self.deltaChips = deltaChips
+        self.balanceAfter = balanceAfter
+        self.tableId = tableId
+        self.reason = reason
+        self.createdAtMs = createdAtMs
+    }
+}
+
+public struct ClubBankrollResponse: Sendable, Equatable {
+    public var clubId: Int64
+    public var clubBankrollEnabled: Bool
+    public var myBalanceChips: Int64
+    public var totalIssuedChips: Int64?
+    public var canManageBankroll: Bool
+    public var members: [ClubBankrollMemberRow]
+    public var recentTxns: [ClubBankrollTxnItem]
+
+    public init(
+        clubId: Int64,
+        clubBankrollEnabled: Bool = false,
+        myBalanceChips: Int64 = 0,
+        totalIssuedChips: Int64? = nil,
+        canManageBankroll: Bool = false,
+        members: [ClubBankrollMemberRow] = [],
+        recentTxns: [ClubBankrollTxnItem] = []
+    ) {
+        self.clubId = clubId
+        self.clubBankrollEnabled = clubBankrollEnabled
+        self.myBalanceChips = myBalanceChips
+        self.totalIssuedChips = totalIssuedChips
+        self.canManageBankroll = canManageBankroll
+        self.members = members
+        self.recentTxns = recentTxns
     }
 }
 

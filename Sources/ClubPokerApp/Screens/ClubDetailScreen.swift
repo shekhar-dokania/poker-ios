@@ -1760,6 +1760,7 @@ private struct ClubSettingsSheet: View {
                 if remoteConfig.stats.enabled {
                     Section {
                         Toggle("Allow Opponent Stats HUD", isOn: $settings.allowOpponentHud)
+                        Toggle("Club Play Chips Bankroll", isOn: $settings.clubBankrollEnabled)
                             .tint(PokerColors.gold)
                     } header: {
                         Text("Table Intel & Smart HUD")

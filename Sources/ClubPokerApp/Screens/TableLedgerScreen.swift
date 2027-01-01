@@ -950,6 +950,8 @@ struct BalancePlanCollapsibleCardView: View {
     let title: String
     let transfers: [BalanceTransferItem]
     let onShare: (String) -> Void
+    var onApplyTransfer: ((BalanceTransferItem) -> Void)? = nil
+    var applyBusy: Bool = false
     @State private var expanded: Bool = true
 
     var body: some View {
@@ -1002,6 +1004,20 @@ struct BalancePlanCollapsibleCardView: View {
                             Text(t.chips.formatted())
                                 .font(.system(size: 12.5, weight: .bold).monospacedDigit())
                                 .foregroundStyle(PokerColors.goldBright)
+                            if let onApplyTransfer {
+                                Button {
+                                    onApplyTransfer(t)
+                                } label: {
+                                    Text("Apply")
+                                        .font(.system(size: 10.5, weight: .bold))
+                                        .foregroundStyle(PokerColors.goldBright)
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 3)
+                                        .overlay(Capsule().strokeBorder(PokerColors.borderGold, lineWidth: 1))
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(applyBusy)
+                            }
                         }
                         .padding(.vertical, 2)
                         if idx < transfers.count - 1 {
