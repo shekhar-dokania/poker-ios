@@ -170,38 +170,43 @@ final class PeekableHoleCardTrayTests: XCTestCase {
         let qH = PokerCard(2 * 13 + 10)
         let nineD = PokerCard(1 * 13 + 7)
 
-        // Single-suited pair: A♥ A♠ Q♠ 9♦
+        // ClubGG style: strict rank descending (A -> 2), suit descending (S -> H -> D -> C)
         let singleSuited = orderHoleCardsForDisplay([aS, aH, qS, nineD])
-        XCTAssertEqual(singleSuited.map(\.card), [aH, aS, qS, nineD])
-        XCTAssertEqual(singleSuited.map(\.originalIndex), [1, 0, 2, 3])
+        XCTAssertEqual(singleSuited.map(\.card), [aS, aH, qS, nineD])
+        XCTAssertEqual(singleSuited.map(\.originalIndex), [0, 1, 2, 3])
 
-        // Double-suited pair: K♠ A♠ A♥ Q♥
-        let doubleSuitedPair = orderHoleCardsForDisplay([aS, aH, kS, qH])
-        XCTAssertEqual(doubleSuitedPair.map(\.card), [kS, aS, aH, qH])
+        let doubleSuitedPair = orderHoleCardsForDisplay([aH, kS, aS, qH])
+        XCTAssertEqual(doubleSuitedPair.map(\.card), [aS, aH, kS, qH])
+        XCTAssertEqual(doubleSuitedPair.map(\.originalIndex), [2, 0, 1, 3])
 
-        // Double-suited two pair: A♥ A♠ K♠ K♥
-        let doubleSuitedTwoPair = orderHoleCardsForDisplay([aS, aH, kS, kH])
-        XCTAssertEqual(doubleSuitedTwoPair.map(\.card), [aH, aS, kS, kH])
+        let doubleSuitedTwoPair = orderHoleCardsForDisplay([kH, aH, kS, aS])
+        XCTAssertEqual(doubleSuitedTwoPair.map(\.card), [aS, aH, kS, kH])
 
-        // Single-suited two pair: A♣ A♠ K♠ K♦
-        let singleSuitedTwoPair = orderHoleCardsForDisplay([aS, aC, kS, kD])
-        XCTAssertEqual(singleSuitedTwoPair.map(\.card), [aC, aS, kS, kD])
+        let singleSuitedTwoPair = orderHoleCardsForDisplay([kD, aC, kS, aS])
+        XCTAssertEqual(singleSuitedTwoPair.map(\.card), [aS, aC, kS, kD])
 
-        // Trips + suited kicker: A♥ A♦ A♠ K♠
-        let tripsSuited = orderHoleCardsForDisplay([aS, aH, aD, kS])
-        XCTAssertEqual(tripsSuited.map(\.card), [aH, aD, aS, kS])
+        let tripsSuited = orderHoleCardsForDisplay([kS, aD, aH, aS])
+        XCTAssertEqual(tripsSuited.map(\.card), [aS, aH, aD, kS])
 
-        // Connected rundown stays in straight order even when single-suited: J♠ T♥ 9♦ 8♠
+        // Connected rundown stays in descending rank order: J♠ T♥ 9♦ 8♠
         let jS = PokerCard(3 * 13 + 9)
         let tH = PokerCard(2 * 13 + 8)
         let eightS = PokerCard(3 * 13 + 6)
         let rundown = orderHoleCardsForDisplay([eightS, jS, nineD, tH])
         XCTAssertEqual(rundown.map(\.card), [jS, tH, nineD, eightS])
 
-        // Non-rundown double-suited unpaired groups by suit: A♠ 8♠ K♥ 4♥
+        // Non-rundown double-suited unpaired sorts strictly by rank descending: A♠ K♥ 8♠ 4♥
         let fourH = PokerCard(2 * 13 + 2)
         let dsUnpaired = orderHoleCardsForDisplay([aS, kH, eightS, fourH])
-        XCTAssertEqual(dsUnpaired.map(\.card), [aS, eightS, kH, fourH])
+        XCTAssertEqual(dsUnpaired.map(\.card), [aS, kH, eightS, fourH])
+
+        // Q♥ 8♥ A♠ 6♣ -> A♠ Q♥ 8♥ 6♣
+        let sixC = PokerCard(0 * 13 + 4)
+        let eightH = PokerCard(2 * 13 + 6)
+        XCTAssertEqual(orderHoleCardsForDisplay([qH, eightH, aS, sixC]).map(\.card), [aS, qH, eightH, sixC])
+
+        // NLH 2-card preserves deal order
+        XCTAssertEqual(orderHoleCardsForDisplay([nineD, aS]).map(\.card), [nineD, aS])
     }
 
     func testClassifyFoldGestureDistinguishesButtonSlideAngledAndPowerWhip() {
