@@ -8,6 +8,7 @@ struct ClubDetailScreen: View {
     var remoteConfig: RemoteConfig = .default
     let club: ClubSummary
     var initialOpenMembers: Bool = false
+    var clubBookEnabled: Bool = false
     let onOpenTable: (_ tableId: Int64, _ tableName: String) -> Void
     let onOpenTableLedger: (_ tableIdOrCode: String, _ tableName: String) -> Void
     let onOpenHandHistory: (_ tableIdOrCode: String, _ tableName: String) -> Void
@@ -584,6 +585,25 @@ struct ClubDetailScreen: View {
                                 )
                             }
                             .buttonStyle(.plain)
+
+                            if clubBookEnabled {
+                                Button {
+                                    onOpenCombinedLedger(club.clubId, displayedClubName, [])
+                                } label: {
+                                    Text("Club Book")
+                                        .font(.system(size: 13.5, weight: .bold))
+                                        .foregroundColor(PokerColors.gold)
+                                        .padding(.horizontal, 12)
+                                        .frame(height: 48)
+                                        .background(PokerColors.surfaceDark)
+                                        .clipShape(RoundedRectangle(cornerRadius: 14))
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 14)
+                                                .strokeBorder(PokerColors.gold.opacity(0.55), lineWidth: 1)
+                                        )
+                                }
+                                .buttonStyle(.plain)
+                            }
                         }
                     }
                 }

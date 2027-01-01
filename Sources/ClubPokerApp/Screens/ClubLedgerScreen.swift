@@ -5,6 +5,7 @@ import UIKit
 private enum LedgerViewMode: String, CaseIterable {
     case summary = "Summary"
     case card = "Share Card"
+    case book = "Club Book"
 }
 
 private struct ExportSharePayload: Identifiable {
@@ -18,6 +19,7 @@ struct ClubLedgerScreen: View {
     let clubId: Int64
     let clubName: String
     let tableIds: [Int64]
+    var clubBookEnabled: Bool = false
     let onOpenTableLedger: (_ tableIdOrCode: String, _ tableName: String) -> Void
     let onOpenHandHistory: (_ tableIdOrCode: String, _ tableName: String) -> Void
     let onBack: () -> Void
@@ -27,6 +29,20 @@ struct ClubLedgerScreen: View {
     @State private var errorMessage: String?
     @State private var ledger: CombinedLedgerResponse?
     @State private var sharePayload: ExportSharePayload?
+    @State private var clubBook: ClubBookResponse?
+    @State private var clubBookLoading: Bool = false
+    @State private var clubBookError: String?
+    @State private var clubBookStatus: String?
+    @State private var cycles: [ClubLedgerCycleItem] = []
+    @State private var selectedPeriodId: Int64?
+    @State private var showClosePeriodSheet: Bool = false
+    @State private var closeCarryForward: Bool = true
+    @State private var closeBusy: Bool = false
+    @State private var showAuditSheet: Bool = false
+    @State private var auditItems: [ClubBookAdjustmentItem] = []
+    @State private var auditLoading: Bool = false
+    @State private var activeBookMember: ClubBookMemberRow?
+    @State private var bookActionBusy: Bool = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -48,9 +64,10 @@ struct ClubLedgerScreen: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    // Summary vs Share Card toggle
+                    // Summary vs Share Card (vs Club Book when enabled) toggle
+                    let visibleModes: [LedgerViewMode] = clubBookEnabled ? LedgerViewMode.allCases : [.summary, .card]
                     HStack(spacing: 4) {
-                        ForEach(LedgerViewMode.allCases, id: \.self) { item in
+                        ForEach(visibleModes, id: \.self) { item in
                             let selected = mode == item
                             Button {
                                 mode = item
@@ -74,7 +91,9 @@ struct ClubLedgerScreen: View {
                             .strokeBorder(PokerColors.surfaceElevated, lineWidth: 1)
                     )
 
-                    if loading && ledger == nil {
+                    if clubBookEnabled && mode == .book {
+                        bookContent
+                    } else if loading && ledger == nil {
                         HStack {
                             Spacer()
                             ProgressView().tint(PokerColors.gold)
@@ -87,10 +106,14 @@ struct ClubLedgerScreen: View {
                             summaryContent(data)
                         case .card:
                             shareCardContent(data)
+                        case .book:
+                            bookContent
                         }
                     } else if errorMessage == nil {
                         PokerSurfaceCard(padding: 16) {
-                            Text("No ledger data found for the selected tables.")
+                            Text(tableIds.isEmpty
+                                ? "Select tables in Club Detail to view Summary or Share Card, or tap Club Book."
+                                : "No ledger data found for the selected tables.")
                                 .font(.system(size: 14))
                                 .foregroundColor(PokerColors.textMuted)
                         }
@@ -103,15 +126,59 @@ struct ClubLedgerScreen: View {
                 .padding(16)
             }
             .refreshable {
-                await loadCombinedLedgerAsync()
+                if mode == .book {
+                    await loadClubBookAsync(periodOverride: selectedPeriodId)
+                } else {
+                    await loadCombinedLedgerAsync()
+                }
             }
         }
         .background(PokerColors.deepBg.ignoresSafeArea())
-        .task(id: "\(clubId)|\(tableIds.map(String.init).joined(separator: ","))|\(session.accessToken)|\(session.serverUrl)") {
-            await loadCombinedLedgerAsync()
+        .task(id: "\(clubId)|\(tableIds.map(String.init).joined(separator: ","))|\(session.accessToken)|\(session.serverUrl)|\(clubBookEnabled)") {
+            if clubBookEnabled && tableIds.isEmpty {
+                mode = .book
+                await loadClubBookAsync(periodOverride: selectedPeriodId)
+            } else if !tableIds.isEmpty {
+                await loadCombinedLedgerAsync()
+            }
+        }
+        .onChange(of: mode) { _, next in
+            if clubBookEnabled && next == .book {
+                Task { await loadClubBookAsync(periodOverride: selectedPeriodId) }
+            }
+        }
+        .onChange(of: selectedPeriodId) { _, next in
+            if clubBookEnabled && mode == .book {
+                Task { await loadClubBookAsync(periodOverride: next) }
+            }
         }
         .sheet(item: $sharePayload) { payload in
             ActivityShareSheet(items: payload.items)
+        }
+        .sheet(isPresented: $showClosePeriodSheet) {
+            closePeriodSheetView
+        }
+        .sheet(isPresented: $showAuditSheet) {
+            auditLogSheetView
+        }
+        .sheet(item: $activeBookMember) { member in
+            ClubBookMemberActionSheet(
+                member: member,
+                allMembers: clubBook?.rows ?? [],
+                busy: bookActionBusy,
+                onSaveReconcile: { reconciled, note in
+                    Task { await saveReconcile(userId: member.userId, reconciled: reconciled, note: note) }
+                },
+                onSaveAdjustment: { delta, reason in
+                    Task { await saveAdjustment(userId: member.userId, delta: delta, reason: reason) }
+                },
+                onSaveTransfer: { toUserId, chips, reason in
+                    Task { await saveTransfer(fromUserId: member.userId, toUserId: toUserId, chips: chips, reason: reason) }
+                },
+                onSaveLimits: { autoLimit, maxDeficit in
+                    Task { await saveLimits(member: member, autoLimit: autoLimit, maxDeficit: maxDeficit) }
+                }
+            )
         }
     }
 
@@ -156,7 +223,13 @@ struct ClubLedgerScreen: View {
             }
 
             Button {
-                Task { await loadCombinedLedgerAsync() }
+                Task {
+                    if mode == .book {
+                        await loadClubBookAsync(periodOverride: selectedPeriodId)
+                    } else {
+                        await loadCombinedLedgerAsync()
+                    }
+                }
             } label: {
                 Image(systemName: "arrow.clockwise")
                     .font(.system(size: 15, weight: .semibold))
@@ -256,6 +329,21 @@ struct ClubLedgerScreen: View {
                     }
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            }
+        }
+
+        if clubBookEnabled {
+            let plan = data.balancePlan.isEmpty
+                ? computeBalancePlan(data.rows.map { ($0.userId, $0.displayName, $0.netDelta) })
+                : data.balancePlan
+            if !plan.isEmpty {
+                BalancePlanCollapsibleCardView(
+                    title: data.clubName,
+                    transfers: plan,
+                    onShare: { text in
+                        sharePayload = ExportSharePayload(items: [text])
+                    }
+                )
             }
         }
 
@@ -457,7 +545,6 @@ struct ClubLedgerScreen: View {
 
     private func loadCombinedLedgerAsync() async {
         guard !tableIds.isEmpty else {
-            errorMessage = "Select at least one table to generate a ledger."
             return
         }
         loading = true
@@ -834,6 +921,622 @@ struct TournamentScorecardCardView: View {
                 .font(.system(size: 14, weight: .bold, design: .monospaced))
                 .foregroundColor(valueColor)
         }
+    }
+}
+
+private extension ClubLedgerScreen {
+    @ViewBuilder
+    var bookContent: some View {
+        if let status = clubBookStatus, !status.isEmpty {
+            TopMessageBannerView(
+                message: status,
+                tone: .success,
+                onDismiss: { clubBookStatus = nil }
+            )
+        }
+        if let err = clubBookError, !err.isEmpty {
+            TopMessageBannerView(
+                message: err,
+                tone: .error,
+                actionLabel: "Retry",
+                onAction: { Task { await loadClubBookAsync(periodOverride: selectedPeriodId) } },
+                onDismiss: { clubBookError = nil }
+            )
+        }
+
+        if !cycles.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(cycles, id: \.periodId) { cycle in
+                        let selected = (selectedPeriodId == nil && cycle.status.caseInsensitiveCompare("Active") == .orderedSame) || selectedPeriodId == cycle.periodId
+                        let isActive = cycle.status.caseInsensitiveCompare("Active") == .orderedSame
+                        Button {
+                            selectedPeriodId = isActive ? nil : cycle.periodId
+                        } label: {
+                            Text(isActive ? "Active #\(cycle.periodId)" : "Period #\(cycle.periodId)")
+                                .font(.system(size: 11.5, weight: .bold))
+                                .foregroundColor(selected ? PokerColors.goldBright : PokerColors.textMuted)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .background(selected ? PokerColors.gold.opacity(0.16) : PokerColors.surfaceDark, in: Capsule())
+                                .overlay(Capsule().strokeBorder(selected ? PokerColors.gold : PokerColors.borderSubtle, lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+
+        if clubBookLoading && clubBook == nil {
+            HStack {
+                Spacer()
+                ProgressView().tint(PokerColors.gold)
+                Spacer()
+            }
+            .padding(.vertical, 40)
+        } else if let data = clubBook {
+            let reconciledCount = data.rows.filter(\.reconciled).count
+
+            if data.canManageBook {
+                HStack(spacing: 8) {
+                    Button {
+                        showAuditSheet = true
+                        Task { await loadAuditLogAsync() }
+                    } label: {
+                        Text("Audit Log")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundColor(PokerColors.textPrimary)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 9)
+                            .background(PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 10))
+                            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(PokerColors.borderSubtle, lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+
+                    if data.status.caseInsensitiveCompare("Active") == .orderedSame {
+                        Button {
+                            closeCarryForward = true
+                            showClosePeriodSheet = true
+                        } label: {
+                            Text("Close Period")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundColor(PokerColors.onGold)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 9)
+                                .background(PokerColors.gold, in: RoundedRectangle(cornerRadius: 10))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
+            PokerSurfaceCard(accentBorder: data.status.caseInsensitiveCompare("Active") == .orderedSame, cornerRadius: 16, padding: 14) {
+                VStack(spacing: 10) {
+                    HStack(spacing: 8) {
+                        statBlock(label: "Members", value: "\(data.rows.count)")
+                        Spacer(minLength: 4)
+                        statBlock(label: "Chips In", value: data.totalChipsIn.formatted())
+                        Spacer(minLength: 4)
+                        statBlock(label: "Chips Out", value: data.totalChipsOut.formatted())
+                        Spacer(minLength: 4)
+                        statBlock(label: "Reconciled", value: "\(reconciledCount)/\(data.rows.count)")
+                    }
+                    if let pool = data.totalClubPoolChips, pool > 0 {
+                        PokerHairlineDivider()
+                        HStack {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text("Club Pool")
+                                    .font(.system(size: 11, weight: .bold))
+                                    .foregroundColor(PokerColors.gold)
+                                Text("Owner/Manager private • Play Chips")
+                                    .font(.system(size: 10))
+                                    .foregroundColor(PokerColors.textMuted)
+                            }
+                            Spacer()
+                            Text(pool.formatted())
+                                .font(.system(size: 16, weight: .bold, design: .monospaced).monospacedDigit())
+                                .foregroundColor(PokerColors.goldBright)
+                        }
+                    }
+                }
+            }
+
+            if !data.balancePlan.isEmpty {
+                BalancePlanCollapsibleCardView(
+                    title: "\(clubName) • Period #\(data.periodId)",
+                    transfers: data.balancePlan,
+                    onShare: { text in
+                        sharePayload = ExportSharePayload(items: [text])
+                    }
+                )
+            }
+
+            if data.rows.isEmpty {
+                PokerSurfaceCard(padding: 16) {
+                    Text("No member standings recorded for this Ledger Period yet.")
+                        .font(.system(size: 13))
+                        .foregroundColor(PokerColors.textMuted)
+                }
+            } else {
+                PokerSurfaceCard(cornerRadius: 16, padding: 0) {
+                    VStack(spacing: 0) {
+                        ForEach(Array(data.rows.enumerated()), id: \.element.userId) { idx, row in
+                            bookMemberRowView(row, canManage: data.canManageBook, periodId: data.periodId)
+                            if idx < data.rows.count - 1 {
+                                PokerHairlineDivider()
+                            }
+                        }
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                }
+            }
+
+            Text("Play Chips • No Cash Value")
+                .font(.system(size: 11))
+                .foregroundColor(PokerColors.textMuted.opacity(0.75))
+                .frame(maxWidth: .infinity, alignment: .center)
+                .padding(.top, 4)
+        }
+    }
+
+    @ViewBuilder
+    func bookMemberRowView(_ row: ClubBookMemberRow, canManage: Bool, periodId: Int64) -> some View {
+        let standingColor: Color = row.standingChips > 0
+            ? PokerColors.signalGood
+            : (row.standingChips < 0 ? PokerColors.signalPoor : PokerColors.textMuted)
+        let standingText = row.standingChips > 0 ? "+\(row.standingChips.formatted())" : row.standingChips.formatted()
+
+        HStack(alignment: .center, spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(row.displayName)
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundColor(PokerColors.textPrimary)
+                    .lineLimit(1)
+                let sessSign = row.sessionsNet > 0 ? "+" : ""
+                let adjSign = row.adjustmentsNet > 0 ? "+" : ""
+                Text("Open \(row.openingChips.formatted()) • Sess \(sessSign)\(row.sessionsNet.formatted()) • Adj \(adjSign)\(row.adjustmentsNet.formatted())")
+                    .font(.system(size: 10).monospacedDigit())
+                    .foregroundColor(PokerColors.textMuted)
+                    .lineLimit(1)
+                let badges = [
+                    row.autoApproveLimit.map { "Auto ≤ \($0.formatted())" },
+                    row.maxPeriodDeficit.map { "Max Deficit \($0.formatted())" },
+                ].compactMap { $0 }
+                if !badges.isEmpty {
+                    Text(badges.joined(separator: " • "))
+                        .font(.system(size: 10, weight: .medium).monospacedDigit())
+                        .foregroundColor(PokerColors.gold)
+                }
+            }
+            Spacer(minLength: 4)
+            VStack(alignment: .trailing, spacing: 4) {
+                Text(standingText)
+                    .font(.system(size: 14, weight: .bold, design: .monospaced).monospacedDigit())
+                    .foregroundColor(standingColor)
+                if canManage {
+                    Button {
+                        Task {
+                            await saveReconcile(userId: row.userId, reconciled: !row.reconciled, note: row.reconciledNote)
+                        }
+                    } label: {
+                        Text(row.reconciled ? "Reconciled" : "Mark Reconciled")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundColor(row.reconciled ? PokerColors.signalGood : PokerColors.textMuted)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(row.reconciled ? PokerColors.signalGood.opacity(0.18) : PokerColors.surfaceElevated, in: Capsule())
+                            .overlay(Capsule().strokeBorder(row.reconciled ? PokerColors.signalGood : PokerColors.borderSubtle, lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                } else if row.reconciled {
+                    Text("Reconciled")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundColor(PokerColors.signalGood)
+                }
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            if canManage {
+                activeBookMember = row
+            }
+        }
+    }
+
+    var closePeriodSheetView: some View {
+        let unreconciledCount = clubBook?.rows.filter { !$0.reconciled && $0.standingChips != 0 }.count ?? 0
+        return NavigationStack {
+            VStack(alignment: .leading, spacing: 16) {
+                Text(unreconciledCount == 0
+                    ? "All members with non-zero Play Chips standings are reconciled."
+                    : "\(unreconciledCount) member\(unreconciledCount == 1 ? "" : "s") still have unreconciled Play Chips balances.")
+                    .font(.system(size: 13.5))
+                    .foregroundColor(PokerColors.textMuted)
+
+                Toggle(isOn: $closeCarryForward) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Carry forward unreconciled balances")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundColor(PokerColors.textPrimary)
+                        Text("Off starts the next Ledger Period at 0.")
+                            .font(.system(size: 11.5))
+                            .foregroundColor(PokerColors.textMuted)
+                    }
+                }
+                .tint(PokerColors.gold)
+
+                Button {
+                    Task { await confirmClosePeriodAsync() }
+                } label: {
+                    Text(closeBusy ? "Closing..." : "Close Period")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundColor(PokerColors.onGold)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .background(PokerColors.gold, in: RoundedRectangle(cornerRadius: 12))
+                }
+                .disabled(closeBusy)
+
+                Spacer()
+            }
+            .padding(18)
+            .background(PokerColors.deepBg.ignoresSafeArea())
+            .navigationTitle("Close Ledger Period")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { showClosePeriodSheet = false }
+                        .disabled(closeBusy)
+                }
+            }
+        }
+        .presentationDetents([.medium])
+    }
+
+    var auditLogSheetView: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    if auditLoading {
+                        ProgressView().tint(PokerColors.gold)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 32)
+                    } else if auditItems.isEmpty {
+                        Text("No adjustments recorded in this period.")
+                            .font(.system(size: 13))
+                            .foregroundColor(PokerColors.textMuted)
+                    } else {
+                        ForEach(auditItems) { item in
+                            let color = item.deltaChips >= 0 ? PokerColors.signalGood : PokerColors.signalPoor
+                            let deltaStr = item.deltaChips > 0 ? "+\(item.deltaChips.formatted())" : item.deltaChips.formatted()
+                            VStack(alignment: .leading, spacing: 3) {
+                                HStack {
+                                    Text(item.targetDisplayName)
+                                        .font(.system(size: 13.5, weight: .bold))
+                                        .foregroundColor(PokerColors.textPrimary)
+                                    Spacer()
+                                    Text(deltaStr)
+                                        .font(.system(size: 13.5, weight: .bold).monospacedDigit())
+                                        .foregroundColor(color)
+                                }
+                                Text("\(item.adjustmentKind.replacingOccurrences(of: "_", with: " ")) • by \(item.actorDisplayName)")
+                                    .font(.system(size: 10.5))
+                                    .foregroundColor(PokerColors.gold)
+                                if !item.reason.isEmpty {
+                                    Text(item.reason)
+                                        .font(.system(size: 11.5))
+                                        .foregroundColor(PokerColors.textMuted)
+                                }
+                            }
+                            .padding(11)
+                            .background(PokerColors.surfaceDark, in: RoundedRectangle(cornerRadius: 10))
+                        }
+                    }
+                }
+                .padding(16)
+            }
+            .background(PokerColors.deepBg.ignoresSafeArea())
+            .navigationTitle("Club Book Audit Log")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { showAuditSheet = false }
+                }
+            }
+        }
+    }
+
+    @MainActor
+    func loadClubBookAsync(periodOverride: Int64?) async {
+        clubBookLoading = true
+        clubBookError = nil
+        async let cyclesRes = api.listClubLedgerCycles(serverUrl: session.serverUrl, token: session.accessToken, clubId: clubId)
+        async let bookRes = api.getClubBook(serverUrl: session.serverUrl, token: session.accessToken, clubId: clubId, periodId: periodOverride)
+        if case let .success(c) = await cyclesRes {
+            cycles = c.cycles
+        }
+        switch await bookRes {
+        case let .success(b):
+            clubBook = b
+        case let .failure(err):
+            if !isBenignCancellationError(err) {
+                clubBookError = err.userFriendlyMessage(fallback: "Failed to load Club Book")
+            }
+        }
+        clubBookLoading = false
+    }
+
+    @MainActor
+    func loadAuditLogAsync() async {
+        auditLoading = true
+        let res = await api.listClubBookAdjustments(serverUrl: session.serverUrl, token: session.accessToken, clubId: clubId, periodId: selectedPeriodId)
+        if case let .success(items) = res {
+            auditItems = items
+        } else if case let .failure(err) = res, !isBenignCancellationError(err) {
+            clubBookError = err.userFriendlyMessage(fallback: "Unable to load audit log")
+        }
+        auditLoading = false
+    }
+
+    @MainActor
+    func confirmClosePeriodAsync() async {
+        closeBusy = true
+        let res = await api.closeClubLedgerCycle(
+            serverUrl: session.serverUrl,
+            token: session.accessToken,
+            clubId: clubId,
+            carryForwardUnreconciled: closeCarryForward
+        )
+        closeBusy = false
+        switch res {
+        case let .success(resp):
+            showClosePeriodSheet = false
+            selectedPeriodId = nil
+            clubBookStatus = resp.carriedForwardCount > 0
+                ? "Opened Period #\(resp.newPeriodId) • Carried forward \(resp.carriedForwardCount) balances"
+                : "Opened Period #\(resp.newPeriodId)"
+            await loadClubBookAsync(periodOverride: nil)
+        case let .failure(err):
+            clubBookError = err.userFriendlyMessage(fallback: "Unable to close Ledger Period")
+        }
+    }
+
+    @MainActor
+    func saveReconcile(userId: Int64, reconciled: Bool, note: String) async {
+        bookActionBusy = true
+        let res = await api.setClubBookReconciled(
+            serverUrl: session.serverUrl,
+            token: session.accessToken,
+            clubId: clubId,
+            periodId: clubBook?.periodId,
+            userId: userId,
+            reconciled: reconciled,
+            note: note
+        )
+        bookActionBusy = false
+        switch res {
+        case .success:
+            activeBookMember = nil
+            await loadClubBookAsync(periodOverride: selectedPeriodId)
+        case let .failure(err):
+            clubBookError = err.userFriendlyMessage(fallback: "Unable to update reconciliation")
+        }
+    }
+
+    @MainActor
+    func saveAdjustment(userId: Int64, delta: Int64, reason: String) async {
+        bookActionBusy = true
+        let res = await api.createClubBookAdjustment(
+            serverUrl: session.serverUrl,
+            token: session.accessToken,
+            clubId: clubId,
+            targetUserId: userId,
+            deltaChips: delta,
+            reason: reason
+        )
+        bookActionBusy = false
+        switch res {
+        case .success:
+            activeBookMember = nil
+            clubBookStatus = "Chip adjustment recorded"
+            await loadClubBookAsync(periodOverride: selectedPeriodId)
+        case let .failure(err):
+            clubBookError = err.userFriendlyMessage(fallback: "Unable to record chip adjustment")
+        }
+    }
+
+    @MainActor
+    func saveTransfer(fromUserId: Int64, toUserId: Int64, chips: Int64, reason: String) async {
+        bookActionBusy = true
+        let res = await api.createClubBookMemberTransfer(
+            serverUrl: session.serverUrl,
+            token: session.accessToken,
+            clubId: clubId,
+            fromUserId: fromUserId,
+            toUserId: toUserId,
+            chips: chips,
+            reason: reason
+        )
+        bookActionBusy = false
+        switch res {
+        case .success:
+            activeBookMember = nil
+            clubBookStatus = "Member transfer recorded"
+            await loadClubBookAsync(periodOverride: selectedPeriodId)
+        case let .failure(err):
+            clubBookError = err.userFriendlyMessage(fallback: "Unable to record transfer")
+        }
+    }
+
+    @MainActor
+    func saveLimits(member: ClubBookMemberRow, autoLimit: Int64?, maxDeficit: Int64?) async {
+        bookActionBusy = true
+        let res = await api.updateMemberChipLimit(
+            serverUrl: session.serverUrl,
+            token: session.accessToken,
+            clubId: clubId,
+            userId: member.userId,
+            limitScope: member.limitScope,
+            autoApproveLimit: autoLimit,
+            maxPeriodDeficit: maxDeficit
+        )
+        bookActionBusy = false
+        switch res {
+        case .success:
+            activeBookMember = nil
+            clubBookStatus = "Updated Chip Limits for \(member.displayName)"
+            await loadClubBookAsync(periodOverride: selectedPeriodId)
+        case let .failure(err):
+            clubBookError = err.userFriendlyMessage(fallback: "Unable to update Chip Limits")
+        }
+    }
+}
+
+private struct ClubBookMemberActionSheet: View {
+    let member: ClubBookMemberRow
+    let allMembers: [ClubBookMemberRow]
+    let busy: Bool
+    let onSaveReconcile: (Bool, String) -> Void
+    let onSaveAdjustment: (Int64, String) -> Void
+    let onSaveTransfer: (Int64, Int64, String) -> Void
+    let onSaveLimits: (Int64?, Int64?) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var tab: Int = 0
+    @State private var reconciled: Bool
+    @State private var note: String
+    @State private var adjDelta: String = ""
+    @State private var adjReason: String = ""
+    @State private var selectedToId: Int64?
+    @State private var transferChips: String = ""
+    @State private var transferReason: String = ""
+    @State private var autoLimitText: String
+    @State private var maxDeficitText: String
+
+    init(
+        member: ClubBookMemberRow,
+        allMembers: [ClubBookMemberRow],
+        busy: Bool,
+        onSaveReconcile: @escaping (Bool, String) -> Void,
+        onSaveAdjustment: @escaping (Int64, String) -> Void,
+        onSaveTransfer: @escaping (Int64, Int64, String) -> Void,
+        onSaveLimits: @escaping (Int64?, Int64?) -> Void
+    ) {
+        self.member = member
+        self.allMembers = allMembers
+        self.busy = busy
+        self.onSaveReconcile = onSaveReconcile
+        self.onSaveAdjustment = onSaveAdjustment
+        self.onSaveTransfer = onSaveTransfer
+        self.onSaveLimits = onSaveLimits
+        _reconciled = State(initialValue: member.reconciled)
+        _note = State(initialValue: member.reconciledNote)
+        _selectedToId = State(initialValue: allMembers.first { $0.userId != member.userId }?.userId)
+        _autoLimitText = State(initialValue: member.autoApproveLimit.map(String.init) ?? "")
+        _maxDeficitText = State(initialValue: member.maxPeriodDeficit.map(String.init) ?? "")
+    }
+
+    var body: some View {
+        let others = allMembers.filter { $0.userId != member.userId }
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 14) {
+                Picker("Action", selection: $tab) {
+                    Text("Reconcile").tag(0)
+                    Text("Adjust").tag(1)
+                    Text("Transfer").tag(2)
+                    Text("Limits").tag(3)
+                }
+                .pickerStyle(.segmented)
+
+                switch tab {
+                case 0:
+                    Toggle("Marked Reconciled", isOn: $reconciled).tint(PokerColors.gold)
+                    TextField("Note (optional)", text: $note)
+                        .textFieldStyle(.roundedBorder)
+                case 1:
+                    TextField("Play Chips delta (e.g. -500 or 500)", text: $adjDelta)
+                        .keyboardType(.numbersAndPunctuation)
+                        .textFieldStyle(.roundedBorder)
+                    TextField("Reason", text: $adjReason)
+                        .textFieldStyle(.roundedBorder)
+                case 2:
+                    if others.isEmpty {
+                        Text("No other members in this period.")
+                            .font(.system(size: 13))
+                            .foregroundColor(PokerColors.textMuted)
+                    } else {
+                        Picker("To Member", selection: Binding(
+                            get: { selectedToId ?? others[0].userId },
+                            set: { selectedToId = $0 }
+                        )) {
+                            ForEach(others) { m in
+                                Text(m.displayName).tag(m.userId)
+                            }
+                        }
+                        TextField("Play Chips to transfer", text: $transferChips)
+                            .keyboardType(.numberPad)
+                            .textFieldStyle(.roundedBorder)
+                        TextField("Reason", text: $transferReason)
+                            .textFieldStyle(.roundedBorder)
+                    }
+                default:
+                    Text("Exceeding limits routes buy-ins to Floor Approval.")
+                        .font(.system(size: 11.5))
+                        .foregroundColor(PokerColors.textMuted)
+                    TextField("Auto-Approve Limit (blank = unlimited)", text: $autoLimitText)
+                        .keyboardType(.numberPad)
+                        .textFieldStyle(.roundedBorder)
+                    TextField("Max Period Deficit (blank = unlimited)", text: $maxDeficitText)
+                        .keyboardType(.numberPad)
+                        .textFieldStyle(.roundedBorder)
+                }
+
+                Button {
+                    switch tab {
+                    case 0:
+                        onSaveReconcile(reconciled, note.trimmingCharacters(in: .whitespacesAndNewlines))
+                    case 1:
+                        guard let d = Int64(adjDelta.trimmingCharacters(in: .whitespaces)), d != 0 else { return }
+                        let r = adjReason.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !r.isEmpty else { return }
+                        onSaveAdjustment(d, r)
+                    case 2:
+                        guard let toId = selectedToId ?? others.first?.userId,
+                              let chips = Int64(transferChips.trimmingCharacters(in: .whitespaces)), chips > 0 else { return }
+                        let r = transferReason.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !r.isEmpty else { return }
+                        onSaveTransfer(toId, chips, r)
+                    default:
+                        let autoL = Int64(autoLimitText.trimmingCharacters(in: .whitespaces)).flatMap { $0 > 0 ? $0 : nil }
+                        let maxD = Int64(maxDeficitText.trimmingCharacters(in: .whitespaces)).flatMap { $0 > 0 ? $0 : nil }
+                        onSaveLimits(autoL, maxD)
+                    }
+                } label: {
+                    Text(busy ? "Saving..." : "Save")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundColor(PokerColors.onGold)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 11)
+                        .background(PokerColors.gold, in: RoundedRectangle(cornerRadius: 12))
+                }
+                .disabled(busy)
+
+                Spacer()
+            }
+            .padding(18)
+            .background(PokerColors.deepBg.ignoresSafeArea())
+            .navigationTitle(member.displayName)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                        .disabled(busy)
+                }
+            }
+        }
+        .presentationDetents([.medium])
     }
 }
 

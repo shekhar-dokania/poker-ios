@@ -1568,6 +1568,7 @@ struct MainNavigationView: View {
                     status: status
                 ),
                 initialOpenMembers: initialOpenMembers,
+                clubBookEnabled: coordinator.remoteConfig.clubBook.enabled,
                 onOpenTable: { tableId, tableName in
                     coordinator.openTable(
                         idOrCode: String(tableId),
@@ -1635,6 +1636,7 @@ struct MainNavigationView: View {
                 clubId: clubId,
                 clubName: clubName,
                 tableIds: tableIds,
+                clubBookEnabled: coordinator.remoteConfig.clubBook.enabled,
                 onOpenTableLedger: { idOrCode, tableName in
                     coordinator.push(.tableLedger(tableIdOrCode: idOrCode, tableName: tableName))
                 },
@@ -1719,6 +1721,7 @@ struct MainNavigationView: View {
                 session: coordinator.session,
                 tableIdOrCode: tableIdOrCode,
                 initialTableName: tableName,
+                clubBookEnabled: coordinator.remoteConfig.clubBook.enabled,
                 onOpenHandHistory: { idOrCode, tName in
                     coordinator.push(.tableHands(tableIdOrCode: idOrCode, tableName: tName))
                 },

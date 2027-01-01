@@ -1195,6 +1195,23 @@ public struct RemoteStatsConfig: Sendable, Equatable, Codable {
     }
 }
 
+public struct RemoteClubBookConfig: Sendable, Equatable, Codable {
+    public var enabled: Bool
+
+    public init(enabled: Bool = false) {
+        self.enabled = enabled
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case enabled
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        enabled = (try? c.decodeIfPresent(Bool.self, forKey: .enabled)) ?? false
+    }
+}
+
 public struct RemoteConfig: Sendable, Equatable, Codable {
     public static let `default` = RemoteConfig()
 
@@ -1209,6 +1226,7 @@ public struct RemoteConfig: Sendable, Equatable, Codable {
     public var quickSeat: RemoteQuickSeatConfig
     public var tables: RemoteTablesConfig
     public var tournaments: RemoteTournamentsConfig
+    public var clubBook: RemoteClubBookConfig
     public var stats: RemoteStatsConfig
     public var limits: RemoteLimitsConfig
 
@@ -1224,6 +1242,7 @@ public struct RemoteConfig: Sendable, Equatable, Codable {
         quickSeat: RemoteQuickSeatConfig = RemoteQuickSeatConfig(),
         tables: RemoteTablesConfig = RemoteTablesConfig(),
         tournaments: RemoteTournamentsConfig = RemoteTournamentsConfig(),
+        clubBook: RemoteClubBookConfig = RemoteClubBookConfig(),
         stats: RemoteStatsConfig = RemoteStatsConfig(),
         limits: RemoteLimitsConfig = RemoteLimitsConfig()
     ) {
@@ -1238,6 +1257,7 @@ public struct RemoteConfig: Sendable, Equatable, Codable {
         self.quickSeat = quickSeat
         self.tables = tables
         self.tournaments = tournaments
+        self.clubBook = clubBook
         self.stats = stats
         self.limits = limits
     }
@@ -1251,6 +1271,7 @@ public struct RemoteConfig: Sendable, Equatable, Codable {
         case quickSeat = "quick_seat"
         case tables
         case tournaments
+        case clubBook = "club_book"
         case stats
         case limits
     }
@@ -1269,6 +1290,7 @@ public struct RemoteConfig: Sendable, Equatable, Codable {
         quickSeat = (try? c.decodeIfPresent(RemoteQuickSeatConfig.self, forKey: .quickSeat)) ?? d.quickSeat
         tables = (try? c.decodeIfPresent(RemoteTablesConfig.self, forKey: .tables)) ?? d.tables
         tournaments = (try? c.decodeIfPresent(RemoteTournamentsConfig.self, forKey: .tournaments)) ?? d.tournaments
+        clubBook = (try? c.decodeIfPresent(RemoteClubBookConfig.self, forKey: .clubBook)) ?? d.clubBook
         stats = (try? c.decodeIfPresent(RemoteStatsConfig.self, forKey: .stats)) ?? d.stats
         limits = (try? c.decodeIfPresent(RemoteLimitsConfig.self, forKey: .limits)) ?? d.limits
     }
@@ -1286,6 +1308,7 @@ public struct RemoteConfig: Sendable, Equatable, Codable {
         try c.encode(quickSeat, forKey: .quickSeat)
         try c.encode(tables, forKey: .tables)
         try c.encode(tournaments, forKey: .tournaments)
+        try c.encode(clubBook, forKey: .clubBook)
         try c.encode(stats, forKey: .stats)
         try c.encode(limits, forKey: .limits)
     }

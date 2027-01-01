@@ -377,6 +377,37 @@ final class ApiAndWsContractTests: XCTestCase {
 
     // MARK: - 5. Billing Catalog, Redeem, Purchase, Receipts & History Contracts
 
+    func testBalancePlanMatchesDealersFivePlayerTable() {
+        let entries: [(Int64, String, Int64)] = [
+            (1, "Shehkar", -1422),
+            (9, "Gg", 3150),
+            (11, "Aquib Khan", -850),
+            (12, "Rishav Bhartia", -1228),
+            (14, "Manish Ranjan", 350),
+        ]
+        let plan = computeBalancePlan(entries)
+        XCTAssertEqual(4, plan.count)
+        XCTAssertEqual(3500, plan.reduce(Int64(0)) { $0 + $1.chips })
+        XCTAssertEqual(1, plan[0].fromUserId)
+        XCTAssertEqual(9, plan[0].toUserId)
+        XCTAssertEqual(1422, plan[0].chips)
+
+        let share = formatBalancePlanShareText(title: "Dealers", transfers: plan)
+        XCTAssertTrue(share.contains("Balance Plan — Dealers"))
+        XCTAssertTrue(share.contains("Play Chips • No Cash Value"))
+
+        XCTAssertTrue(computeBalancePlan([]).isEmpty)
+        XCTAssertTrue(computeBalancePlan([(1, "A", 0), (2, "B", 0)]).isEmpty)
+    }
+
+    func testClubBookFlagDefaultsFalseAndDecodesBothStates() throws {
+        XCTAssertFalse(RemoteConfig.default.clubBook.enabled)
+        let disabled = try JSONDecoder().decode(RemoteConfig.self, from: Data(#"{"schema_version":1,"club_book":{"enabled":false}}"#.utf8))
+        XCTAssertFalse(disabled.clubBook.enabled)
+        let enabled = try JSONDecoder().decode(RemoteConfig.self, from: Data(#"{"schema_version":1,"club_book":{"enabled":true}}"#.utf8))
+        XCTAssertTrue(enabled.clubBook.enabled)
+    }
+
     func testBillingCatalogRedeemPurchaseReceiptsAndHistoryContracts() async throws {
         let recorded = LockedBox<[RecordedMockRequest]>([])
 

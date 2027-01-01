@@ -2476,6 +2476,15 @@ public final class PokerApiClient: @unchecked Sendable {
                     isSeated: r.optBool("is_seated", default: false)
                 )
             }
+            let balancePlan = obj.optObjList("balance_plan").map { b in
+                BalanceTransferItem(
+                    fromUserId: b.optInt64("from_user_id") ?? 0,
+                    fromDisplayName: b.optString("from_display_name") ?? "Player",
+                    toUserId: b.optInt64("to_user_id") ?? 0,
+                    toDisplayName: b.optString("to_display_name") ?? "Player",
+                    chips: b.optInt64("chips") ?? 0
+                )
+            }
             return CombinedLedgerResponse(
                 clubId: obj.optInt64("club_id") ?? clubId,
                 clubName: obj.optString("club_name") ?? "Club",
@@ -2487,7 +2496,8 @@ public final class PokerApiClient: @unchecked Sendable {
                 totalClubPoolChips: obj.optInt64("total_club_pool_chips"),
                 showSummaryTotals: obj.optBool("show_summary_totals", default: true),
                 tables: tables,
-                rows: rows
+                rows: rows,
+                balancePlan: balancePlan
             )
         }
     }
@@ -2565,21 +2575,222 @@ public final class PokerApiClient: @unchecked Sendable {
     public func closeClubLedgerCycle(
         serverUrl: String,
         token: String,
-        clubId: Int64
+        clubId: Int64,
+        carryForwardUnreconciled: Bool = false
     ) async -> Result<CloseClubCycleResponse, Error> {
         await catchResult {
             let root = try resolveBaseUrl(serverUrl)
+            let payload = MiniJson.stringifyObject([
+                ("carry_forward_unreconciled", .bool(carryForwardUnreconciled)),
+            ])
             let data = try await performRequest(
                 urlString: "\(root)/v1/clubs/\(clubId)/ledger/cycles/close",
                 method: "POST",
                 token: token,
-                jsonBody: "{}"
+                jsonBody: payload
             )
             let obj = try parseObjectResponse(data)
             return CloseClubCycleResponse(
                 clubId: obj.optInt64("club_id") ?? clubId,
                 archivedPeriodId: obj.optInt64("archived_period_id") ?? 0,
-                newPeriodId: obj.optInt64("new_period_id") ?? 0
+                newPeriodId: obj.optInt64("new_period_id") ?? 0,
+                carriedForwardCount: obj.optInt("carried_forward_count") ?? 0
+            )
+        }
+    }
+
+    public func getClubBook(
+        serverUrl: String,
+        token: String,
+        clubId: Int64,
+        periodId: Int64? = nil
+    ) async -> Result<ClubBookResponse, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let suffix = periodId.map { "?period_id=\($0)" } ?? ""
+            let data = try await performRequest(
+                urlString: "\(root)/v1/clubs/\(clubId)/book\(suffix)",
+                method: "GET",
+                token: token
+            )
+            let obj = try parseObjectResponse(data)
+            let rows = obj.optObjList("rows").map { r in
+                ClubBookMemberRow(
+                    userId: r.optInt64("user_id") ?? 0,
+                    displayName: r.optString("display_name") ?? "Player",
+                    openingChips: r.optInt64("opening_chips") ?? 0,
+                    chipsIn: r.optInt64("chips_in") ?? 0,
+                    chipsOut: r.optInt64("chips_out") ?? 0,
+                    sessionsNet: r.optInt64("sessions_net") ?? 0,
+                    adjustmentsNet: r.optInt64("adjustments_net") ?? 0,
+                    standingChips: r.optInt64("standing_chips") ?? 0,
+                    handsPlayed: r.optInt64("hands_played") ?? 0,
+                    tablesPlayed: r.optInt64("tables_played") ?? 0,
+                    reconciled: r.optBool("reconciled", default: false),
+                    reconciledAtMs: r.optInt64("reconciled_at_ms"),
+                    reconciledNote: r.optString("reconciled_note") ?? "",
+                    autoApproveLimit: r.optInt64("auto_approve_limit"),
+                    limitScope: r.optString("limit_scope") ?? "PerTable",
+                    maxPeriodDeficit: r.optInt64("max_period_deficit")
+                )
+            }
+            let plan = obj.optObjList("balance_plan").map { b in
+                BalanceTransferItem(
+                    fromUserId: b.optInt64("from_user_id") ?? 0,
+                    fromDisplayName: b.optString("from_display_name") ?? "Player",
+                    toUserId: b.optInt64("to_user_id") ?? 0,
+                    toDisplayName: b.optString("to_display_name") ?? "Player",
+                    chips: b.optInt64("chips") ?? 0
+                )
+            }
+            return ClubBookResponse(
+                clubId: obj.optInt64("club_id") ?? clubId,
+                periodId: obj.optInt64("period_id") ?? 0,
+                status: obj.optString("status") ?? "Active",
+                totalChipsIn: obj.optInt64("total_chips_in") ?? 0,
+                totalChipsOut: obj.optInt64("total_chips_out") ?? 0,
+                netCheck: obj.optInt64("net_check") ?? 0,
+                totalClubPoolChips: obj.optInt64("total_club_pool_chips"),
+                canManageBook: obj.optBool("can_manage_book", default: false),
+                rows: rows,
+                balancePlan: plan
+            )
+        }
+    }
+
+    public func createClubBookAdjustment(
+        serverUrl: String,
+        token: String,
+        clubId: Int64,
+        targetUserId: Int64,
+        deltaChips: Int64,
+        reason: String
+    ) async -> Result<Void, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let payload = MiniJson.stringifyObject([
+                ("target_user_id", .int(targetUserId)),
+                ("delta_chips", .int(deltaChips)),
+                ("reason", .string(reason)),
+            ])
+            _ = try await performRequest(
+                urlString: "\(root)/v1/clubs/\(clubId)/book/adjustments",
+                method: "POST",
+                token: token,
+                jsonBody: payload
+            )
+        }
+    }
+
+    public func createClubBookMemberTransfer(
+        serverUrl: String,
+        token: String,
+        clubId: Int64,
+        fromUserId: Int64,
+        toUserId: Int64,
+        chips: Int64,
+        reason: String
+    ) async -> Result<Void, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let payload = MiniJson.stringifyObject([
+                ("from_user_id", .int(fromUserId)),
+                ("to_user_id", .int(toUserId)),
+                ("chips", .int(chips)),
+                ("reason", .string(reason)),
+            ])
+            _ = try await performRequest(
+                urlString: "\(root)/v1/clubs/\(clubId)/book/adjustments",
+                method: "POST",
+                token: token,
+                jsonBody: payload
+            )
+        }
+    }
+
+    public func listClubBookAdjustments(
+        serverUrl: String,
+        token: String,
+        clubId: Int64,
+        periodId: Int64? = nil
+    ) async -> Result<[ClubBookAdjustmentItem], Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let suffix = periodId.map { "?period_id=\($0)" } ?? ""
+            let data = try await performRequest(
+                urlString: "\(root)/v1/clubs/\(clubId)/book/adjustments\(suffix)",
+                method: "GET",
+                token: token
+            )
+            let obj = try parseObjectResponse(data)
+            return obj.optObjList("adjustments").map { a in
+                ClubBookAdjustmentItem(
+                    adjustmentId: a.optInt64("adjustment_id") ?? 0,
+                    periodId: a.optInt64("period_id") ?? 0,
+                    adjustmentKind: a.optString("adjustment_kind") ?? "manual",
+                    targetUserId: a.optInt64("target_user_id") ?? 0,
+                    targetDisplayName: a.optString("target_display_name") ?? "Player",
+                    actorUserId: a.optInt64("actor_user_id") ?? 0,
+                    actorDisplayName: a.optString("actor_display_name") ?? "Manager",
+                    deltaChips: a.optInt64("delta_chips") ?? 0,
+                    reason: a.optString("reason") ?? "",
+                    createdAtMs: a.optInt64("created_at_ms") ?? 0
+                )
+            }
+        }
+    }
+
+    public func setClubBookReconciled(
+        serverUrl: String,
+        token: String,
+        clubId: Int64,
+        periodId: Int64?,
+        userId: Int64,
+        reconciled: Bool,
+        note: String = ""
+    ) async -> Result<Void, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            var fields: [(String, MiniJsonValue)] = [
+                ("user_id", .int(userId)),
+                ("reconciled", .bool(reconciled)),
+                ("note", .string(note)),
+            ]
+            if let pid = periodId {
+                fields.append(("period_id", .int(pid)))
+            }
+            let payload = MiniJson.stringifyObject(fields)
+            _ = try await performRequest(
+                urlString: "\(root)/v1/clubs/\(clubId)/book/reconcile",
+                method: "PUT",
+                token: token,
+                jsonBody: payload
+            )
+        }
+    }
+
+    public func updateMemberChipLimit(
+        serverUrl: String,
+        token: String,
+        clubId: Int64,
+        userId: Int64,
+        limitScope: String = "PerTable",
+        autoApproveLimit: Int64?,
+        maxPeriodDeficit: Int64?
+    ) async -> Result<Void, Error> {
+        await catchResult {
+            let root = try resolveBaseUrl(serverUrl)
+            let fields: [(String, MiniJsonValue)] = [
+                ("limit_scope", .string(limitScope)),
+                ("auto_approve_limit", autoApproveLimit.map { .int($0) } ?? .null),
+                ("max_period_deficit", maxPeriodDeficit.map { .int($0) } ?? .null),
+            ]
+            let payload = MiniJson.stringifyObject(fields)
+            _ = try await performRequest(
+                urlString: "\(root)/v1/clubs/\(clubId)/members/\(userId)/chip-limit",
+                method: "PUT",
+                token: token,
+                jsonBody: payload
             )
         }
     }

@@ -7,6 +7,7 @@ struct TableLedgerScreen: View {
     private let session: UserSession
     private let tableIdOrCode: String
     private let initialTableName: String
+    private let clubBookEnabled: Bool
     private let onOpenHandHistory: (_ tableIdOrCode: String, _ tableName: String) -> Void
     private let onOpenTable: ((_ tableIdOrCode: String, _ tableName: String) -> Void)?
     private let onBack: () -> Void
@@ -24,6 +25,7 @@ struct TableLedgerScreen: View {
         session: UserSession,
         tableIdOrCode: String,
         initialTableName: String,
+        clubBookEnabled: Bool = false,
         onOpenHandHistory: @escaping (_ tableIdOrCode: String, _ tableName: String) -> Void,
         onOpenTable: ((_ tableIdOrCode: String, _ tableName: String) -> Void)? = nil,
         onBack: @escaping () -> Void
@@ -32,6 +34,7 @@ struct TableLedgerScreen: View {
         self.session = session
         self.tableIdOrCode = tableIdOrCode
         self.initialTableName = initialTableName
+        self.clubBookEnabled = clubBookEnabled
         self.onOpenHandHistory = onOpenHandHistory
         self.onOpenTable = onOpenTable
         self.onBack = onBack
@@ -325,6 +328,20 @@ struct TableLedgerScreen: View {
                             ForEach(data.rows, id: \.userId) { row in
                                 TableLedgerRowView(row: row)
                                 PokerHairlineDivider(color: PokerColors.borderSubtle.opacity(0.55))
+                            }
+                            if clubBookEnabled {
+                                let plan = computeBalancePlan(data.rows.map { ($0.userId, $0.displayName, $0.netDelta) })
+                                if !plan.isEmpty {
+                                    BalancePlanCollapsibleCardView(
+                                        title: data.tableName,
+                                        transfers: plan,
+                                        onShare: { text in
+                                            awardsSharePayload = AwardsSharePayload(items: [text])
+                                        }
+                                    )
+                                    .padding(.horizontal, 12)
+                                    .padding(.top, 12)
+                                }
                             }
                         }
                         .padding(.bottom, 12)
@@ -927,4 +944,72 @@ func formatTableLedgerShareText(_ data: TableLedgerResponse) -> String {
     lines.append("")
     lines.append("Play Chips • No Cash Value • acekicker.app")
     return lines.joined(separator: "\n")
+}
+
+struct BalancePlanCollapsibleCardView: View {
+    let title: String
+    let transfers: [BalanceTransferItem]
+    let onShare: (String) -> Void
+    @State private var expanded: Bool = true
+
+    var body: some View {
+        PokerSurfaceCard(accentBorder: true, cornerRadius: 14, padding: 12) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Balance Plan • \(transfers.count) \(transfers.count == 1 ? "transfer" : "transfers")")
+                            .font(.system(size: 13.5, weight: .bold).monospacedDigit())
+                            .foregroundStyle(PokerColors.goldBright)
+                        Text("Play Chips • No Cash Value")
+                            .font(.system(size: 10))
+                            .foregroundStyle(PokerColors.textMuted)
+                    }
+                    Spacer()
+                    Button(expanded ? "Hide" : "Show") {
+                        expanded.toggle()
+                    }
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(PokerColors.textMuted)
+
+                    Button {
+                        onShare(formatBalancePlanShareText(title: title, transfers: transfers))
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "square.and.arrow.up")
+                                .font(.system(size: 10, weight: .bold))
+                            Text("Share Plan")
+                                .font(.system(size: 11, weight: .bold))
+                        }
+                        .foregroundStyle(PokerColors.goldBright)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .overlay(
+                            Capsule().strokeBorder(PokerColors.borderGold, lineWidth: 1)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                if expanded {
+                    PokerHairlineDivider(color: PokerColors.borderSubtle.opacity(0.6))
+                    ForEach(Array(transfers.enumerated()), id: \.element.id) { idx, t in
+                        HStack {
+                            Text("\(t.fromDisplayName) → \(t.toDisplayName)")
+                                .font(.system(size: 12.5))
+                                .foregroundStyle(PokerColors.textPrimary)
+                                .lineLimit(1)
+                            Spacer()
+                            Text(t.chips.formatted())
+                                .font(.system(size: 12.5, weight: .bold).monospacedDigit())
+                                .foregroundStyle(PokerColors.goldBright)
+                        }
+                        .padding(.vertical, 2)
+                        if idx < transfers.count - 1 {
+                            PokerHairlineDivider(color: PokerColors.borderSubtle.opacity(0.35))
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

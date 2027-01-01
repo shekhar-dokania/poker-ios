@@ -2197,11 +2197,13 @@ public struct CloseClubCycleResponse: Sendable, Equatable {
     public var clubId: Int64
     public var archivedPeriodId: Int64
     public var newPeriodId: Int64
+    public var carriedForwardCount: Int
 
-    public init(clubId: Int64, archivedPeriodId: Int64, newPeriodId: Int64) {
+    public init(clubId: Int64, archivedPeriodId: Int64, newPeriodId: Int64, carriedForwardCount: Int = 0) {
         self.clubId = clubId
         self.archivedPeriodId = archivedPeriodId
         self.newPeriodId = newPeriodId
+        self.carriedForwardCount = carriedForwardCount
     }
 }
 
@@ -2482,6 +2484,216 @@ public struct CombinedLedgerPlayerRow: Sendable, Equatable, Identifiable {
     }
 }
 
+public struct BalanceTransferItem: Sendable, Equatable, Identifiable {
+    public var id: String { "\(fromUserId)->\(toUserId):\(chips)" }
+    public var fromUserId: Int64
+    public var fromDisplayName: String
+    public var toUserId: Int64
+    public var toDisplayName: String
+    public var chips: Int64
+
+    public init(
+        fromUserId: Int64,
+        fromDisplayName: String,
+        toUserId: Int64,
+        toDisplayName: String,
+        chips: Int64
+    ) {
+        self.fromUserId = fromUserId
+        self.fromDisplayName = fromDisplayName
+        self.toUserId = toUserId
+        self.toDisplayName = toDisplayName
+        self.chips = chips
+    }
+}
+
+public struct ClubBookMemberRow: Sendable, Equatable, Identifiable {
+    public var id: Int64 { userId }
+    public var userId: Int64
+    public var displayName: String
+    public var openingChips: Int64
+    public var chipsIn: Int64
+    public var chipsOut: Int64
+    public var sessionsNet: Int64
+    public var adjustmentsNet: Int64
+    public var standingChips: Int64
+    public var handsPlayed: Int64
+    public var tablesPlayed: Int64
+    public var reconciled: Bool
+    public var reconciledAtMs: Int64?
+    public var reconciledNote: String
+    public var autoApproveLimit: Int64?
+    public var limitScope: String
+    public var maxPeriodDeficit: Int64?
+
+    public init(
+        userId: Int64,
+        displayName: String,
+        openingChips: Int64,
+        chipsIn: Int64,
+        chipsOut: Int64,
+        sessionsNet: Int64,
+        adjustmentsNet: Int64,
+        standingChips: Int64,
+        handsPlayed: Int64,
+        tablesPlayed: Int64,
+        reconciled: Bool,
+        reconciledAtMs: Int64? = nil,
+        reconciledNote: String = "",
+        autoApproveLimit: Int64? = nil,
+        limitScope: String = "PerTable",
+        maxPeriodDeficit: Int64? = nil
+    ) {
+        self.userId = userId
+        self.displayName = displayName
+        self.openingChips = openingChips
+        self.chipsIn = chipsIn
+        self.chipsOut = chipsOut
+        self.sessionsNet = sessionsNet
+        self.adjustmentsNet = adjustmentsNet
+        self.standingChips = standingChips
+        self.handsPlayed = handsPlayed
+        self.tablesPlayed = tablesPlayed
+        self.reconciled = reconciled
+        self.reconciledAtMs = reconciledAtMs
+        self.reconciledNote = reconciledNote
+        self.autoApproveLimit = autoApproveLimit
+        self.limitScope = limitScope
+        self.maxPeriodDeficit = maxPeriodDeficit
+    }
+}
+
+public struct ClubBookResponse: Sendable, Equatable {
+    public var clubId: Int64
+    public var periodId: Int64
+    public var status: String
+    public var totalChipsIn: Int64
+    public var totalChipsOut: Int64
+    public var netCheck: Int64
+    public var totalClubPoolChips: Int64?
+    public var canManageBook: Bool
+    public var rows: [ClubBookMemberRow]
+    public var balancePlan: [BalanceTransferItem]
+
+    public init(
+        clubId: Int64,
+        periodId: Int64,
+        status: String,
+        totalChipsIn: Int64,
+        totalChipsOut: Int64,
+        netCheck: Int64,
+        totalClubPoolChips: Int64? = nil,
+        canManageBook: Bool = false,
+        rows: [ClubBookMemberRow] = [],
+        balancePlan: [BalanceTransferItem] = []
+    ) {
+        self.clubId = clubId
+        self.periodId = periodId
+        self.status = status
+        self.totalChipsIn = totalChipsIn
+        self.totalChipsOut = totalChipsOut
+        self.netCheck = netCheck
+        self.totalClubPoolChips = totalClubPoolChips
+        self.canManageBook = canManageBook
+        self.rows = rows
+        self.balancePlan = balancePlan
+    }
+}
+
+public struct ClubBookAdjustmentItem: Sendable, Equatable, Identifiable {
+    public var id: Int64 { adjustmentId }
+    public var adjustmentId: Int64
+    public var periodId: Int64
+    public var adjustmentKind: String
+    public var targetUserId: Int64
+    public var targetDisplayName: String
+    public var actorUserId: Int64
+    public var actorDisplayName: String
+    public var deltaChips: Int64
+    public var reason: String
+    public var createdAtMs: Int64
+
+    public init(
+        adjustmentId: Int64,
+        periodId: Int64,
+        adjustmentKind: String,
+        targetUserId: Int64,
+        targetDisplayName: String,
+        actorUserId: Int64,
+        actorDisplayName: String,
+        deltaChips: Int64,
+        reason: String,
+        createdAtMs: Int64
+    ) {
+        self.adjustmentId = adjustmentId
+        self.periodId = periodId
+        self.adjustmentKind = adjustmentKind
+        self.targetUserId = targetUserId
+        self.targetDisplayName = targetDisplayName
+        self.actorUserId = actorUserId
+        self.actorDisplayName = actorDisplayName
+        self.deltaChips = deltaChips
+        self.reason = reason
+        self.createdAtMs = createdAtMs
+    }
+}
+
+/// Deterministic greedy minimum-transfer solver for zero-sum Play Chips balances.
+public func computeBalancePlan(_ entries: [(Int64, String, Int64)]) -> [BalanceTransferItem] {
+    var debtors = entries
+        .filter { $0.2 < 0 }
+        .map { (userId: $0.0, name: $0.1, amount: abs($0.2)) }
+        .sorted { $0.amount != $1.amount ? $0.amount > $1.amount : $0.userId < $1.userId }
+    var creditors = entries
+        .filter { $0.2 > 0 }
+        .map { (userId: $0.0, name: $0.1, amount: $0.2) }
+        .sorted { $0.amount != $1.amount ? $0.amount > $1.amount : $0.userId < $1.userId }
+
+    var transfers: [BalanceTransferItem] = []
+    var i = 0
+    var j = 0
+    while i < debtors.count && j < creditors.count {
+        let pay = min(debtors[i].amount, creditors[j].amount)
+        if pay > 0 {
+            transfers.append(BalanceTransferItem(
+                fromUserId: debtors[i].userId,
+                fromDisplayName: debtors[i].name,
+                toUserId: creditors[j].userId,
+                toDisplayName: creditors[j].name,
+                chips: pay
+            ))
+            debtors[i].amount -= pay
+            creditors[j].amount -= pay
+        }
+        if debtors[i].amount == 0 { i += 1 }
+        if creditors[j].amount == 0 { j += 1 }
+    }
+    return transfers
+}
+
+public func formatBalancePlanShareText(title: String, transfers: [BalanceTransferItem]) -> String {
+    let fmt = NumberFormatter()
+    fmt.numberStyle = .decimal
+    fmt.locale = Locale(identifier: "en_US_POSIX")
+    let n: (Int64) -> String = { fmt.string(from: NSNumber(value: $0)) ?? "\($0)" }
+
+    var lines: [String] = [
+        "Balance Plan — \(title)",
+        "\(transfers.count) transfer\(transfers.count == 1 ? "" : "s")",
+        "",
+    ]
+    if transfers.isEmpty {
+        lines.append("All balances are even.")
+    } else {
+        for t in transfers {
+            lines.append("• \(t.fromDisplayName) → \(t.toDisplayName): \(n(t.chips)) Play Chips")
+        }
+    }
+    lines.append("")
+    lines.append("Play Chips • No Cash Value")
+    return lines.joined(separator: "\n")
+}
+
 public struct CombinedLedgerResponse: Sendable, Equatable {
     public var clubId: Int64
     public var clubName: String
@@ -2494,6 +2706,7 @@ public struct CombinedLedgerResponse: Sendable, Equatable {
     public var showSummaryTotals: Bool
     public var tables: [CombinedLedgerTableItem]
     public var rows: [CombinedLedgerPlayerRow]
+    public var balancePlan: [BalanceTransferItem]
 
     public init(
         clubId: Int64,
@@ -2506,7 +2719,8 @@ public struct CombinedLedgerResponse: Sendable, Equatable {
         totalClubPoolChips: Int64? = nil,
         showSummaryTotals: Bool = true,
         tables: [CombinedLedgerTableItem],
-        rows: [CombinedLedgerPlayerRow]
+        rows: [CombinedLedgerPlayerRow],
+        balancePlan: [BalanceTransferItem] = []
     ) {
         self.clubId = clubId
         self.clubName = clubName
@@ -2519,6 +2733,7 @@ public struct CombinedLedgerResponse: Sendable, Equatable {
         self.showSummaryTotals = showSummaryTotals
         self.tables = tables
         self.rows = rows
+        self.balancePlan = balancePlan
     }
 }
 
